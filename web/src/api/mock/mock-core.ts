@@ -1,0 +1,417 @@
+import type { Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, StopsResponse } from '../contract.ts'
+import { createApiError } from '../errors.ts'
+import { haversineMetres, isInsideBbox, lineLengthMetres, toLonLat } from '../../lib/geo.ts'
+import {
+  DEFAULT_MAX_ACCESS_M,
+  DEFAULT_SEARCH_WINDOW_S,
+  MAX_ACCESS_MAX_M,
+  MAX_ACCESS_MIN_M,
+  SEARCH_WINDOW_MAX_S,
+  SEARCH_WINDOW_MIN_S,
+} from '../../lib/search-options.ts'
+import { formatRfc3339, getZoneOffsetMinutes, parseDeparture, toServiceDate } from '../../lib/time.ts'
+import { MOCK_INFO, MOCK_PATTERNS, MOCK_TEMPLATES, MOCK_TIME_ZONE, type MockPattern, type MockStop, type MockTemplate } from './mock-network.ts'
+
+/**
+ * Fake core: answers `/plan` from the three-graph network in
+ * `mock-network.ts`, honouring the contract's rules (contiguous legs, delayed
+ * first walk, `transfers`, walk-only option, error codes, and the M4a
+ * multi-graph fields: `feed_id`, `agency_name`, per-graph `timing`, a
+ * `graph_out_of_range` warning) for any origin/destination. Mestre centro to
+ * Treviso centro gives the interregional fixture: bus ACTV, train, bus MOM.
+ */
+
+const WALK_SPEED_MPS = 1.3
+const MAX_DIRECT_WALK_M = 2000
+const MIN_TRANSIT_DIRECT_M = 500
+
+interface Ride {
+  pattern: MockPattern
+  boardIndex: number
+  alightIndex: number
+}
+
+export function buildMockInfo(): InfoResponse {
+  return structuredClone(MOCK_INFO)
+}
+
+/**
+ * `GET /stops` over the mock network: the stops of every pattern, once per
+ * `(feed_id, stop_id)`, inside the inclusive bbox; sorted as the core does.
+ */
+export function buildMockStops({ bbox, graphId }: { bbox: Bbox; graphId?: string }): StopsResponse {
+  if (!isValidBbox(bbox)) throw invalidRequest('bbox must be min_lon,min_lat,max_lon,max_lat')
+  if (graphId !== undefined && !MOCK_INFO.feeds.some((feed) => feed.feed_id === graphId))
+    throw invalidRequest(`unknown graph_id ${graphId}`)
+  const byKey = new Map<string, MapStop>()
+  for (const pattern of Object.values(MOCK_PATTERNS)) {
+    if (graphId !== undefined && pattern.feed_id !== graphId) continue
+    for (const stop of pattern.stops) {
+      const key = `${pattern.feed_id}\u0000${stop.stop_id}`
+      if (byKey.has(key) || !isInsideBbox({ point: stop, bbox })) continue
+      byKey.set(key, { stop_id: stop.stop_id, name: stop.name, lat: stop.lat, lon: stop.lon, feed_id: pattern.feed_id })
+    }
+  }
+  const stops = [...byKey.values()].sort((a, b) => compareText(a.feed_id, b.feed_id) || compareText(a.stop_id, b.stop_id))
+  return { stops }
+}
+
+function compareText(a: string, b: string) {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+function isValidBbox(bbox: unknown): bbox is Bbox {
+  if (!Array.isArray(bbox) || bbox.length !== 4 || !bbox.every((value) => typeof value === 'number' && Number.isFinite(value))) return false
+  const [minLon, minLat, maxLon, maxLat] = bbox as Bbox
+  return minLon <= maxLon && minLat <= maxLat
+}
+
+/** Mocked `POST /plan`. Throws an `ApiError` where the core would answer non-2xx. */
+export function buildMockPlan({
+  request,
+  nowMs,
+  latencyMs = 0,
+}: {
+  request: PlanRequest
+  nowMs: number
+  latencyMs?: number
+}): PlanResponse {
+  if (!isLatLon(request.from) || !isLatLon(request.to))
+    throw invalidRequest('from and to must be {lat, lon} objects')
+  const maxItineraries = request.max_itineraries ?? 3
+  if (!Number.isInteger(maxItineraries) || maxItineraries < 3 || maxItineraries > 5)
+    throw invalidRequest('max_itineraries must be between 3 and 5')
+  const searchWindowS = request.search_window_s ?? DEFAULT_SEARCH_WINDOW_S
+  if (!Number.isInteger(searchWindowS) || searchWindowS < SEARCH_WINDOW_MIN_S || searchWindowS > SEARCH_WINDOW_MAX_S)
+    throw invalidRequest(`search_window_s must be between ${SEARCH_WINDOW_MIN_S} and ${SEARCH_WINDOW_MAX_S}`)
+  const maxAccessM = request.max_access_m ?? DEFAULT_MAX_ACCESS_M
+  if (!Number.isInteger(maxAccessM) || maxAccessM < MAX_ACCESS_MIN_M || maxAccessM > MAX_ACCESS_MAX_M)
+    throw invalidRequest(`max_access_m must be between ${MAX_ACCESS_MIN_M} and ${MAX_ACCESS_MAX_M}`)
+  if (!isInsideBbox({ point: request.from, bbox: MOCK_INFO.bbox }))
+    throw outsideCoverage('origin is more than 500 m from the street network')
+  if (!isInsideBbox({ point: request.to, bbox: MOCK_INFO.bbox }))
+    throw outsideCoverage('destination is more than 500 m from the street network')
+
+  const departureMs = request.departure === undefined ? nowMs : parseDeparture({ value: request.departure, timeZone: MOCK_TIME_ZONE })
+  if (departureMs === null) throw invalidRequest(`unparseable departure: ${request.departure}`)
+  const serviceDate = toServiceDate({ epochMs: departureMs, timeZone: MOCK_TIME_ZONE })
+  // As the core: a date outside every feed is an error, a feed out of its validity is only left out.
+  const expiredFeeds = MOCK_INFO.feeds.filter((feed) => serviceDate < feed.valid_from || serviceDate > feed.valid_to)
+  if (expiredFeeds.length === MOCK_INFO.feeds.length)
+    throw createApiError({
+      code: 'date_out_of_range',
+      message: `departure date ${serviceDate} is outside the validity of every feed (${MOCK_INFO.feeds
+        .map((feed) => `${feed.feed_id} ${feed.valid_from}..${feed.valid_to}`)
+        .join(', ')})`,
+      status: 422,
+    })
+  const expiredFeedIds = new Set(expiredFeeds.map((feed) => feed.feed_id))
+  const templates = MOCK_TEMPLATES.filter((template) => template.patterns.every((id) => !expiredFeedIds.has(MOCK_PATTERNS[id].feed_id)))
+
+  const startS = Math.ceil(departureMs / 1000)
+  const origin: Place = { name: 'Origin', lat: request.from.lat, lon: request.from.lon, stop_id: null, feed_id: null }
+  const destination: Place = { name: 'Destination', lat: request.to.lat, lon: request.to.lon, stop_id: null, feed_id: null }
+  const directM = haversineMetres(origin, destination)
+
+  const firstChoices = directM < MIN_TRANSIT_DIRECT_M ? [] : planTemplates({ templates, origin, destination, startS, searchWindowS, maxAccessM, skippedTrips: 0 })
+  const laterChoices = directM < MIN_TRANSIT_DIRECT_M ? [] : planTemplates({ templates, origin, destination, startS, searchWindowS, maxAccessM, skippedTrips: 1 })
+  const walkOnly = buildWalkLeg({ from: origin, to: destination, departureS: startS })
+  const walkChoices = walkOnly.distance_m <= MAX_DIRECT_WALK_M ? [toItinerary([walkOnly])] : []
+
+  const picked = sortItineraries([...firstChoices, ...walkChoices]).slice(0, maxItineraries)
+  const fill = sortItineraries(laterChoices).slice(0, maxItineraries - picked.length)
+  const itineraries = sortItineraries([...picked, ...fill])
+
+  const rounds = Math.max(1, ...itineraries.map((itinerary) => itinerary.transfers + 2))
+  const graphs = buildGraphTimings({ origin, destination, itineraries, expiredFeedIds, maxAccessM, graphMs: Math.round(latencyMs * 0.4), rounds })
+  const warnings: PlanWarning[] = graphs
+    .filter((graph) => graph.status === 'out_of_range')
+    .map((graph) => ({
+      code: 'graph_out_of_range',
+      graph_id: graph.graph_id,
+      message: `graph ${graph.graph_id}: ${serviceDate} is outside the feed validity`,
+    }))
+  const graphMs = graphs.reduce((sum, graph) => sum + graph.ms, 0)
+  return {
+    itineraries,
+    timing: {
+      total_ms: Math.round(latencyMs) + 7,
+      graph_ms: graphMs,
+      graph_calls: graphs.reduce((sum, graph) => sum + graph.calls, 0),
+      // The graphs are called in parallel: the wait is the slowest one's.
+      graph_wall_ms: Math.max(0, ...graphs.map((graph) => graph.ms)),
+      rounds: itineraries.some((itinerary) => itinerary.legs.some((leg) => leg.mode !== 'walk')) ? rounds : 0,
+      graphs,
+    },
+    warnings,
+  }
+}
+
+/**
+ * The graphs "selected" for a plan, as the core reports them: the ones with a
+ * stop near an endpoint (`endpoint`) and the others ridden in between (`bridge`).
+ */
+function buildGraphTimings({
+  origin,
+  destination,
+  itineraries,
+  expiredFeedIds,
+  maxAccessM,
+  graphMs,
+  rounds,
+}: {
+  origin: LatLon
+  destination: LatLon
+  itineraries: Itinerary[]
+  expiredFeedIds: Set<string>
+  maxAccessM: number
+  graphMs: number
+  rounds: number
+}): GraphTiming[] {
+  const patterns = Object.values(MOCK_PATTERNS)
+  const isNear = (feedId: string, point: LatLon) =>
+    patterns.some((pattern) => pattern.feed_id === feedId && pattern.stops.some((stop) => haversineMetres(stop, point) <= maxAccessM))
+  const riddenFeedIds = new Set(itineraries.flatMap((itinerary) => itinerary.legs.flatMap((leg) => leg.feed_id ?? [])))
+  const selected = MOCK_INFO.feeds.flatMap((feed) => {
+    const isEndpoint = isNear(feed.feed_id, origin) || isNear(feed.feed_id, destination)
+    if (!isEndpoint && !riddenFeedIds.has(feed.feed_id)) return []
+    return [{ feedId: feed.feed_id, role: isEndpoint ? ('endpoint' as const) : ('bridge' as const) }]
+  })
+  // With one graph selected its `ms` is exactly `graphMs`, as before the mock had several.
+  const share = selected.length > 0 ? Math.round(graphMs / selected.length) : 0
+  return selected.map(({ feedId, role }, index): GraphTiming => {
+    if (expiredFeedIds.has(feedId)) return { graph_id: feedId, role, status: 'out_of_range', calls: 0, ms: 0 }
+    const isLast = index === selected.length - 1
+    return {
+      graph_id: feedId,
+      role,
+      status: riddenFeedIds.has(feedId) ? 'used' : 'no_service',
+      calls: riddenFeedIds.has(feedId) ? rounds + 1 : 2,
+      ms: isLast ? Math.max(0, graphMs - share * (selected.length - 1)) : share,
+    }
+  })
+}
+
+function planTemplates({
+  templates,
+  origin,
+  destination,
+  startS,
+  searchWindowS,
+  maxAccessM,
+  skippedTrips,
+}: {
+  templates: MockTemplate[]
+  origin: Place
+  destination: Place
+  startS: number
+  searchWindowS: number
+  maxAccessM: number
+  skippedTrips: number
+}) {
+  return templates.flatMap((template) => {
+    const itinerary = planTemplate({ template, origin, destination, startS, searchWindowS, maxAccessM, skippedTrips })
+    return itinerary ? [itinerary] : []
+  })
+}
+
+function planTemplate({
+  template,
+  origin,
+  destination,
+  startS,
+  searchWindowS,
+  maxAccessM,
+  skippedTrips,
+}: {
+  template: MockTemplate
+  origin: Place
+  destination: Place
+  startS: number
+  searchWindowS: number
+  maxAccessM: number
+  skippedTrips: number
+}): Itinerary | null {
+  const rides = resolveRides({ template, origin, destination })
+  if (!rides) return null
+
+  const firstStop = toPlace(rides[0].pattern.stops[rides[0].boardIndex], rides[0].pattern.feed_id)
+  const lastRide = rides[rides.length - 1]
+  const lastStop = toPlace(lastRide.pattern.stops[lastRide.alightIndex], lastRide.pattern.feed_id)
+  const accessProbe = buildWalkLeg({ from: origin, to: firstStop, departureS: startS })
+  const egressProbe = buildWalkLeg({ from: lastStop, to: destination, departureS: startS })
+  if (accessProbe.distance_m > maxAccessM || egressProbe.distance_m > maxAccessM) return null
+
+  const transitAndTransfers: Leg[] = []
+  let earliestS = startS + accessProbe.duration_s
+  let firstBoardS = 0
+  for (const [index, ride] of rides.entries()) {
+    const leg = buildRideLeg({ ride, earliestS, skippedTrips: index === 0 ? skippedTrips : 0 })
+    const boardS = Date.parse(leg.departure) / 1000
+    // Every ride is boarded inside the window; it may arrive after it.
+    if (boardS - startS > searchWindowS) return null
+    if (index === 0) firstBoardS = boardS
+    transitAndTransfers.push(leg)
+    earliestS = Date.parse(leg.arrival) / 1000
+    const transfer = template.transfers[index]
+    if (!transfer) continue
+    const next = rides[index + 1]
+    const transferWalk = buildWalkLeg({ from: leg.to, to: toPlace(next.pattern.stops[next.boardIndex], next.pattern.feed_id), departureS: earliestS })
+    transitAndTransfers.push(transferWalk)
+    earliestS = Date.parse(transferWalk.arrival) / 1000
+  }
+  const access = buildWalkLeg({ from: origin, to: firstStop, departureS: firstBoardS - accessProbe.duration_s })
+  const egress = buildWalkLeg({ from: lastStop, to: destination, departureS: earliestS })
+  return toItinerary([access, ...transitAndTransfers, egress])
+}
+
+/** Boarding/alighting stop per pattern: nearest to the endpoints, transfers as configured. */
+function resolveRides({
+  template,
+  origin,
+  destination,
+}: {
+  template: MockTemplate
+  origin: LatLon
+  destination: LatLon
+}): Ride[] | null {
+  const rides = template.patterns.map((patternId, index): Ride => {
+    const pattern = MOCK_PATTERNS[patternId]
+    const isFirst = index === 0
+    const isLast = index === template.patterns.length - 1
+    const boardIndex = isFirst ? nearestStopIndex({ pattern, point: origin }) : stopIndex({ pattern, stopId: template.transfers[index - 1].to })
+    const alightIndex = isLast ? nearestStopIndex({ pattern, point: destination }) : stopIndex({ pattern, stopId: template.transfers[index].from })
+    return { pattern, boardIndex, alightIndex }
+  })
+  const isValid = rides.every((ride) => ride.boardIndex >= 0 && ride.alightIndex >= 0 && ride.boardIndex !== ride.alightIndex)
+  return isValid ? rides : null
+}
+
+function buildRideLeg({ ride, earliestS, skippedTrips }: { ride: Ride; earliestS: number; skippedTrips: number }): Leg {
+  const { pattern } = ride
+  const isForward = ride.boardIndex < ride.alightIndex
+  const stops = isForward ? pattern.stops : [...pattern.stops].reverse()
+  const hops = isForward ? pattern.hops_s : [...pattern.hops_s].reverse()
+  const board = isForward ? ride.boardIndex : pattern.stops.length - 1 - ride.boardIndex
+  const alight = isForward ? ride.alightIndex : pattern.stops.length - 1 - ride.alightIndex
+  const offsets = hops.reduce<number[]>((acc, hop) => [...acc, acc[acc.length - 1] + hop], [0])
+
+  const tripStartS = nextAlignedTime({ pattern, notBeforeS: earliestS - offsets[board] }) + skippedTrips * pattern.headway_s
+  const timeAt = (index: number) => formatTime(tripStartS + offsets[index])
+  const ridden = stops.slice(board, alight + 1)
+  const coordinates = ridden.map(toLonLat)
+
+  return {
+    mode: pattern.mode,
+    feed_id: pattern.feed_id,
+    from: toPlace(stops[board], pattern.feed_id),
+    to: toPlace(stops[alight], pattern.feed_id),
+    departure: timeAt(board),
+    arrival: timeAt(alight),
+    duration_s: offsets[alight] - offsets[board],
+    distance_m: Math.round(lineLengthMetres(coordinates)),
+    route: { ...pattern.route },
+    trip_id: `MOCK_${pattern.route.route_id}_${isForward ? 0 : 1}_${tripStartS}`,
+    headsign: pattern.headsigns[isForward ? 0 : 1],
+    intermediate_stops: stops.slice(board + 1, alight).map((stop, i) => ({
+      ...stop,
+      arrival: timeAt(board + 1 + i),
+      departure: timeAt(board + 1 + i),
+    })),
+    geometry: { type: 'LineString', coordinates },
+  }
+}
+
+/** First trip start `>= notBeforeS` on the pattern's local-clock grid. */
+function nextAlignedTime({ pattern, notBeforeS }: { pattern: MockPattern; notBeforeS: number }) {
+  const offsetS = getZoneOffsetMinutes({ epochMs: notBeforeS * 1000, timeZone: MOCK_TIME_ZONE }) * 60
+  const localS = notBeforeS + offsetS
+  const k = Math.ceil((localS - pattern.phase_s) / pattern.headway_s)
+  return k * pattern.headway_s + pattern.phase_s - offsetS
+}
+
+function buildWalkLeg({ from, to, departureS }: { from: Place; to: Place; departureS: number }): Leg {
+  const coordinates = walkPath({ from, to })
+  const distance = Math.round(lineLengthMetres(coordinates))
+  const duration = Math.round(distance / WALK_SPEED_MPS)
+  return {
+    mode: 'walk',
+    feed_id: null,
+    from,
+    to,
+    departure: formatTime(departureS),
+    arrival: formatTime(departureS + duration),
+    duration_s: duration,
+    distance_m: distance,
+    route: null,
+    trip_id: null,
+    headsign: null,
+    intermediate_stops: [],
+    geometry: { type: 'LineString', coordinates },
+  }
+}
+
+/** Street-like staircase between two points (the mock has no street graph). */
+function walkPath({ from, to }: { from: LatLon; to: LatLon }): [number, number][] {
+  if (haversineMetres(from, to) < 30) return [toLonLat(from), toLonLat(to)]
+  const midLat = (from.lat + to.lat) / 2
+  return [toLonLat(from), [from.lon, midLat], [to.lon, midLat], toLonLat(to)]
+}
+
+function toItinerary(legs: Leg[]): Itinerary {
+  const departure = legs[0].departure
+  const arrival = legs[legs.length - 1].arrival
+  const transitLegs = legs.filter((leg) => leg.mode !== 'walk').length
+  return {
+    departure,
+    arrival,
+    duration_s: (Date.parse(arrival) - Date.parse(departure)) / 1000,
+    transfers: Math.max(0, transitLegs - 1),
+    walk_distance_m: legs.filter((leg) => leg.mode === 'walk').reduce((sum, leg) => sum + leg.distance_m, 0),
+    legs,
+  }
+}
+
+function sortItineraries(itineraries: Itinerary[]) {
+  return [...itineraries].sort(
+    (a, b) => Date.parse(a.arrival) - Date.parse(b.arrival) || a.transfers - b.transfers || Date.parse(a.departure) - Date.parse(b.departure),
+  )
+}
+
+function nearestStopIndex({ pattern, point }: { pattern: MockPattern; point: LatLon }) {
+  let best = -1
+  let bestDistance = Infinity
+  for (const [index, stop] of pattern.stops.entries()) {
+    const distance = haversineMetres(stop, point)
+    if (distance >= bestDistance) continue
+    best = index
+    bestDistance = distance
+  }
+  return best
+}
+
+function stopIndex({ pattern, stopId }: { pattern: MockPattern; stopId: string }) {
+  return pattern.stops.findIndex((stop) => stop.stop_id === stopId)
+}
+
+function toPlace(stop: MockStop, feedId: string): Place {
+  return { name: stop.name, lat: stop.lat, lon: stop.lon, stop_id: stop.stop_id, feed_id: feedId }
+}
+
+function formatTime(epochS: number) {
+  return formatRfc3339({ epochMs: epochS * 1000, timeZone: MOCK_TIME_ZONE })
+}
+
+function isLatLon(value: unknown): value is LatLon {
+  if (typeof value !== 'object' || value === null) return false
+  const { lat, lon } = value as Partial<LatLon>
+  return typeof lat === 'number' && typeof lon === 'number' && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
+}
+
+function invalidRequest(message: string) {
+  return createApiError({ code: 'invalid_request', message, status: 400 })
+}
+
+function outsideCoverage(message: string) {
+  return createApiError({ code: 'outside_coverage', message, status: 422 })
+}

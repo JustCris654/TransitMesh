@@ -1,0 +1,370 @@
+//! Core HTTP API (`core/`), consumed by the frontend.
+
+use chrono::{DateTime, FixedOffset};
+use serde::{Deserialize, Serialize};
+
+use crate::common::{Bbox, Geometry, LatLon, Mode, RouteId, StopId, TripId};
+use crate::graph::Licence;
+
+pub const MIN_ITINERARIES: u8 = 3;
+pub const MAX_ITINERARIES: u8 = 5;
+pub const DEFAULT_ITINERARIES: u8 = 3;
+/// `search_window_s` bounds and default: 30 min to 12 h, default 3 h.
+pub const MIN_SEARCH_WINDOW_S: u32 = 1800;
+pub const MAX_SEARCH_WINDOW_S: u32 = 43_200;
+pub const DEFAULT_SEARCH_WINDOW_S: u32 = 10_800;
+/// `max_access_m` bounds and default.
+pub const MIN_ACCESS_M: u32 = 100;
+pub const MAX_ACCESS_M: u32 = 5000;
+pub const DEFAULT_ACCESS_M: u32 = 1000;
+
+/// `POST /plan`
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlanRequest {
+    pub from: LatLon,
+    pub to: LatLon,
+    /// RFC 3339 (`2026-11-30T08:15:00+01:00`) or local wall-clock time in the
+    /// feed timezone without offset (`2026-11-30T08:15:00`). Omitted = now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub departure: Option<String>,
+    /// 3..=5, default 3. Upper bound; fewer may be returned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_itineraries: Option<u8>,
+    /// 1800..=43200, default 10800. Trips are searched in
+    /// `[departure, departure + search_window_s]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_window_s: Option<u32>,
+    /// 100..=5000, default 1000. Longest street walk from the origin to the
+    /// first stop and from the last stop to the destination (each).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_access_m: Option<u32>,
+}
+
+impl PlanRequest {
+    /// The effective itinerary cap, or an error message for a 400.
+    pub fn itinerary_cap(&self) -> Result<u8, String> {
+        match self.max_itineraries {
+            None => Ok(DEFAULT_ITINERARIES),
+            Some(n) if (MIN_ITINERARIES..=MAX_ITINERARIES).contains(&n) => Ok(n),
+            Some(n) => Err(format!(
+                "max_itineraries must be between {MIN_ITINERARIES} and {MAX_ITINERARIES}, got {n}"
+            )),
+        }
+    }
+
+    /// The effective search window in seconds, or an error message for a 400.
+    pub fn search_window(&self) -> Result<u32, String> {
+        bounded(
+            "search_window_s",
+            self.search_window_s,
+            MIN_SEARCH_WINDOW_S..=MAX_SEARCH_WINDOW_S,
+            DEFAULT_SEARCH_WINDOW_S,
+        )
+    }
+
+    /// The effective access/egress walk limit in metres, or an error message
+    /// for a 400.
+    pub fn access_limit(&self) -> Result<u32, String> {
+        bounded(
+            "max_access_m",
+            self.max_access_m,
+            MIN_ACCESS_M..=MAX_ACCESS_M,
+            DEFAULT_ACCESS_M,
+        )
+    }
+}
+
+/// `value` if inside `range`, `default` if absent, else the 400 message.
+fn bounded(
+    field: &str,
+    value: Option<u32>,
+    range: std::ops::RangeInclusive<u32>,
+    default: u32,
+) -> Result<u32, String> {
+    match value {
+        None => Ok(default),
+        Some(n) if range.contains(&n) => Ok(n),
+        Some(n) => Err(format!(
+            "{field} must be between {} and {}, got {n}",
+            range.start(),
+            range.end()
+        )),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlanResponse {
+    /// Sorted by arrival, then transfers. May be empty.
+    pub itineraries: Vec<Itinerary>,
+    pub timing: Timing,
+    /// Non-fatal problems, e.g. a regional graph that did not answer and
+    /// was left out of this plan. Empty when everything went fine.
+    #[serde(default)]
+    pub warnings: Vec<PlanWarning>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlanWarning {
+    pub code: WarningCode,
+    /// The graph (= `feed_id`) concerned, if any.
+    pub graph_id: Option<String>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WarningCode {
+    /// A graph call failed or timed out; the plan was made without it (or,
+    /// for `trip-segments`, with straight-line leg geometry).
+    GraphUnavailable,
+    /// The departure date is outside this graph's timetable validity.
+    GraphOutOfRange,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Itinerary {
+    pub departure: DateTime<FixedOffset>,
+    pub arrival: DateTime<FixedOffset>,
+    pub duration_s: u32,
+    /// Transit legs minus one, never negative.
+    pub transfers: u32,
+    pub walk_distance_m: u32,
+    /// Contiguous: each leg's `to` and `arrival` equal the next leg's
+    /// `from` and (at most) `departure`.
+    pub legs: Vec<Leg>,
+}
+
+/// One leg. For `mode == walk`, `route`, `trip_id` and `headsign` are `null`
+/// and `intermediate_stops` is empty.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Leg {
+    pub mode: Mode,
+    /// Graph (= GTFS feed) of a transit leg; `null` for walk legs.
+    #[serde(default)]
+    pub feed_id: Option<String>,
+    pub from: Place,
+    pub to: Place,
+    pub departure: DateTime<FixedOffset>,
+    pub arrival: DateTime<FixedOffset>,
+    pub duration_s: u32,
+    pub distance_m: u32,
+    pub route: Option<LegRoute>,
+    pub trip_id: Option<TripId>,
+    pub headsign: Option<String>,
+    /// Stops strictly between `from` and `to`.
+    pub intermediate_stops: Vec<StopCall>,
+    pub geometry: Geometry,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LegRoute {
+    pub route_id: RouteId,
+    /// Operator, from the feed's `agency.txt`; `null` when unknown.
+    #[serde(default)]
+    pub agency_name: Option<String>,
+    pub short_name: Option<String>,
+    pub long_name: Option<String>,
+    /// `"#RRGGBB"` or `null`.
+    pub color: Option<String>,
+    pub text_color: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Place {
+    /// Stop name, or `"Origin"` / `"Destination"` for the request points.
+    pub name: String,
+    pub lat: f64,
+    pub lon: f64,
+    /// Set when the place is a transit stop.
+    pub stop_id: Option<StopId>,
+    /// Graph (= feed) of `stop_id`: stop ids are only unique per feed.
+    /// `null` for the request points.
+    #[serde(default)]
+    pub feed_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StopCall {
+    pub stop_id: StopId,
+    pub name: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub arrival: DateTime<FixedOffset>,
+    pub departure: DateTime<FixedOffset>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Timing {
+    /// Wall time from request received to response serialised.
+    pub total_ms: u64,
+    /// Sum of wall time spent waiting on graph HTTP calls for this request.
+    pub graph_ms: u64,
+    /// Number of graph HTTP calls made for this request.
+    pub graph_calls: u32,
+    /// Wall time spent waiting on graphs; less than `graph_ms` when calls
+    /// to several graphs ran in parallel.
+    #[serde(default)]
+    pub graph_wall_ms: u64,
+    /// RAPTOR rounds scanned (0 when no transit search ran).
+    #[serde(default)]
+    pub rounds: u32,
+    /// The graphs selected for this plan, in configuration order. Graphs
+    /// not listed were not called.
+    #[serde(default)]
+    pub graphs: Vec<GraphTiming>,
+}
+
+/// Per-graph share of a plan.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GraphTiming {
+    pub graph_id: String,
+    pub role: GraphRole,
+    pub status: GraphPlanStatus,
+    pub calls: u32,
+    /// Summed wall time of this graph's calls.
+    pub ms: u64,
+}
+
+/// Why a graph was selected for a plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GraphRole {
+    /// Has a stop within walking distance of the origin or destination.
+    Endpoint,
+    /// Has stops in the origin-destination corridor and connects to an
+    /// endpoint graph through interchange transfers.
+    Bridge,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GraphPlanStatus {
+    /// Searched.
+    Used,
+    /// No trip runs in the search window.
+    NoService,
+    /// Departure date outside the graph's validity.
+    OutOfRange,
+    /// A call failed; left out of the plan (see `warnings`).
+    Failed,
+}
+
+/// `GET /stops`: transit stops of the loaded graphs inside a bbox, for the map.
+/// Distinct from itinerary `StopCall`s.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StopsResponse {
+    /// Sorted by `feed_id`, then `stop_id`.
+    pub stops: Vec<MapStop>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MapStop {
+    pub stop_id: StopId,
+    pub name: String,
+    pub lat: f64,
+    pub lon: f64,
+    /// Graph id, as in `/info` `feeds[].feed_id`.
+    pub feed_id: String,
+}
+
+/// `GET /info`: what the frontend needs to set up the map.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InfoResponse {
+    /// Area where `/plan` can succeed (street network extent).
+    pub bbox: Bbox,
+    pub timezone: String,
+    /// One per regional graph that answered at startup (graph id = `feed_id`).
+    pub feeds: Vec<FeedSummary>,
+    /// Lines the map must display, e.g. OSM and feed attribution.
+    pub attributions: Vec<String>,
+    /// Configured graphs that did not answer before the startup deadline
+    /// (optional graphs only); they are not used until the core restarts.
+    #[serde(default)]
+    pub unavailable_graphs: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FeedSummary {
+    pub feed_id: String,
+    pub name: String,
+    pub valid_from: chrono::NaiveDate,
+    pub valid_to: chrono::NaiveDate,
+    pub licence: Licence,
+    /// Coverage: bbox of the graph's stops linked to the street network
+    /// (`null` if none is).
+    #[serde(default)]
+    pub bbox: Option<Bbox>,
+    /// Stops of the graph linked to the street network.
+    #[serde(default)]
+    pub stop_count: u32,
+    /// Modes of the graph's routes, sorted.
+    #[serde(default)]
+    pub modes: Vec<Mode>,
+    /// Graphs reachable from this one by an interchange walk.
+    #[serde(default)]
+    pub connected_feeds: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(max: Option<u8>) -> PlanRequest {
+        PlanRequest {
+            from: LatLon {
+                lat: 45.48,
+                lon: 12.23,
+            },
+            to: LatLon {
+                lat: 45.44,
+                lon: 12.32,
+            },
+            departure: None,
+            max_itineraries: max,
+            search_window_s: None,
+            max_access_m: None,
+        }
+    }
+
+    #[test]
+    fn itinerary_cap_bounds() {
+        assert_eq!(request(None).itinerary_cap(), Ok(3));
+        assert_eq!(request(Some(5)).itinerary_cap(), Ok(5));
+        assert!(request(Some(2)).itinerary_cap().is_err());
+        assert!(request(Some(6)).itinerary_cap().is_err());
+    }
+
+    #[test]
+    fn search_window_bounds() {
+        let window = |s| PlanRequest {
+            search_window_s: s,
+            ..request(None)
+        };
+        assert_eq!(window(None).search_window(), Ok(DEFAULT_SEARCH_WINDOW_S));
+        assert_eq!(window(None).search_window(), Ok(10_800));
+        assert_eq!(window(Some(1800)).search_window(), Ok(1800));
+        assert_eq!(window(Some(43_200)).search_window(), Ok(43_200));
+        assert_eq!(
+            window(Some(1799)).search_window(),
+            Err("search_window_s must be between 1800 and 43200, got 1799".into())
+        );
+        assert!(window(Some(43_201)).search_window().is_err());
+    }
+
+    #[test]
+    fn access_limit_bounds() {
+        let access = |m| PlanRequest {
+            max_access_m: m,
+            ..request(None)
+        };
+        assert_eq!(access(None).access_limit(), Ok(DEFAULT_ACCESS_M));
+        assert_eq!(access(None).access_limit(), Ok(1000));
+        assert_eq!(access(Some(100)).access_limit(), Ok(100));
+        assert_eq!(access(Some(5000)).access_limit(), Ok(5000));
+        assert_eq!(
+            access(Some(99)).access_limit(),
+            Err("max_access_m must be between 100 and 5000, got 99".into())
+        );
+        assert!(access(Some(5001)).access_limit().is_err());
+    }
+}

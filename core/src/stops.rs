@@ -1,0 +1,248 @@
+//! Links transit stops to the street graph and computes stop walks: access
+//! and egress from arbitrary points and precomputed stop-to-stop transfers.
+//!
+//! Stop ids are only unique within one graph, so the core numbers the stops
+//! of all graphs into one global [`StopIdx`] space (graph 0's stops first,
+//! then graph 1's, ...) and looks ids up by `(graph, stop_id)`. Transfers
+//! between stops of different graphs ("interchange" walks) use the same OSM
+//! routing with their own distance limit.
+
+use std::collections::{BTreeMap, HashMap};
+
+use tm_contract::graph::Stop;
+use tm_contract::StopId;
+use rayon::prelude::*;
+
+use crate::street::{Snap, StreetGraph};
+use crate::walk::{bounded_dijkstra, same_edge_distance, snap_endpoints, walk_duration_s};
+
+/// Index into [`LinkedStops::stops`], global over all graphs.
+pub type StopIdx = u32;
+/// Index of a regional graph in the core's configuration order.
+pub type GraphIdx = u16;
+
+/// A walk to (or from) a stop.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StopWalk {
+    pub stop: StopIdx,
+    pub distance_m: f64,
+    pub duration_s: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LinkParams {
+    /// Stops farther than this from any walkable edge stay unlinked.
+    pub stop_snap_radius_m: f64,
+    /// Transfers between two stops of the same graph.
+    pub max_transfer_m: f64,
+    /// Transfers between stops of different graphs.
+    pub max_cross_transfer_m: f64,
+    pub walk_speed_mps: f64,
+}
+
+/// Stops from the graph service, snapped to the street network.
+#[derive(Debug)]
+pub struct LinkedStops {
+    pub stops: Vec<Stop>,
+    /// Graph of each stop.
+    pub graph_of: Vec<GraphIdx>,
+    /// Number of graphs; stops of graph `g` are `ranges[g]`.
+    pub ranges: Vec<std::ops::Range<StopIdx>>,
+    /// `None` for stops with no walkable edge within the snap radius.
+    pub snaps: Vec<Option<Snap>>,
+    /// Walking transfers from each stop to other stops, nearest first.
+    pub transfers: Vec<Vec<StopWalk>>,
+    /// Per graph: `stop_id` -> global index.
+    index: Vec<HashMap<StopId, StopIdx>>,
+    /// Stops reachable from a node: `(stop, distance from the node to the stop)`.
+    by_node: HashMap<u32, Vec<(StopIdx, f64)>>,
+    by_edge: HashMap<u32, Vec<StopIdx>>,
+}
+
+impl LinkedStops {
+    /// One graph's stops (graph 0), as in the single-graph MVP.
+    pub fn link(graph: &StreetGraph, stops: Vec<Stop>, params: LinkParams) -> LinkedStops {
+        LinkedStops::link_graphs(graph, vec![stops], params)
+    }
+
+    /// Snaps the stops of every graph (`per_graph[g]` are graph `g`'s) and
+    /// precomputes transfers, in parallel.
+    pub fn link_graphs(
+        graph: &StreetGraph,
+        per_graph: Vec<Vec<Stop>>,
+        params: LinkParams,
+    ) -> LinkedStops {
+        let mut stops = Vec::new();
+        let mut graph_of = Vec::new();
+        let mut ranges = Vec::new();
+        for (g, list) in per_graph.into_iter().enumerate() {
+            let start = stops.len() as StopIdx;
+            graph_of.extend(std::iter::repeat_n(g as GraphIdx, list.len()));
+            stops.extend(list);
+            ranges.push(start..stops.len() as StopIdx);
+        }
+        let snaps: Vec<Option<Snap>> = stops
+            .par_iter()
+            .map(|s| graph.snap([s.lon, s.lat], params.stop_snap_radius_m))
+            .collect();
+        let mut by_node: HashMap<u32, Vec<(StopIdx, f64)>> = HashMap::new();
+        let mut by_edge: HashMap<u32, Vec<StopIdx>> = HashMap::new();
+        for (i, snap) in snaps.iter().enumerate() {
+            let Some(snap) = snap else { continue };
+            for (node, cost) in snap_endpoints(graph, snap) {
+                by_node.entry(node).or_default().push((i as StopIdx, cost));
+            }
+            by_edge.entry(snap.edge).or_default().push(i as StopIdx);
+        }
+        let mut index: Vec<HashMap<StopId, StopIdx>> = vec![HashMap::new(); ranges.len()];
+        for (i, s) in stops.iter().enumerate() {
+            index[graph_of[i] as usize].insert(s.stop_id.clone(), i as StopIdx);
+        }
+        let mut linked = LinkedStops {
+            stops,
+            graph_of,
+            ranges,
+            snaps,
+            transfers: Vec::new(),
+            index,
+            by_node,
+            by_edge,
+        };
+        let reach = params.max_transfer_m.max(params.max_cross_transfer_m);
+        linked.transfers = (0..linked.stops.len())
+            .into_par_iter()
+            .map(|i| match &linked.snaps[i] {
+                Some(snap) => linked
+                    .walks_from(graph, snap, reach, params.walk_speed_mps)
+                    .into_iter()
+                    .filter(|w| w.stop as usize != i)
+                    .filter(|w| {
+                        let limit = if linked.graph_of[w.stop as usize] == linked.graph_of[i] {
+                            params.max_transfer_m
+                        } else {
+                            params.max_cross_transfer_m
+                        };
+                        w.distance_m <= limit
+                    })
+                    .collect(),
+                None => Vec::new(),
+            })
+            .collect();
+        linked
+    }
+
+    /// Global index of `stop_id` in graph `graph`.
+    pub fn idx(&self, graph: GraphIdx, stop_id: &str) -> Option<StopIdx> {
+        self.index.get(graph as usize)?.get(stop_id).copied()
+    }
+
+    pub fn graph_count(&self) -> usize {
+        self.ranges.len()
+    }
+
+    pub fn graph(&self, idx: StopIdx) -> GraphIdx {
+        self.graph_of[idx as usize]
+    }
+
+    /// Transfer pairs (directed) per `(from graph, to graph)`, `from != to`.
+    pub fn cross_transfer_counts(&self) -> BTreeMap<(GraphIdx, GraphIdx), usize> {
+        let mut counts = BTreeMap::new();
+        for (from, walks) in self.transfers.iter().enumerate() {
+            let a = self.graph_of[from];
+            for w in walks {
+                let b = self.graph_of[w.stop as usize];
+                if a != b {
+                    *counts.entry((a, b)).or_insert(0) += 1;
+                }
+            }
+        }
+        counts
+    }
+
+    /// Bbox of the linked stops of graph `g` (`None` if none is linked).
+    pub fn coverage_bbox(&self, g: GraphIdx) -> Option<tm_contract::Bbox> {
+        let range = self.ranges.get(g as usize)?.clone();
+        range
+            .filter(|&i| self.snaps[i as usize].is_some())
+            .map(|i| &self.stops[i as usize])
+            .fold(None, |acc: Option<[f64; 4]>, s| {
+                Some(match acc {
+                    None => [s.lon, s.lat, s.lon, s.lat],
+                    Some(b) => [
+                        b[0].min(s.lon),
+                        b[1].min(s.lat),
+                        b[2].max(s.lon),
+                        b[3].max(s.lat),
+                    ],
+                })
+            })
+    }
+
+    /// Linked stops of graph `g`.
+    pub fn linked_in(&self, g: GraphIdx) -> impl Iterator<Item = StopIdx> + '_ {
+        self.ranges[g as usize]
+            .clone()
+            .filter(|&i| self.snaps[i as usize].is_some())
+    }
+
+    pub fn stop(&self, idx: StopIdx) -> &Stop {
+        &self.stops[idx as usize]
+    }
+
+    pub fn linked_count(&self) -> usize {
+        self.snaps.iter().filter(|s| s.is_some()).count()
+    }
+
+    pub fn transfer_count(&self) -> usize {
+        self.transfers.iter().map(Vec::len).sum()
+    }
+
+    /// Every linked stop within `max_distance_m` walking of `from`, nearest
+    /// first. Walking is symmetric, so this serves access and egress alike.
+    pub fn walks_from(
+        &self,
+        graph: &StreetGraph,
+        from: &Snap,
+        max_distance_m: f64,
+        walk_speed_mps: f64,
+    ) -> Vec<StopWalk> {
+        let mut best: HashMap<StopIdx, f64> = HashMap::new();
+        let mut offer = |stop: StopIdx, d: f64| {
+            if d <= max_distance_m {
+                best.entry(stop).and_modify(|b| *b = b.min(d)).or_insert(d);
+            }
+        };
+        for &stop in self.by_edge.get(&from.edge).into_iter().flatten() {
+            let to = self.snaps[stop as usize]
+                .as_ref()
+                .expect("indexed stops are snapped");
+            if let Some(d) = same_edge_distance(graph, from, to) {
+                offer(stop, d);
+            }
+        }
+        bounded_dijkstra(
+            graph,
+            &snap_endpoints(graph, from),
+            max_distance_m,
+            |node, cost| {
+                for &(stop, extra) in self.by_node.get(&node).into_iter().flatten() {
+                    offer(stop, cost + extra);
+                }
+            },
+        );
+        let mut walks: Vec<StopWalk> = best
+            .into_iter()
+            .map(|(stop, distance_m)| StopWalk {
+                stop,
+                distance_m,
+                duration_s: walk_duration_s(distance_m, walk_speed_mps),
+            })
+            .collect();
+        walks.sort_by(|a, b| {
+            a.distance_m
+                .total_cmp(&b.distance_m)
+                .then(a.stop.cmp(&b.stop))
+        });
+        walks
+    }
+}

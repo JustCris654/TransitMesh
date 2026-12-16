@@ -1,0 +1,342 @@
+{
+  "checked_on": "2026-11-29",
+  "extract": {
+    "name": "nord-est",
+    "url": "https://download.geofabrik.de/europe/italy/nord-est-latest.osm.pbf",
+    "poly_url": "https://download.geofabrik.de/europe/italy/nord-est.poly",
+    "bbox": [
+      9.195461,
+      43.72977,
+      14.82597,
+      47.31101
+    ],
+    "notes": "Geofabrik nord-est = Veneto, Friuli-Venezia Giulia, Trentino-Alto Adige and Emilia-Romagna. The bbox (from osmium fileinfo) also covers parts of Austria, Lombardy and Slovenia; the polygon does not, so clips 'to extract' should test stops against the polygon (Innsbruck, Lienz and Nova Gorica are inside the bbox but outside the polygon)."
+  },
+  "feeds": [
+    {
+      "id": "actv-aut",
+      "service": "graph-actv",
+      "port": 8081,
+      "file": "data/gtfs/actv_aut.zip",
+      "url": "https://actv.avmspa.it/sites/default/files/attachments/opendata/automobilistico/actv_aut.zip",
+      "operator": "ACTV S.p.A. (AVM group)",
+      "area": "Venezia, Mestre, Lido, Chioggia and the Riviera del Brenta (Veneto)",
+      "modes": [
+        "bus",
+        "tram"
+      ],
+      "licence_name": "IODL 2.0 / CC BY (Comune di Venezia open data regulation, art. 6)",
+      "licence_url": "https://actv.avmspa.it/sites/default/files/Regolamento%20COdiVE_open_data.pdf",
+      "usage": "open",
+      "attribution": "Dati trasporto pubblico: ACTV S.p.A. / Comune di Venezia",
+      "feed_name": "ACTV automobilistico (bus + tram)",
+      "clip": null,
+      "optional": false,
+      "notes": "Existing feed. 2230 boarding stops, all inside the extract. Valid 2026-11-16..2027-01-15 (short validity, ACTV republishes it). Listed in the ACTV data catalogue: https://actv.avmspa.it/it/content/catalogo-dei-dati-metadati-e-banche-dati-actv"
+    },
+    {
+      "id": "mom-treviso",
+      "service": "graph-mom",
+      "port": 8082,
+      "file": "data/gtfs/mom_treviso.zip",
+      "url": "https://mobilitadimarca.it/treviso/google_transit.zip",
+      "operator": "MOM Mobilita di Marca S.p.A.",
+      "area": "Provincia di Treviso (Veneto)",
+      "modes": [
+        "bus"
+      ],
+      "licence_name": "CC BY 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+      "usage": "open",
+      "attribution": "Dati trasporto pubblico: MOM Mobilità di Marca S.p.A. (CC BY 4.0)",
+      "feed_name": "MOM Mobilità di Marca (Treviso buses)",
+      "clip": null,
+      "optional": false,
+      "notes": "Existing feed. Licence as recorded in Transitland Atlas (feeds/mobilitadimarca.it.dmfr.json, spdx CC-BY-4.0). 4358 boarding stops, all inside. calendar_dates only, 2026-11-29..2027-03-31."
+    },
+    {
+      "id": "trenitalia-veneto",
+      "service": "graph-tren",
+      "port": 8083,
+      "file": "data/gtfs/trenitalia_veneto.zip",
+      "url": "https://raw.githubusercontent.com/deryclem/trenitalia-gtfs/main/gtfs-trenitalia.zip",
+      "operator": "Trenitalia S.p.A. (GTFS by deryclem/trenitalia-gtfs from the CCISS NAP NeTEx)",
+      "area": "National rail, clipped to the nord-est extract polygon (Veneto, Friuli-Venezia Giulia, Trentino-Alto Adige, Emilia-Romagna)",
+      "modes": [
+        "rail"
+      ],
+      "licence_name": "CC BY 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+      "usage": "open",
+      "attribution": "Dati ferroviari: Trenitalia S.p.A. / CCISS MMTIS, GTFS by deryclem/trenitalia-gtfs (CC BY 4.0)",
+      "feed_name": "Trenitalia (rail, clipped to the nord-est extract)",
+      "clip": {
+        "source_file": "data/gtfs/trenitalia.zip",
+        "to": "extract"
+      },
+      "optional": false,
+      "notes": "Existing feed; id, service, port and file name kept for compatibility although it now covers the whole nord-est extract, not only Veneto. Since milestone 2 clipped to the extract polygon (before: ACTV+MOM stop bbox + 0.05 deg). National feed: 1940 boarding stops, 357 inside the extract. Covers Trenitalia regional services in Veneto, FVG, Trentino-Alto Adige and Emilia-Romagna. Contains a few replacement bus trips (route_type 3). Valid 2026-11-21..2027-12-11."
+    },
+    {
+      "id": "actv-nav",
+      "service": "graph-actvnav",
+      "port": 8084,
+      "file": "data/gtfs/actv_nav.zip",
+      "url": "https://actv.avmspa.it/sites/default/files/attachments/opendata/navigazione/actv_nav.zip",
+      "operator": "ACTV S.p.A. (AVM group)",
+      "area": "Venice lagoon: vaporetti and motonavi (Venezia, Lido, Murano, Burano, Punta Sabbioni, Chioggia)",
+      "modes": [
+        "ferry"
+      ],
+      "licence_name": "IODL 2.0 / CC BY (Comune di Venezia open data regulation, art. 6)",
+      "licence_url": "https://actv.avmspa.it/sites/default/files/Regolamento%20COdiVE_open_data.pdf",
+      "usage": "open",
+      "attribution": "Dati trasporto pubblico: ACTV S.p.A. / Comune di Venezia",
+      "feed_name": "ACTV navigazione (vaporetti)",
+      "clip": null,
+      "optional": false,
+      "notes": "Same publisher, catalogue page and licence as actv-aut (catalogue entry 'Servizio di navigazione e automobilistico in formato GTFS'). 152 boarding stops (approdi), all inside. Valid 2026-11-20..2026-12-23: short validity, ACTV replaces the file every few weeks, so it must be refreshed often. route_type 4 (ferry). Lagoon stops need the core to link piers to the walk network. Smoke test 2026-11-29 with the current target/release/tm-graph: loads, 0 dropped trips, load 0.4 s, 24 MB peak. Needs --name/--licence-name/--licence-url/--attribution from this catalog (unknown feed ids fall back to the ACTV texts)."
+    },
+    {
+      "id": "tt-urbano",
+      "service": "graph-ttu",
+      "port": 8085,
+      "file": "data/gtfs/tt_urbano.zip",
+      "url": "https://www.trentinotrasporti.it/opendata/google_transit_urbano_tte.zip",
+      "operator": "Trentino trasporti S.p.A.",
+      "area": "Urban networks of Trento, Rovereto and Pergine Valsugana (Trentino)",
+      "modes": [
+        "bus",
+        "cable car"
+      ],
+      "licence_name": "CC BY 4.0",
+      "licence_url": "https://www.trentinotrasporti.it/it/opendata-it",
+      "usage": "open",
+      "attribution": "Dati trasporto pubblico: Trentino trasporti S.p.A. (CC BY 4.0)",
+      "feed_name": "Trentino trasporti urbano (Trento, Rovereto)",
+      "clip": null,
+      "optional": false,
+      "notes": "Licence page says 'I dati pubblicati sono rilasciati con licenza CC BY 4.0' (https://creativecommons.org/licenses/by/4.0/it/); also on dati.gov.it as 'trasporti-pubblici-del-trentino-formato-gtfs' (Provincia Autonoma di Trento, CC BY 4.0). Transitland Atlas still says CC-BY-2.5 (stale). 1116 boarding stops, all inside. Valid 2026-09-10..2027-06-08. Includes the Trento-Sardagna cable car as route_type 5, which the graph maps to tram. Smoke test 2026-11-29 with the current target/release/tm-graph: loads, 0 dropped trips, load 0.1 s, 17 MB peak. Needs --name/--licence-name/--licence-url/--attribution from this catalog (unknown feed ids fall back to the ACTV texts)."
+    },
+    {
+      "id": "tt-extra",
+      "service": "graph-tte",
+      "port": 8086,
+      "file": "data/gtfs/tt_extraurbano.zip",
+      "url": "https://www.trentinotrasporti.it/opendata/google_transit_extraurbano_tte.zip",
+      "operator": "Trentino trasporti S.p.A.",
+      "area": "Province-wide extra-urban buses plus the Trento-Male-Mezzana railway (Trentino)",
+      "modes": [
+        "bus",
+        "rail"
+      ],
+      "licence_name": "CC BY 4.0",
+      "licence_url": "https://www.trentinotrasporti.it/it/opendata-it",
+      "usage": "open",
+      "attribution": "Dati trasporto pubblico: Trentino trasporti S.p.A. (CC BY 4.0)",
+      "feed_name": "Trentino trasporti extraurbano (bus + Trento-Male railway)",
+      "clip": {
+        "source_file": "data/gtfs/tt_extraurbano_full.zip",
+        "to": "extract"
+      },
+      "optional": false,
+      "notes": "2857 boarding stops, 2842 inside; the 15 outside are in Lombardy (Passo del Tonale, Valle Sabbia: Idro, Anfo, Vestone, Lavenone). Valid 2026-09-10..2027-06-25. Rail line R35 Trento-Male-Mezzana is route_type 2. The Valsugana line (Trento-Bassano) is Trenitalia and comes from trenitalia-veneto. Smoke test 2026-11-29 with the current target/release/tm-graph: loads, 0 dropped trips, load 0.8 s, 73 MB peak (unclipped). Needs --name/--licence-name/--licence-url/--attribution from this catalog (unknown feed ids fall back to the ACTV texts)."
+    },
+    {
+      "id": "sta",
+      "service": "graph-sta",
+      "port": 8087,
+      "file": "data/gtfs/sta.zip",
+      "url": "https://gtfs.api.opendatahub.com/v1/dataset/sta-time-tables/raw",
+      "operator": "STA Strutture Trasporto Alto Adige / altoadigemobilita (incl. SASA urban buses, SAD and Trenitalia regional trains, funiculars)",
+      "area": "Alto Adige / Suedtirol, with cross-border lines to Tyrol (AT)",
+      "modes": [
+        "bus",
+        "rail",
+        "funicular"
+      ],
+      "licence_name": "CC0 1.0",
+      "licence_url": "https://gtfs.api.opendatahub.com/v1/dataset",
+      "usage": "open",
+      "attribution": "Dati trasporto pubblico: STA - Strutture Trasporto Alto Adige, via Open Data Hub (CC0)",
+      "feed_name": "Alto Adige / Suedtirol public transport (STA)",
+      "clip": {
+        "source_file": "data/gtfs/sta_full.zip",
+        "to": "extract"
+      },
+      "optional": false,
+      "notes": "The Open Data Hub dataset index (licence_url) lists sta-time-tables with \"license\":\"CC0\" and origin sta.bz.it; Transitland Atlas agrees (spdx CC0-1.0). 155 MB zip (shapes.txt is 606 MB unzipped), and the server speed varies (a first attempt stalled at 6 MB after 5 min, the retry took 5 s), so use a long timeout and retries. 6326 boarding stops, 6100 inside the extract polygon; the rest are in Austria and beyond (Innsbruck, Lienz, Landeck, Salzburg, Vienna, also long-distance rail calls). Clip against the polygon, not the bbox (Innsbruck is inside the bbox). Single agency, no agency_id in routes.txt. Service 2025-12-14..2026-12-12: the current timetable year ends 2 weeks after the check, so the file must be re-downloaded after the 2026-12-13 timetable change (Open Data Hub republishes daily). route_type 7 (funicular) is mapped to bus by the graph. translations.txt is empty (0 bytes). Smoke test 2026-11-29 with the current target/release/tm-graph: loads, 0 dropped trips, load 6.6 s, 559 MB RSS / 743 MB peak (unclipped, shapes dominate). Needs --name/--licence-name/--licence-url/--attribution from this catalog (unknown feed ids fall back to the ACTV texts)."
+    },
+    {
+      "id": "tper-bo",
+      "service": "graph-tperbo",
+      "port": 8088,
+      "file": "data/gtfs/tper_bologna.zip",
+      "url": "https://solweb.tper.it/web/tools/open-data/open-data-download.aspx?source=solweb.tper.it&filename=gommagtfsbo&version=20261123&format=zip",
+      "operator": "TPER S.p.A.",
+      "area": "Bologna urban and provincial buses (Emilia-Romagna)",
+      "modes": [
+        "bus"
+      ],
+      "licence_name": "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)",
+      "licence_url": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
+      "usage": "open",
+      "attribution": "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)",
+      "feed_name": "TPER Bologna (bus)",
+      "clip": {
+        "source_file": "data/gtfs/tper_bologna_full.zip",
+        "to": "extract"
+      },
+      "optional": false,
+      "notes": "Emilia-Romagna, inside the nord-est extract; required since milestone 2 (as many open feeds as possible inside the extract). The URL carries a version parameter that changes with every release; without it the server returns an HTML page. scripts/feeds.py reads the current version from the open-data.aspx page (resolve.filename, the 'Dettagli' link) and falls back to url when the page cannot be parsed. 6336 boarding stops, 6264 inside (72 in Tuscany). Valid 2026-11-23..2027-06-05. Extra non-standard files (notes.txt, note_links.txt, trips_extension.txt) are ignored by GTFS readers. Smoke test 2026-11-29 with the current target/release/tm-graph: loads, 0 dropped trips, load 1.1 s, 103 MB peak (unclipped). Needs --name/--licence-name/--licence-url/--attribution from this catalog (unknown feed ids fall back to the ACTV texts).",
+      "resolve": {
+        "kind": "tper-open-data",
+        "page": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
+        "filename": "gommagtfsbo"
+      }
+    },
+    {
+      "id": "tper-fe",
+      "service": "graph-tperfe",
+      "port": 8089,
+      "file": "data/gtfs/tper_ferrara.zip",
+      "url": "https://solweb.tper.it/web/tools/open-data/open-data-download.aspx?source=solweb.tper.it&filename=gommagtfsfe&version=20261105&format=zip",
+      "operator": "TPER S.p.A.",
+      "area": "Ferrara urban and provincial buses (Emilia-Romagna)",
+      "modes": [
+        "bus"
+      ],
+      "licence_name": "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)",
+      "licence_url": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
+      "usage": "open",
+      "attribution": "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)",
+      "feed_name": "TPER Ferrara (bus)",
+      "clip": {
+        "source_file": "data/gtfs/tper_ferrara_full.zip",
+        "to": "extract"
+      },
+      "optional": false,
+      "notes": "Emilia-Romagna, required (see tper-bo). Versioned URL resolved as for tper-bo. 2813 boarding stops, 2811 inside. Valid 2026-11-05..2027-06-05. Reaches Rovigo province (lines to Veneto), a useful link to the Veneto feeds. Smoke test 2026-11-29 with the current target/release/tm-graph: loads, 0 dropped trips, load 0.2 s, 23 MB peak (unclipped). Needs --name/--licence-name/--licence-url/--attribution from this catalog (unknown feed ids fall back to the ACTV texts).",
+      "resolve": {
+        "kind": "tper-open-data",
+        "page": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
+        "filename": "gommagtfsfe"
+      }
+    },
+    {
+      "id": "tper-mx",
+      "service": "graph-tpermx",
+      "port": 8090,
+      "file": "data/gtfs/tper_mx.zip",
+      "url": "https://solweb.tper.it/web/tools/open-data/open-data-download.aspx?source=solweb.tper.it&filename=gtfsmex&version=20260421&format=zip",
+      "resolve": {
+        "kind": "tper-open-data",
+        "page": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
+        "filename": "gtfsmex"
+      },
+      "operator": "TPER S.p.A. (Marconi Express)",
+      "area": "Marconi Express people mover: Bologna Centrale FS, Lazzaretto, Bologna Aeroporto (Emilia-Romagna)",
+      "modes": [
+        "monorail"
+      ],
+      "licence_name": "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)",
+      "licence_url": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
+      "usage": "open",
+      "attribution": "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)",
+      "feed_name": "Marconi Express (Bologna airport people mover)",
+      "clip": null,
+      "optional": false,
+      "notes": "Listed on the TPER open-data page as 'gtfsmex'; that page releases all its datasets under Creative Commons Attribuzione 3.0 Italia. 3 boarding stops, all inside; 1 route (route_type 12, monorail, which the graph maps to rail), 3591 trips, calendar_dates only, valid 2026-04-21..2026-12-31 (short validity: re-download when TPER publishes the next version; the URL is resolved like tper-bo). Smoke test 2026-11-29 with tm-graph: loads, 0 dropped trips, 12 ms, 8 MB peak. Gives the airport a rail link to Bologna Centrale, where tper-bo and trenitalia-veneto meet."
+    }
+  ],
+  "skipped": [
+    {
+      "operator": "SVT Societa Vicentina Trasporti",
+      "area": "Vicenza urban + province (Veneto)",
+      "url": "",
+      "licence_name": "not found",
+      "licence_url": "https://www.svt.vi.it/",
+      "reason": "No GTFS published. A 2021 civic access request asking SVT for GTFS was denied (svt.vi.it access register) (rechecked 2026-11-29)."
+    },
+    {
+      "operator": "ATVO S.p.A.",
+      "area": "San Dona di Piave, Jesolo, Portogruaro, Eastern Venice (Veneto)",
+      "url": "",
+      "licence_name": "not found",
+      "licence_url": "https://www.atvo.it/",
+      "reason": "Only PDF timetables on the operator site. No open GTFS published (rechecked 2026-11-29)."
+    },
+    {
+      "operator": "Arriva Veneto",
+      "area": "Veneto (Rovigo, Padova, Vicenza areas)",
+      "url": "",
+      "licence_name": "not found",
+      "licence_url": "",
+      "reason": "No GTFS found anywhere (Transitland Atlas, Mobility Database, dati.gov.it, operator site; rechecked 2026-11-29)."
+    },
+    {
+      "operator": "Infrastrutture Venete (ex Sistemi Territoriali) rail",
+      "area": "Adria-Mestre and Rovigo-Chioggia railways (Veneto)",
+      "url": "",
+      "licence_name": "not found",
+      "licence_url": "",
+      "reason": "No GTFS found anywhere (Transitland Atlas, Mobility Database, dati.gov.it, operator site; rechecked 2026-11-29). Not part of the Trenitalia national feed."
+    },
+    {
+      "operator": "Ferrovie Udine Cividale",
+      "area": "Udine-Cividale railway (FVG)",
+      "url": "",
+      "licence_name": "not found",
+      "licence_url": "https://www.ferrovieudinecividale.it/",
+      "reason": "No GTFS found anywhere (Transitland Atlas, Mobility Database, dati.gov.it, operator site; rechecked 2026-11-29)."
+    },
+    {
+      "operator": "SASA S.p.A.",
+      "area": "Bolzano, Merano, Laives urban buses (Alto Adige)",
+      "url": "",
+      "licence_name": "CC0 1.0 (via STA feed)",
+      "licence_url": "https://gtfs.api.opendatahub.com/v1/dataset",
+      "reason": "Not skipped as data: SASA urban lines are part of the STA Open Data Hub feed (id sta). No separate feed needed."
+    },
+    {
+      "operator": "Trentino Trasporti Esercizio (old URLs)",
+      "area": "Trentino",
+      "url": "http://www.ttesercizio.it/opendata/google_transit_urbano_tte.zip",
+      "licence_name": "CC BY",
+      "licence_url": "https://www.trentinotrasporti.it/it/opendata-it",
+      "reason": "Superseded host (Mobility Database marks them inactive); replaced by the trentinotrasporti.it URLs used for tt-urbano and tt-extra."
+    },
+    {
+      "operator": "Trenord / Regione Lombardia regional rail",
+      "area": "Lombardy (reaches Verona)",
+      "url": "https://www.dati.lombardia.it/download/3z4k-mxz9/application%2Fzip",
+      "licence_name": "CC BY 4.0",
+      "licence_url": "https://www.dati.lombardia.it/",
+      "reason": "Open, but the service is in Lombardy, outside the extract except for a few terminal stations (Verona); the Trenitalia feed covers those stations."
+    },
+    {
+      "operator": "Slovenian NAP operators (Nomago Nova Gorica, Arriva Jesenice)",
+      "area": "Slovenia border areas",
+      "url": "https://b2b.nap.si/data/b2b.gtfs.nova-gorica",
+      "licence_name": "CC BY-SA 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/deed.sl",
+      "reason": "Stops are outside the nord-est polygon (Nova Gorica is inside the bbox only) and the download needs an API key (Mobility Database authentication_type 2)."
+    },
+    {
+      "operator": "Busitalia Veneto S.p.A. (official GTFS-BIV)",
+      "area": "Padova urban + province, Metro Tram SIR (Veneto)",
+      "url": "https://gtfs-biv.fsbusitalia.com/",
+      "licence_name": "requires authorization",
+      "licence_url": "https://gtfs-biv.fsbusitalia.com/",
+      "reason": "The operator's GTFS-BIV service requires authorization (credentials), which this project does not use."
+    },
+    {
+      "operator": "SkyAlps",
+      "area": "Bolzano airport flights",
+      "url": "https://gtfs.api.opendatahub.com/v1/dataset/skyalps-flight-data/raw",
+      "licence_name": "CC0",
+      "licence_url": "https://gtfs.api.opendatahub.com/v1/dataset",
+      "reason": "Flights, not public transport for this planner."
+    }
+  ]
+}

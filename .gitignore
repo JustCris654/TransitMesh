@@ -1,0 +1,18 @@
+# Rust
+/target/
+
+# Downloaded datasets (see scripts/fetch-data.sh)
+/data/
+
+# Web
+web/node_modules/
+web/dist/
+*.local
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+
+# Python
+__pycache__/

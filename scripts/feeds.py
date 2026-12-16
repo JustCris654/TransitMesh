@@ -1,0 +1,940 @@
+#!/usr/bin/env python3
+"""Catalog-driven GTFS fetch, clip, report, smoke test and docker compose
+generation (feeds/catalog.json).
+
+Called by scripts/fetch-data.sh; standard library only (plus curl for
+downloads and scripts/clip-gtfs.py for clipping).
+
+  feeds.py get KEY                  print a catalog value, e.g. extract.poly_url
+  feeds.py gtfs --report FILE       download, validate and clip every feed
+  feeds.py smoke --report FILE      load every feed output in tm-graph
+  feeds.py stop-bbox ZIP [--pad D]  boarding-stop bbox of a GTFS zip, "a,b,c,d"
+  feeds.py cells OUT.geojson        grid cells around every boarding stop
+  feeds.py compose [--check]        write docker-compose.yml, or the file named
+                                    in the catalog's "compose" block
+                                    (feeds/italy.json); --check fails when the
+                                    committed file is stale; -o FILE writes one
+                                    file elsewhere
+  feeds.py list                     tab-separated feeds (id, port, file, optional,
+                                    feed_name, licence_name, licence_url,
+                                    attribution) for scripts/dev.sh
+
+Common options: --catalog (default feeds/catalog.json), --data-dir (default
+the catalog's "compose.data_dir", else data/; catalog paths "data/..." are
+mapped into it), --only ID[,ID..].
+
+Every feed must have "usage": "open" (open licence stated by the publisher).
+Custom "request_headers" are not allowed.
+
+Downloads are skipped when the file exists (--force re-downloads). Feeds
+with a "resolve" block get their current URL from the publisher's page first;
+when the resolved URL differs from the one recorded for the existing file, a
+new version is out and the file is downloaded again. Clipped outputs are
+redone when the source, the clip spec, the polygon or clip-gtfs.py changed
+(signatures in DATA_DIR/.fetch-state.json, which also lists the files this
+script wrote so stale ones can be removed when the catalog drops them).
+"""
+
+import argparse
+import csv
+import datetime
+import hashlib
+import io
+import json
+import math
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+import zipfile
+
+SCRIPTS = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(SCRIPTS)
+CLIP_SCRIPT = os.path.join(SCRIPTS, "clip-gtfs.py")
+STATE_NAME = ".fetch-state.json"
+
+
+def log(msg):
+    print(f"[feeds] {msg}", file=sys.stderr, flush=True)
+
+
+class FeedError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- catalog
+
+
+def load_catalog(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def data_path(data_dir, catalog_path):
+    """Maps a catalog path ("data/gtfs/x.zip") into DATA_DIR."""
+    if catalog_path.startswith("data/"):
+        return os.path.join(data_dir, catalog_path[len("data/") :])
+    return os.path.join(REPO, catalog_path)
+
+
+USAGES = ("open",)
+
+
+def usage(feed):
+    return feed.get("usage")
+
+
+def check_feed(feed):
+    """Catalog sanity checks that matter for licensing; raises SystemExit."""
+    u = usage(feed)
+    if u not in USAGES:
+        raise SystemExit(f"{feed['id']}: usage must be 'open', got {u!r}")
+    if "request_headers" in feed:
+        raise SystemExit(f"{feed['id']}: request_headers are not allowed")
+
+
+def selected(catalog, only=None):
+    feeds = catalog["feeds"]
+    for f in feeds:
+        check_feed(f)
+    if only:
+        wanted = {s.strip() for s in only.split(",") if s.strip()}
+        unknown = wanted - {f["id"] for f in feeds}
+        if unknown:
+            raise SystemExit(f"unknown feed id(s): {', '.join(sorted(unknown))}")
+        feeds = [f for f in feeds if f["id"] in wanted]
+    return feeds
+
+
+def raw_file(feed):
+    clip = feed.get("clip")
+    return clip["source_file"] if clip else feed["file"]
+
+
+# ---------------------------------------------------------------- state
+
+
+def load_state(data_dir):
+    try:
+        with open(os.path.join(data_dir, STATE_NAME), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(data_dir, state):
+    path = os.path.join(data_dir, STATE_NAME)
+    with open(path + ".part", "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2, sort_keys=True)
+        f.write("\n")
+    os.replace(path + ".part", path)
+
+
+def rel(data_dir, path):
+    return os.path.relpath(path, data_dir)
+
+
+# ---------------------------------------------------------------- helpers
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def human(n):
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.1f} {unit}" if unit != "B" else f"{n} B"
+        n /= 1024
+
+
+def curl(url, dest, timeout_s=None):
+    """Downloads url to dest atomically; raises FeedError on failure."""
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    cmd = [
+        "curl", "-fL", "--retry", "3", "--retry-delay", "5",
+        "--connect-timeout", "30",
+        # A stalled transfer (seen on Open Data Hub) aborts and is retried.
+        "--speed-limit", "20000", "--speed-time", "60",
+        "-sS", "-o", dest + ".part", url,
+    ]
+    if timeout_s:
+        cmd[1:1] = ["--max-time", str(timeout_s)]
+    res = subprocess.run(cmd)
+    if res.returncode != 0:
+        try:
+            os.remove(dest + ".part")
+        except OSError:
+            pass
+        raise FeedError(f"download failed (curl exit {res.returncode}): {url}")
+    os.replace(dest + ".part", dest)
+
+
+def fetch_text(url):
+    res = subprocess.run(
+        ["curl", "-fsSL", "--retry", "2", "--connect-timeout", "20", "--max-time", "60", url],
+        capture_output=True,
+    )
+    if res.returncode != 0:
+        raise FeedError(f"cannot read {url} (curl exit {res.returncode})")
+    return res.stdout.decode("utf-8", "replace")
+
+
+def resolve_url(feed):
+    """Returns (url, note). Falls back to the catalog url on any problem."""
+    spec = feed.get("resolve")
+    if not spec:
+        return feed["url"], ""
+    if spec.get("kind") != "tper-open-data":
+        return feed["url"], f"unknown resolve kind {spec.get('kind')!r}, using catalog url"
+    try:
+        page = fetch_text(spec["page"])
+    except FeedError as e:
+        return feed["url"], f"{e}; using catalog url"
+    name = re.escape(spec["filename"])
+    versions = re.findall(rf"filename={name}&(?:amp;)?version=(\d+)", page)
+    if not versions:
+        return feed["url"], f"no version for {spec['filename']} on {spec['page']}; using catalog url"
+    version = max(versions)
+    url = re.sub(r"version=\d+", f"version={version}", feed["url"])
+    return url, f"resolved {spec['filename']} version {version} from {spec['page']}"
+
+
+def read_csv(z, name):
+    if name not in z.namelist():
+        return []
+    with z.open(name) as raw:
+        return list(csv.DictReader(io.TextIOWrapper(raw, "utf-8-sig", newline="")))
+
+
+def boarding_points(z):
+    pts = []
+    for s in read_csv(z, "stops.txt"):
+        if s.get("location_type", "") in ("", "0"):
+            try:
+                pts.append((float(s["stop_lon"]), float(s["stop_lat"])))
+            except (KeyError, ValueError):
+                pass
+    return pts
+
+
+def validate(path):
+    """Checks the file is a GTFS zip with boarding stops; returns their count."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            if "stops.txt" not in z.namelist():
+                raise FeedError(f"{path} has no stops.txt (nested zip or not GTFS)")
+            n = len(boarding_points(z))
+    except zipfile.BadZipFile:
+        with open(path, "rb") as f:
+            head = f.read(64)
+        raise FeedError(f"{path} is not a zip (starts with {head[:32]!r}; an HTML page?)")
+    if n == 0:
+        raise FeedError(f"{path} has no boarding stops")
+    return n
+
+
+def bbox_of(pts):
+    lons = [p[0] for p in pts]
+    lats = [p[1] for p in pts]
+    return [min(lons), min(lats), max(lons), max(lats)]
+
+
+def fmt_bbox(b, pad=0.0):
+    return ",".join(f"{v:.6f}" for v in (b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad))
+
+
+def iso(d):
+    return f"{d[:4]}-{d[4:6]}-{d[6:]}" if len(d) == 8 else d
+
+
+def summary(path):
+    """Stats of a GTFS zip for the report."""
+    with zipfile.ZipFile(path) as z:
+        pts = boarding_points(z)
+        dates = []
+        for c in read_csv(z, "calendar.txt"):
+            dates += [c.get("start_date", ""), c.get("end_date", "")]
+        for c in read_csv(z, "calendar_dates.txt"):
+            if c.get("exception_type") == "1":
+                dates.append(c.get("date", ""))
+        dates = [d for d in dates if re.fullmatch(r"\d{8}", d)]
+        agencies = [a.get("agency_name", "") for a in read_csv(z, "agency.txt")]
+        routes = len(read_csv(z, "routes.txt"))
+        info = read_csv(z, "feed_info.txt")
+    out = {
+        "boarding_stops": len(pts),
+        "stop_bbox": fmt_bbox(bbox_of(pts)) if pts else "",
+        "calendar": f"{iso(min(dates))}..{iso(max(dates))}" if dates else "unknown",
+        "agency": ", ".join(agencies),
+        "routes": routes,
+    }
+    if info:
+        f = info[0]
+        if f.get("feed_start_date") or f.get("feed_end_date"):
+            out["feed_info_validity"] = (
+                f"{iso(f.get('feed_start_date', ''))}..{iso(f.get('feed_end_date', ''))}"
+            )
+        if f.get("feed_version"):
+            out["feed_version"] = f["feed_version"]
+    return out
+
+
+# ---------------------------------------------------------------- gtfs
+
+
+def clip_signature(feed, src_sha, poly_sha):
+    with open(CLIP_SCRIPT, "rb") as f:
+        script_sha = hashlib.sha256(f.read()).hexdigest()
+    spec = {k: v for k, v in feed["clip"].items() if k != "source_file"}
+    blob = json.dumps(
+        {"src": src_sha, "clip": spec, "poly": poly_sha, "script": script_sha}, sort_keys=True
+    )
+    return hashlib.sha256(blob.encode()).hexdigest()
+
+
+def clip_args(feed, poly):
+    to = feed["clip"].get("to")
+    if to == "extract":
+        if not poly or not os.path.exists(poly):
+            raise FeedError(f"clip to extract needs the polygon file (--poly), got {poly!r}")
+        return ["--poly", poly]
+    if to == "bbox":
+        return [",".join(str(v) for v in feed["clip"]["bbox"])]
+    raise FeedError(f"unsupported clip.to {to!r} (use \"extract\" or \"bbox\")")
+
+
+def process_feed(feed, args, state, catalog_poly_sha):
+    data_dir = args.data_dir
+    outputs = state.setdefault("outputs", {})
+    raw = data_path(data_dir, raw_file(feed))
+    final = data_path(data_dir, feed["file"])
+    lines = []
+
+    url, note = resolve_url(feed)
+    if note:
+        log(f"{feed['id']}: {note}")
+    rec = outputs.get(rel(data_dir, raw), {})
+    new_version = bool(feed.get("resolve")) and rec.get("url") not in (None, url)
+    if os.path.exists(raw) and os.path.getsize(raw) > 0 and not args.force and not new_version:
+        log(f"{feed['id']}: keeping existing {rel(data_dir, raw)} (FORCE=1 to re-download)")
+        download_note = "kept existing file"
+    else:
+        if new_version:
+            log(f"{feed['id']}: new version at {url}")
+        log(f"{feed['id']}: downloading {url}")
+        curl(url, raw)
+        outputs[rel(data_dir, raw)] = {
+            "url": url,
+            "downloaded_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        download_note = "downloaded"
+    try:
+        raw_boarding = validate(raw)
+    except FeedError:
+        if download_note == "downloaded":
+            os.remove(raw)  # do not keep an error page as "existing file"
+            outputs.pop(rel(data_dir, raw), None)
+        raise
+    raw_sha = sha256(raw)
+
+    clip_note = "none (file used as published)"
+    if feed.get("clip"):
+        sig = clip_signature(feed, raw_sha, catalog_poly_sha)
+        out_rec = outputs.get(rel(data_dir, final), {})
+        if os.path.exists(final) and out_rec.get("clip_sig") == sig and not args.force:
+            clip_note = out_rec.get("clip_summary", "kept existing clip")
+            log(f"{feed['id']}: keeping existing clip {rel(data_dir, final)}")
+        else:
+            cmd = [sys.executable, "-I", CLIP_SCRIPT, raw, final, *clip_args(feed, args.poly)]
+            log(f"{feed['id']}: clipping {rel(data_dir, raw)} -> {rel(data_dir, final)}")
+            res = subprocess.run(cmd, capture_output=True, text=True)
+            if res.returncode != 0:
+                raise FeedError(f"clip failed: {res.stderr.strip() or res.stdout.strip()}")
+            clip_note = res.stdout.strip().replace(data_dir.rstrip("/") + "/", "")
+            outputs[rel(data_dir, final)] = {"clip_sig": sig, "clip_summary": clip_note}
+            log(f"{feed['id']}: {clip_note}")
+        validate(final)
+
+    s = summary(final)
+    lines += [
+        f"[{feed['id']}]",
+        f"usage: {usage(feed)}",
+        f"operator: {feed['operator']}",
+        f"feed_name: {feed['feed_name']}",
+        f"service: {feed['service']} port {feed['port']}{' (optional)' if feed.get('optional') else ''}",
+        f"url: {url}",
+    ]
+    if note:
+        lines.append(f"url_note: {note}")
+    lines += [
+        f"licence: {feed['licence_name']} <{feed['licence_url']}>",
+        f"attribution: {feed['attribution']}",
+        f"download: {rel(data_dir, raw)} ({download_note}, {human(os.path.getsize(raw))}, sha256 {raw_sha})",
+        f"raw_boarding_stops: {raw_boarding}",
+        f"clip: {clip_note}",
+        f"file: {rel(data_dir, final)} ({human(os.path.getsize(final))}"
+        + (f", sha256 {sha256(final)})" if final != raw else ", same as download)"),
+        f"boarding_stops: {s['boarding_stops']}",
+        f"stop_bbox: {s['stop_bbox']}",
+        f"calendar: {s['calendar']}",
+    ]
+    if "feed_info_validity" in s:
+        lines.append(f"feed_info_validity: {s['feed_info_validity']}")
+    if "feed_version" in s:
+        lines.append(f"feed_version: {s['feed_version']}")
+    lines += [f"agency: {s['agency']}", f"routes: {s['routes']}", ""]
+    return lines
+
+
+def cleanup(catalog, data_dir, state):
+    """Deletes files this script wrote earlier that the catalog no longer uses."""
+    wanted = set()
+    for f in catalog["feeds"]:
+        wanted.add(rel(data_dir, data_path(data_dir, f["file"])))
+        wanted.add(rel(data_dir, data_path(data_dir, raw_file(f))))
+    outputs = state.get("outputs", {})
+    for path in sorted(set(outputs) - wanted):
+        if not path.startswith("gtfs/"):
+            continue
+        full = os.path.join(data_dir, path)
+        if os.path.exists(full):
+            log(f"removing {path} (written by this script, no longer in the catalog)")
+            os.remove(full)
+        del outputs[path]
+
+
+def cmd_gtfs(args):
+    catalog = load_catalog(args.catalog)
+    state = load_state(args.data_dir)
+    poly_sha = sha256(args.poly) if args.poly and os.path.exists(args.poly) else ""
+    report = []
+    failed = []
+    feeds = selected(catalog, args.only)
+    for feed in feeds:
+        try:
+            report += process_feed(feed, args, state, poly_sha)
+        except FeedError as e:
+            save_state(args.data_dir, state)
+            if feed.get("optional"):
+                log(f"WARNING: optional feed {feed['id']} skipped: {e}")
+                report += [f"[{feed['id']}]", f"FAILED (optional, skipped): {e}", ""]
+                failed.append(feed["id"])
+                continue
+            log(f"error: required feed {feed['id']} failed: {e}")
+            log("fix the source (or the catalog url) and rerun; finished feeds are kept")
+            sys.exit(1)
+        save_state(args.data_dir, state)
+    if not args.only:
+        cleanup(catalog, args.data_dir, state)
+        save_state(args.data_dir, state)
+    head = [
+        f"usage: {len(feeds) - len(failed)} open feeds ready"
+        + (f", {len(failed)} optional failed" if failed else ""),
+        "",
+    ]
+    with open(args.report, "w", encoding="utf-8") as f:
+        f.write("\n".join(head + report))
+    for line in head[:-1]:
+        log(line)
+    if failed:
+        log(f"optional feeds skipped: {', '.join(failed)}")
+
+
+# ---------------------------------------------------------------- smoke
+
+
+def port_free(port):
+    with socket.socket() as s:
+        try:
+            s.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
+def http_json(url):
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(url, timeout=5) as r:
+        return json.loads(r.read())
+
+
+def proc_mem_kb(pid):
+    out = {}
+    try:
+        with open(f"/proc/{pid}/status") as f:
+            for line in f:
+                if line.startswith(("VmRSS:", "VmHWM:")):
+                    out[line.split(":")[0]] = int(line.split()[1])
+    except OSError:
+        pass
+    return out
+
+
+def smoke_feed(feed, binary, port, data_dir, timeout_s):
+    path = data_path(data_dir, feed["file"])
+    if not os.path.exists(path):
+        return f"{feed['id']}: SKIPPED (no {rel(data_dir, path)})", False
+    env = dict(os.environ)
+    env.update(
+        TM_FEED_ID=feed["id"],
+        TM_GTFS_PATH=path,
+        TM_GRAPH_ADDR=f"127.0.0.1:{port}",
+        TM_FEED_NAME=feed["feed_name"],
+        TM_FEED_LICENCE_NAME=feed["licence_name"],
+        TM_FEED_LICENCE_URL=feed["licence_url"],
+        TM_FEED_ATTRIBUTION=feed["attribution"],
+        RUST_LOG=env.get("RUST_LOG", "info"),
+    )
+    for k in ("TM_REGISTER_URL", "TM_REGISTER_TOKEN", "TM_ADVERTISE_URL"):
+        env.pop(k, None)
+    start = time.monotonic()
+    proc = subprocess.Popen(
+        [binary], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+    )
+    status, mem, feed_info = "timeout", {}, {}
+    try:
+        while time.monotonic() - start < timeout_s:
+            if proc.poll() is not None:
+                status = f"exited {proc.returncode}"
+                break
+            mem = proc_mem_kb(proc.pid) or mem
+            try:
+                h = http_json(f"http://127.0.0.1:{port}/health")
+                if h.get("status") == "ok":
+                    status = "ok"
+                    break
+                if h.get("status") not in ("loading", None):
+                    status = h.get("status")
+                    break
+            except Exception:
+                pass
+            time.sleep(0.1)
+        elapsed = time.monotonic() - start
+        if status == "ok":
+            mem = proc_mem_kb(proc.pid) or mem
+            feed_info = http_json(f"http://127.0.0.1:{port}/v1/feed")
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+        try:
+            out, _ = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            out, _ = proc.communicate()
+    loaded = re.search(r"feed loaded (.*)", out or "")
+    fields = dict(re.findall(r"(\w+)=(\S+)", loaded.group(1))) if loaded else {}
+    ok = status == "ok" and feed_info.get("feed_id") == feed["id"]
+    if ok and feed_info.get("licence", {}).get("name") != feed["licence_name"]:
+        ok, status = False, "licence mismatch"
+    counts = feed_info.get("counts", {})
+    line = (
+        f"{feed['id']}: health {status}, ready in {elapsed:.1f} s"
+        f" (load_ms {fields.get('load_ms', '?')}),"
+        f" RSS {mem.get('VmRSS', 0) // 1024} MB, peak {mem.get('VmHWM', 0) // 1024} MB,"
+        f" stops {counts.get('stops', '?')}, trips {counts.get('trips', '?')},"
+        f" dropped_trips {fields.get('dropped_trips', '?')},"
+        f" valid {feed_info.get('valid_from', '?')}..{feed_info.get('valid_to', '?')}"
+    )
+    if not ok and out:
+        line += "\n  last log: " + " | ".join(out.strip().splitlines()[-3:])
+    return line, ok
+
+
+def cmd_smoke(args):
+    catalog = load_catalog(args.catalog)
+    if not (os.path.isfile(args.binary) and os.access(args.binary, os.X_OK)):
+        raise SystemExit(f"tm-graph binary not found: {args.binary} (cargo build --release)")
+    lines = [f"[smoke] tm-graph {args.binary}, ports from {args.port}"]
+    port, bad = args.port, []
+    for feed in selected(catalog, args.only):
+        while not port_free(port):
+            port += 1
+        log(f"smoke {feed['id']} on 127.0.0.1:{port}")
+        line, ok = smoke_feed(feed, args.binary, port, args.data_dir, args.timeout)
+        log(line)
+        lines.append(line)
+        if not ok:
+            bad.append(feed["id"])
+        port += 1
+    lines.append("")
+    with open(args.report, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    if bad:
+        log(f"smoke failed for: {', '.join(bad)}")
+        sys.exit(1)
+
+
+# ---------------------------------------------------------------- osm helpers
+
+
+def cmd_stop_bbox(args):
+    with zipfile.ZipFile(args.zip) as z:
+        pts = boarding_points(z)
+    if not pts:
+        raise SystemExit(f"{args.zip}: no boarding stops")
+    print(fmt_bbox(bbox_of(pts), args.pad))
+
+
+def cmd_cells(args):
+    """GeoJSON MultiPolygon of grid cells within margin_m of any boarding stop.
+
+    Cells of one row are merged into runs (rectangles). Parts never overlap,
+    so even-odd point-in-polygon tests (osmium) treat shared edges correctly.
+    """
+    catalog = load_catalog(args.catalog)
+    deg = args.cell_deg
+    cells = set()
+    n = 0
+    for feed in selected(catalog, args.only):
+        path = data_path(args.data_dir, feed["file"])
+        if not os.path.exists(path):
+            log(f"cells: skipping {feed['id']} (no {path})")
+            continue
+        with zipfile.ZipFile(path) as z:
+            pts = boarding_points(z)
+        n += len(pts)
+        for lon, lat in pts:
+            dlat = args.margin_m / 111320.0
+            dlon = args.margin_m / (111320.0 * math.cos(math.radians(lat)))
+            for i in range(math.floor((lon - dlon) / deg), math.floor((lon + dlon) / deg) + 1):
+                for j in range(math.floor((lat - dlat) / deg), math.floor((lat + dlat) / deg) + 1):
+                    cells.add((i, j))
+    rows = {}
+    for i, j in cells:
+        rows.setdefault(j, []).append(i)
+    polys = []
+    for j, cols in rows.items():
+        cols.sort()
+        start = prev = cols[0]
+        for c in cols[1:] + [None]:
+            if c is not None and c == prev + 1:
+                prev = c
+                continue
+            x0, x1 = round(start * deg, 9), round((prev + 1) * deg, 9)
+            y0, y1 = round(j * deg, 9), round((j + 1) * deg, 9)
+            polys.append([[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]])
+            if c is not None:
+                start = prev = c
+    gj = {
+        "type": "Feature",
+        "properties": {"cells": len(cells), "rectangles": len(polys), "stops": n},
+        "geometry": {"type": "MultiPolygon", "coordinates": polys},
+    }
+    with open(args.out, "w") as f:
+        json.dump(gj, f)
+    area = sum(
+        (deg * 111.32) * (deg * 111.32 * math.cos(math.radians((j + 0.5) * deg))) for _, j in cells
+    )
+    print(f"{len(cells)} cells of {deg} deg ({len(polys)} rectangles, ~{area:.0f} km2) around {n} stops")
+
+# ---------------------------------------------------------------- compose
+
+COMPOSE_FILE = "docker-compose.yml"
+DEFAULT_CATALOG = "feeds/catalog.json"
+DEFAULT_DATA_DIR = "data"
+GRAPH_IMAGE = "transitmesh-graph"
+CORE_OSM_PATH = "data/osm/region-walk.osm.pbf"
+
+
+def compose_settings(catalog):
+    """Output name and data dir of the catalog's compose file.
+
+    feeds/catalog.json has no "compose" block and gets the defaults
+    (docker-compose.yml, data/); other catalogs (feeds/italy.json) name their
+    own file and data directory, so their downloads and fetch state never mix
+    with the default ones.
+    """
+    c = catalog.get("compose") or {}
+    return {
+        "file": c.get("file", COMPOSE_FILE),
+        "data_dir": c.get("data_dir", DEFAULT_DATA_DIR).rstrip("/"),
+        # Web panel subtitle region (VITE_TM_REGION); None keeps the web default.
+        "region": c.get("region"),
+        # Compose project name, so this stack never takes over the default
+        # stack's containers; None keeps the directory-based default.
+        "project": c.get("project"),
+    }
+
+
+def yq(value):
+    """A YAML double-quoted scalar safe for compose: JSON string syntax (a
+    subset of YAML double-quoted strings, keeps accents) with "$" doubled so
+    compose does not interpolate it."""
+    return json.dumps(str(value), ensure_ascii=False).replace("$", "$$")
+
+
+def health_test(port):
+    cmd = f"curl -fsS http://127.0.0.1:{port}/health | grep -q '\"status\":\"ok\"'"
+    return f'["CMD-SHELL", {yq(cmd)}]'
+
+
+def compose_text(catalog, out_name=None, catalog_path=DEFAULT_CATALOG):
+    """docker-compose.yml content for the catalog's open feeds.
+
+    catalog_path is the repo-relative catalog file, named in the header and in
+    the regenerate and fetch commands.
+    """
+    cs = compose_settings(catalog)
+    out_name = out_name or cs["file"]
+    feeds = selected(catalog, None)
+    if not feeds:
+        raise SystemExit("compose: no feeds selected")
+    for f in feeds:
+        for key in ("service", "port", "file", "feed_name", "licence_name", "licence_url", "attribution"):
+            if f.get(key) in (None, ""):
+                raise SystemExit(f"compose: {f['id']} has no {key}")
+    if all(f.get("optional") for f in feeds):
+        raise SystemExit("compose: at least one feed must be required (not optional)")
+    default = catalog_path == DEFAULT_CATALOG
+    regen = "scripts/feeds.py compose" if default else f"scripts/feeds.py --catalog {catalog_path} compose"
+    fetch = "scripts/fetch-data.sh" if default else f"CATALOG={catalog_path} scripts/fetch-data.sh"
+    data_dir = cs["data_dir"]
+    o = []
+    w = o.append
+    w(f"# GENERATED by {regen} from {catalog_path}. Do not edit by hand;")
+    w(f"# run `{regen}` to regenerate (`{regen} --check` fails when stale).")
+    w("#")
+    w(f"# Every catalog feed ({len(feeds)} open graphs).")
+    if default:
+        w("# Run with: docker compose up --build")
+    else:
+        w(f"# Run with: docker compose -f {out_name} up --build")
+    w("#")
+    w("# One tm-graph service per feed (same image, different env), the core")
+    w("# planning across all of them on the whole-extract walk network, and the web")
+    w(f"# dev server. Needs {data_dir}/ from {fetch}. Open http://localhost:5173")
+    w("# /health returns HTTP 200 with status \"loading\" while data loads, so the")
+    w("# checks look for \"ok\". The core waits for every graph, the web for the core;")
+    w("# an optional graph that fails to start (missing file) is skipped with a warning.")
+    w("# The graph image is built once (by the first graph service); the other")
+    w(f"# graph services only reference {GRAPH_IMAGE} (pull_policy: never).")
+    w("# Static TM_GRAPHS is the source of truth; graph self-registration")
+    w("# (docs/graph-registration.md) is not enabled here.")
+    if cs["project"]:
+        w(f"name: {cs['project']}")
+        w("")
+    w("x-graph: &graph")
+    w(f"  image: {GRAPH_IMAGE}")
+    w("  pull_policy: never")
+    w("  volumes:")
+    w(f"    - ./{data_dir}:/app/data:ro")
+    w("")
+    w("services:")
+    first = True
+    for f in feeds:
+        port = int(f["port"])
+        w(f"  {f['service']}:")
+        w("    <<: *graph")
+        if first:
+            w("    build:")
+            w("      context: .")
+            w("      dockerfile: Dockerfile.rust")
+            w("      args:")
+            w("        BIN: tm-graph")
+            first = False
+        w("    environment:")
+        w(f"      TM_GRAPH_ADDR: {yq(f'0.0.0.0:{port}')}")
+        w(f"      TM_FEED_ID: {yq(f['id'])}")
+        w(f"      TM_GTFS_PATH: {yq(f['file'])}")
+        w(f"      TM_FEED_NAME: {yq(f['feed_name'])}")
+        w(f"      TM_FEED_LICENCE_NAME: {yq(f['licence_name'])}")
+        w(f"      TM_FEED_LICENCE_URL: {yq(f['licence_url'])}")
+        w(f"      TM_FEED_ATTRIBUTION: {yq(f['attribution'])}")
+        w("    ports:")
+        w(f'      - "{port}:{port}"')
+        w("    healthcheck:")
+        w(f"      test: {health_test(port)}")
+        w("      interval: 2s")
+        w("      timeout: 2s")
+        w("      retries: 30")
+        w("      start_period: 60s")
+        w("")
+    w("  core:")
+    w("    build:")
+    w("      context: .")
+    w("      dockerfile: Dockerfile.rust")
+    w("      args:")
+    w("        BIN: tm-core")
+    w("    image: transitmesh-core")
+    w("    environment:")
+    w('      TM_CORE_ADDR: "0.0.0.0:8080"')
+    w(f"      TM_OSM_PATH: {yq(CORE_OSM_PATH)}")
+    w("      # id=url per graph; id?=url marks a graph flagged optional in the catalog.")
+    w("      TM_GRAPHS: >-")
+    entries = [
+        f"{f['id']}{'?' if f.get('optional') else ''}=http://{f['service']}:{int(f['port'])}" for f in feeds
+    ]
+    for i, e in enumerate(entries):
+        w(f"        {e}{',' if i < len(entries) - 1 else ''}")
+    w("    volumes:")
+    w(f"      - ./{data_dir}:/app/data:ro")
+    w("    depends_on:")
+    for f in feeds:
+        w(f"      {f['service']}:")
+        w("        condition: service_healthy")
+        if f.get("optional"):
+            # A graph that cannot start (its file failed to download) only
+            # warns; the core then lists it in /info unavailable_graphs.
+            w("        required: false")
+    w("    ports:")
+    w('      - "8080:8080"')
+    w("    healthcheck:")
+    w(f"      test: {health_test(8080)}")
+    w("      interval: 2s")
+    w("      timeout: 2s")
+    w("      retries: 60")
+    w("      start_period: 120s")
+    w("")
+    w("  web:")
+    w("    build:")
+    w("      context: .")
+    w("      dockerfile: Dockerfile.web")
+    w("    image: transitmesh-web")
+    w("    environment:")
+    w("      TM_CORE_URL: http://core:8080")
+    if cs["region"]:
+        w(f"      VITE_TM_REGION: {yq(cs['region'])}")
+    w("    depends_on:")
+    w("      core:")
+    w("        condition: service_healthy")
+    w("    ports:")
+    w('      - "5173:5173"')
+    w("    healthcheck:")
+    w("      test: [\"CMD-SHELL\", \"node -e \\\"fetch('http://127.0.0.1:5173').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\\\"\"]")
+    w("      interval: 5s")
+    w("      timeout: 3s")
+    w("      retries: 12")
+    w("      start_period: 20s")
+    return "\n".join(o) + "\n"
+
+
+def compose_target(args, catalog):
+    """Output path for the compose command."""
+    if args.output:
+        return args.output
+    cs = compose_settings(catalog)
+    return os.path.join(REPO, cs["file"])
+
+
+def repo_rel(path):
+    """Repo-relative form of a path inside the repo, for generated headers."""
+    path = os.path.abspath(path)
+    return os.path.relpath(path, REPO) if path.startswith(REPO + os.sep) else path
+
+
+def cmd_compose(args):
+    catalog = load_catalog(args.catalog)
+    path = compose_target(args, catalog)
+    cat_rel = repo_rel(args.catalog)
+    text = compose_text(catalog, os.path.basename(path), cat_rel)
+    try:
+        with open(path, encoding="utf-8") as f:
+            current = f.read()
+    except OSError:
+        current = None
+    name = os.path.relpath(path, REPO) if path.startswith(REPO) else path
+    if args.check:
+        if current != text:
+            regen = "scripts/feeds.py compose" if cat_rel == DEFAULT_CATALOG else f"scripts/feeds.py --catalog {cat_rel} compose"
+            log(f"compose: stale {name}: run {regen}")
+            sys.exit(1)
+        log("compose: up to date")
+        return
+    if current == text:
+        log(f"compose: {name} up to date")
+        return
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    log(f"compose: wrote {name}")
+
+
+def cmd_list(args):
+    """One tab-separated line per feed for shell scripts (scripts/dev.sh)."""
+    catalog = load_catalog(args.catalog)
+    cols = ("id", "port", "file", "optional", "feed_name", "licence_name", "licence_url", "attribution")
+    for f in selected(catalog, args.only):
+        values = [("1" if f.get("optional") else "0") if c == "optional" else str(f[c]) for c in cols]
+        if any(ch in v for v in values for ch in "\t\n\r"):
+            raise SystemExit(f"{f['id']}: tab or newline in a catalog field")
+        print("\t".join(values))
+
+
+def cmd_get(args):
+    value = load_catalog(args.catalog)
+    try:
+        for key in args.key.split("."):
+            value = value[int(key)] if isinstance(value, list) else value[key]
+    except (KeyError, IndexError, ValueError):
+        if args.default is None:
+            raise SystemExit(f"{args.key}: not in {args.catalog}")
+        value = args.default
+    print(value if not isinstance(value, (dict, list)) else json.dumps(value))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--catalog", default=os.path.join(REPO, "feeds", "catalog.json"))
+    p.add_argument("--data-dir", help="default: the catalog's compose.data_dir, else data/")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    g = sub.add_parser("get")
+    g.add_argument("key")
+    g.add_argument("--default", help="printed when the key is missing")
+    g.set_defaults(fn=cmd_get)
+
+    g = sub.add_parser("gtfs")
+    g.add_argument("--poly", help="extract polygon (.poly) for clip.to = extract")
+    g.add_argument("--force", action="store_true")
+    g.add_argument("--only")
+    g.add_argument("--report", required=True)
+    g.set_defaults(fn=cmd_gtfs)
+
+    g = sub.add_parser("smoke")
+    g.add_argument("--binary", default=os.path.join(REPO, "target", "release", "tm-graph"))
+    g.add_argument("--port", type=int, default=9301)
+    g.add_argument("--timeout", type=float, default=300)
+    g.add_argument("--only")
+    g.add_argument("--report", required=True)
+    g.set_defaults(fn=cmd_smoke)
+
+    g = sub.add_parser("stop-bbox")
+    g.add_argument("zip")
+    g.add_argument("--pad", type=float, default=0.0)
+    g.set_defaults(fn=cmd_stop_bbox)
+
+    g = sub.add_parser("cells")
+    g.add_argument("out")
+    g.add_argument("--cell-deg", type=float, default=0.02)
+    g.add_argument("--margin-m", type=float, default=1500)
+    g.add_argument("--only")
+    g.set_defaults(fn=cmd_cells)
+
+    g = sub.add_parser("compose", help="write docker-compose.yml (or catalog compose.file)")
+    g.add_argument("-o", "--output", help="write only this file (default: docker-compose.yml or compose.file)")
+    g.add_argument("--check", action="store_true", help="fail if the file differs from the catalog")
+    g.set_defaults(fn=cmd_compose)
+
+    g = sub.add_parser("list", help="tab-separated feed list for scripts")
+    g.add_argument("--only")
+    g.set_defaults(fn=cmd_list)
+
+    args = p.parse_args()
+    if args.data_dir is None:
+        # stop-bbox reads only its zip: it must not need a catalog.
+        catalog = None if args.cmd == "stop-bbox" else load_catalog(args.catalog)
+        rel_dir = compose_settings(catalog or {})["data_dir"]
+        args.data_dir = os.path.join(REPO, rel_dir)
+    args.data_dir = os.path.abspath(args.data_dir)
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,427 @@
+import {
+  AttributionControl,
+  MapLibreMap,
+  Marker,
+  NavigationControl,
+  Popup,
+  ScaleControl,
+  setWorkerUrl,
+  type GeoJSONSource,
+  type MapMouseEvent,
+  type MapOptions,
+  type PaddingOptions,
+} from 'maplibre-gl'
+import 'maplibre-gl/dist/maplibre-gl.css'
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import type { Bbox, Itinerary, LatLon, MapStop } from '../api/contract.ts'
+import type { Endpoint, EndpointRole } from '../lib/endpoints.ts'
+import { TEST_AREA_BBOX } from '../lib/endpoints.ts'
+import { getItineraryBbox, toItineraryFeatures } from '../lib/map-features.ts'
+import { toCoverageFeatures, type CoverageEntry } from '../lib/networks.ts'
+import { createPointMenuPopup } from './map-point-menu.ts'
+import { addNetworkStopsLayer, createNetworkStopPopup, findNetworkStop, useNetworkStops } from './network-stops-layer.ts'
+
+// MapLibre resolves its worker next to its own module, which breaks once Vite
+// pre-bundles or hashes it; ship the (self-contained) worker as an asset instead.
+setWorkerUrl(maplibreWorkerUrl)
+
+export interface MapViewProps {
+  origin: Endpoint | null
+  destination: Endpoint | null
+  itinerary: Itinerary | null
+  /** Data credits (`Dati: ACTV ..., MOM ...`); OpenStreetMap is credited by the tile source. */
+  dataCredits: string
+  /** Start the map's credits folded (the `i` button), for long credit lists. */
+  isCompactAttribution?: boolean
+  /** The regional graphs, drawn as light coverage outlines. */
+  coverage: CoverageEntry[]
+  isCoverageVisible: boolean
+  /** Startup view when several graphs are present (the whole region); `null` keeps the city view. */
+  regionBbox: Bbox | null
+  /** Networks whose stops are drawn (from zoom 14); `[]` hides the stops layer. */
+  visibleStopFeeds: string[]
+  onMapClick: (point: LatLon) => void
+  /** A button of a network stop's popup: set that stop as origin or destination. */
+  onUseStop: (options: { role: EndpointRole; stop: MapStop }) => void
+  /** A button of the right-click (long-press) menu: set that point as origin or destination. */
+  onUsePoint: (options: { role: EndpointRole; point: LatLon }) => void
+  /** Whether the zoom is close enough for the stops layer (zoom 14+). */
+  onStopsZoomChange?: (isZoomedIn: boolean) => void
+  /** Called with the `feed_id`s of each `/stops` response so `/info` can refresh on a new graph. */
+  onStopsFeedIds?: (feedIds: string[]) => void
+  onEndpointDrag: (options: { role: EndpointRole; point: LatLon }) => void
+}
+
+/**
+ * Full-screen MapLibre map on OSM raster tiles: origin/destination markers
+ * (draggable), the coverage of each regional graph (light outlines), the
+ * stops of every network (from zoom 14, clickable) and, on top, the selected
+ * itinerary (walk dashed, transit in line or operator colour, rail
+ * with sleepers, stop circles, a marker where the network changes).
+ * A right click (a long press on touch) opens a menu to use the point as
+ * origin or destination; on a network stop it opens that stop's popup.
+ */
+export function MapView({
+  origin,
+  destination,
+  itinerary,
+  dataCredits,
+  isCompactAttribution = false,
+  coverage,
+  isCoverageVisible,
+  regionBbox,
+  visibleStopFeeds,
+  onMapClick,
+  onUseStop,
+  onUsePoint,
+  onStopsZoomChange,
+  onStopsFeedIds,
+  onEndpointDrag,
+}: MapViewProps) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const mapRef = useRef<MapLibreMap | null>(null)
+  const [isStyleReady, setIsStyleReady] = useState(false)
+  const callbacksRef = useRef({ onMapClick, onEndpointDrag, onUseStop, onUsePoint })
+  /** The open popup, if any: a network stop's or the right-click menu. */
+  const popupRef = useRef<Popup | null>(null)
+  /** Set once the user pans or zooms, or an itinerary is framed: the startup view is then left alone. */
+  const hasMovedRef = useRef(false)
+
+  useEffect(() => {
+    callbacksRef.current = { onMapClick, onEndpointDrag, onUseStop, onUsePoint }
+  })
+
+  useEffect(() => {
+    if (!containerRef.current) return
+    const map = new MapLibreMap({
+      container: containerRef.current,
+      style: OSM_STYLE,
+      bounds: TEST_AREA_BBOX,
+      fitBoundsOptions: { padding: getFitPadding() },
+      attributionControl: false,
+      maxZoom: 19,
+      locale: { 'Popup.Close': 'Chiudi' },
+    })
+    map.addControl(new NavigationControl({ showCompass: false }), 'top-right')
+    map.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-right')
+    map.on('load', () => {
+      // Bottom to top: coverage outlines, network stops, selected itinerary.
+      addCoverageLayers(map)
+      addNetworkStopsLayer(map)
+      addItineraryLayers(map)
+      addStopPopups(map)
+      setIsStyleReady(true)
+    })
+    /** Shows `popup` as the one open popup of the map. */
+    const showPopup = (popup: Popup) => {
+      popup.on('close', () => {
+        if (popupRef.current === popup) popupRef.current = null
+      })
+      popupRef.current = popup.addTo(map)
+    }
+    /** A network stop under the pointer opens its popup; `false` when there is none. */
+    const showStopPopup = (event: MapMouseEvent) => {
+      const stop = findNetworkStop({ map, point: event.point })
+      if (!stop) return false
+      showPopup(createNetworkStopPopup({ stop, onUse: (options) => callbacksRef.current.onUseStop(options) }))
+      return true
+    }
+    // A long press opens the menu while the finger is still down; the browser may
+    // then send a click for the lift, which must not dismiss the menu just opened.
+    let isTouching = false
+    let isLongPress = false
+    let ignoreClicksUntil = 0
+    map.on('touchstart', () => {
+      isTouching = true
+      isLongPress = false
+    })
+    map.on('touchend', () => {
+      isTouching = false
+      if (isLongPress) ignoreClicksUntil = performance.now() + LIFT_CLICK_MS
+    })
+    map.on('touchcancel', () => {
+      isTouching = false
+    })
+    map.on('click', (event: MapMouseEvent) => {
+      if (performance.now() < ignoreClicksUntil) {
+        ignoreClicksUntil = 0
+        return
+      }
+      if (isMarkerEvent(event)) return
+      const openPopup = popupRef.current
+      openPopup?.remove()
+      // A network stop takes the click: its popup opens instead of a bare "Punto scelto".
+      if (showStopPopup(event)) return
+      // A click elsewhere with a popup open only dismisses it.
+      if (openPopup) return
+      callbacksRef.current.onMapClick({ lat: event.lngLat.lat, lon: event.lngLat.lng })
+    })
+    // Right click, or a long press on touch (MapLibre fires `contextmenu` for both
+    // and, since it is listened to, keeps the browser menu closed).
+    map.on('contextmenu', (event: MapMouseEvent) => {
+      if (isMarkerEvent(event)) return
+      if (isTouching) isLongPress = true
+      popupRef.current?.remove()
+      if (showStopPopup(event)) return
+      const point = { lat: event.lngLat.lat, lon: event.lngLat.lng }
+      showPopup(createPointMenuPopup({ point, onUse: (options) => callbacksRef.current.onUsePoint(options) }))
+    })
+    map.on('movestart', (event) => {
+      // Only moves made by the user carry the original DOM event.
+      if (event.originalEvent) hasMovedRef.current = true
+    })
+    mapRef.current = map
+    return () => {
+      map.remove()
+      mapRef.current = null
+      popupRef.current = null
+      setIsStyleReady(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    const control = new AttributionControl({
+      compact: isCompactAttribution || window.innerWidth < 640,
+      customAttribution: dataCredits || undefined,
+    })
+    map.addControl(control, 'bottom-right')
+    // MapLibre opens a compact control until the first drag; long credits start folded.
+    if (isCompactAttribution) control._updateCompactMinimize()
+    return () => {
+      // On unmount the map effect's cleanup has already removed the map and its controls.
+      if (mapRef.current === map) map.removeControl(control)
+    }
+  }, [dataCredits, isCompactAttribution])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !isStyleReady) return
+    map.getSource<GeoJSONSource>(COVERAGE_SOURCE)?.setData(toCoverageFeatures(coverage))
+  }, [coverage, isStyleReady])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !isStyleReady) return
+    for (const layer of COVERAGE_LAYERS) map.setLayoutProperty(layer, 'visibility', isCoverageVisible ? 'visible' : 'none')
+  }, [isCoverageVisible, isStyleReady])
+
+  // Several graphs: start on the whole region, unless the user already moved the map.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !regionBbox || hasMovedRef.current) return
+    map.fitBounds(regionBbox, { padding: getFitPadding(), duration: 0 })
+  }, [regionBbox])
+
+  useNetworkStops({
+    mapRef,
+    isStyleReady,
+    coverage,
+    visibleFeedIds: visibleStopFeeds,
+    onZoomVisibilityChange: onStopsZoomChange,
+    onStopsFeedIds,
+  })
+
+  useEndpointMarker({ mapRef, endpoint: origin, role: 'origin', callbacksRef })
+  useEndpointMarker({ mapRef, endpoint: destination, role: 'destination', callbacksRef })
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !isStyleReady) return
+    const features = toItineraryFeatures(itinerary)
+    map.getSource<GeoJSONSource>(LEGS_SOURCE)?.setData(features.legs)
+    map.getSource<GeoJSONSource>(STOPS_SOURCE)?.setData(features.stops)
+    const markers = features.interchanges.map(({ point, label }) =>
+      new Marker({ element: createInterchangeElement(label), anchor: 'center' }).setLngLat(point).addTo(map),
+    )
+    // Fit the whole itinerary, from the first to the last point of every leg.
+    const bbox = itinerary ? getItineraryBbox(itinerary) : null
+    if (bbox) {
+      hasMovedRef.current = true
+      map.fitBounds(bbox, { padding: getFitPadding(), maxZoom: 17, duration: 700 })
+    }
+    return () => {
+      for (const marker of markers) marker.remove()
+    }
+  }, [itinerary, isStyleReady])
+
+  return <div ref={containerRef} className="map" role="application" aria-label="Mappa: clicca per scegliere partenza e arrivo, tasto destro per scegliere quale dei due" />
+}
+
+function useEndpointMarker({
+  mapRef,
+  endpoint,
+  role,
+  callbacksRef,
+}: {
+  mapRef: RefObject<MapLibreMap | null>
+  endpoint: Endpoint | null
+  role: EndpointRole
+  callbacksRef: RefObject<Pick<MapViewProps, 'onEndpointDrag'>>
+}) {
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !endpoint) return
+    const marker = new Marker({ element: createPinElement(role), anchor: 'bottom', offset: PIN_TIP_OFFSET, draggable: true })
+      .setLngLat([endpoint.point.lon, endpoint.point.lat])
+      .addTo(map)
+    marker.on('dragend', () => {
+      const { lat, lng } = marker.getLngLat()
+      callbacksRef.current.onEndpointDrag({ role, point: { lat, lon: lng } })
+    })
+    return () => {
+      marker.remove()
+    }
+  }, [mapRef, endpoint, role, callbacksRef])
+}
+
+/** Coverage of each graph: a faint fill and a dashed outline in the operator colour, under the itinerary. */
+function addCoverageLayers(map: MapLibreMap) {
+  map.addSource(COVERAGE_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+  map.addLayer({
+    id: COVERAGE_LAYERS[0],
+    type: 'fill',
+    source: COVERAGE_SOURCE,
+    paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.04 },
+  })
+  map.addLayer({
+    id: COVERAGE_LAYERS[1],
+    type: 'line',
+    source: COVERAGE_SOURCE,
+    layout: { 'line-join': 'round' },
+    paint: { 'line-color': ['get', 'color'], 'line-width': 1.6, 'line-opacity': 0.75, 'line-dasharray': [4, 3] },
+  })
+}
+
+function addItineraryLayers(map: MapLibreMap) {
+  const empty = { type: 'FeatureCollection' as const, features: [] }
+  map.addSource(LEGS_SOURCE, { type: 'geojson', data: empty })
+  map.addSource(STOPS_SOURCE, { type: 'geojson', data: empty })
+  map.addLayer({
+    id: 'legs-walk',
+    type: 'line',
+    source: LEGS_SOURCE,
+    filter: ['==', ['get', 'isWalk'], true],
+    layout: { 'line-join': 'round' },
+    paint: { 'line-color': ['get', 'color'], 'line-width': 4.5, 'line-dasharray': [1.2, 1] },
+  })
+  map.addLayer({
+    id: 'legs-transit-casing',
+    type: 'line',
+    source: LEGS_SOURCE,
+    filter: ['==', ['get', 'isWalk'], false],
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': '#FFFFFF', 'line-width': 10 },
+  })
+  map.addLayer({
+    id: 'legs-transit',
+    type: 'line',
+    source: LEGS_SOURCE,
+    filter: ['==', ['get', 'isWalk'], false],
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': ['get', 'color'], 'line-width': 6 },
+  })
+  // Rail legs get white "sleepers" so a train reads differently from a bus at a glance.
+  map.addLayer({
+    id: 'legs-rail-sleepers',
+    type: 'line',
+    source: LEGS_SOURCE,
+    filter: ['==', ['get', 'mode'], 'rail'],
+    paint: { 'line-color': '#FFFFFF', 'line-width': 2.5, 'line-dasharray': [2.4, 2.4] },
+  })
+  map.addLayer({
+    id: STOP_LAYERS[0],
+    type: 'circle',
+    source: STOPS_SOURCE,
+    filter: ['==', ['get', 'kind'], 'intermediate'],
+    paint: { 'circle-radius': 3.5, 'circle-color': '#FFFFFF', 'circle-stroke-width': 2, 'circle-stroke-color': ['get', 'color'] },
+  })
+  map.addLayer({
+    id: STOP_LAYERS[1],
+    type: 'circle',
+    source: STOPS_SOURCE,
+    filter: ['!=', ['get', 'kind'], 'intermediate'],
+    paint: { 'circle-radius': 6.5, 'circle-color': '#FFFFFF', 'circle-stroke-width': 3, 'circle-stroke-color': ['get', 'color'] },
+  })
+}
+
+/** Stop names on hover (the raster style has no glyphs for map labels). */
+function addStopPopups(map: MapLibreMap) {
+  const popup = new Popup({ closeButton: false, closeOnClick: false, offset: 10, className: 'stop-popup' })
+  map.on('mouseenter', STOP_LAYERS, (event) => {
+    const feature = event.features?.[0]
+    if (!feature || feature.geometry.type !== 'Point') return
+    map.getCanvas().style.cursor = 'default'
+    popup
+      .setLngLat(feature.geometry.coordinates as [number, number])
+      .setText(String(feature.properties?.name ?? ''))
+      .addTo(map)
+  })
+  map.on('mouseleave', STOP_LAYERS, () => {
+    map.getCanvas().style.cursor = ''
+    popup.remove()
+  })
+}
+
+/** MapLibre owns the marker element's `transform`, so the rotated pin is a child. */
+function createPinElement(role: EndpointRole) {
+  const element = document.createElement('div')
+  element.className = 'pin-marker'
+  element.title = role === 'origin' ? 'Partenza (trascina per spostare)' : 'Arrivo (trascina per spostare)'
+  const pin = document.createElement('div')
+  pin.className = `pin pin--${role}`
+  const label = document.createElement('span')
+  label.textContent = role === 'origin' ? 'A' : 'B'
+  pin.append(label)
+  element.append(pin)
+  return element
+}
+
+/** Round "⇄" badge where the itinerary switches network; the text is its tooltip. */
+function createInterchangeElement(label: string) {
+  const element = document.createElement('div')
+  element.className = 'interchange-marker'
+  element.title = label
+  element.setAttribute('aria-label', label)
+  element.textContent = '⇄'
+  return element
+}
+
+function isMarkerEvent(event: MapMouseEvent) {
+  const target = event.originalEvent.target
+  return target instanceof Element && target.closest('.maplibregl-marker') !== null
+}
+
+/** Keeps fitted content clear of the side panel (desktop) or bottom sheet (mobile). */
+function getFitPadding(): PaddingOptions {
+  if (window.innerWidth >= 768) return { top: 64, right: 64, bottom: 64, left: 448 }
+  return { top: 48, right: 32, bottom: Math.round(window.innerHeight * 0.55), left: 32 }
+}
+
+const COVERAGE_SOURCE = 'coverage'
+const COVERAGE_LAYERS = ['coverage-fill', 'coverage-outline']
+const LEGS_SOURCE = 'itinerary-legs'
+const STOPS_SOURCE = 'itinerary-stops'
+const STOP_LAYERS = ['stops-intermediate', 'stops-main']
+/** How long after a long press is lifted a click still counts as that lift's. */
+const LIFT_CLICK_MS = 500
+/** The 30 px pin rotated by 45° has its tip ~6 px below its layout box. */
+const PIN_TIP_OFFSET: [number, number] = [0, -6]
+
+const TILE_URL = import.meta.env.VITE_TM_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+
+const OSM_STYLE: MapOptions['style'] = {
+  version: 8,
+  sources: {
+    osm: {
+      type: 'raster',
+      tiles: [TILE_URL],
+      tileSize: 256,
+      maxzoom: 19,
+      attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+    },
+  },
+  layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
+}

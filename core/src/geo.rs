@@ -1,0 +1,111 @@
+//! Small WGS84 helpers. Points are `[lon, lat]` in degrees, matching GeoJSON.
+
+pub const EARTH_RADIUS_M: f64 = 6_371_008.8;
+
+/// Great-circle distance in metres.
+pub fn haversine_m(a: [f64; 2], b: [f64; 2]) -> f64 {
+    let (lat1, lat2) = (a[1].to_radians(), b[1].to_radians());
+    let dlat = lat2 - lat1;
+    let dlon = (b[0] - a[0]).to_radians();
+    let h = (dlat / 2.0).sin().powi(2) + lat1.cos() * lat2.cos() * (dlon / 2.0).sin().powi(2);
+    2.0 * EARTH_RADIUS_M * h.sqrt().asin()
+}
+
+/// Rounds a coordinate to 1e-7 degrees (about 1 cm, the OSM precision).
+pub fn round_e7(deg: f64) -> f64 {
+    (deg * 1e7).round() / 1e7
+}
+
+/// Length of a polyline in metres.
+pub fn line_length_m(points: &[[f64; 2]]) -> f64 {
+    points.windows(2).map(|w| haversine_m(w[0], w[1])).sum()
+}
+
+/// Equirectangular projection around a reference latitude: cheap and accurate
+/// to well under 1 % over the few kilometres the core ever measures this way.
+#[derive(Debug, Clone, Copy)]
+pub struct LocalProjection {
+    metres_per_deg_lon: f64,
+    metres_per_deg_lat: f64,
+}
+
+impl LocalProjection {
+    pub fn new(ref_lat: f64) -> Self {
+        let metres_per_deg_lat = EARTH_RADIUS_M.to_radians();
+        LocalProjection {
+            metres_per_deg_lon: metres_per_deg_lat * ref_lat.to_radians().cos(),
+            metres_per_deg_lat,
+        }
+    }
+
+    /// Planar `(x, y)` metres of `p` relative to `origin`.
+    pub fn xy(&self, origin: [f64; 2], p: [f64; 2]) -> (f64, f64) {
+        (
+            (p[0] - origin[0]) * self.metres_per_deg_lon,
+            (p[1] - origin[1]) * self.metres_per_deg_lat,
+        )
+    }
+
+    pub fn metres_per_deg_lon(&self) -> f64 {
+        self.metres_per_deg_lon
+    }
+
+    pub fn metres_per_deg_lat(&self) -> f64 {
+        self.metres_per_deg_lat
+    }
+}
+
+/// Closest point to `p` on segment `a`-`b`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SegmentProjection {
+    /// Position along the segment, `0.0` at `a`, `1.0` at `b`.
+    pub t: f64,
+    pub point: [f64; 2],
+    pub distance_m: f64,
+}
+
+/// Projects `p` onto segment `a`-`b` in a local planar frame centred on `p`.
+pub fn project_on_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> SegmentProjection {
+    let proj = LocalProjection::new(p[1]);
+    let (ax, ay) = proj.xy(p, a);
+    let (bx, by) = proj.xy(p, b);
+    let (dx, dy) = (bx - ax, by - ay);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 {
+        (-(ax * dx + ay * dy) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let point = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    let (px, py) = (ax + dx * t, ay + dy * t);
+    SegmentProjection {
+        t,
+        point,
+        distance_m: (px * px + py * py).sqrt(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn haversine_matches_known_distance() {
+        let one_deg_lat = haversine_m([12.0, 45.0], [12.0, 46.0]);
+        assert!((one_deg_lat - 111_195.0).abs() < 1.0, "{one_deg_lat}");
+        let lon_at_45 = haversine_m([12.0, 45.0], [13.0, 45.0]);
+        assert!((lon_at_45 - 78_626.0).abs() < 5.0, "{lon_at_45}");
+    }
+
+    #[test]
+    fn projects_inside_and_clamps_outside() {
+        let a = [12.0, 45.0];
+        let b = [12.001, 45.0];
+        let mid = project_on_segment([12.0005, 45.0005], a, b);
+        assert!((mid.t - 0.5).abs() < 1e-6);
+        assert!((mid.distance_m - 55.6).abs() < 0.5, "{}", mid.distance_m);
+        let before = project_on_segment([11.999, 45.0], a, b);
+        assert_eq!(before.t, 0.0);
+        assert_eq!(before.point, a);
+    }
+}

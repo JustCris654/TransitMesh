@@ -1,0 +1,14 @@
+{
+  "routingDefaults": {
+    "walk": { "speed": 1.55 },
+    "transferSlack": "PT1M",
+    "accessEgress": {
+      "maxDuration": "PT12M50S"
+    },
+    "numItineraries": 5
+  },
+  "server": {
+    "apiProcessingTimeout": "20s"
+  },
+  "updaters": []
+}

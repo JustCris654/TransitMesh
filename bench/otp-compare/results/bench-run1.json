@@ -1,0 +1,2643 @@
+{
+ "meta": {
+  "when": "2026-11-28T08:21:12.235Z",
+  "departure": "2026-11-30T08:00:00+01:00",
+  "runs": 30,
+  "warmup_per_pair": 20,
+  "itineraries": 5,
+  "conc": [
+   4,
+   16
+  ],
+  "conc_seconds": 20,
+  "node": "v24.22.1"
+ },
+ "pairs": [
+  {
+   "id": "roma-padova",
+   "name": "Piazzale Roma → Padova (Corso Garibaldi)",
+   "kind": "interregional"
+  },
+  {
+   "id": "mestre-treviso",
+   "name": "Mestre Piazza Ferretto → Treviso centro",
+   "kind": "interregional"
+  },
+  {
+   "id": "treviso-padova",
+   "name": "Treviso centro → Padova (Corso Garibaldi)",
+   "kind": "interregional"
+  },
+  {
+   "id": "mestrefs-roma",
+   "name": "Mestre stazione → Piazzale Roma",
+   "kind": "regional"
+  },
+  {
+   "id": "lido",
+   "name": "Lido S.M. Elisabetta → Malamocco (ACTV only)",
+   "kind": "actv-only"
+  },
+  {
+   "id": "padovafs-trevisofs",
+   "name": "Padova FS → Treviso Centrale",
+   "kind": "interregional"
+  },
+  {
+   "id": "mogliano-roma",
+   "name": "Mogliano Veneto centro → Piazzale Roma",
+   "kind": "interregional"
+  },
+  {
+   "id": "dolo-roma",
+   "name": "Dolo centro → Piazzale Roma",
+   "kind": "regional"
+  },
+  {
+   "id": "mira-mestrefs",
+   "name": "Mira Taglio → Mestre stazione",
+   "kind": "regional"
+  },
+  {
+   "id": "trevisofs-slucia",
+   "name": "Treviso Centrale → Venezia Santa Lucia",
+   "kind": "interregional"
+  }
+ ],
+ "latency": {
+  "jb": {
+   "roma-padova": {
+    "n": 30,
+    "min": 16.1431649999995,
+    "p50": 18.04232200000024,
+    "p95": 20.454921000000468,
+    "max": 20.82219999999961,
+    "mean": 18.095877199999997
+   },
+   "mestre-treviso": {
+    "n": 30,
+    "min": 18.448208000000704,
+    "p50": 21.102407000000312,
+    "p95": 25.150488000000223,
+    "max": 26.288273000000117,
+    "mean": 21.362249733333403
+   },
+   "treviso-padova": {
+    "n": 30,
+    "min": 17.773825999998735,
+    "p50": 20.5251530000005,
+    "p95": 22.792013999999654,
+    "max": 23.401936999999634,
+    "mean": 20.307090766666654
+   },
+   "mestrefs-roma": {
+    "n": 30,
+    "min": 13.945206000000326,
+    "p50": 14.857022000000143,
+    "p95": 19.7207870000002,
+    "max": 24.861085000000458,
+    "mean": 15.690569566666758
+   },
+   "lido": {
+    "n": 30,
+    "min": 3.255110000000059,
+    "p50": 3.9133359999996173,
+    "p95": 5.852123999999094,
+    "max": 6.610429000000295,
+    "mean": 4.083612900000056
+   },
+   "padovafs-trevisofs": {
+    "n": 30,
+    "min": 21.095823999999993,
+    "p50": 23.264177999999447,
+    "p95": 26.50902700000006,
+    "max": 27.145148999999947,
+    "mean": 23.24919283333329
+   },
+   "mogliano-roma": {
+    "n": 30,
+    "min": 16.901040999999168,
+    "p50": 18.717220999998972,
+    "p95": 22.679763000000094,
+    "max": 23.60044800000105,
+    "mean": 19.315908299999865
+   },
+   "dolo-roma": {
+    "n": 30,
+    "min": 13.084061999999903,
+    "p50": 14.732358000001113,
+    "p95": 16.10445400000026,
+    "max": 16.1554359999991,
+    "mean": 14.789541133333417
+   },
+   "mira-mestrefs": {
+    "n": 30,
+    "min": 12.113717000000179,
+    "p50": 12.974641000000702,
+    "p95": 15.070874000000913,
+    "max": 15.89564099999916,
+    "mean": 13.342900933333356
+   },
+   "trevisofs-slucia": {
+    "n": 30,
+    "min": 24.39569499999925,
+    "p50": 26.123196000000462,
+    "p95": 29.14238699999987,
+    "max": 36.74571400000059,
+    "mean": 26.514961499999966
+   }
+  },
+  "otp": {
+   "roma-padova": {
+    "n": 30,
+    "min": 47.846858999997494,
+    "p50": 53.703161999997974,
+    "p95": 83.5519209999984,
+    "max": 84.052549,
+    "mean": 57.18014573333324
+   },
+   "mestre-treviso": {
+    "n": 30,
+    "min": 64.40221200000087,
+    "p50": 69.08193400000164,
+    "p95": 86.4582659999869,
+    "max": 98.81708700000308,
+    "mean": 71.34719550000058
+   },
+   "treviso-padova": {
+    "n": 30,
+    "min": 71.83220999999321,
+    "p50": 84.94022000000405,
+    "p95": 118.19124400000146,
+    "max": 119.62551600000006,
+    "mean": 88.93347803333357
+   },
+   "mestrefs-roma": {
+    "n": 30,
+    "min": 55.943662999998196,
+    "p50": 60.948004999998375,
+    "p95": 76.62371700000949,
+    "max": 77.10056999999506,
+    "mean": 63.091480333332825
+   },
+   "lido": {
+    "n": 30,
+    "min": 11.057012999997823,
+    "p50": 12.272419999993872,
+    "p95": 14.250818000000436,
+    "max": 16.834717999998247,
+    "mean": 12.504590433331517
+   },
+   "padovafs-trevisofs": {
+    "n": 30,
+    "min": 51.943461999995634,
+    "p50": 56.83831600000849,
+    "p95": 74.62114699999802,
+    "max": 75.25258099999337,
+    "mean": 58.87792079999975
+   },
+   "mogliano-roma": {
+    "n": 30,
+    "min": 104.12037699999928,
+    "p50": 112.5607319999981,
+    "p95": 138.47758299999987,
+    "max": 141.389995000005,
+    "mean": 116.27084606666612
+   },
+   "dolo-roma": {
+    "n": 30,
+    "min": 35.11189099999319,
+    "p50": 40.76160699999309,
+    "p95": 53.081388999999035,
+    "max": 58.98399100000097,
+    "mean": 42.66511790000028
+   },
+   "mira-mestrefs": {
+    "n": 30,
+    "min": 31.068776999993133,
+    "p50": 35.105878999995184,
+    "p95": 45.45041600000695,
+    "max": 53.44769400000223,
+    "mean": 36.105578633332335
+   },
+   "trevisofs-slucia": {
+    "n": 30,
+    "min": 54.78149100000155,
+    "p50": 59.79201799999282,
+    "p95": 71.2503519999882,
+    "max": 71.9424990000116,
+    "mean": 61.56663983333322
+   }
+  },
+  "otp-b": {
+   "roma-padova": {
+    "n": 30,
+    "min": 48.219544999999925,
+    "p50": 53.28403100001742,
+    "p95": 70.69848699998693,
+    "max": 72.73821700000553,
+    "mean": 55.33123336666516
+   },
+   "mestre-treviso": {
+    "n": 30,
+    "min": 151.58548800001154,
+    "p50": 159.19812400001683,
+    "p95": 177.69849099998828,
+    "max": 200.24949300001026,
+    "mean": 161.66634490000044
+   },
+   "treviso-padova": {
+    "n": 30,
+    "min": 74.46334200000274,
+    "p50": 80.92820299998857,
+    "p95": 116.84312400000636,
+    "max": 129.88861299998825,
+    "mean": 86.188978066665
+   },
+   "mestrefs-roma": {
+    "n": 30,
+    "min": 63.14614300001995,
+    "p50": 68.37131099999533,
+    "p95": 89.16559799999231,
+    "max": 110.55582099998719,
+    "mean": 73.18522616666742
+   },
+   "lido": {
+    "n": 30,
+    "min": 15.771647999994457,
+    "p50": 18.65183300001081,
+    "p95": 30.255442000023322,
+    "max": 38.27465700000175,
+    "mean": 20.386034533333927
+   },
+   "padovafs-trevisofs": {
+    "n": 30,
+    "min": 56.11040399997728,
+    "p50": 65.2057269999932,
+    "p95": 86.8505319999822,
+    "max": 97.19668700001785,
+    "mean": 69.12533809999974
+   },
+   "mogliano-roma": {
+    "n": 30,
+    "min": 69.73499200001243,
+    "p50": 75.09423700001207,
+    "p95": 93.92997199998354,
+    "max": 103.42121899998165,
+    "mean": 77.43316576666741
+   },
+   "dolo-roma": {
+    "n": 30,
+    "min": 143.58468699999503,
+    "p50": 157.01857699998072,
+    "p95": 173.0287740000058,
+    "max": 174.9824400000216,
+    "mean": 159.16865320000215
+   },
+   "mira-mestrefs": {
+    "n": 30,
+    "min": 25.425195999996504,
+    "p50": 28.5755380000046,
+    "p95": 37.627624999993714,
+    "max": 40.414641000010306,
+    "mean": 30.156017333328297
+   },
+   "trevisofs-slucia": {
+    "n": 30,
+    "min": 54.219727999996394,
+    "p50": 61.958649000007426,
+    "p95": 72.51311600001645,
+    "max": 94.39312900000368,
+    "mean": 63.2596307333326
+   }
+  },
+  "otp-first50": {
+   "roma-padova": {
+    "n": 30,
+    "min": 41.7172229999851,
+    "p50": 46.405051000008825,
+    "p95": 54.74224600000889,
+    "max": 59.108322000014596,
+    "mean": 47.00791313333418
+   },
+   "mestre-treviso": {
+    "n": 30,
+    "min": 57.51693199999863,
+    "p50": 63.69802999999956,
+    "p95": 74.51708700001473,
+    "max": 80.78130800000508,
+    "mean": 64.84713349999704
+   },
+   "treviso-padova": {
+    "n": 30,
+    "min": 69.05278800000087,
+    "p50": 76.4432149999775,
+    "p95": 110.81333999999333,
+    "max": 17471.249894000008,
+    "mean": 658.6381594000015
+   },
+   "mestrefs-roma": {
+    "n": 30,
+    "min": 52.98475699999835,
+    "p50": 59.66438800000469,
+    "p95": 77.15478700000676,
+    "max": 83.04896999997436,
+    "mean": 62.115338466663765
+   },
+   "lido": {
+    "n": 30,
+    "min": 9.7479319999984,
+    "p50": 10.797730999998748,
+    "p95": 14.36371199999121,
+    "max": 14.639490000001388,
+    "mean": 11.151568233331394
+   },
+   "padovafs-trevisofs": {
+    "n": 30,
+    "min": 52.92028800002299,
+    "p50": 224.22147300001234,
+    "p95": 1260.082687999995,
+    "max": 16507.93909899998,
+    "mean": 776.4024720333362
+   },
+   "mogliano-roma": {
+    "n": 30,
+    "min": 95.59765200002585,
+    "p50": 106.30677700001979,
+    "p95": 124.9175169999944,
+    "max": 315.43753400002606,
+    "mean": 113.43926963333118
+   },
+   "dolo-roma": {
+    "n": 30,
+    "min": 25.88497000001371,
+    "p50": 29.45150999998441,
+    "p95": 32.272104000032414,
+    "max": 36.07844699994894,
+    "mean": 29.42947746666614
+   },
+   "mira-mestrefs": {
+    "n": 30,
+    "min": 23.29076599999098,
+    "p50": 26.179119999986142,
+    "p95": 34.33135100000072,
+    "max": 34.6441380000324,
+    "mean": 27.43290600000376
+   },
+   "trevisofs-slucia": {
+    "n": 30,
+    "min": 49.70286399999168,
+    "p50": 53.27407400001539,
+    "p95": 106.89676500001224,
+    "max": 126.27286000002641,
+    "mean": 59.194551033338456
+   }
+  }
+ },
+ "load": {
+  "jb": [
+   {
+    "clients": 4,
+    "seconds": 20.012937578,
+    "requests": 3940,
+    "errors": 0,
+    "throughput_rps": 196.87264723851428,
+    "latency": {
+     "n": 3940,
+     "min": 3.4814640000004147,
+     "p50": 21.114345999998477,
+     "p95": 29.89003000000048,
+     "max": 45.91500299999825,
+     "mean": 20.312295762436516
+    }
+   },
+   {
+    "clients": 16,
+    "seconds": 20.040575974,
+    "requests": 6180,
+    "errors": 0,
+    "throughput_rps": 308.3743704780608,
+    "latency": {
+     "n": 6180,
+     "min": 7.854271999996854,
+     "p50": 52.782790999997815,
+     "p95": 76.61776200000168,
+     "max": 141.7991809999985,
+     "mean": 51.838277737864
+    }
+   }
+  ],
+  "otp": [
+   {
+    "clients": 4,
+    "seconds": 20.054582578999995,
+    "requests": 1393,
+    "errors": 0,
+    "throughput_rps": 69.46043352000103,
+    "latency": {
+     "n": 1393,
+     "min": 10.314994000000297,
+     "p50": 54.01625000000058,
+     "p95": 106.7125309999974,
+     "max": 424.7558790000039,
+     "mean": 57.54115122613059
+    }
+   },
+   {
+    "clients": 16,
+    "seconds": 20.118353982999995,
+    "requests": 2838,
+    "errors": 0,
+    "throughput_rps": 141.06521847652692,
+    "latency": {
+     "n": 2838,
+     "min": 25.971699000001536,
+     "p50": 105.69574699999066,
+     "p95": 195.7572499999951,
+     "max": 324.36130999999295,
+     "mean": 113.02237882628634
+    }
+   }
+  ],
+  "otp-b": [
+   {
+    "clients": 4,
+    "seconds": 20.14091197699998,
+    "requests": 1107,
+    "errors": 0,
+    "throughput_rps": 54.96275448024123,
+    "latency": {
+     "n": 1107,
+     "min": 10.658286999998381,
+     "p50": 61.68610500000068,
+     "p95": 156.40705600002548,
+     "max": 216.42141999999876,
+     "mean": 72.51929054381205
+    }
+   },
+   {
+    "clients": 16,
+    "seconds": 20.162034753999993,
+    "requests": 2090,
+    "errors": 0,
+    "throughput_rps": 103.66017247268954,
+    "latency": {
+     "n": 2090,
+     "min": 16.06781599999522,
+     "p50": 137.44249400001718,
+     "p95": 284.41606699998374,
+     "max": 479.7813399999868,
+     "mean": 153.58836943923455
+    }
+   }
+  ],
+  "otp-first50": [
+   {
+    "clients": 4,
+    "seconds": 20.07475804600003,
+    "requests": 1520,
+    "errors": 0,
+    "throughput_rps": 75.7169773362656,
+    "latency": {
+     "n": 1520,
+     "min": 9.82092199998442,
+     "p50": 49.66141100000823,
+     "p95": 98.67853500001365,
+     "max": 174.45714399998542,
+     "mean": 52.76110107302551
+    }
+   },
+   {
+    "clients": 16,
+    "seconds": 20.083411892000004,
+    "requests": 2820,
+    "errors": 0,
+    "throughput_rps": 140.41438850951985,
+    "latency": {
+     "n": 2820,
+     "min": 18.333248000009917,
+     "p50": 105.49153699999442,
+     "p95": 201.53903400001582,
+     "max": 332.4197489999933,
+     "mean": 113.67743955921955
+    }
+   }
+  ]
+ },
+ "quality": {
+  "roma-padova": {
+   "jb": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "08:48",
+    "earliest_arrival_ms": 1796024891000,
+    "earliest_transit_arrival": "08:48",
+    "earliest_transit_arrival_ms": 1796024891000,
+    "min_transfers": 0,
+    "fastest_duration_min": 40,
+    "modes": [
+     "bus",
+     "rail",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:03",
+      "arr": "08:48",
+      "min": 45,
+      "transfers": 0,
+      "walk_m": 1328,
+      "sig": "08:10 RV",
+      "legs": "walk | rail RV | walk"
+     },
+     {
+      "dep": "08:03",
+      "arr": "08:48",
+      "min": 44,
+      "transfers": 1,
+      "walk_m": 1341,
+      "sig": "08:05 6L > 08:23 RV",
+      "legs": "walk | bus 6L | walk | rail RV | walk"
+     },
+     {
+      "dep": "08:08",
+      "arr": "08:48",
+      "min": 40,
+      "transfers": 1,
+      "walk_m": 1126,
+      "sig": "08:10 2 > 08:23 RV",
+      "legs": "walk | bus 2 | walk | rail RV | walk"
+     },
+     {
+      "dep": "08:11",
+      "arr": "08:54",
+      "min": 43,
+      "transfers": 0,
+      "walk_m": 1328,
+      "sig": "08:18 FR",
+      "legs": "walk | rail FR | walk"
+     },
+     {
+      "dep": "08:13",
+      "arr": "08:54",
+      "min": 40,
+      "transfers": 1,
+      "walk_m": 1341,
+      "sig": "08:15 6 > 08:30 FR",
+      "legs": "walk | bus 6 | walk | rail FR | walk"
+     }
+    ],
+    "sigs": [
+     "08:10 RV",
+     "08:05 6L > 08:23 RV",
+     "08:10 2 > 08:23 RV",
+     "08:18 FR",
+     "08:15 6 > 08:30 FR"
+    ],
+    "max_walk_leg_m": 794,
+    "warnings": []
+   },
+   "otp": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "08:52",
+    "earliest_arrival_ms": 1796025136000,
+    "earliest_transit_arrival": "08:52",
+    "earliest_transit_arrival_ms": 1796025136000,
+    "min_transfers": 0,
+    "fastest_duration_min": 48,
+    "modes": [
+     "bus",
+     "rail",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:04",
+      "arr": "08:52",
+      "min": 48,
+      "transfers": 1,
+      "walk_m": 1335,
+      "sig": "08:05 6L > 08:23 RV",
+      "legs": "walk | bus 6L | walk | rail RV | walk"
+     },
+     {
+      "dep": "08:08",
+      "arr": "08:58",
+      "min": 50,
+      "transfers": 1,
+      "walk_m": 1097,
+      "sig": "08:10 2 > 08:30 FR",
+      "legs": "walk | bus 2 | walk | rail FR | walk"
+     },
+     {
+      "dep": "08:07",
+      "arr": "08:58",
+      "min": 51,
+      "transfers": 0,
+      "walk_m": 1492,
+      "sig": "08:18 FR",
+      "legs": "walk | rail FR | walk"
+     },
+     {
+      "dep": "08:14",
+      "arr": "09:02",
+      "min": 48,
+      "transfers": 1,
+      "walk_m": 1335,
+      "sig": "08:15 6 > 08:34 FR",
+      "legs": "walk | bus 6 | walk | rail FR | walk"
+     },
+     {
+      "dep": "08:20",
+      "arr": "09:08",
+      "min": 48,
+      "transfers": 1,
+      "walk_m": 1097,
+      "sig": "08:22 2 > 08:40 FR",
+      "legs": "walk | bus 2 | walk | rail FR | walk"
+     }
+    ],
+    "sigs": [
+     "08:05 6L > 08:23 RV",
+     "08:10 2 > 08:30 FR",
+     "08:18 FR",
+     "08:15 6 > 08:34 FR",
+     "08:22 2 > 08:40 FR"
+    ],
+    "max_walk_leg_m": 813,
+    "warnings": [],
+    "earliest_arrival_diff_min": 4,
+    "same_earliest_arrival": false,
+    "common_itineraries": 2
+   },
+   "otp-b": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "08:50",
+    "earliest_arrival_ms": 1796025016000,
+    "earliest_transit_arrival": "08:50",
+    "earliest_transit_arrival_ms": 1796025016000,
+    "min_transfers": 0,
+    "fastest_duration_min": 42,
+    "modes": [
+     "bus",
+     "rail",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:00",
+      "arr": "08:50",
+      "min": 49,
+      "transfers": 0,
+      "walk_m": 1492,
+      "sig": "08:10 RV",
+      "legs": "walk | rail RV | walk"
+     },
+     {
+      "dep": "08:08",
+      "arr": "08:56",
+      "min": 47,
+      "transfers": 0,
+      "walk_m": 1492,
+      "sig": "08:18 FR",
+      "legs": "walk | rail FR | walk"
+     },
+     {
+      "dep": "08:14",
+      "arr": "09:00",
+      "min": 46,
+      "transfers": 1,
+      "walk_m": 1335,
+      "sig": "08:15 6 > 08:34 FR",
+      "legs": "walk | bus 6 | walk | rail FR | walk"
+     },
+     {
+      "dep": "08:20",
+      "arr": "09:06",
+      "min": 46,
+      "transfers": 1,
+      "walk_m": 1097,
+      "sig": "08:22 2 > 08:40 FR",
+      "legs": "walk | bus 2 | walk | rail FR | walk"
+     },
+     {
+      "dep": "08:24",
+      "arr": "09:06",
+      "min": 42,
+      "transfers": 2,
+      "walk_m": 951,
+      "sig": "08:25 6L > 08:35 REG > 08:40 FR",
+      "legs": "walk | bus 6L | walk | rail REG | rail FR | walk"
+     }
+    ],
+    "sigs": [
+     "08:10 RV",
+     "08:18 FR",
+     "08:15 6 > 08:34 FR",
+     "08:22 2 > 08:40 FR",
+     "08:25 6L > 08:35 REG > 08:40 FR"
+    ],
+    "max_walk_leg_m": 813,
+    "warnings": [],
+    "earliest_arrival_diff_min": 2,
+    "same_earliest_arrival": false,
+    "common_itineraries": 2
+   }
+  },
+  "mestre-treviso": {
+   "jb": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "08:44",
+    "earliest_arrival_ms": 1796024642000,
+    "earliest_transit_arrival": "08:44",
+    "earliest_transit_arrival_ms": 1796024642000,
+    "min_transfers": 0,
+    "fastest_duration_min": 43,
+    "modes": [
+     "bus",
+     "rail",
+     "tram",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:00",
+      "arr": "08:44",
+      "min": 43,
+      "transfers": 1,
+      "walk_m": 1360,
+      "sig": "08:04 15 > 08:14 RV",
+      "legs": "walk | bus 15 | walk | rail RV | walk"
+     },
+     {
+      "dep": "08:03",
+      "arr": "09:04",
+      "min": 60,
+      "transfers": 1,
+      "walk_m": 1531,
+      "sig": "08:07 T2 > 08:26 REG",
+      "legs": "walk | tram T2 | walk | rail REG | walk"
+     },
+     {
+      "dep": "08:06",
+      "arr": "09:04",
+      "min": 57,
+      "transfers": 1,
+      "walk_m": 1808,
+      "sig": "08:16 31H > 08:26 REG",
+      "legs": "walk | bus 31H | walk | rail REG | walk"
+     },
+     {
+      "dep": "08:09",
+      "arr": "09:04",
+      "min": 55,
+      "transfers": 1,
+      "walk_m": 1923,
+      "sig": "08:20 2 > 08:26 REG",
+      "legs": "walk | bus 2 | walk | rail REG | walk"
+     },
+     {
+      "dep": "08:01",
+      "arr": "09:07",
+      "min": 67,
+      "transfers": 0,
+      "walk_m": 1468,
+      "sig": "08:12 8E",
+      "legs": "walk | bus 8E | walk"
+     }
+    ],
+    "sigs": [
+     "08:04 15 > 08:14 RV",
+     "08:07 T2 > 08:26 REG",
+     "08:16 31H > 08:26 REG",
+     "08:20 2 > 08:26 REG",
+     "08:12 8E"
+    ],
+    "max_walk_leg_m": 939,
+    "warnings": []
+   },
+   "otp": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "09:05",
+    "earliest_arrival_ms": 1796025930000,
+    "earliest_transit_arrival": "09:05",
+    "earliest_transit_arrival_ms": 1796025930000,
+    "min_transfers": 0,
+    "fastest_duration_min": 57,
+    "modes": [
+     "bus",
+     "rail",
+     "tram",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:02",
+      "arr": "09:05",
+      "min": 63,
+      "transfers": 1,
+      "walk_m": 1295,
+      "sig": "08:06 80 > 08:34 REG",
+      "legs": "walk | bus 80 | walk | rail REG | walk"
+     },
+     {
+      "dep": "08:06",
+      "arr": "09:08",
+      "min": 61,
+      "transfers": 0,
+      "walk_m": 1056,
+      "sig": "08:13 8E",
+      "legs": "walk | bus 8E | walk"
+     },
+     {
+      "dep": "08:08",
+      "arr": "09:08",
+      "min": 60,
+      "transfers": 0,
+      "walk_m": 1105,
+      "sig": "08:14 8E",
+      "legs": "walk | bus 8E | walk"
+     },
+     {
+      "dep": "08:23",
+      "arr": "09:20",
+      "min": 57,
+      "transfers": 1,
+      "walk_m": 1495,
+      "sig": "08:27 T2 > 08:44 RV",
+      "legs": "walk | tram T2 | walk | rail RV | walk"
+     },
+     {
+      "dep": "08:35",
+      "arr": "09:33",
+      "min": 58,
+      "transfers": 1,
+      "walk_m": 1613,
+      "sig": "08:43 2 > 08:56 REG",
+      "legs": "walk | bus 2 | walk | rail REG | walk"
+     }
+    ],
+    "sigs": [
+     "08:06 80 > 08:34 REG",
+     "08:13 8E",
+     "08:14 8E",
+     "08:27 T2 > 08:44 RV",
+     "08:43 2 > 08:56 REG"
+    ],
+    "max_walk_leg_m": 948,
+    "warnings": [],
+    "earliest_arrival_diff_min": 21,
+    "same_earliest_arrival": false,
+    "common_itineraries": 0
+   },
+   "otp-b": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "08:43",
+    "earliest_arrival_ms": 1796024599000,
+    "earliest_transit_arrival": "08:43",
+    "earliest_transit_arrival_ms": 1796024599000,
+    "min_transfers": 0,
+    "fastest_duration_min": 42,
+    "modes": [
+     "bus",
+     "rail",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:01",
+      "arr": "08:43",
+      "min": 42,
+      "transfers": 1,
+      "walk_m": 1327,
+      "sig": "08:04 15 > 08:14 RV",
+      "legs": "walk | bus 15 | walk | rail RV | walk"
+     },
+     {
+      "dep": "08:03",
+      "arr": "09:03",
+      "min": 60,
+      "transfers": 1,
+      "walk_m": 1295,
+      "sig": "08:06 80 > 08:34 REG",
+      "legs": "walk | bus 80 | walk | rail REG | walk"
+     },
+     {
+      "dep": "08:07",
+      "arr": "09:06",
+      "min": 59,
+      "transfers": 0,
+      "walk_m": 1056,
+      "sig": "08:13 8E",
+      "legs": "walk | bus 8E | walk"
+     },
+     {
+      "dep": "08:09",
+      "arr": "09:07",
+      "min": 58,
+      "transfers": 0,
+      "walk_m": 1105,
+      "sig": "08:14 8E",
+      "legs": "walk | bus 8E | walk"
+     },
+     {
+      "dep": "08:31",
+      "arr": "09:18",
+      "min": 47,
+      "transfers": 1,
+      "walk_m": 1327,
+      "sig": "08:34 15 > 08:44 RV",
+      "legs": "walk | bus 15 | walk | rail RV | walk"
+     }
+    ],
+    "sigs": [
+     "08:04 15 > 08:14 RV",
+     "08:06 80 > 08:34 REG",
+     "08:13 8E",
+     "08:14 8E",
+     "08:34 15 > 08:44 RV"
+    ],
+    "max_walk_leg_m": 948,
+    "warnings": [],
+    "earliest_arrival_diff_min": -1,
+    "same_earliest_arrival": false,
+    "common_itineraries": 1
+   }
+  },
+  "treviso-padova": {
+   "jb": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "08:54",
+    "earliest_arrival_ms": 1796025251000,
+    "earliest_transit_arrival": "08:54",
+    "earliest_transit_arrival_ms": 1796025251000,
+    "min_transfers": 0,
+    "fastest_duration_min": 53,
+    "modes": [
+     "rail",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:00",
+      "arr": "08:54",
+      "min": 53,
+      "transfers": 1,
+      "walk_m": 1733,
+      "sig": "08:13 FR > 08:30 FR",
+      "legs": "walk | rail FR | rail FR | walk"
+     },
+     {
+      "dep": "08:00",
+      "arr": "09:04",
+      "min": 63,
+      "transfers": 0,
+      "walk_m": 1733,
+      "sig": "08:13 FR",
+      "legs": "walk | rail FR | walk"
+     },
+     {
+      "dep": "08:03",
+      "arr": "09:17",
+      "min": 73,
+      "transfers": 1,
+      "walk_m": 1733,
+      "sig": "08:16 REG > 08:53 RV",
+      "legs": "walk | rail REG | rail RV | walk"
+     },
+     {
+      "dep": "08:10",
+      "arr": "09:48",
+      "min": 97,
+      "transfers": 1,
+      "walk_m": 1733,
+      "sig": "08:23 REG > 09:23 RV",
+      "legs": "walk | rail REG | rail RV | walk"
+     },
+     {
+      "dep": "08:24",
+      "arr": "09:48",
+      "min": 83,
+      "transfers": 1,
+      "walk_m": 1733,
+      "sig": "08:37 REG > 09:23 RV",
+      "legs": "walk | rail REG | rail RV | walk"
+     }
+    ],
+    "sigs": [
+     "08:13 FR > 08:30 FR",
+     "08:13 FR",
+     "08:16 REG > 08:53 RV",
+     "08:23 REG > 09:23 RV",
+     "08:37 REG > 09:23 RV"
+    ],
+    "max_walk_leg_m": 939,
+    "warnings": []
+   },
+   "otp": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "09:21",
+    "earliest_arrival_ms": 1796026876000,
+    "earliest_transit_arrival": "09:21",
+    "earliest_transit_arrival_ms": 1796026876000,
+    "min_transfers": 0,
+    "fastest_duration_min": 73,
+    "modes": [
+     "bus",
+     "rail",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:02",
+      "arr": "09:21",
+      "min": 79,
+      "transfers": 1,
+      "walk_m": 1761,
+      "sig": "08:16 REG > 08:53 RV",
+      "legs": "walk | rail REG | rail RV | walk"
+     },
+     {
+      "dep": "08:39",
+      "arr": "09:52",
+      "min": 73,
+      "transfers": 1,
+      "walk_m": 1761,
+      "sig": "08:53 RV > 09:23 RV",
+      "legs": "walk | rail RV | rail RV | walk"
+     },
+     {
+      "dep": "08:08",
+      "arr": "09:57",
+      "min": 108,
+      "transfers": 0,
+      "walk_m": 1295,
+      "sig": "08:16 101",
+      "legs": "walk | bus 101 | walk"
+     },
+     {
+      "dep": "08:53",
+      "arr": "10:08",
+      "min": 75,
+      "transfers": 1,
+      "walk_m": 1761,
+      "sig": "09:07 REG > 09:38 FR",
+      "legs": "walk | rail REG | rail FR | walk"
+     },
+     {
+      "dep": "08:38",
+      "arr": "10:25",
+      "min": 106,
+      "transfers": 0,
+      "walk_m": 1295,
+      "sig": "08:46 101",
+      "legs": "walk | bus 101 | walk"
+     }
+    ],
+    "sigs": [
+     "08:16 REG > 08:53 RV",
+     "08:53 RV > 09:23 RV",
+     "08:16 101",
+     "09:07 REG > 09:38 FR",
+     "08:46 101"
+    ],
+    "max_walk_leg_m": 948,
+    "warnings": [],
+    "earliest_arrival_diff_min": 27,
+    "same_earliest_arrival": false,
+    "common_itineraries": 1
+   },
+   "otp-b": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "09:06",
+    "earliest_arrival_ms": 1796025976000,
+    "earliest_transit_arrival": "09:06",
+    "earliest_transit_arrival_ms": 1796025976000,
+    "min_transfers": 0,
+    "fastest_duration_min": 65,
+    "modes": [
+     "bus",
+     "rail",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:01",
+      "arr": "09:06",
+      "min": 65,
+      "transfers": 0,
+      "walk_m": 1761,
+      "sig": "08:13 FR",
+      "legs": "walk | rail FR | walk"
+     },
+     {
+      "dep": "08:04",
+      "arr": "09:19",
+      "min": 75,
+      "transfers": 1,
+      "walk_m": 1761,
+      "sig": "08:16 REG > 08:53 RV",
+      "legs": "walk | rail REG | rail RV | walk"
+     },
+     {
+      "dep": "08:41",
+      "arr": "09:50",
+      "min": 69,
+      "transfers": 1,
+      "walk_m": 1761,
+      "sig": "08:53 RV > 09:23 RV",
+      "legs": "walk | rail RV | rail RV | walk"
+     },
+     {
+      "dep": "08:10",
+      "arr": "09:55",
+      "min": 105,
+      "transfers": 0,
+      "walk_m": 1295,
+      "sig": "08:16 101",
+      "legs": "walk | bus 101 | walk"
+     },
+     {
+      "dep": "08:55",
+      "arr": "10:06",
+      "min": 71,
+      "transfers": 1,
+      "walk_m": 1761,
+      "sig": "09:07 REG > 09:38 FR",
+      "legs": "walk | rail REG | rail FR | walk"
+     }
+    ],
+    "sigs": [
+     "08:13 FR",
+     "08:16 REG > 08:53 RV",
+     "08:53 RV > 09:23 RV",
+     "08:16 101",
+     "09:07 REG > 09:38 FR"
+    ],
+    "max_walk_leg_m": 948,
+    "warnings": [],
+    "earliest_arrival_diff_min": 12,
+    "same_earliest_arrival": false,
+    "common_itineraries": 2
+   }
+  },
+  "mestrefs-roma": {
+   "jb": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "08:16",
+    "earliest_arrival_ms": 1796022971000,
+    "earliest_transit_arrival": "08:16",
+    "earliest_transit_arrival_ms": 1796022971000,
+    "min_transfers": 0,
+    "fastest_duration_min": 15,
+    "modes": [
+     "bus",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:00",
+      "arr": "08:16",
+      "min": 15,
+      "transfers": 1,
+      "walk_m": 187,
+      "sig": "08:02 2 > 08:07 4L",
+      "legs": "walk | bus 2 | bus 4L | walk"
+     },
+     {
+      "dep": "08:00",
+      "arr": "08:16",
+      "min": 16,
+      "transfers": 0,
+      "walk_m": 226,
+      "sig": "08:02 2",
+      "legs": "walk | bus 2 | walk"
+     },
+     {
+      "dep": "08:01",
+      "arr": "08:19",
+      "min": 19,
+      "transfers": 2,
+      "walk_m": 353,
+      "sig": "08:05 18 > 08:07 7L > 08:18 5",
+      "legs": "walk | bus 18 | bus 7L | bus 5 | walk"
+     },
+     {
+      "dep": "08:04",
+      "arr": "08:22",
+      "min": 17,
+      "transfers": 1,
+      "walk_m": 487,
+      "sig": "08:10 7DE > 08:13 4L",
+      "legs": "walk | bus 7DE | bus 4L | walk"
+     },
+     {
+      "dep": "08:05",
+      "arr": "08:25",
+      "min": 19,
+      "transfers": 0,
+      "walk_m": 478,
+      "sig": "08:11 6",
+      "legs": "walk | bus 6 | walk"
+     }
+    ],
+    "sigs": [
+     "08:02 2 > 08:07 4L",
+     "08:02 2",
+     "08:05 18 > 08:07 7L > 08:18 5",
+     "08:10 7DE > 08:13 4L",
+     "08:11 6"
+    ],
+    "max_walk_leg_m": 394,
+    "warnings": []
+   },
+   "otp": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "08:16",
+    "earliest_arrival_ms": 1796022999000,
+    "earliest_transit_arrival": "08:16",
+    "earliest_transit_arrival_ms": 1796022999000,
+    "min_transfers": 0,
+    "fastest_duration_min": 16,
+    "modes": [
+     "bus",
+     "rail",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:00",
+      "arr": "08:16",
+      "min": 16,
+      "transfers": 0,
+      "walk_m": 204,
+      "sig": "08:02 2",
+      "legs": "walk | bus 2 | walk"
+     },
+     {
+      "dep": "08:03",
+      "arr": "08:24",
+      "min": 22,
+      "transfers": 0,
+      "walk_m": 459,
+      "sig": "08:11 6",
+      "legs": "walk | bus 6 | walk"
+     },
+     {
+      "dep": "08:05",
+      "arr": "08:26",
+      "min": 22,
+      "transfers": 0,
+      "walk_m": 626,
+      "sig": "08:13 7L",
+      "legs": "walk | bus 7L | walk"
+     },
+     {
+      "dep": "08:11",
+      "arr": "08:27",
+      "min": 16,
+      "transfers": 0,
+      "walk_m": 204,
+      "sig": "08:13 2",
+      "legs": "walk | bus 2 | walk"
+     },
+     {
+      "dep": "08:12",
+      "arr": "08:32",
+      "min": 20,
+      "transfers": 2,
+      "walk_m": 203,
+      "sig": "08:15 REG > 08:20 PK1 > 08:24 4L",
+      "legs": "walk | rail REG | walk | bus PK1 | bus 4L | walk"
+     }
+    ],
+    "sigs": [
+     "08:02 2",
+     "08:11 6",
+     "08:13 7L",
+     "08:13 2",
+     "08:15 REG > 08:20 PK1 > 08:24 4L"
+    ],
+    "max_walk_leg_m": 564,
+    "warnings": [],
+    "earliest_arrival_diff_min": 0,
+    "same_earliest_arrival": false,
+    "common_itineraries": 2
+   },
+   "otp-b": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "08:16",
+    "earliest_arrival_ms": 1796022983000,
+    "earliest_transit_arrival": "08:16",
+    "earliest_transit_arrival_ms": 1796022983000,
+    "min_transfers": 0,
+    "fastest_duration_min": 16,
+    "modes": [
+     "bus",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:00",
+      "arr": "08:16",
+      "min": 16,
+      "transfers": 0,
+      "walk_m": 204,
+      "sig": "08:02 2",
+      "legs": "walk | bus 2 | walk"
+     },
+     {
+      "dep": "08:01",
+      "arr": "08:24",
+      "min": 23,
+      "transfers": 0,
+      "walk_m": 795,
+      "sig": "08:11 53E",
+      "legs": "walk | bus 53E | walk"
+     },
+     {
+      "dep": "08:04",
+      "arr": "08:24",
+      "min": 20,
+      "transfers": 0,
+      "walk_m": 459,
+      "sig": "08:11 6",
+      "legs": "walk | bus 6 | walk"
+     },
+     {
+      "dep": "08:06",
+      "arr": "08:26",
+      "min": 20,
+      "transfers": 0,
+      "walk_m": 626,
+      "sig": "08:13 7L",
+      "legs": "walk | bus 7L | walk"
+     },
+     {
+      "dep": "08:11",
+      "arr": "08:27",
+      "min": 16,
+      "transfers": 0,
+      "walk_m": 204,
+      "sig": "08:13 2",
+      "legs": "walk | bus 2 | walk"
+     }
+    ],
+    "sigs": [
+     "08:02 2",
+     "08:11 53E",
+     "08:11 6",
+     "08:13 7L",
+     "08:13 2"
+    ],
+    "max_walk_leg_m": 593,
+    "warnings": [],
+    "earliest_arrival_diff_min": 0,
+    "same_earliest_arrival": false,
+    "common_itineraries": 2
+   }
+  },
+  "lido": {
+   "jb": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "08:27",
+    "earliest_arrival_ms": 1796023660000,
+    "earliest_transit_arrival": "08:27",
+    "earliest_transit_arrival_ms": 1796023660000,
+    "min_transfers": 0,
+    "fastest_duration_min": 23,
+    "modes": [
+     "bus",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:04",
+      "arr": "08:27",
+      "min": 23,
+      "transfers": 0,
+      "walk_m": 963,
+      "sig": "08:06 A",
+      "legs": "walk | bus A | walk"
+     },
+     {
+      "dep": "08:14",
+      "arr": "08:37",
+      "min": 23,
+      "transfers": 0,
+      "walk_m": 963,
+      "sig": "08:16 B",
+      "legs": "walk | bus B | walk"
+     },
+     {
+      "dep": "08:24",
+      "arr": "08:47",
+      "min": 23,
+      "transfers": 0,
+      "walk_m": 963,
+      "sig": "08:26 A",
+      "legs": "walk | bus A | walk"
+     },
+     {
+      "dep": "08:29",
+      "arr": "08:52",
+      "min": 24,
+      "transfers": 0,
+      "walk_m": 909,
+      "sig": "08:30 11",
+      "legs": "walk | bus 11 | walk"
+     },
+     {
+      "dep": "08:34",
+      "arr": "08:57",
+      "min": 23,
+      "transfers": 0,
+      "walk_m": 963,
+      "sig": "08:36 B",
+      "legs": "walk | bus B | walk"
+     }
+    ],
+    "sigs": [
+     "08:06 A",
+     "08:16 B",
+     "08:26 A",
+     "08:30 11",
+     "08:36 B"
+    ],
+    "max_walk_leg_m": 832,
+    "warnings": []
+   },
+   "otp": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "08:27",
+    "earliest_arrival_ms": 1796023653000,
+    "earliest_transit_arrival": "08:27",
+    "earliest_transit_arrival_ms": 1796023653000,
+    "min_transfers": 0,
+    "fastest_duration_min": 23,
+    "modes": [
+     "bus",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:04",
+      "arr": "08:27",
+      "min": 23,
+      "transfers": 0,
+      "walk_m": 899,
+      "sig": "08:06 A",
+      "legs": "walk | bus A | walk"
+     },
+     {
+      "dep": "08:14",
+      "arr": "08:37",
+      "min": 23,
+      "transfers": 0,
+      "walk_m": 899,
+      "sig": "08:16 B",
+      "legs": "walk | bus B | walk"
+     },
+     {
+      "dep": "08:19",
+      "arr": "08:44",
+      "min": 25,
+      "transfers": 0,
+      "walk_m": 1313,
+      "sig": "08:21 C",
+      "legs": "walk | bus C | walk"
+     },
+     {
+      "dep": "08:24",
+      "arr": "08:47",
+      "min": 23,
+      "transfers": 0,
+      "walk_m": 899,
+      "sig": "08:26 A",
+      "legs": "walk | bus A | walk"
+     },
+     {
+      "dep": "08:34",
+      "arr": "08:57",
+      "min": 23,
+      "transfers": 0,
+      "walk_m": 899,
+      "sig": "08:36 B",
+      "legs": "walk | bus B | walk"
+     }
+    ],
+    "sigs": [
+     "08:06 A",
+     "08:16 B",
+     "08:21 C",
+     "08:26 A",
+     "08:36 B"
+    ],
+    "max_walk_leg_m": 1191,
+    "warnings": [],
+    "earliest_arrival_diff_min": 0,
+    "same_earliest_arrival": false,
+    "common_itineraries": 4
+   },
+   "otp-b": {
+    "count": 5,
+    "transit_count": 4,
+    "walk_only": 1,
+    "earliest_arrival": "08:25",
+    "earliest_arrival_ms": 1796023551000,
+    "earliest_transit_arrival": "08:25",
+    "earliest_transit_arrival_ms": 1796023551000,
+    "min_transfers": 0,
+    "fastest_duration_min": 21,
+    "modes": [
+     "bus",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:00",
+      "arr": "09:04",
+      "min": 65,
+      "transfers": 0,
+      "walk_m": 5965,
+      "sig": "walk",
+      "legs": "walk"
+     },
+     {
+      "dep": "08:04",
+      "arr": "08:25",
+      "min": 21,
+      "transfers": 0,
+      "walk_m": 899,
+      "sig": "08:06 A",
+      "legs": "walk | bus A | walk"
+     },
+     {
+      "dep": "08:14",
+      "arr": "08:35",
+      "min": 21,
+      "transfers": 0,
+      "walk_m": 899,
+      "sig": "08:16 B",
+      "legs": "walk | bus B | walk"
+     },
+     {
+      "dep": "08:24",
+      "arr": "08:45",
+      "min": 21,
+      "transfers": 0,
+      "walk_m": 899,
+      "sig": "08:26 A",
+      "legs": "walk | bus A | walk"
+     },
+     {
+      "dep": "08:34",
+      "arr": "08:55",
+      "min": 21,
+      "transfers": 0,
+      "walk_m": 899,
+      "sig": "08:36 B",
+      "legs": "walk | bus B | walk"
+     }
+    ],
+    "sigs": [
+     "",
+     "08:06 A",
+     "08:16 B",
+     "08:26 A",
+     "08:36 B"
+    ],
+    "max_walk_leg_m": 5965,
+    "warnings": [],
+    "earliest_arrival_diff_min": -2,
+    "same_earliest_arrival": false,
+    "common_itineraries": 4
+   }
+  },
+  "padovafs-trevisofs": {
+   "jb": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "09:22",
+    "earliest_arrival_ms": 1796026926000,
+    "earliest_transit_arrival": "09:22",
+    "earliest_transit_arrival_ms": 1796026926000,
+    "min_transfers": 1,
+    "fastest_duration_min": 57,
+    "modes": [
+     "bus",
+     "rail",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:06",
+      "arr": "09:22",
+      "min": 76,
+      "transfers": 2,
+      "walk_m": 505,
+      "sig": "08:08 REG > 08:44 RV > 09:15 61",
+      "legs": "walk | rail REG | rail RV | walk | bus 61 | walk"
+     },
+     {
+      "dep": "08:20",
+      "arr": "09:22",
+      "min": 62,
+      "transfers": 2,
+      "walk_m": 505,
+      "sig": "08:22 REG > 08:44 RV > 09:15 61",
+      "legs": "walk | rail REG | rail RV | walk | bus 61 | walk"
+     },
+     {
+      "dep": "08:07",
+      "arr": "09:48",
+      "min": 101,
+      "transfers": 1,
+      "walk_m": 569,
+      "sig": "08:10 101 > 09:35 170",
+      "legs": "walk | bus 101 | bus 170 | walk"
+     },
+     {
+      "dep": "08:44",
+      "arr": "09:48",
+      "min": 64,
+      "transfers": 2,
+      "walk_m": 738,
+      "sig": "08:46 FR > 09:14 RV > 09:36 170",
+      "legs": "walk | rail FR | rail RV | walk | bus 170 | walk"
+     },
+     {
+      "dep": "08:51",
+      "arr": "09:48",
+      "min": 57,
+      "transfers": 2,
+      "walk_m": 738,
+      "sig": "08:53 RV > 09:14 RV > 09:36 170",
+      "legs": "walk | rail RV | rail RV | walk | bus 170 | walk"
+     }
+    ],
+    "sigs": [
+     "08:08 REG > 08:44 RV > 09:15 61",
+     "08:22 REG > 08:44 RV > 09:15 61",
+     "08:10 101 > 09:35 170",
+     "08:46 FR > 09:14 RV > 09:36 170",
+     "08:53 RV > 09:14 RV > 09:36 170"
+    ],
+    "max_walk_leg_m": 373,
+    "warnings": []
+   },
+   "otp": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "09:21",
+    "earliest_arrival_ms": 1796026916000,
+    "earliest_transit_arrival": "09:21",
+    "earliest_transit_arrival_ms": 1796026916000,
+    "min_transfers": 1,
+    "fastest_duration_min": 63,
+    "modes": [
+     "bus",
+     "rail",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:17",
+      "arr": "09:21",
+      "min": 64,
+      "transfers": 2,
+      "walk_m": 467,
+      "sig": "08:22 REG > 08:44 RV > 09:15 61",
+      "legs": "walk | rail REG | rail RV | walk | bus 61 | walk"
+     },
+     {
+      "dep": "08:07",
+      "arr": "09:48",
+      "min": 101,
+      "transfers": 1,
+      "walk_m": 553,
+      "sig": "08:10 101 > 09:35 170",
+      "legs": "walk | bus 101 | bus 170 | walk"
+     },
+     {
+      "dep": "08:48",
+      "arr": "09:51",
+      "min": 63,
+      "transfers": 2,
+      "walk_m": 467,
+      "sig": "08:53 RV > 09:14 RV > 09:45 61",
+      "legs": "walk | rail RV | rail RV | walk | bus 61 | walk"
+     },
+     {
+      "dep": "09:01",
+      "arr": "10:07",
+      "min": 66,
+      "transfers": 2,
+      "walk_m": 759,
+      "sig": "09:06 FR > 09:24 FR > 09:55 1",
+      "legs": "walk | rail FR | rail FR | walk | bus 1 | walk"
+     },
+     {
+      "dep": "08:41",
+      "arr": "10:07",
+      "min": 86,
+      "transfers": 1,
+      "walk_m": 759,
+      "sig": "08:46 FR > 09:55 1",
+      "legs": "walk | rail FR | walk | bus 1 | walk"
+     }
+    ],
+    "sigs": [
+     "08:22 REG > 08:44 RV > 09:15 61",
+     "08:10 101 > 09:35 170",
+     "08:53 RV > 09:14 RV > 09:45 61",
+     "09:06 FR > 09:24 FR > 09:55 1",
+     "08:46 FR > 09:55 1"
+    ],
+    "max_walk_leg_m": 371,
+    "warnings": [],
+    "earliest_arrival_diff_min": 0,
+    "same_earliest_arrival": false,
+    "common_itineraries": 2
+   },
+   "otp-b": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "09:21",
+    "earliest_arrival_ms": 1796026900000,
+    "earliest_transit_arrival": "09:21",
+    "earliest_transit_arrival_ms": 1796026900000,
+    "min_transfers": 1,
+    "fastest_duration_min": 59,
+    "modes": [
+     "bus",
+     "rail",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:18",
+      "arr": "09:21",
+      "min": 64,
+      "transfers": 2,
+      "walk_m": 467,
+      "sig": "08:22 REG > 08:44 RV > 09:15 61",
+      "legs": "walk | rail REG | rail RV | walk | bus 61 | walk"
+     },
+     {
+      "dep": "08:07",
+      "arr": "09:47",
+      "min": 100,
+      "transfers": 1,
+      "walk_m": 553,
+      "sig": "08:10 101 > 09:35 170",
+      "legs": "walk | bus 101 | bus 170 | walk"
+     },
+     {
+      "dep": "08:49",
+      "arr": "09:51",
+      "min": 63,
+      "transfers": 2,
+      "walk_m": 467,
+      "sig": "08:53 RV > 09:14 RV > 09:45 61",
+      "legs": "walk | rail RV | rail RV | walk | bus 61 | walk"
+     },
+     {
+      "dep": "09:02",
+      "arr": "10:00",
+      "min": 59,
+      "transfers": 2,
+      "walk_m": 1200,
+      "sig": "09:06 FR > 09:24 FR > 09:48 7",
+      "legs": "walk | rail FR | rail FR | walk | bus 7 | walk"
+     },
+     {
+      "dep": "08:42",
+      "arr": "10:00",
+      "min": 79,
+      "transfers": 1,
+      "walk_m": 1200,
+      "sig": "08:46 FR > 09:48 7",
+      "legs": "walk | rail FR | walk | bus 7 | walk"
+     }
+    ],
+    "sigs": [
+     "08:22 REG > 08:44 RV > 09:15 61",
+     "08:10 101 > 09:35 170",
+     "08:53 RV > 09:14 RV > 09:45 61",
+     "09:06 FR > 09:24 FR > 09:48 7",
+     "08:46 FR > 09:48 7"
+    ],
+    "max_walk_leg_m": 812,
+    "warnings": [],
+    "earliest_arrival_diff_min": 0,
+    "same_earliest_arrival": false,
+    "common_itineraries": 2
+   }
+  },
+  "mogliano-roma": {
+   "jb": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "08:39",
+    "earliest_arrival_ms": 1796024381000,
+    "earliest_transit_arrival": "08:39",
+    "earliest_transit_arrival_ms": 1796024381000,
+    "min_transfers": 0,
+    "fastest_duration_min": 37,
+    "modes": [
+     "bus",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:03",
+      "arr": "08:39",
+      "min": 37,
+      "transfers": 1,
+      "walk_m": 471,
+      "sig": "08:06 8E > 08:31 2",
+      "legs": "walk | bus 8E | walk | bus 2 | walk"
+     },
+     {
+      "dep": "08:03",
+      "arr": "08:40",
+      "min": 37,
+      "transfers": 0,
+      "walk_m": 383,
+      "sig": "08:06 8E",
+      "legs": "walk | bus 8E | walk"
+     },
+     {
+      "dep": "08:09",
+      "arr": "08:55",
+      "min": 45,
+      "transfers": 0,
+      "walk_m": 936,
+      "sig": "08:20 8E",
+      "legs": "walk | bus 8E | walk"
+     },
+     {
+      "dep": "08:24",
+      "arr": "09:10",
+      "min": 45,
+      "transfers": 0,
+      "walk_m": 936,
+      "sig": "08:35 8E",
+      "legs": "walk | bus 8E | walk"
+     },
+     {
+      "dep": "08:42",
+      "arr": "09:32",
+      "min": 49,
+      "transfers": 1,
+      "walk_m": 997,
+      "sig": "08:53 8E > 09:16 4L",
+      "legs": "walk | bus 8E | walk | bus 4L | walk"
+     }
+    ],
+    "sigs": [
+     "08:06 8E > 08:31 2",
+     "08:06 8E",
+     "08:20 8E",
+     "08:35 8E",
+     "08:53 8E > 09:16 4L"
+    ],
+    "max_walk_leg_m": 838,
+    "warnings": []
+   },
+   "otp": {
+    "count": 3,
+    "transit_count": 3,
+    "walk_only": 0,
+    "earliest_arrival": "08:40",
+    "earliest_arrival_ms": 1796024420000,
+    "earliest_transit_arrival": "08:40",
+    "earliest_transit_arrival_ms": 1796024420000,
+    "min_transfers": 0,
+    "fastest_duration_min": 37,
+    "modes": [
+     "bus",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:03",
+      "arr": "08:40",
+      "min": 37,
+      "transfers": 0,
+      "walk_m": 370,
+      "sig": "08:06 8E",
+      "legs": "walk | bus 8E | walk"
+     },
+     {
+      "dep": "08:18",
+      "arr": "08:55",
+      "min": 37,
+      "transfers": 0,
+      "walk_m": 370,
+      "sig": "08:21 8E",
+      "legs": "walk | bus 8E | walk"
+     },
+     {
+      "dep": "08:33",
+      "arr": "09:10",
+      "min": 37,
+      "transfers": 0,
+      "walk_m": 370,
+      "sig": "08:36 8E",
+      "legs": "walk | bus 8E | walk"
+     }
+    ],
+    "sigs": [
+     "08:06 8E",
+     "08:21 8E",
+     "08:36 8E"
+    ],
+    "max_walk_leg_m": 278,
+    "warnings": [],
+    "earliest_arrival_diff_min": 1,
+    "same_earliest_arrival": false,
+    "common_itineraries": 1
+   },
+   "otp-b": {
+    "count": 3,
+    "transit_count": 3,
+    "walk_only": 0,
+    "earliest_arrival": "08:40",
+    "earliest_arrival_ms": 1796024407000,
+    "earliest_transit_arrival": "08:40",
+    "earliest_transit_arrival_ms": 1796024407000,
+    "min_transfers": 0,
+    "fastest_duration_min": 36,
+    "modes": [
+     "bus",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:03",
+      "arr": "08:40",
+      "min": 36,
+      "transfers": 0,
+      "walk_m": 370,
+      "sig": "08:06 8E",
+      "legs": "walk | bus 8E | walk"
+     },
+     {
+      "dep": "08:18",
+      "arr": "08:55",
+      "min": 36,
+      "transfers": 0,
+      "walk_m": 370,
+      "sig": "08:21 8E",
+      "legs": "walk | bus 8E | walk"
+     },
+     {
+      "dep": "08:33",
+      "arr": "09:10",
+      "min": 36,
+      "transfers": 0,
+      "walk_m": 370,
+      "sig": "08:36 8E",
+      "legs": "walk | bus 8E | walk"
+     }
+    ],
+    "sigs": [
+     "08:06 8E",
+     "08:21 8E",
+     "08:36 8E"
+    ],
+    "max_walk_leg_m": 278,
+    "warnings": [],
+    "earliest_arrival_diff_min": 0,
+    "same_earliest_arrival": false,
+    "common_itineraries": 1
+   }
+  },
+  "dolo-roma": {
+   "jb": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "08:52",
+    "earliest_arrival_ms": 1796025131000,
+    "earliest_transit_arrival": "08:52",
+    "earliest_transit_arrival_ms": 1796025131000,
+    "min_transfers": 0,
+    "fastest_duration_min": 40,
+    "modes": [
+     "bus",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:06",
+      "arr": "08:52",
+      "min": 46,
+      "transfers": 1,
+      "walk_m": 452,
+      "sig": "08:10 53E > 08:40 4L",
+      "legs": "walk | bus 53E | walk | bus 4L | walk"
+     },
+     {
+      "dep": "08:06",
+      "arr": "08:55",
+      "min": 50,
+      "transfers": 0,
+      "walk_m": 514,
+      "sig": "08:10 53E",
+      "legs": "walk | bus 53E | walk"
+     },
+     {
+      "dep": "08:16",
+      "arr": "08:56",
+      "min": 40,
+      "transfers": 1,
+      "walk_m": 392,
+      "sig": "08:20 53E > 08:47 4L",
+      "legs": "walk | bus 53E | bus 4L | walk"
+     },
+     {
+      "dep": "08:26",
+      "arr": "09:09",
+      "min": 44,
+      "transfers": 0,
+      "walk_m": 514,
+      "sig": "08:30 53E",
+      "legs": "walk | bus 53E | walk"
+     },
+     {
+      "dep": "08:36",
+      "arr": "09:22",
+      "min": 46,
+      "transfers": 1,
+      "walk_m": 452,
+      "sig": "08:40 53E > 09:10 4L",
+      "legs": "walk | bus 53E | walk | bus 4L | walk"
+     }
+    ],
+    "sigs": [
+     "08:10 53E > 08:40 4L",
+     "08:10 53E",
+     "08:20 53E > 08:47 4L",
+     "08:30 53E",
+     "08:40 53E > 09:10 4L"
+    ],
+    "max_walk_leg_m": 299,
+    "warnings": []
+   },
+   "otp": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "08:55",
+    "earliest_arrival_ms": 1796025348000,
+    "earliest_transit_arrival": "08:55",
+    "earliest_transit_arrival_ms": 1796025348000,
+    "min_transfers": 0,
+    "fastest_duration_min": 41,
+    "modes": [
+     "bus",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:06",
+      "arr": "08:55",
+      "min": 50,
+      "transfers": 0,
+      "walk_m": 483,
+      "sig": "08:10 53E",
+      "legs": "walk | bus 53E | walk"
+     },
+     {
+      "dep": "08:16",
+      "arr": "08:56",
+      "min": 41,
+      "transfers": 0,
+      "walk_m": 483,
+      "sig": "08:20 53E",
+      "legs": "walk | bus 53E | walk"
+     },
+     {
+      "dep": "08:26",
+      "arr": "09:09",
+      "min": 44,
+      "transfers": 0,
+      "walk_m": 483,
+      "sig": "08:30 53E",
+      "legs": "walk | bus 53E | walk"
+     },
+     {
+      "dep": "08:46",
+      "arr": "09:30",
+      "min": 45,
+      "transfers": 0,
+      "walk_m": 483,
+      "sig": "08:50 53E",
+      "legs": "walk | bus 53E | walk"
+     },
+     {
+      "dep": "08:56",
+      "arr": "09:39",
+      "min": 44,
+      "transfers": 0,
+      "walk_m": 483,
+      "sig": "09:00 53E",
+      "legs": "walk | bus 53E | walk"
+     }
+    ],
+    "sigs": [
+     "08:10 53E",
+     "08:20 53E",
+     "08:30 53E",
+     "08:50 53E",
+     "09:00 53E"
+    ],
+    "max_walk_leg_m": 282,
+    "warnings": [],
+    "earliest_arrival_diff_min": 4,
+    "same_earliest_arrival": false,
+    "common_itineraries": 2
+   },
+   "otp-b": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "08:55",
+    "earliest_arrival_ms": 1796025321000,
+    "earliest_transit_arrival": "08:55",
+    "earliest_transit_arrival_ms": 1796025321000,
+    "min_transfers": 0,
+    "fastest_duration_min": 39,
+    "modes": [
+     "bus",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:06",
+      "arr": "08:55",
+      "min": 48,
+      "transfers": 0,
+      "walk_m": 483,
+      "sig": "08:10 53E",
+      "legs": "walk | bus 53E | walk"
+     },
+     {
+      "dep": "08:16",
+      "arr": "08:56",
+      "min": 39,
+      "transfers": 0,
+      "walk_m": 483,
+      "sig": "08:20 53E",
+      "legs": "walk | bus 53E | walk"
+     },
+     {
+      "dep": "08:26",
+      "arr": "09:09",
+      "min": 42,
+      "transfers": 0,
+      "walk_m": 483,
+      "sig": "08:30 53E",
+      "legs": "walk | bus 53E | walk"
+     },
+     {
+      "dep": "08:46",
+      "arr": "09:30",
+      "min": 43,
+      "transfers": 0,
+      "walk_m": 483,
+      "sig": "08:50 53E",
+      "legs": "walk | bus 53E | walk"
+     },
+     {
+      "dep": "08:56",
+      "arr": "09:39",
+      "min": 42,
+      "transfers": 0,
+      "walk_m": 483,
+      "sig": "09:00 53E",
+      "legs": "walk | bus 53E | walk"
+     }
+    ],
+    "sigs": [
+     "08:10 53E",
+     "08:20 53E",
+     "08:30 53E",
+     "08:50 53E",
+     "09:00 53E"
+    ],
+    "max_walk_leg_m": 282,
+    "warnings": [],
+    "earliest_arrival_diff_min": 3,
+    "same_earliest_arrival": false,
+    "common_itineraries": 2
+   }
+  },
+  "mira-mestrefs": {
+   "jb": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "08:44",
+    "earliest_arrival_ms": 1796024647000,
+    "earliest_transit_arrival": "08:44",
+    "earliest_transit_arrival_ms": 1796024647000,
+    "min_transfers": 0,
+    "fastest_duration_min": 39,
+    "modes": [
+     "bus",
+     "rail",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:00",
+      "arr": "08:44",
+      "min": 44,
+      "transfers": 1,
+      "walk_m": 807,
+      "sig": "08:09 OMN3 > 08:33 REG",
+      "legs": "walk | bus OMN3 | walk | rail REG | walk"
+     },
+     {
+      "dep": "08:05",
+      "arr": "08:44",
+      "min": 39,
+      "transfers": 0,
+      "walk_m": 1547,
+      "sig": "08:18 53E",
+      "legs": "walk | bus 53E | walk"
+     },
+     {
+      "dep": "08:15",
+      "arr": "08:57",
+      "min": 42,
+      "transfers": 1,
+      "walk_m": 1350,
+      "sig": "08:28 53E > 08:54 2",
+      "legs": "walk | bus 53E | walk | bus 2 | walk"
+     },
+     {
+      "dep": "08:25",
+      "arr": "09:04",
+      "min": 39,
+      "transfers": 0,
+      "walk_m": 1547,
+      "sig": "08:38 53E",
+      "legs": "walk | bus 53E | walk"
+     },
+     {
+      "dep": "08:29",
+      "arr": "09:14",
+      "min": 44,
+      "transfers": 1,
+      "walk_m": 848,
+      "sig": "08:39 OMN3 > 09:02 REG",
+      "legs": "walk | bus OMN3 | walk | rail REG | walk"
+     }
+    ],
+    "sigs": [
+     "08:09 OMN3 > 08:33 REG",
+     "08:18 53E",
+     "08:28 53E > 08:54 2",
+     "08:38 53E",
+     "08:39 OMN3 > 09:02 REG"
+    ],
+    "max_walk_leg_m": 953,
+    "warnings": []
+   },
+   "otp": {
+    "count": 1,
+    "transit_count": 1,
+    "walk_only": 0,
+    "earliest_arrival": "09:15",
+    "earliest_arrival_ms": 1796026551000,
+    "earliest_transit_arrival": "09:15",
+    "earliest_transit_arrival_ms": 1796026551000,
+    "min_transfers": 2,
+    "fastest_duration_min": 60,
+    "modes": [
+     "bus",
+     "rail",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:15",
+      "arr": "09:15",
+      "min": 60,
+      "transfers": 2,
+      "walk_m": 1244,
+      "sig": "08:31 OMN3 > 08:33 OMN3 > 09:02 REG",
+      "legs": "walk | bus OMN3 | bus OMN3 | walk | rail REG | walk"
+     }
+    ],
+    "sigs": [
+     "08:31 OMN3 > 08:33 OMN3 > 09:02 REG"
+    ],
+    "max_walk_leg_m": 1158,
+    "warnings": [],
+    "earliest_arrival_diff_min": 32,
+    "same_earliest_arrival": false,
+    "common_itineraries": 0
+   },
+   "otp-b": {
+    "count": 1,
+    "transit_count": 1,
+    "walk_only": 0,
+    "earliest_arrival": "09:15",
+    "earliest_arrival_ms": 1796026541000,
+    "earliest_transit_arrival": "09:15",
+    "earliest_transit_arrival_ms": 1796026541000,
+    "min_transfers": 2,
+    "fastest_duration_min": 58,
+    "modes": [
+     "bus",
+     "rail",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:18",
+      "arr": "09:15",
+      "min": 58,
+      "transfers": 2,
+      "walk_m": 1244,
+      "sig": "08:31 OMN3 > 08:33 OMN3 > 09:02 REG",
+      "legs": "walk | bus OMN3 | bus OMN3 | walk | rail REG | walk"
+     }
+    ],
+    "sigs": [
+     "08:31 OMN3 > 08:33 OMN3 > 09:02 REG"
+    ],
+    "max_walk_leg_m": 1158,
+    "warnings": [],
+    "earliest_arrival_diff_min": 32,
+    "same_earliest_arrival": false,
+    "common_itineraries": 0
+   }
+  },
+  "trevisofs-slucia": {
+   "jb": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "09:14",
+    "earliest_arrival_ms": 1796026473000,
+    "earliest_transit_arrival": "09:14",
+    "earliest_transit_arrival_ms": 1796026473000,
+    "min_transfers": 1,
+    "fastest_duration_min": 61,
+    "modes": [
+     "bus",
+     "rail",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:02",
+      "arr": "09:14",
+      "min": 72,
+      "transfers": 1,
+      "walk_m": 884,
+      "sig": "08:08 7 > 08:23 REG",
+      "legs": "walk | bus 7 | walk | rail REG | walk"
+     },
+     {
+      "dep": "08:03",
+      "arr": "09:14",
+      "min": 71,
+      "transfers": 1,
+      "walk_m": 884,
+      "sig": "08:09 3 > 08:23 REG",
+      "legs": "walk | bus 3 | walk | rail REG | walk"
+     },
+     {
+      "dep": "08:06",
+      "arr": "09:17",
+      "min": 71,
+      "transfers": 1,
+      "walk_m": 640,
+      "sig": "08:11 1 > 08:37 REG",
+      "legs": "walk | bus 1 | walk | rail REG | walk"
+     },
+     {
+      "dep": "08:12",
+      "arr": "09:17",
+      "min": 65,
+      "transfers": 1,
+      "walk_m": 721,
+      "sig": "08:18 3 > 08:37 REG",
+      "legs": "walk | bus 3 | walk | rail REG | walk"
+     },
+     {
+      "dep": "08:16",
+      "arr": "09:17",
+      "min": 61,
+      "transfers": 1,
+      "walk_m": 881,
+      "sig": "08:20 120 > 08:37 REG",
+      "legs": "walk | bus 120 | walk | rail REG | walk"
+     }
+    ],
+    "sigs": [
+     "08:08 7 > 08:23 REG",
+     "08:09 3 > 08:23 REG",
+     "08:11 1 > 08:37 REG",
+     "08:18 3 > 08:37 REG",
+     "08:20 120 > 08:37 REG"
+    ],
+    "max_walk_leg_m": 483,
+    "warnings": []
+   },
+   "otp": {
+    "count": 4,
+    "transit_count": 4,
+    "walk_only": 0,
+    "earliest_arrival": "09:14",
+    "earliest_arrival_ms": 1796026483000,
+    "earliest_transit_arrival": "09:14",
+    "earliest_transit_arrival_ms": 1796026483000,
+    "min_transfers": 1,
+    "fastest_duration_min": 60,
+    "modes": [
+     "bus",
+     "rail",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:02",
+      "arr": "09:14",
+      "min": 72,
+      "transfers": 1,
+      "walk_m": 712,
+      "sig": "08:09 3 > 08:23 REG",
+      "legs": "walk | bus 3 | walk | rail REG | walk"
+     },
+     {
+      "dep": "08:11",
+      "arr": "09:17",
+      "min": 66,
+      "transfers": 1,
+      "walk_m": 712,
+      "sig": "08:18 3 > 08:37 REG",
+      "legs": "walk | bus 3 | walk | rail REG | walk"
+     },
+     {
+      "dep": "08:27",
+      "arr": "09:29",
+      "min": 62,
+      "transfers": 1,
+      "walk_m": 755,
+      "sig": "08:34 61 > 08:53 RV",
+      "legs": "walk | bus 61 | walk | rail RV | walk"
+     },
+     {
+      "dep": "08:47",
+      "arr": "09:47",
+      "min": 60,
+      "transfers": 1,
+      "walk_m": 712,
+      "sig": "08:54 3 > 09:07 REG",
+      "legs": "walk | bus 3 | walk | rail REG | walk"
+     }
+    ],
+    "sigs": [
+     "08:09 3 > 08:23 REG",
+     "08:18 3 > 08:37 REG",
+     "08:34 61 > 08:53 RV",
+     "08:54 3 > 09:07 REG"
+    ],
+    "max_walk_leg_m": 477,
+    "warnings": [],
+    "earliest_arrival_diff_min": 0,
+    "same_earliest_arrival": false,
+    "common_itineraries": 2
+   },
+   "otp-b": {
+    "count": 5,
+    "transit_count": 5,
+    "walk_only": 0,
+    "earliest_arrival": "09:14",
+    "earliest_arrival_ms": 1796026476000,
+    "earliest_transit_arrival": "09:14",
+    "earliest_transit_arrival_ms": 1796026476000,
+    "min_transfers": 1,
+    "fastest_duration_min": 57,
+    "modes": [
+     "bus",
+     "rail",
+     "walk"
+    ],
+    "itineraries": [
+     {
+      "dep": "08:03",
+      "arr": "09:14",
+      "min": 71,
+      "transfers": 1,
+      "walk_m": 712,
+      "sig": "08:09 3 > 08:23 REG",
+      "legs": "walk | bus 3 | walk | rail REG | walk"
+     },
+     {
+      "dep": "08:12",
+      "arr": "09:17",
+      "min": 65,
+      "transfers": 1,
+      "walk_m": 712,
+      "sig": "08:18 3 > 08:37 REG",
+      "legs": "walk | bus 3 | walk | rail REG | walk"
+     },
+     {
+      "dep": "08:33",
+      "arr": "09:29",
+      "min": 57,
+      "transfers": 1,
+      "walk_m": 1022,
+      "sig": "08:38 104 > 08:53 RV",
+      "legs": "walk | bus 104 | walk | rail RV | walk"
+     },
+     {
+      "dep": "08:48",
+      "arr": "09:47",
+      "min": 59,
+      "transfers": 1,
+      "walk_m": 712,
+      "sig": "08:54 3 > 09:07 REG",
+      "legs": "walk | bus 3 | walk | rail REG | walk"
+     },
+     {
+      "dep": "09:07",
+      "arr": "10:14",
+      "min": 67,
+      "transfers": 1,
+      "walk_m": 712,
+      "sig": "09:13 3 > 09:27 RV",
+      "legs": "walk | bus 3 | walk | rail RV | walk"
+     }
+    ],
+    "sigs": [
+     "08:09 3 > 08:23 REG",
+     "08:18 3 > 08:37 REG",
+     "08:38 104 > 08:53 RV",
+     "08:54 3 > 09:07 REG",
+     "09:13 3 > 09:27 RV"
+    ],
+    "max_walk_leg_m": 504,
+    "warnings": [],
+    "earliest_arrival_diff_min": 0,
+    "same_earliest_arrival": false,
+    "common_itineraries": 2
+   }
+  }
+ },
+ "walk_speeds": {
+  "jb": {
+   "speed_mps": 1.3000797236247674,
+   "distance_m": 48922
+  },
+  "otp": {
+   "speed_mps": 1.0820189274447949,
+   "distance_m": 38073
+  },
+  "otp-b": {
+   "speed_mps": 1.295520334756814,
+   "distance_m": 45202
+  }
+ }
+}

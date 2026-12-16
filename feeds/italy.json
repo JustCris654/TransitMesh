@@ -1,0 +1,1094 @@
+{
+ "checked_on": "2026-12-02",
+ "compose": {
+  "file": "docker-compose.italy.yml",
+  "data_dir": "data/italy",
+  "region": "Italia",
+  "project": "transitmesh-italy"
+ },
+ "extract": {
+  "name": "italy",
+  "url": "https://download.geofabrik.de/europe/italy/italy-latest.osm.pbf",
+  "poly_url": "https://download.geofabrik.de/europe/italy/italy.poly",
+  "bbox": [
+   6.602696,
+   35.07638,
+   19.12499,
+   47.10005
+  ],
+  "notes": "Geofabrik Italy extract (includes San Marino and the Vatican); bbox from the polygon. The openstreetmap.fr mirror (https://download.openstreetmap.fr/extracts/europe/italy-latest.osm.pbf, pass it as OSM_URL) serves the same area much faster when Geofabrik is slow. Clips 'to extract' test stops against the polygon, which drops stations and stops in Austria, Switzerland, France and Slovenia."
+ },
+ "feeds": [
+  {
+   "id": "actv-aut",
+   "service": "graph-actv",
+   "port": 8081,
+   "file": "data/gtfs/actv_aut.zip",
+   "url": "https://actv.avmspa.it/sites/default/files/attachments/opendata/automobilistico/actv_aut.zip",
+   "operator": "ACTV S.p.A. (AVM group)",
+   "area": "Venezia, Mestre, Lido, Chioggia and the Riviera del Brenta (Veneto)",
+   "modes": [
+    "bus",
+    "tram"
+   ],
+   "licence_name": "IODL 2.0 / CC BY (Comune di Venezia open data regulation, art. 6)",
+   "licence_url": "https://actv.avmspa.it/sites/default/files/Regolamento%20COdiVE_open_data.pdf",
+   "usage": "open",
+   "attribution": "Dati trasporto pubblico: ACTV S.p.A. / Comune di Venezia",
+   "feed_name": "ACTV automobilistico (bus + tram)",
+   "clip": null,
+   "optional": false,
+   "notes": "Existing feed. 2230 boarding stops, all inside the extract. Valid 2026-11-16..2027-01-15 (short validity, ACTV republishes it). Listed in the ACTV data catalogue: https://actv.avmspa.it/it/content/catalogo-dei-dati-metadati-e-banche-dati-actv"
+  },
+  {
+   "id": "mom-treviso",
+   "service": "graph-mom",
+   "port": 8082,
+   "file": "data/gtfs/mom_treviso.zip",
+   "url": "https://mobilitadimarca.it/treviso/google_transit.zip",
+   "operator": "MOM Mobilita di Marca S.p.A.",
+   "area": "Provincia di Treviso (Veneto)",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "usage": "open",
+   "attribution": "Dati trasporto pubblico: MOM Mobilità di Marca S.p.A. (CC BY 4.0)",
+   "feed_name": "MOM Mobilità di Marca (Treviso buses)",
+   "clip": null,
+   "optional": false,
+   "notes": "Existing feed. Licence as recorded in Transitland Atlas (feeds/mobilitadimarca.it.dmfr.json, spdx CC-BY-4.0). 4358 boarding stops, all inside. calendar_dates only, 2026-11-29..2027-03-31."
+  },
+  {
+   "id": "trenitalia",
+   "service": "graph-tren",
+   "port": 8083,
+   "file": "data/gtfs/trenitalia.zip",
+   "url": "https://raw.githubusercontent.com/deryclem/trenitalia-gtfs/main/gtfs-trenitalia.zip",
+   "operator": "Trenitalia S.p.A. (GTFS by deryclem/trenitalia-gtfs from the CCISS NAP NeTEx)",
+   "area": "Trenitalia national rail (regional, intercity, high speed), clipped to the Italy extract",
+   "modes": [
+    "rail"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "usage": "open",
+   "attribution": "Dati ferroviari: Trenitalia S.p.A. / CCISS MMTIS, GTFS by deryclem/trenitalia-gtfs (CC BY 4.0)",
+   "feed_name": "Trenitalia (national rail)",
+   "clip": {
+    "source_file": "data/gtfs/trenitalia_full.zip",
+    "to": "extract"
+   },
+   "optional": false,
+   "notes": "National Trenitalia feed (deryclem/trenitalia-gtfs, converted from the NAP NeTEx), clipped to the Italy polygon (drops stations abroad). Replaces the regional Trenitalia subsets published by Toscana, Liguria, Piemonte and Sardegna, which are skipped as duplicates. 1940 boarding stops, 1875 inside Italy, 26524 trips, service 2026-11-21..2027-12-11 (checked 2026-12-02)."
+  },
+  {
+   "id": "actv-nav",
+   "service": "graph-actvnav",
+   "port": 8084,
+   "file": "data/gtfs/actv_nav.zip",
+   "url": "https://actv.avmspa.it/sites/default/files/attachments/opendata/navigazione/actv_nav.zip",
+   "operator": "ACTV S.p.A. (AVM group)",
+   "area": "Venice lagoon: vaporetti and motonavi (Venezia, Lido, Murano, Burano, Punta Sabbioni, Chioggia)",
+   "modes": [
+    "ferry"
+   ],
+   "licence_name": "IODL 2.0 / CC BY (Comune di Venezia open data regulation, art. 6)",
+   "licence_url": "https://actv.avmspa.it/sites/default/files/Regolamento%20COdiVE_open_data.pdf",
+   "usage": "open",
+   "attribution": "Dati trasporto pubblico: ACTV S.p.A. / Comune di Venezia",
+   "feed_name": "ACTV navigazione (vaporetti)",
+   "clip": null,
+   "optional": false,
+   "notes": "Same publisher, catalogue page and licence as actv-aut (catalogue entry 'Servizio di navigazione e automobilistico in formato GTFS'). 152 boarding stops (approdi), all inside. Valid 2026-11-20..2026-12-23: short validity, ACTV replaces the file every few weeks, so it must be refreshed often. route_type 4 (ferry). Lagoon stops need the core to link piers to the walk network. Smoke test 2026-11-29 with the current target/release/tm-graph: loads, 0 dropped trips, load 0.4 s, 24 MB peak. Needs --name/--licence-name/--licence-url/--attribution from this catalog (unknown feed ids fall back to the ACTV texts)."
+  },
+  {
+   "id": "tt-urbano",
+   "service": "graph-ttu",
+   "port": 8085,
+   "file": "data/gtfs/tt_urbano.zip",
+   "url": "https://www.trentinotrasporti.it/opendata/google_transit_urbano_tte.zip",
+   "operator": "Trentino trasporti S.p.A.",
+   "area": "Urban networks of Trento, Rovereto and Pergine Valsugana (Trentino)",
+   "modes": [
+    "bus",
+    "cable car"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.trentinotrasporti.it/it/opendata-it",
+   "usage": "open",
+   "attribution": "Dati trasporto pubblico: Trentino trasporti S.p.A. (CC BY 4.0)",
+   "feed_name": "Trentino trasporti urbano (Trento, Rovereto)",
+   "clip": null,
+   "optional": false,
+   "notes": "Licence page says 'I dati pubblicati sono rilasciati con licenza CC BY 4.0' (https://creativecommons.org/licenses/by/4.0/it/); also on dati.gov.it as 'trasporti-pubblici-del-trentino-formato-gtfs' (Provincia Autonoma di Trento, CC BY 4.0). Transitland Atlas still says CC-BY-2.5 (stale). 1116 boarding stops, all inside. Valid 2026-09-10..2027-06-08. Includes the Trento-Sardagna cable car as route_type 5, which the graph maps to tram. Smoke test 2026-11-29 with the current target/release/tm-graph: loads, 0 dropped trips, load 0.1 s, 17 MB peak. Needs --name/--licence-name/--licence-url/--attribution from this catalog (unknown feed ids fall back to the ACTV texts)."
+  },
+  {
+   "id": "tt-extra",
+   "service": "graph-tte",
+   "port": 8086,
+   "file": "data/gtfs/tt_extraurbano.zip",
+   "url": "https://www.trentinotrasporti.it/opendata/google_transit_extraurbano_tte.zip",
+   "operator": "Trentino trasporti S.p.A.",
+   "area": "Province-wide extra-urban buses plus the Trento-Male-Mezzana railway (Trentino)",
+   "modes": [
+    "bus",
+    "rail"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.trentinotrasporti.it/it/opendata-it",
+   "usage": "open",
+   "attribution": "Dati trasporto pubblico: Trentino trasporti S.p.A. (CC BY 4.0)",
+   "feed_name": "Trentino trasporti extraurbano (bus + Trento-Male railway)",
+   "clip": null,
+   "optional": false,
+   "notes": "All stops are inside Italy, so no clip (the nord-est catalog clips the Lombardy stops). 2857 boarding stops, 3079 trips, service 2026-09-10..2027-06-25 (checked 2026-12-02)."
+  },
+  {
+   "id": "sta",
+   "service": "graph-sta",
+   "port": 8087,
+   "file": "data/gtfs/sta.zip",
+   "url": "https://gtfs.api.opendatahub.com/v1/dataset/sta-time-tables/raw",
+   "operator": "STA Strutture Trasporto Alto Adige / altoadigemobilita (incl. SASA urban buses, SAD and Trenitalia regional trains, funiculars)",
+   "area": "Alto Adige / Suedtirol, with cross-border lines to Tyrol (AT)",
+   "modes": [
+    "bus",
+    "rail",
+    "funicular"
+   ],
+   "licence_name": "CC0 1.0",
+   "licence_url": "https://gtfs.api.opendatahub.com/v1/dataset",
+   "usage": "open",
+   "attribution": "Dati trasporto pubblico: STA - Strutture Trasporto Alto Adige, via Open Data Hub (CC0)",
+   "feed_name": "Alto Adige / Suedtirol public transport (STA)",
+   "clip": {
+    "source_file": "data/gtfs/sta_full.zip",
+    "to": "extract"
+   },
+   "optional": false,
+   "notes": "Clipped to the Italy polygon (stops in Austria). Timetable year ends 2026-12-12: re-download after the 13 December change. 6326 boarding stops, 6166 inside Italy, 61359 trips, service 2025-12-14..2026-12-12 (checked 2026-12-02)."
+  },
+  {
+   "id": "tper-bo",
+   "service": "graph-tperbo",
+   "port": 8088,
+   "file": "data/gtfs/tper_bologna.zip",
+   "url": "https://solweb.tper.it/web/tools/open-data/open-data-download.aspx?source=solweb.tper.it&filename=gommagtfsbo&version=20261123&format=zip",
+   "operator": "TPER S.p.A.",
+   "area": "Bologna urban and provincial buses (Emilia-Romagna)",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)",
+   "licence_url": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
+   "usage": "open",
+   "attribution": "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)",
+   "feed_name": "TPER Bologna (bus)",
+   "clip": null,
+   "optional": false,
+   "notes": "No clip: the 72 stops in Tuscany are inside Italy. URL resolved from the TPER open-data page (resolve block), like in feeds/catalog.json.",
+   "resolve": {
+    "kind": "tper-open-data",
+    "page": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
+    "filename": "gommagtfsbo"
+   }
+  },
+  {
+   "id": "tper-fe",
+   "service": "graph-tperfe",
+   "port": 8089,
+   "file": "data/gtfs/tper_ferrara.zip",
+   "url": "https://solweb.tper.it/web/tools/open-data/open-data-download.aspx?source=solweb.tper.it&filename=gommagtfsfe&version=20261105&format=zip",
+   "operator": "TPER S.p.A.",
+   "area": "Ferrara urban and provincial buses (Emilia-Romagna)",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)",
+   "licence_url": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
+   "usage": "open",
+   "attribution": "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)",
+   "feed_name": "TPER Ferrara (bus)",
+   "clip": null,
+   "optional": false,
+   "notes": "No clip (all stops in Italy). URL resolved from the TPER open-data page.",
+   "resolve": {
+    "kind": "tper-open-data",
+    "page": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
+    "filename": "gommagtfsfe"
+   }
+  },
+  {
+   "id": "tper-mx",
+   "service": "graph-tpermx",
+   "port": 8090,
+   "file": "data/gtfs/tper_mx.zip",
+   "url": "https://solweb.tper.it/web/tools/open-data/open-data-download.aspx?source=solweb.tper.it&filename=gtfsmex&version=20260421&format=zip",
+   "resolve": {
+    "kind": "tper-open-data",
+    "page": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
+    "filename": "gtfsmex"
+   },
+   "operator": "TPER S.p.A. (Marconi Express)",
+   "area": "Marconi Express people mover: Bologna Centrale FS, Lazzaretto, Bologna Aeroporto (Emilia-Romagna)",
+   "modes": [
+    "monorail"
+   ],
+   "licence_name": "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)",
+   "licence_url": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
+   "usage": "open",
+   "attribution": "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)",
+   "feed_name": "Marconi Express (Bologna airport people mover)",
+   "clip": null,
+   "optional": false,
+   "notes": "Listed on the TPER open-data page as 'gtfsmex'; that page releases all its datasets under Creative Commons Attribuzione 3.0 Italia. 3 boarding stops, all inside; 1 route (route_type 12, monorail, which the graph maps to rail), 3591 trips, calendar_dates only, valid 2026-04-21..2026-12-31 (short validity: re-download when TPER publishes the next version; the URL is resolved like tper-bo). Smoke test 2026-11-29 with tm-graph: loads, 0 dropped trips, 12 ms, 8 MB peak. Gives the airport a rail link to Bologna Centrale, where tper-bo and trenitalia-veneto meet."
+  },
+  {
+   "id": "italo",
+   "service": "graph-italo",
+   "port": 8101,
+   "file": "data/gtfs/italo.zip",
+   "url": "https://raw.githubusercontent.com/deryclem/italo-gtfs/refs/heads/main/gtfs-italo.zip",
+   "operator": "Italo - Nuovo Trasporto Viaggiatori (GTFS by deryclem)",
+   "area": "Italo high-speed rail and ItaloBus, national",
+   "modes": [
+    "rail",
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://github.com/deryclem/italo-gtfs",
+   "usage": "open",
+   "attribution": "Dati: Italo - Nuovo Trasporto Viaggiatori S.p.A. via NAP/CCISS, GTFS by deryclem/italo-gtfs (CC BY 4.0)",
+   "feed_name": "Italo (high-speed rail)",
+   "clip": null,
+   "optional": false,
+   "notes": "Open conversion of the NAP NeTEx by the author of the Trenitalia feed (README badge CC BY 4.0). Weekly updates; calendar ends 2027-02-02. 63 boarding stops, 213 trips, service 2026-11-21..2027-02-02 (checked 2026-12-02)."
+  },
+  {
+   "id": "trenord",
+   "service": "graph-trenord",
+   "port": 8104,
+   "file": "data/gtfs/trenord.zip",
+   "url": "https://www.dati.lombardia.it/download/3z4k-mxz9/application%2Fzip",
+   "operator": "Trenord S.r.l. (Regione Lombardia)",
+   "area": "Lombardy regional rail, suburban S lines, Malpensa Express",
+   "modes": [
+    "rail"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.dati.lombardia.it/",
+   "usage": "open",
+   "attribution": "Dati: Regione Lombardia, Orario Ferroviario Regionale (Trenord) (CC BY 4.0)",
+   "feed_name": "Trenord (Lombardy rail)",
+   "clip": {
+    "source_file": "data/gtfs/trenord_full.zip",
+    "to": "extract"
+   },
+   "optional": true,
+   "notes": "Clipped to Italy (stations in Switzerland). Calendar ends 2026-12-12: re-download after the timetable change. 566 boarding stops, 535 inside Italy, 8470 trips, service 2026-07-26..2026-12-12 (checked 2026-12-02)."
+  },
+  {
+   "id": "atm-milano",
+   "service": "graph-atm-milano",
+   "port": 8105,
+   "file": "data/gtfs/atm_milano.zip",
+   "url": "https://dati.comune.milano.it/dataset/ae3f3db9-de61-45b7-94e7-9395c0e3ef53/resource/6251f156-4c74-4a0b-904e-01bcb701a686/download/gtfs.zip",
+   "operator": "ATM Milano (Comune di Milano / AMAT)",
+   "area": "Milano metro, tram, bus and the ATM interurban lines",
+   "modes": [
+    "rail",
+    "tram",
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://dati.comune.milano.it/dataset/ds929-orari-del-trasporto-pubblico-locale-nel-comune-di-milano-in-formato-gtfs",
+   "usage": "open",
+   "attribution": "Dati: Comune di Milano / ATM S.p.A. (CC BY 4.0)",
+   "feed_name": "ATM Milano",
+   "clip": null,
+   "optional": true,
+   "notes": "4913 boarding stops, 137699 trips, service 2026-12-01..2027-01-04 (checked 2026-12-02)."
+  },
+  {
+   "id": "airpullman",
+   "service": "graph-airpullman",
+   "port": 8106,
+   "file": "data/gtfs/airpullman.zip",
+   "url": "https://usbshare.agenziatpl.it/index.php/s/dtBsk3WDE7NSFXb/download",
+   "operator": "Airpullman S.p.A. (Agenzia TPL Milano, Monza Brianza, Lodi, Pavia)",
+   "area": "Monza and Brianza buses",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.agenziatpl.it/open-data/gtfs",
+   "usage": "open",
+   "attribution": "Dati: Agenzia TPL bacino Milano, Monza e Brianza, Lodi e Pavia / Airpullman S.p.A. (CC BY 4.0)",
+   "feed_name": "Airpullman (Monza Brianza)",
+   "clip": null,
+   "optional": true,
+   "notes": "Nextcloud share linked from the agency page; the agency publishes a new share for a new file, so check the page when the calendar ends. 872 boarding stops, 2845 trips, service 2026-09-11..2026-12-31 (checked 2026-12-02)."
+  },
+  {
+   "id": "movibus",
+   "service": "graph-movibus",
+   "port": 8107,
+   "file": "data/gtfs/movibus.zip",
+   "url": "https://usbshare.agenziatpl.it/index.php/s/E9ANsQQxpCZifjX/download",
+   "operator": "Movibus S.r.l. (Agenzia TPL Milano, Monza Brianza, Lodi, Pavia)",
+   "area": "North-west Milan province buses",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.agenziatpl.it/open-data/gtfs",
+   "usage": "open",
+   "attribution": "Dati: Agenzia TPL bacino Milano, Monza e Brianza, Lodi e Pavia / Movibus S.r.l. (CC BY 4.0)",
+   "feed_name": "Movibus (Milano nord-ovest)",
+   "clip": null,
+   "optional": true,
+   "notes": "File 2026-10-22_Movibus.zip on the agency share. 503 boarding stops, 5134 trips, service 2026-09-07..2026-12-31 (checked 2026-12-02)."
+  },
+  {
+   "id": "net",
+   "service": "graph-net",
+   "port": 8108,
+   "file": "data/gtfs/net_nordest.zip",
+   "url": "https://usbshare.agenziatpl.it/index.php/s/NcSSboA3b6AZfET/download",
+   "operator": "NET Nord Est Trasporti S.r.l. (Agenzia TPL Milano, Monza Brianza, Lodi, Pavia)",
+   "area": "North-east Milan province buses",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.agenziatpl.it/open-data/gtfs",
+   "usage": "open",
+   "attribution": "Dati: Agenzia TPL bacino Milano, Monza e Brianza, Lodi e Pavia / NET Nord Est Trasporti (CC BY 4.0)",
+   "feed_name": "NET Nord Est Trasporti (Milano)",
+   "clip": null,
+   "optional": true,
+   "notes": "File 2026-11-13_NET.zip on the agency share. 909 boarding stops, 7430 trips, service 2026-11-16..2026-12-22 (checked 2026-12-02)."
+  },
+  {
+   "id": "stav",
+   "service": "graph-stav",
+   "port": 8109,
+   "file": "data/gtfs/stav.zip",
+   "url": "https://usbshare.agenziatpl.it/index.php/s/dBEqMy7skGYZawS/download",
+   "operator": "STAV S.p.A. (Agenzia TPL Milano, Monza Brianza, Lodi, Pavia)",
+   "area": "Milano - Vigevano / Pavia area buses",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.agenziatpl.it/open-data/gtfs",
+   "usage": "open",
+   "attribution": "Dati: Agenzia TPL bacino Milano, Monza e Brianza, Lodi e Pavia / STAV S.p.A. (CC BY 4.0)",
+   "feed_name": "STAV (Milano - Pavia)",
+   "clip": null,
+   "optional": true,
+   "notes": "293 boarding stops, 3919 trips, service 2026-09-14..2026-12-31 (checked 2026-12-02)."
+  },
+  {
+   "id": "piemonte-amc",
+   "service": "graph-piemonte-amc",
+   "port": 8110,
+   "file": "data/gtfs/piemonte_amc.zip",
+   "url": "https://api.smartdatanet.it/api/Servizioprogrammatodeltrasportopubblicoregionepiemonteautobus_22942/attachment/22941/1/GTFS_BUS_IT_PIE.zip",
+   "operator": "Regione Piemonte / 5T (AMC Casale Monferrato)",
+   "area": "Casale Monferrato buses (Piemonte)",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.dati.piemonte.it/",
+   "usage": "open",
+   "attribution": "Dati: Regione Piemonte, AMP, CSI Piemonte, 5T (CC BY 4.0)",
+   "feed_name": "AMC Casale Monferrato (Regione Piemonte)",
+   "clip": {
+    "source_file": "data/gtfs/piemonte_amc_full.zip",
+    "to": "extract"
+   },
+   "optional": true,
+   "notes": "The regional 'Servizio programmato del trasporto pubblico' bus dataset currently carries only AMC Casale (19 routes, 1193 trips) but lists all 45 250 regional stops; the clip keeps the 636 served ones. The older regional bus dataset (5186) is a 2020 timetable and the regional rail one (5188) is a Trenitalia subset: both skipped. 45250 boarding stops, 45221 inside Italy, 1193 trips, service 2026-01-01..2026-12-31 (checked 2026-12-02)."
+  },
+  {
+   "id": "amt-genova",
+   "service": "graph-amt-genova",
+   "port": 8111,
+   "file": "data/gtfs/amt_genova.zip",
+   "url": "http://opendatagoogletransit.comune.genova.it/downloads/google_transit.zip",
+   "operator": "AMT Genova S.p.A. (Comune di Genova)",
+   "area": "Genova urban buses, metro, funiculars, lifts, Navebus",
+   "modes": [
+    "bus",
+    "rail",
+    "ferry"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://dati.comune.genova.it/",
+   "usage": "open",
+   "attribution": "Dati: AMT Genova S.p.A. / Comune di Genova (CC BY 4.0)",
+   "feed_name": "AMT Genova",
+   "clip": null,
+   "optional": true,
+   "notes": "Comune di Genova open data (Google_Transit resource, CC BY 4.0 on dati.gov.it). 2755 boarding stops, 70423 trips, service 2026-11-27..2027-01-16 (checked 2026-12-02)."
+  },
+  {
+   "id": "autolinee-toscane",
+   "service": "graph-at-toscana",
+   "port": 8112,
+   "file": "data/gtfs/autolinee_toscane.zip",
+   "url": "https://regionetoscana.smartregion.toscana.it/mobility/artifacts/gtfs",
+   "operator": "Autolinee Toscane S.p.A. (Regione Toscana)",
+   "area": "Tuscany regional bus network (all urban and extra-urban lots)",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY (Regione Toscana open data)",
+   "licence_url": "https://dati.toscana.it/dataset/8bb8f8fe-fe7d-41d0-90dc-49f2456180d1",
+   "usage": "open",
+   "attribution": "Dati: Regione Toscana / Autolinee Toscane S.p.A. (CC BY)",
+   "feed_name": "Autolinee Toscane",
+   "clip": null,
+   "optional": true,
+   "notes": "AUTOLINEE_TOSCANE.gtfs of the dati.toscana.it dataset 'Orari trasporto pubblico' (CC BY). A rolling three-week window (re-download weekly). 171 MB zip; the per-lot files on dati.toscana.it are gone. 33700 boarding stops, 208713 trips, service 2026-12-02..2026-12-22 (checked 2026-12-02)."
+  },
+  {
+   "id": "tft",
+   "service": "graph-tft",
+   "port": 8113,
+   "file": "data/gtfs/tft.zip",
+   "url": "https://dati.toscana.it/dataset/8bb8f8fe-fe7d-41d0-90dc-49f2456180d1/resource/59aeacbc-99ee-410b-ac1e-622b5574a666/download/tft.gtfs",
+   "operator": "TFT Trasporto Ferroviario Toscano (Regione Toscana)",
+   "area": "Arezzo - Sinalunga and Arezzo - Stia railways",
+   "modes": [
+    "rail"
+   ],
+   "licence_name": "CC BY (Regione Toscana open data)",
+   "licence_url": "https://dati.toscana.it/dataset/8bb8f8fe-fe7d-41d0-90dc-49f2456180d1",
+   "usage": "open",
+   "attribution": "Dati: Regione Toscana / TFT S.p.A. (CC BY)",
+   "feed_name": "TFT (Arezzo railways)",
+   "clip": null,
+   "optional": true,
+   "notes": "Calendar ends 2026-12-12. 25 boarding stops, 118 trips, service 2026-09-08..2026-12-12 (checked 2026-12-02)."
+  },
+  {
+   "id": "toremar",
+   "service": "graph-toremar",
+   "port": 8114,
+   "file": "data/gtfs/toremar.zip",
+   "url": "https://dati.toscana.it/dataset/8bb8f8fe-fe7d-41d0-90dc-49f2456180d1/resource/56539a5a-e0be-49eb-b3ac-052a42ad0de0/download/toremar.gtfs",
+   "operator": "Toremar Toscana Regionale Marittima (Regione Toscana)",
+   "area": "Ferries to Elba, Capraia, Giglio, Gorgona",
+   "modes": [
+    "ferry"
+   ],
+   "licence_name": "CC BY (Regione Toscana open data)",
+   "licence_url": "https://dati.toscana.it/dataset/8bb8f8fe-fe7d-41d0-90dc-49f2456180d1",
+   "usage": "open",
+   "attribution": "Dati: Regione Toscana / Toremar S.p.A. (CC BY)",
+   "feed_name": "Toremar (ferries)",
+   "clip": null,
+   "optional": true,
+   "notes": "10 boarding stops, 16928 trips, service 2026-01-14..2026-12-31 (checked 2026-12-02)."
+  },
+  {
+   "id": "gest",
+   "service": "graph-gest",
+   "port": 8115,
+   "file": "data/gtfs/gest.zip",
+   "url": "https://dati.toscana.it/dataset/8bb8f8fe-fe7d-41d0-90dc-49f2456180d1/resource/1f62d551-65f4-49f8-9a99-e19b02077be3/download/gest.gtfs",
+   "operator": "GEST S.p.A. (Regione Toscana)",
+   "area": "Firenze tramway (T1, T2)",
+   "modes": [
+    "tram"
+   ],
+   "licence_name": "CC BY (Regione Toscana open data)",
+   "licence_url": "https://dati.toscana.it/dataset/8bb8f8fe-fe7d-41d0-90dc-49f2456180d1",
+   "usage": "open",
+   "attribution": "Dati: Regione Toscana / GEST S.p.A. (CC BY)",
+   "feed_name": "GEST tramvia Firenze",
+   "clip": null,
+   "optional": true,
+   "notes": "61 boarding stops, 6974 trips, service 2026-08-10..2026-12-30 (checked 2026-12-02)."
+  },
+  {
+   "id": "roma",
+   "service": "graph-roma",
+   "port": 8116,
+   "file": "data/gtfs/roma.zip",
+   "url": "https://romamobilita.it/sites/default/files/rome_static_gtfs.zip",
+   "operator": "Roma Servizi per la Mobilita (ATAC, Roma TPL, Trenitalia urban lines)",
+   "area": "Roma metro, tram, bus, urban rail",
+   "modes": [
+    "rail",
+    "tram",
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://dati.comune.roma.it/catalog/dataset/a7dadb4a-66ae-4eff-8ded-a102064702ba",
+   "usage": "open",
+   "attribution": "Dati: Roma Servizi per la Mobilita / Roma Capitale (CC BY 4.0)",
+   "feed_name": "Roma (ATAC, Roma TPL)",
+   "clip": null,
+   "optional": true,
+   "notes": "Also published as the 'GTFS Statico' resource of the Roma Capitale dataset (CC BY 4.0). 8333 boarding stops, 178883 trips, service 2026-11-23..2027-01-06 (checked 2026-12-02)."
+  },
+  {
+   "id": "calabria",
+   "service": "graph-calabria",
+   "port": 8117,
+   "file": "data/gtfs/calabria.zip",
+   "url": "https://mobilita.regione.calabria.it/gtfs/otp_gtfs.zip",
+   "operator": "Regione Calabria (CORE, regional bus operators)",
+   "area": "Calabria regional and urban buses",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://dati.regione.calabria.it/opendata/dataset/07d67f06-f0ee-4749-9668-1974fc83fab6",
+   "usage": "open",
+   "attribution": "Dati: Regione Calabria (CC BY 4.0)",
+   "feed_name": "Calabria (regional buses)",
+   "clip": null,
+   "optional": true,
+   "notes": "Rebuilt daily by the region; calendar 2026-01-01..2027-12-31. 6415 boarding stops, 5026 trips, service 1970-01-01..2027-12-31 (checked 2026-12-02)."
+  },
+  {
+   "id": "amtab",
+   "service": "graph-amtab",
+   "port": 8118,
+   "file": "data/gtfs/amtab.zip",
+   "url": "https://www.amtabservizio.it/gtfs/google_transit.zip",
+   "operator": "AMTAB S.p.A. (Bari)",
+   "area": "Bari urban buses",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://opendata.comune.bari.it/dataset/1692384a-748f-47f6-b372-42cca9eaeba0",
+   "usage": "open",
+   "attribution": "Dati: AMTAB S.p.A. / Comune di Bari (CC BY 4.0)",
+   "feed_name": "AMTAB Bari",
+   "clip": null,
+   "optional": true,
+   "notes": "Short rolling calendar (ends 2026-12-22). 1107 boarding stops, 4277 trips, service 2026-11-30..2026-12-22 (checked 2026-12-02)."
+  },
+  {
+   "id": "stp-brindisi",
+   "service": "graph-stp-brindisi",
+   "port": 8119,
+   "file": "data/gtfs/stp_brindisi_extra.zip",
+   "url": "https://www.stpbrindisi.it/attachments/article/963/Extraurbano.zip",
+   "operator": "STP Brindisi S.p.A.",
+   "area": "Brindisi province extra-urban buses",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.stpbrindisi.it/index.php/linee-e-orari/open-data",
+   "usage": "open",
+   "attribution": "Dati: STP Brindisi S.p.A. (CC BY 4.0)",
+   "feed_name": "STP Brindisi extraurbano",
+   "clip": null,
+   "optional": true,
+   "notes": "Monthly files (calendar ends 2026-12-31). 798 boarding stops, 4172 trips, service 2026-12-01..2026-12-31 (checked 2026-12-02)."
+  },
+  {
+   "id": "stp-brindisi-urbano",
+   "service": "graph-stp-brindisi-u",
+   "port": 8120,
+   "file": "data/gtfs/stp_brindisi_urbano.zip",
+   "url": "https://www.stpbrindisi.it/attachments/article/963/Urbano_Brindisi.zip",
+   "operator": "STP Brindisi S.p.A.",
+   "area": "Brindisi urban buses",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.stpbrindisi.it/index.php/linee-e-orari/open-data",
+   "usage": "open",
+   "attribution": "Dati: STP Brindisi S.p.A. (CC BY 4.0)",
+   "feed_name": "STP Brindisi urbano",
+   "clip": null,
+   "optional": true,
+   "notes": "355 boarding stops, 4990 trips, service 2026-12-01..2026-12-31 (checked 2026-12-02)."
+  },
+  {
+   "id": "stp-francavilla",
+   "service": "graph-stp-francavilla",
+   "port": 8121,
+   "file": "data/gtfs/stp_francavilla.zip",
+   "url": "https://www.stpbrindisi.it/attachments/article/963/Urbano_Francavilla.zip",
+   "operator": "STP Brindisi S.p.A.",
+   "area": "Francavilla Fontana urban buses",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.stpbrindisi.it/index.php/linee-e-orari/open-data",
+   "usage": "open",
+   "attribution": "Dati: STP Brindisi S.p.A. (CC BY 4.0)",
+   "feed_name": "STP Francavilla Fontana",
+   "clip": null,
+   "optional": true,
+   "notes": "62 boarding stops, 314 trips, service 2026-12-01..2026-12-31 (checked 2026-12-02)."
+  },
+  {
+   "id": "stp-ostuni",
+   "service": "graph-stp-ostuni",
+   "port": 8122,
+   "file": "data/gtfs/stp_ostuni.zip",
+   "url": "https://www.stpbrindisi.it/attachments/article/963/Urbano_Ostuni.zip",
+   "operator": "STP Brindisi S.p.A.",
+   "area": "Ostuni urban buses",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.stpbrindisi.it/index.php/linee-e-orari/open-data",
+   "usage": "open",
+   "attribution": "Dati: STP Brindisi S.p.A. (CC BY 4.0)",
+   "feed_name": "STP Ostuni",
+   "clip": null,
+   "optional": true,
+   "notes": "58 boarding stops, 1016 trips, service 2026-12-01..2026-12-31 (checked 2026-12-02)."
+  },
+  {
+   "id": "sgm-lecce",
+   "service": "graph-sgm-lecce",
+   "port": 8123,
+   "file": "data/gtfs/sgm_lecce.zip",
+   "url": "https://www.sgmlecce.it/images/Servizi_trasparenti/GTFS/google_transit.zip",
+   "operator": "SGM S.p.A. (Lecce)",
+   "area": "Lecce urban buses",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.dati.gov.it/",
+   "usage": "open",
+   "attribution": "Dati: SGM S.p.A. / Regione Puglia (CC BY 4.0)",
+   "feed_name": "SGM Lecce",
+   "clip": null,
+   "optional": true,
+   "notes": "Listed by Regione Puglia on dati.gov.it as 'Trasporto Pubblico Locale (GTFS)', CC BY 4.0. 306 boarding stops, 1940 trips, service 2026-06-14..2027-09-12 (checked 2026-12-02)."
+  },
+  {
+   "id": "cerignola",
+   "service": "graph-cerignola",
+   "port": 8124,
+   "file": "data/gtfs/cerignola.zip",
+   "url": "https://raw.githubusercontent.com/Comune-di-Cerignola/trasporti-gtfs/main/Cerignola_static_gtfs.zip",
+   "operator": "STC Societa Trasporti Cerignola (Comune di Cerignola)",
+   "area": "Cerignola urban buses",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://github.com/Comune-di-Cerignola/trasporti-gtfs",
+   "usage": "open",
+   "attribution": "Dati: Comune di Cerignola (CC BY 4.0)",
+   "feed_name": "Cerignola urbano",
+   "clip": null,
+   "optional": true,
+   "notes": "41 boarding stops, 150 trips, service 2026-10-01..2027-12-31 (checked 2026-12-02)."
+  },
+  {
+   "id": "atm-messina",
+   "service": "graph-atm-messina",
+   "port": 8125,
+   "file": "data/gtfs/atm_messina.zip",
+   "url": "https://www.atmmessinaspa.it/GTFS/GTFS_ATM_SPA.zip",
+   "operator": "ATM S.p.A. Messina",
+   "area": "Messina tram and buses",
+   "modes": [
+    "tram",
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://dati.comune.messina.it/",
+   "usage": "open",
+   "attribution": "Dati: ATM S.p.A. Messina / Comune di Messina (CC BY 4.0)",
+   "feed_name": "ATM Messina",
+   "clip": null,
+   "optional": true,
+   "notes": "Comune di Messina dataset 'Dati trasporto pubblico urbano ATM (GTFS)', CC BY 4.0. Calendar ends 2026-12-31. 1527 boarding stops, 2357 trips, service 2026-08-01..2026-12-31 (checked 2026-12-02)."
+  },
+  {
+   "id": "arst",
+   "service": "graph-arst",
+   "port": 8126,
+   "file": "data/gtfs/arst.zip",
+   "url": "https://www.arstspa.info/arst-cagliari-it.zip",
+   "operator": "ARST S.p.A. Trasporti Regionali della Sardegna",
+   "area": "Sardinia regional buses, metro Cagliari and Sassari, rail",
+   "modes": [
+    "bus",
+    "tram",
+    "rail"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.sardegnamobilita.it/open-data",
+   "usage": "open",
+   "attribution": "Dati: ARST S.p.A. / Regione Sardegna (CC BY 4.0)",
+   "feed_name": "ARST Sardegna",
+   "clip": null,
+   "optional": true,
+   "notes": "3450 boarding stops, 5565 trips, service 2026-01-01..2026-12-31 (checked 2026-12-02)."
+  },
+  {
+   "id": "ctm-cagliari",
+   "service": "graph-ctm",
+   "port": 8127,
+   "file": "data/gtfs/ctm_cagliari.zip",
+   "url": "https://www.ctmcagliari.it/open_data/GTFS.zip",
+   "operator": "CTM S.p.A. Cagliari",
+   "area": "Cagliari metropolitan buses and trolleybuses",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 3.0",
+   "licence_url": "https://www.ctmcagliari.it/opendata/",
+   "usage": "open",
+   "attribution": "Dati: CTM S.p.A. Cagliari (CC BY 3.0)",
+   "feed_name": "CTM Cagliari",
+   "clip": null,
+   "optional": true,
+   "notes": "1049 boarding stops, 13718 trips, service 2026-12-02..2027-01-31 (checked 2026-12-02)."
+  },
+  {
+   "id": "aspo-olbia",
+   "service": "graph-aspo",
+   "port": 8128,
+   "file": "data/gtfs/aspo_olbia.zip",
+   "url": "https://www.aspo.it/wp-content/uploads/open_data.zip",
+   "operator": "ASPO S.p.A. Olbia",
+   "area": "Olbia urban buses",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.sardegnamobilita.it/open-data",
+   "usage": "open",
+   "attribution": "Dati: ASPO S.p.A. / Regione Sardegna (CC BY 4.0)",
+   "feed_name": "ASPO Olbia",
+   "clip": null,
+   "optional": true,
+   "notes": "422 boarding stops, 394 trips, service 2026-10-27..2026-12-31 (checked 2026-12-02)."
+  },
+  {
+   "id": "atp-nuoro",
+   "service": "graph-atp-nuoro",
+   "port": 8129,
+   "file": "data/gtfs/atp_nuoro.zip",
+   "url": "https://www.atpnuoro.it/media/files/dati_atpnu.zip",
+   "operator": "ATP Nuoro",
+   "area": "Nuoro urban buses",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.sardegnamobilita.it/open-data",
+   "usage": "open",
+   "attribution": "Dati: ATP Nuoro / Regione Sardegna (CC BY 4.0)",
+   "feed_name": "ATP Nuoro",
+   "clip": null,
+   "optional": true,
+   "notes": "315 boarding stops, 365 trips, service 2026-01-01..2026-12-31 (checked 2026-12-02)."
+  },
+  {
+   "id": "atp-sassari",
+   "service": "graph-atp-sassari",
+   "port": 8130,
+   "file": "data/gtfs/atp_sassari.zip",
+   "url": "https://atpsassari.it/media/files/atpss-gtfs.zip",
+   "operator": "ATP Sassari",
+   "area": "Sassari urban buses",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.sardegnamobilita.it/open-data",
+   "usage": "open",
+   "attribution": "Dati: ATP Sassari / Regione Sardegna (CC BY 4.0)",
+   "feed_name": "ATP Sassari",
+   "clip": null,
+   "optional": true,
+   "notes": "Calendar ends 2026-12-10: re-download for the next period. 1032 boarding stops, 3404 trips, service 2026-10-20..2026-12-10 (checked 2026-12-02)."
+  },
+  {
+   "id": "sardegna-mare",
+   "service": "graph-sardegna-mare",
+   "port": 8131,
+   "file": "data/gtfs/sardegna_mare.zip",
+   "url": "https://www.sardegnamobilita.it/opendata/dati_mare.zip",
+   "operator": "Regione Sardegna (Delcomar, Maddalena Lines)",
+   "area": "Ferries to the minor islands of Sardinia",
+   "modes": [
+    "ferry"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.sardegnamobilita.it/open-data",
+   "usage": "open",
+   "attribution": "Dati: Regione Sardegna (CC BY 4.0)",
+   "feed_name": "Sardegna traghetti isole minori",
+   "clip": null,
+   "optional": true,
+   "notes": "7 boarding stops, 388 trips, service 2026-01-01..2027-03-28 (checked 2026-12-02)."
+  },
+  {
+   "id": "sardegna-privati",
+   "service": "graph-sardegna-privati",
+   "port": 8132,
+   "file": "data/gtfs/sardegna_privati.zip",
+   "url": "https://www.sardegnamobilita.it/opendata/dati_privati.zip",
+   "operator": "Regione Sardegna (private licensed bus operators)",
+   "area": "Sardinia private regional bus lines",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.sardegnamobilita.it/open-data",
+   "usage": "open",
+   "attribution": "Dati: Regione Sardegna (CC BY 4.0)",
+   "feed_name": "Sardegna autolinee private",
+   "clip": null,
+   "optional": true,
+   "notes": "R_SARDEGTRASP_00007_1_dati_privati.zip (Mobility Database) is the same data. 1968 boarding stops, 1733 trips, service 2026-01-01..2027-06-30 (checked 2026-12-02)."
+  },
+  {
+   "id": "amts",
+   "service": "graph-amts",
+   "port": 8141,
+   "file": "data/gtfs/amts_catania.zip",
+   "url": "https://www.amts.ct.it/GTFS/AMTCT.zip",
+   "operator": "AMTS Catania S.p.A.",
+   "area": "Catania urban buses, BRT and Alibus",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "IODL 2.0",
+   "licence_url": "https://www.amts.ct.it/open-data",
+   "usage": "open",
+   "attribution": "Dati: AMTS Catania S.p.A. (IODL 2.0)",
+   "feed_name": "AMTS Catania",
+   "clip": null,
+   "optional": true,
+   "notes": "Official operator file, republished about every four weeks (calendar ends 2026-12-23). 1399 boarding stops, 7257 trips, service 2026-11-27..2026-12-23 (checked 2026-12-02)."
+  },
+  {
+   "id": "blablacar-bus",
+   "service": "graph-blablacar",
+   "port": 8154,
+   "file": "data/gtfs/blablacar_bus.zip",
+   "url": "https://www.data.gouv.fr/api/1/datasets/r/fd54f81f-4389-4e73-be75-491133d011c3",
+   "operator": "BlaBlaCar Bus (Comuto)",
+   "area": "European coaches, clipped to Italy (Milano, Torino, Venezia, Bologna, Firenze, Genova, Bari...)",
+   "modes": [
+    "bus"
+   ],
+   "licence_name": "ODbL",
+   "licence_url": "https://www.data.gouv.fr/datasets/blablacar-bus-horaires-theoriques-et-temps-reel-du-reseau-europeen",
+   "usage": "open",
+   "attribution": "Dati: BlaBlaCar Bus via data.gouv.fr (ODbL)",
+   "feed_name": "BlaBlaCar Bus (Italy)",
+   "clip": {
+    "source_file": "data/gtfs/blablacar_bus_full.zip",
+    "to": "extract"
+   },
+   "optional": true,
+   "notes": "Published on data.gouv.fr by BlaBlaCar Bus (ODbL: share-alike for derived databases). Clipped to the Italian stops; trips become hops between them. 661 boarding stops, 39 inside Italy, 1594 trips, service 2026-12-02..2027-01-05 (checked 2026-12-02)."
+  },
+  {
+   "id": "trenitalia-france",
+   "service": "graph-trenitalia-fr",
+   "port": 8155,
+   "file": "data/gtfs/trenitalia_france.zip",
+   "url": "https://www.data.gouv.fr/api/1/datasets/r/bdecea2c-ebc9-4f22-812d-927e4a2e4bad",
+   "operator": "Trenitalia France",
+   "area": "Paris - Lyon - Torino - Milano Frecciarossa, clipped to Italy",
+   "modes": [
+    "rail"
+   ],
+   "licence_name": "Licence Ouverte 2.0",
+   "licence_url": "https://www.data.gouv.fr/datasets/horaires-des-trains-trenitalia-france",
+   "usage": "open",
+   "attribution": "Dati: Trenitalia France via data.gouv.fr (Licence Ouverte 2.0)",
+   "feed_name": "Trenitalia France (Italian section)",
+   "clip": {
+    "source_file": "data/gtfs/trenitalia_france_full.zip",
+    "to": "extract"
+   },
+   "optional": true,
+   "notes": "Clipped to the Italian stations (Oulx, Torino, Milano): the cross-border trains keep their Italian hops. 19 boarding stops, 3 inside Italy, 3327 trips, service 2026-12-01..2027-06-01 (checked 2026-12-02)."
+  },
+  {
+   "id": "swiss-crossborder",
+   "service": "graph-swiss",
+   "port": 8156,
+   "file": "data/gtfs/swiss_crossborder.zip",
+   "url": "https://data.opentransportdata.swiss/en/dataset/timetable-2026-gtfs2020/permalink",
+   "operator": "Swiss operators via opentransportdata.swiss (SBB, TILO, RhB, FART, PostAuto, lake ferries)",
+   "area": "Swiss lines into Italy, clipped to the Italy polygon (Tirano, Domodossola and the Vigezzina, Como, Varese, Luino, Malpensa, Chiavenna, Campione, Lake Lugano and Lake Maggiore)",
+   "modes": [
+    "rail",
+    "bus",
+    "ferry"
+   ],
+   "licence_name": "opentransportdata.swiss terms of use (open data, cite the source)",
+   "licence_url": "https://opentransportdata.swiss/en/terms-of-use/",
+   "usage": "open",
+   "attribution": "Dati: opentransportdata.swiss (Swiss national timetable)",
+   "feed_name": "Swiss cross-border lines",
+   "clip": {
+    "source_file": "data/gtfs/swiss_crossborder_full.zip",
+    "to": "extract"
+   },
+   "optional": true,
+   "notes": "The Swiss national GTFS (291 MB zip, 3.75 GB stop_times.txt) clipped to the Italy polygon: 437 boarding stops inside (the polygon's border margin includes a few Swiss villages), 17 558 trips, 68 routes, service 2025-12-14..2026-12-12 (checked 2026-12-02). The clip streams the big files (peak 565 MB, about 2 min). The permalink names the timetable year: after the 2026-12-13 change use timetable-2027-gtfs2020. Agency timezone is Europe/Berlin (same offset as Europe/Rome). Some EuroCity trains also appear in the Trenitalia feed. "
+  }
+ ],
+ "skipped": [
+  {
+   "operator": "Regione Liguria (ATC Esercizio, Riviera Trasporti, AMT Genova extra-urban and urban, TPL Linea)",
+   "area": "Liguria",
+   "url": "https://srvcarto.regione.liguria.it/dtuff/download_statico/opendata/trasporti/GTFS/GTFS-IT-ITC3-ATC-20260614-20260912.zip",
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://dati.regione.liguria.it/",
+   "reason": "Expired: the regional files on dati.regione.liguria.it are summer 2026 timetables (last service day between 2026-08-04 and 2026-09-13); no winter file was published at check time. AMT Genova urban is covered by the Comune di Genova feed (amt-genova)."
+  },
+  {
+   "operator": "Regional Trenitalia subsets (Regione Toscana, Regione Liguria, Regione Piemonte rail 5188, Regione Sardegna)",
+   "area": "Toscana, Liguria, Piemonte, Sardegna",
+   "url": "https://www.sardegnamobilita.it/opendata/dati_trenitalia.zip",
+   "licence_name": "CC BY / CC BY 4.0",
+   "licence_url": "",
+   "reason": "Duplicates of the national Trenitalia feed (trenitalia), which covers the same stations including Sardinia."
+  },
+  {
+   "operator": "Regione Piemonte, older regional bus dataset (5186)",
+   "area": "Piemonte",
+   "url": "https://api.smartdatanet.it/api/ServizioProgrammatoDelTrasportoPubblicoRegionePiemonteAutobus_5186/attachment/5185/1/GTFS_BUS_IT_PIE.zip",
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.dati.piemonte.it/",
+   "reason": "Expired: a 2020 timetable."
+  },
+  {
+   "operator": "AMAT Palermo",
+   "area": "Palermo",
+   "url": "https://opendata.comune.palermo.it/js/server/uploads/dataset/gtfs/amat_gtfs.zip",
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://opendata.comune.palermo.it/",
+   "reason": "Expired: the current file ends 2026-11-30 and the newest dated file on dati.gov.it (_31082026075636.zip) ends 2026-10-31; re-check, Palermo publishes a new file per period."
+  },
+  {
+   "operator": "Kyma Mobilita (AMAT Taranto)",
+   "area": "Taranto",
+   "url": "https://www.kymamobilita.it/wp-content/uploads/2022/12/google_transit.zip",
+   "licence_name": "not stated",
+   "licence_url": "https://www.kymamobilita.it/open-data/",
+   "reason": "Expired: service ends 2025-12-31."
+  },
+  {
+   "operator": "Comune di Matera (Miccolis urban)",
+   "area": "Matera",
+   "url": "http://wgmatera.paesit.it/documents/1027/download",
+   "licence_name": "CC BY 4.0",
+   "licence_url": "http://dati.comune.matera.it/",
+   "reason": "Host does not resolve."
+  },
+  {
+   "operator": "STAR Mobility (Agenzia TPL Milano)",
+   "area": "Lodi / Milano south",
+   "url": "https://usbshare.agenziatpl.it/index.php/s/t8jDLJrcEHxSnJQ/download",
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.agenziatpl.it/open-data/gtfs",
+   "reason": "Expired: 2025-07-29_STAR.zip ends 2025-09-11."
+  },
+  {
+   "operator": "Agenzia TPL Como, Lecco, Varese (ASF, Linee Lecco, AMSC, FNMA, Arriva/Addabus, Autolinee Varesine, SACO, STIE)",
+   "area": "Como, Lecco, Varese",
+   "url": "https://www.tplcomoleccovarese.it/atpcolc/zf/index.php/servizi-aggiuntivi/index/index/idtesto/172",
+   "licence_name": "not stated",
+   "licence_url": "",
+   "reason": "Expired: winter 2025-26 files only; the 2026-27 files were not published at check time."
+  },
+  {
+   "operator": "FCE Ferrovia Circumetnea (official file)",
+   "area": "Catania",
+   "url": "https://www.circumetnea.it/download/general-transit-feed-specification-fce-01-02-2025-28-02-2028/?wpdmdl=17798",
+   "licence_name": "not stated",
+   "licence_url": "https://www.circumetnea.it/",
+   "reason": "Calendar covers February 2025 only and no open licence is stated."
+  },
+  {
+   "operator": "Regione Sardegna ferry extras (Corsica links, Tirrenia, Sardinia Ferries, Grimaldi)",
+   "area": "Sardinia ferries",
+   "url": "https://www.sardegnamobilita.it/opendata/R_SARDEGTRASP_00010_1_dati_mare_corsica.zip",
+   "licence_name": "CC BY 4.0",
+   "licence_url": "https://www.sardegnamobilita.it/open-data",
+   "reason": "Expired (2022 to 2026-10-31)."
+  },
+  {
+   "operator": "Busitalia Veneto official GTFS-BIV (bus) and GTFS-BIV-TRAM",
+   "area": "Padova",
+   "url": "https://gtfs-biv.fsbusitalia.com/",
+   "licence_name": "authorization required (bus); not stated (tram)",
+   "licence_url": "https://gtfs-biv.fsbusitalia.com/",
+   "reason": "The bus file answers 401 (credentials) and the tram file states no open licence."
+  },
+  {
+   "operator": "Regione Marche combined feed (trasporti.marche.it)",
+   "area": "Marche",
+   "url": "",
+   "licence_name": "CC BY-NC-ND 3.0 IT (Transitland)",
+   "licence_url": "http://creativecommons.org/licenses/by-nc-nd/3.0/it/",
+   "reason": "Sent only through a request form (name and e-mail) under CC BY-NC-ND 3.0 IT (non-open); the old download paths answer 404."
+  },
+  {
+   "operator": "FlixBus official generic EU GTFS",
+   "area": "Europe",
+   "url": "http://gtfs.gis.flix.tech/gtfs_generic_eu.zip",
+   "licence_name": "not stated",
+   "licence_url": "",
+   "reason": "No open licence stated."
+  },
+  {
+   "operator": "Corsica Ferries",
+   "area": "Ferries between Italy, Corsica and France",
+   "url": "https://www.data.gouv.fr/api/1/datasets/r/b95d6838-1143-4653-840f-eebc33c16fa7",
+   "licence_name": "Licence Ouverte 2.0",
+   "licence_url": "https://www.data.gouv.fr/datasets/programme-des-rotations-corsica-ferries",
+   "reason": "Not active inside Italy: clipped to the Italian ports, the only Italy-Italy sailings (Livorno and Piombino to Golfo Aranci) end 2026-10-10; the rest of the winter schedule goes to Corsica or France."
+  },
+  {
+   "operator": "SkyAlps (Open Data Hub), STA demand-responsive services (GTFS-Flex)",
+   "area": "Bolzano",
+   "url": "https://gtfs.api.opendatahub.com/v1/dataset/skyalps-flight-data/raw",
+   "licence_name": "CC0",
+   "licence_url": "https://gtfs.api.opendatahub.com/v1/dataset",
+   "reason": "Flights, and GTFS-Flex, which tm-graph does not read."
+  },
+  {
+   "operator": "National Access Point NeTEx (cciss.it): TUA Abruzzo, Molise, Marche operators, ATB/TEB Bergamo, APAM, STPS, Navigazione Laghi, ATVO, AIR Campania, Busitalia Campania, SITA Sud and others",
+   "area": "Italy",
+   "url": "https://www.cciss.it/nap/mmtis/public/en/catalog/Asset?maxRows=1000",
+   "licence_name": "no licence, no contract (NAP field)",
+   "licence_url": "https://www.cciss.it/nap/mmtis/public/en/catalog/Dataset",
+   "reason": "NeTEx only (542 gzipped NeTEx files, no GTFS), downloadable without login: needs a NeTEx to GTFS conversion, which this catalog does not do. Open community conversions (such as deryclem for Trenitalia and Italo) are used where available."
+  },
+  {
+   "operator": "Operators with no credential-free GTFS found",
+   "area": "Abruzzo, Molise, Basilicata, Campania, Sicilia, Puglia, Lombardia, Veneto",
+   "url": "",
+   "licence_name": "",
+   "licence_url": "",
+   "reason": "PDF timetables or NeTEx only (checked 2026-12-02): TUA, ATM Molise, FAL, Ferrotramviaria, FSE, Cotrap, AST, AIR Campania, CSTP, ATB, Brescia Mobilita, SVT Vicenza, ATVO, Arriva Veneto, Itabus, MarinoBus, ferry companies (Liberty Lines, Caremar, Siremar, Moby, GNV)."
+  }
+ ]
+}

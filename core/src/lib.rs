@@ -1,0 +1,263 @@
+//! Central planner. See `docs/contracts.md`, section "Core API".
+
+pub mod admin;
+pub mod config;
+pub mod error;
+pub mod geo;
+pub mod graph_client;
+pub mod graphs;
+pub mod mock_graph;
+pub mod osm;
+pub mod plan;
+pub mod planner;
+pub mod raptor;
+pub mod registry;
+pub mod stops;
+pub mod street;
+pub mod walk;
+
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::time::Duration;
+
+use axum::body::Bytes;
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{Query, Request, State};
+use axum::http::{header, HeaderValue, Method, StatusCode};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use tm_contract::plan::{InfoResponse, PlanRequest, PlanResponse, StopsResponse};
+use tm_contract::{parse_bbox, ErrorCode, Health, HealthStatus};
+use serde::Deserialize;
+use tokio::sync::Notify;
+
+pub use config::{
+    Config, GraphSpec, Params, RegisterToken, DEFAULT_ADDR, DEFAULT_GRAPH_URL, DEFAULT_OSM_PATH,
+};
+pub use error::ApiError;
+pub use planner::Planner;
+pub use registry::Registry;
+
+pub const SERVICE_NAME: &str = "core";
+
+/// Shared handler state: the serving planner (none while loading), the graph
+/// registry and the admin token.
+#[derive(Clone)]
+pub struct AppState {
+    inner: Arc<Shared>,
+}
+
+struct Shared {
+    /// Swapped by the rebuild worker. Handlers clone the `Arc` once per
+    /// request and use only that clone, so a request never mixes planner
+    /// generations; an old planner is dropped with its last request.
+    planner: RwLock<Option<Arc<Planner>>>,
+    registry: Mutex<Registry>,
+    /// Admin handlers wake the rebuild worker after a registry change.
+    wake: Notify,
+    /// `None`: the admin endpoints do not exist (404).
+    token: Option<RegisterToken>,
+    graph_timeout: Duration,
+}
+
+impl AppState {
+    fn new(registry: Registry, token: Option<RegisterToken>, graph_timeout: Duration) -> AppState {
+        AppState {
+            inner: Arc::new(Shared {
+                planner: RwLock::new(None),
+                registry: Mutex::new(registry),
+                wake: Notify::new(),
+                token,
+                graph_timeout,
+            }),
+        }
+    }
+
+    /// No planner and no registration; nothing will make it ready.
+    pub fn loading() -> AppState {
+        AppState::new(Registry::default(), None, Params::default().graph_timeout)
+    }
+
+    /// Serves `planner`, without registration (tests and tools).
+    pub fn ready(planner: Planner) -> AppState {
+        let state = AppState::loading();
+        state.set_planner(Some(Arc::new(planner)));
+        state
+    }
+
+    /// Loading state of a core started from `config`: the registry with the
+    /// static graphs, the admin endpoints when `TM_REGISTER_TOKEN` is set.
+    /// [`start`] adds the rebuild worker that makes it ready.
+    pub fn for_config(config: &Config) -> AppState {
+        AppState::new(
+            Registry::new(&config.graphs),
+            config.register_token.clone(),
+            config.params.graph_timeout,
+        )
+    }
+
+    /// Whether the `/admin/graphs` endpoints exist.
+    pub fn registration_enabled(&self) -> bool {
+        self.inner.token.is_some()
+    }
+
+    /// The serving planner, if any.
+    pub fn current_planner(&self) -> Option<Arc<Planner>> {
+        self.inner
+            .planner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Replaces the serving planner (`None`: back to loading). Requests in
+    /// flight keep the planner they cloned.
+    pub(crate) fn set_planner(&self, planner: Option<Arc<Planner>>) {
+        *self
+            .inner
+            .planner
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = planner;
+    }
+
+    pub(crate) fn registry(&self) -> MutexGuard<'_, Registry> {
+        self.inner
+            .registry
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn token(&self) -> Option<&RegisterToken> {
+        self.inner.token.as_ref()
+    }
+
+    pub(crate) fn graph_timeout(&self) -> Duration {
+        self.inner.graph_timeout
+    }
+
+    /// Tells the rebuild worker the registry changed. Wake-ups sent while it
+    /// is busy are not lost (they collapse into one).
+    pub(crate) fn wake_worker(&self) {
+        self.inner.wake.notify_one();
+    }
+
+    pub(crate) async fn woken(&self) {
+        self.inner.wake.notified().await;
+    }
+
+    fn planner(&self) -> Result<Arc<Planner>, ApiError> {
+        self.current_planner()
+            .ok_or_else(|| ApiError::new(ErrorCode::NotReady, "core is still loading"))
+    }
+}
+
+/// Starts a core from `config`: its state (loading) and the rebuild worker
+/// that loads the street network and the static graphs, serves the first
+/// planner and rebuilds it on every registry change
+/// ([`registry::run_worker`]). The task ends only on a startup error.
+pub fn start(config: Config) -> (AppState, tokio::task::JoinHandle<Result<(), String>>) {
+    let state = AppState::for_config(&config);
+    let worker = tokio::spawn(registry::run_worker(state.clone(), config));
+    (state, worker)
+}
+
+/// Builds the HTTP router. The admin endpoints exist only with a token, so
+/// without one they answer exactly like an unknown path.
+pub fn app(state: AppState) -> Router {
+    let mut router = Router::new()
+        .route("/health", get(health))
+        .route("/info", get(info))
+        .route("/stops", get(stops))
+        .route("/plan", post(plan));
+    if state.registration_enabled() {
+        router = router
+            .route(
+                "/admin/graphs",
+                get(admin::list_graphs).post(admin::register_graph),
+            )
+            .route("/admin/graphs/{feed_id}", delete(admin::remove_graph));
+    }
+    router
+        .fallback(not_found)
+        .layer(axum::middleware::from_fn(cors))
+        .with_state(state)
+}
+
+async fn health(State(state): State<AppState>) -> Json<Health> {
+    Json(Health {
+        status: if state.current_planner().is_some() {
+            HealthStatus::Ok
+        } else {
+            HealthStatus::Loading
+        },
+        service: SERVICE_NAME.into(),
+        version: env!("CARGO_PKG_VERSION").into(),
+    })
+}
+
+async fn info(State(state): State<AppState>) -> Result<Json<InfoResponse>, ApiError> {
+    Ok(Json(state.planner()?.info()))
+}
+
+/// `GET /stops` query.
+#[derive(Debug, Deserialize)]
+struct StopsQuery {
+    bbox: Option<String>,
+    graph_id: Option<String>,
+}
+
+async fn stops(
+    State(state): State<AppState>,
+    query: Result<Query<StopsQuery>, QueryRejection>,
+) -> Result<Json<StopsResponse>, ApiError> {
+    let planner = state.planner()?;
+    let Query(query) = query.map_err(|e| ApiError::invalid_request(e.body_text()))?;
+    let raw = query
+        .bbox
+        .ok_or_else(|| ApiError::invalid_request("bbox is required"))?;
+    let bbox = parse_bbox(&raw).map_err(ApiError::invalid_request)?;
+    let graph = query
+        .graph_id
+        .map(|id| {
+            planner
+                .graph_idx(&id)
+                .ok_or_else(|| ApiError::invalid_request(format!("unknown graph_id {id:?}")))
+        })
+        .transpose()?;
+    Ok(Json(planner.stops_in_bbox(bbox, graph)))
+}
+
+async fn plan(State(state): State<AppState>, body: Bytes) -> Result<Json<PlanResponse>, ApiError> {
+    let request: PlanRequest = serde_json::from_slice(&body)
+        .map_err(|e| ApiError::invalid_request(format!("invalid plan request: {e}")))?;
+    let planner = state.planner()?;
+    Ok(Json(planner.plan(request, chrono::Utc::now()).await?))
+}
+
+async fn not_found() -> ApiError {
+    ApiError::new(ErrorCode::NotFound, "no such endpoint")
+}
+
+/// `Access-Control-Allow-Origin: *` on every response, and preflight answers.
+async fn cors(request: Request, next: Next) -> Response {
+    let mut response = if request.method() == Method::OPTIONS {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        next.run(request).await
+    };
+    let headers = response.headers_mut();
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static("*"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET, POST, OPTIONS"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_HEADERS,
+        HeaderValue::from_static("content-type"),
+    );
+    response
+}

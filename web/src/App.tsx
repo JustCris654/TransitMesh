@@ -1,0 +1,270 @@
+import { useCallback, useMemo, useState } from 'react'
+import { apiClient } from './api/client.ts'
+import type { LatLon, MapStop, PlanRequest, PlanResponse } from './api/contract.ts'
+import { CoverageLegend } from './components/coverage-legend.tsx'
+import { MapView } from './components/map-view.tsx'
+import { PlannerForm } from './components/planner-form.tsx'
+import { ResultsPanel } from './components/results-panel.tsx'
+import { useInfo } from './hooks/use-info.ts'
+import { usePlan } from './hooks/use-plan.ts'
+import {
+  assignNextEndpoint,
+  getNextRole,
+  setEndpoint,
+  toMapEndpoint,
+  toSampleEndpoint,
+  toStopEndpoint,
+  type EndpointPair,
+  type EndpointRole,
+} from './lib/endpoints.ts'
+import { collectPlanFeedIds } from './lib/feeds.ts'
+import { getItineraryKey } from './lib/legs.ts'
+import { getVisibleStopFeeds, toggleHiddenFeed } from './lib/network-stops.ts'
+import {
+  formatAttribution,
+  formatDataCredits,
+  formatNetworksSubtitle,
+  getCoverageEntries,
+  getDataCredits,
+  getRegionBbox,
+  isCompactCredits,
+  OSM_CREDIT,
+} from './lib/networks.ts'
+import { getAvailableTrips, type SampleTrip } from './lib/sample-trips.ts'
+import { DEFAULT_MAX_ACCESS_M, DEFAULT_SEARCH_WINDOW_S } from './lib/search-options.ts'
+import { toDatePart, toDateTimeInputValue, toDepartureParam } from './lib/time.ts'
+
+/** The contract allows 3 to 5 (`max_itineraries`, an upper bound); ask for the most. */
+const MAX_ITINERARIES = 5
+
+const NO_GRAPHS: string[] = []
+
+/** TransitMesh: full-screen map with the planner as a floating side panel. */
+export function App() {
+  const { info, feeds, timeZone, validity, error: infoError, refreshIfUnknown } = useInfo()
+  const handlePlanSuccess = useCallback(
+    (response: PlanResponse) => {
+      void refreshIfUnknown(collectPlanFeedIds(response))
+    },
+    [refreshIfUnknown],
+  )
+  const handleStopsFeedIds = useCallback(
+    (feedIds: string[]) => {
+      void refreshIfUnknown(feedIds)
+    },
+    [refreshIfUnknown],
+  )
+  const { state: planState, search, reset } = usePlan({ onSuccess: handlePlanSuccess })
+  const [endpoints, setEndpoints] = useState<EndpointPair>({ origin: null, destination: null })
+  const [isDepartureNow, setIsDepartureNow] = useState(true)
+  const [departureInput, setDepartureInput] = useState(() => toDateTimeInputValue({ epochMs: Date.now(), timeZone }))
+  const [searchWindowS, setSearchWindowS] = useState(DEFAULT_SEARCH_WINDOW_S)
+  const [maxAccessM, setMaxAccessM] = useState(DEFAULT_MAX_ACCESS_M)
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  /** Service date (`YYYY-MM-DD`) of the last search, the base of the `+1` day marks. */
+  const [searchDate, setSearchDate] = useState<string | null>(null)
+  const [isCoverageVisible, setIsCoverageVisible] = useState(true)
+  /** Stops layer: the master switch, the networks switched off on their own, and whether the zoom shows it. */
+  const [isStopsVisible, setIsStopsVisible] = useState(true)
+  const [hiddenStopFeeds, setHiddenStopFeeds] = useState<string[]>(NO_GRAPHS)
+  const [isStopsZoom, setIsStopsZoom] = useState(false)
+
+  const coverage = useMemo(() => getCoverageEntries(feeds), [feeds])
+  const regionBbox = useMemo(() => getRegionBbox(feeds), [feeds])
+  const dataCredits = useMemo(() => getDataCredits(feeds), [feeds])
+  const isCompactAttribution = isCompactCredits(feeds)
+  const sampleTrips = useMemo(() => getAvailableTrips(info?.bbox), [info])
+  const unavailableGraphs = info?.unavailable_graphs ?? NO_GRAPHS
+  const visibleStopFeeds = useMemo(
+    () => getVisibleStopFeeds({ feedIds: coverage.map((entry) => entry.feedId), isStopsVisible, hiddenFeedIds: hiddenStopFeeds }),
+    [coverage, isStopsVisible, hiddenStopFeeds],
+  )
+
+  const selectedItinerary = useMemo(() => {
+    if (planState.status !== 'success' || selectedKey === null) return null
+    return planState.response.itineraries.find((itinerary) => getItineraryKey(itinerary) === selectedKey) ?? null
+  }, [planState, selectedKey])
+
+  const updateEndpoints = useCallback(
+    (update: (pair: EndpointPair) => EndpointPair) => {
+      setEndpoints(update)
+      setSelectedKey(null)
+      reset()
+    },
+    [reset],
+  )
+
+  const handleMapClick = useCallback(
+    (point: LatLon) => updateEndpoints((pair) => assignNextEndpoint({ pair, endpoint: toMapEndpoint(point) })),
+    [updateEndpoints],
+  )
+
+  /** A dragged pin, or «Parti da qui» / «Arriva qui» of the right-click menu: that role exactly. */
+  const handleUsePoint = useCallback(
+    ({ role, point }: { role: EndpointRole; point: LatLon }) =>
+      updateEndpoints((pair) => setEndpoint({ pair, role, endpoint: toMapEndpoint(point) })),
+    [updateEndpoints],
+  )
+
+  /** «Parti da qui» / «Arriva qui» of a stop popup: that role exactly, whatever is already set. */
+  const handleUseStop = useCallback(
+    ({ role, stop }: { role: EndpointRole; stop: MapStop }) =>
+      updateEndpoints((pair) => setEndpoint({ pair, role, endpoint: toStopEndpoint(stop) })),
+    [updateEndpoints],
+  )
+
+  const handleToggleStopFeed = useCallback(
+    ({ feedId, isVisible }: { feedId: string; isVisible: boolean }) =>
+      setHiddenStopFeeds((hiddenFeedIds) => toggleHiddenFeed({ hiddenFeedIds, feedId, isVisible })),
+    [],
+  )
+
+  /** A sample trip sets the whole form: both endpoints, departure, search window and walk. */
+  function handlePickTrip(trip: SampleTrip) {
+    updateEndpoints(() => ({ origin: toSampleEndpoint(trip.origin), destination: toSampleEndpoint(trip.destination) }))
+    setDepartureInput(trip.departure)
+    setIsDepartureNow(false)
+    setSearchWindowS(trip.searchWindowS)
+    setMaxAccessM(trip.maxAccessM)
+  }
+
+  function handleClear(role: EndpointRole | 'all') {
+    updateEndpoints((pair) => (role === 'all' ? { origin: null, destination: null } : { ...pair, [role]: null }))
+  }
+
+  function handleSwap() {
+    updateEndpoints(({ origin, destination }) => ({ origin: destination, destination: origin }))
+  }
+
+  function handleDepartureChange(value: string) {
+    setDepartureInput(value)
+    setIsDepartureNow(false)
+  }
+
+  function handleDepartureNow() {
+    setDepartureInput(toDateTimeInputValue({ epochMs: Date.now(), timeZone }))
+    setIsDepartureNow(true)
+  }
+
+  function runSearch(request: PlanRequest) {
+    setSelectedKey(null)
+    void search(request)
+  }
+
+  function handleSubmit() {
+    const { origin, destination } = endpoints
+    if (!origin || !destination) return
+    // "Adesso" sends no departure, so the core's clock decides; the input just follows.
+    const input = isDepartureNow ? toDateTimeInputValue({ epochMs: Date.now(), timeZone }) : departureInput
+    if (isDepartureNow) setDepartureInput(input)
+    setSearchDate(toDatePart(input))
+    const departure = isDepartureNow ? undefined : (toDepartureParam(input) ?? undefined)
+    runSearch({
+      from: origin.point,
+      to: destination.point,
+      departure,
+      max_itineraries: MAX_ITINERARIES,
+      search_window_s: searchWindowS,
+      max_access_m: maxAccessM,
+    })
+  }
+
+  function handleRetry() {
+    if (planState.status !== 'idle') runSearch(planState.request)
+  }
+
+  return (
+    <div className="app">
+      <MapView
+        origin={endpoints.origin}
+        destination={endpoints.destination}
+        itinerary={selectedItinerary}
+        dataCredits={formatDataCredits(feeds)}
+        isCompactAttribution={isCompactAttribution}
+        coverage={coverage}
+        isCoverageVisible={isCoverageVisible}
+        regionBbox={regionBbox}
+        visibleStopFeeds={visibleStopFeeds}
+        onMapClick={handleMapClick}
+        onUseStop={handleUseStop}
+        onUsePoint={handleUsePoint}
+        onStopsZoomChange={setIsStopsZoom}
+        onStopsFeedIds={handleStopsFeedIds}
+        onEndpointDrag={handleUsePoint}
+      />
+      <CoverageLegend
+        coverage={coverage}
+        unavailableGraphs={unavailableGraphs}
+        isVisible={isCoverageVisible}
+        onToggle={setIsCoverageVisible}
+        isStopsVisible={isStopsVisible}
+        visibleStopFeeds={visibleStopFeeds}
+        isStopsZoom={isStopsZoom}
+        onToggleStops={setIsStopsVisible}
+        onToggleStopFeed={handleToggleStopFeed}
+      />
+      <aside className="panel" aria-label="Pianifica il viaggio">
+        <header className="panel__header">
+          <h1>TransitMesh</h1>
+          <span className="panel__subtitle">
+            {formatNetworksSubtitle(coverage.map((entry) => entry.operator), import.meta.env.VITE_TM_REGION || undefined)}
+          </span>
+          {apiClient.config.isMockEnabled && <span className="badge">mock</span>}
+        </header>
+        {infoError !== null && <p className="panel__warning">Il server non risponde ancora: riprovo ogni pochi secondi.</p>}
+        <PlannerForm
+          origin={endpoints.origin}
+          destination={endpoints.destination}
+          nextRole={getNextRole(endpoints)}
+          departureInput={departureInput}
+          isDepartureNow={isDepartureNow}
+          searchWindowS={searchWindowS}
+          maxAccessM={maxAccessM}
+          isSearching={planState.status === 'loading'}
+          sampleTrips={sampleTrips}
+          feeds={feeds}
+          validity={validity}
+          // The error box of a refused search already names the valid dates.
+          showValidityWarning={planState.status !== 'error'}
+          onPickTrip={handlePickTrip}
+          onClear={handleClear}
+          onSwap={handleSwap}
+          onDepartureChange={handleDepartureChange}
+          onDepartureNow={handleDepartureNow}
+          onSearchWindowChange={setSearchWindowS}
+          onMaxAccessChange={setMaxAccessM}
+          onSubmit={handleSubmit}
+        />
+        <section className="results" aria-live="polite">
+          <ResultsPanel
+            planState={planState}
+            selectedItinerary={selectedItinerary}
+            origin={endpoints.origin}
+            destination={endpoints.destination}
+            referenceDate={searchDate}
+            validity={validity}
+            isMock={apiClient.config.isMockEnabled}
+            onSelect={setSelectedKey}
+            onBack={() => setSelectedKey(null)}
+            onRetry={handleRetry}
+          />
+        </section>
+        {isCompactAttribution ? (
+          <footer className="panel__footer">
+            <details className="panel__credits">
+              <summary>Dati e licenze ({dataCredits.length + 1} fonti)</summary>
+              <ul>
+                {dataCredits.map((credit) => (
+                  <li key={credit}>{credit}</li>
+                ))}
+                <li>{OSM_CREDIT}</li>
+              </ul>
+            </details>
+          </footer>
+        ) : (
+          <footer className="panel__footer">{formatAttribution(info)}</footer>
+        )}
+      </aside>
+    </div>
+  )
+}

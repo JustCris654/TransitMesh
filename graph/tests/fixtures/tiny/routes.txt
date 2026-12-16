@@ -1,0 +1,4 @@
+route_id,agency_id,route_short_name,route_long_name,route_type,route_color,route_text_color
+T1,TA,T1,Delta - Echo,0,,
+R1,TA,1,Station A - Charlie,3,aa0000,ffffff
+X9,TA,X9,Express,700,,

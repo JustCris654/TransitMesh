@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Test street grid in Mestre for tm-core tests. grid.osm.pbf is generated from this file with osmium cat (see core/tests/common/mod.rs). -->
+<osm version="0.6" generator="hand">
+  <bounds minlat="45.4880" minlon="12.2380" maxlat="45.4950" maxlon="12.2490"/>
+  <node id="1" version="1" lat="45.4900" lon="12.2400"/>
+  <node id="2" version="1" lat="45.4900" lon="12.2414"/>
+  <node id="3" version="1" lat="45.4900" lon="12.2428"/>
+  <node id="4" version="1" lat="45.4900" lon="12.2442"/>
+  <node id="5" version="1" lat="45.4910" lon="12.2400"/>
+  <node id="6" version="1" lat="45.4910" lon="12.2414"/>
+  <node id="7" version="1" lat="45.4910" lon="12.2428"/>
+  <node id="8" version="1" lat="45.4910" lon="12.2442"/>
+  <node id="9" version="1" lat="45.4920" lon="12.2400"/>
+  <node id="10" version="1" lat="45.4920" lon="12.2414"/>
+  <node id="11" version="1" lat="45.4920" lon="12.2428"/>
+  <node id="12" version="1" lat="45.4920" lon="12.2442"/>
+  <node id="13" version="1" lat="45.4930" lon="12.2400"/>
+  <node id="14" version="1" lat="45.4930" lon="12.2414"/>
+  <node id="15" version="1" lat="45.4930" lon="12.2428"/>
+  <node id="16" version="1" lat="45.4930" lon="12.2442"/>
+  <node id="301" version="1" lat="45.4915" lon="12.2470"/>
+  <node id="302" version="1" lat="45.4925" lon="12.2470"/>
+  <way id="101" version="1">
+    <nd ref="1"/>
+    <nd ref="2"/>
+    <nd ref="3"/>
+    <nd ref="4"/>
+    <tag k="highway" v="residential"/>
+  </way>
+  <way id="102" version="1">
+    <nd ref="5"/>
+    <nd ref="6"/>
+    <nd ref="7"/>
+    <nd ref="8"/>
+    <tag k="highway" v="residential"/>
+  </way>
+  <way id="103" version="1">
+    <nd ref="9"/>
+    <nd ref="10"/>
+    <nd ref="11"/>
+    <nd ref="12"/>
+    <tag k="highway" v="residential"/>
+  </way>
+  <way id="104" version="1">
+    <nd ref="13"/>
+    <nd ref="14"/>
+    <nd ref="15"/>
+    <nd ref="16"/>
+    <tag k="highway" v="residential"/>
+  </way>
+  <way id="111" version="1">
+    <nd ref="1"/>
+    <nd ref="5"/>
+    <nd ref="9"/>
+    <nd ref="13"/>
+    <tag k="highway" v="footway"/>
+  </way>
+  <way id="112" version="1">
+    <nd ref="2"/>
+    <nd ref="6"/>
+    <nd ref="10"/>
+    <nd ref="14"/>
+    <tag k="highway" v="footway"/>
+  </way>
+  <way id="113" version="1">
+    <nd ref="3"/>
+    <nd ref="7"/>
+    <nd ref="11"/>
+    <nd ref="15"/>
+    <tag k="highway" v="footway"/>
+  </way>
+  <way id="114" version="1">
+    <nd ref="4"/>
+    <nd ref="8"/>
+    <nd ref="12"/>
+    <nd ref="16"/>
+    <tag k="highway" v="footway"/>
+  </way>
+  <way id="121" version="1">
+    <nd ref="1"/>
+    <nd ref="16"/>
+    <tag k="highway" v="motorway"/>
+  </way>
+  <way id="122" version="1">
+    <nd ref="4"/>
+    <nd ref="13"/>
+    <tag k="highway" v="primary"/>
+    <tag k="foot" v="no"/>
+  </way>
+  <way id="123" version="1">
+    <nd ref="6"/>
+    <nd ref="11"/>
+    <tag k="highway" v="service"/>
+    <tag k="access" v="private"/>
+    <tag k="foot" v="yes"/>
+  </way>
+  <way id="131" version="1">
+    <nd ref="301"/>
+    <nd ref="302"/>
+    <tag k="highway" v="footway"/>
+  </way>
+  <way id="141" version="1">
+    <nd ref="1"/>
+    <nd ref="2"/>
+    <nd ref="6"/>
+    <nd ref="5"/>
+    <nd ref="1"/>
+    <tag k="building" v="yes"/>
+  </way>
+</osm>

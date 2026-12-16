@@ -1,0 +1,320 @@
+//! `/plan` with RAPTOR against the mock graph (`tm_core::mock_graph::fixture`).
+
+mod common;
+
+use axum::http::StatusCode;
+use chrono::{DateTime, FixedOffset};
+use common::{grid, post_json, ready_app, ready_app_with, send};
+use tm_contract::plan::{Itinerary, PlanResponse};
+use tm_contract::{ErrorBody, ErrorCode, Geometry, Mode};
+use tm_core::mock_graph;
+
+/// Near stop S1 (NW corner) and S3 (SE corner), S4 (NE corner).
+const NEAR_S1: [f64; 2] = [12.2400, 45.4930];
+const NEAR_S3: [f64; 2] = [12.2442, 45.4900];
+const NEAR_S4: [f64; 2] = [12.2442, 45.4930];
+
+fn body(from: [f64; 2], to: [f64; 2], departure: &str, max: u8) -> String {
+    serde_json::json!({
+        "from": { "lat": from[1], "lon": from[0] },
+        "to": { "lat": to[1], "lon": to[0] },
+        "departure": departure,
+        "max_itineraries": max,
+    })
+    .to_string()
+}
+
+async fn plan(router: &axum::Router, body: &str) -> PlanResponse {
+    let (status, _, json) = send(router, post_json("/plan", body)).await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    serde_json::from_value(json).expect("matches the contract")
+}
+
+fn time(raw: &str) -> DateTime<FixedOffset> {
+    DateTime::parse_from_rfc3339(raw).unwrap()
+}
+
+/// Contract 3.3 invariants of every itinerary.
+fn check_invariants(plan: &PlanResponse, departure: &str, max: usize) {
+    let requested = time(departure);
+    assert!(plan.itineraries.len() <= max);
+    for it in &plan.itineraries {
+        assert!(it.departure >= requested, "{it:#?}");
+        assert_eq!(it.departure, it.legs[0].departure);
+        assert_eq!(it.arrival, it.legs.last().unwrap().arrival);
+        assert_eq!(
+            it.duration_s as i64,
+            (it.arrival - it.departure).num_seconds()
+        );
+        let transit = it.legs.iter().filter(|l| l.mode != Mode::Walk).count() as u32;
+        assert_eq!(it.transfers, transit.saturating_sub(1));
+        let walked: u32 = it
+            .legs
+            .iter()
+            .filter(|l| l.mode == Mode::Walk)
+            .map(|l| l.distance_m)
+            .sum();
+        assert_eq!(it.walk_distance_m, walked);
+        assert_eq!(it.legs[0].from.name, "Origin");
+        assert_eq!(it.legs.last().unwrap().to.name, "Destination");
+        for pair in it.legs.windows(2) {
+            assert_eq!(pair[1].from, pair[0].to, "legs are contiguous");
+            assert!(pair[1].departure >= pair[0].arrival, "{it:#?}");
+            assert!(
+                !(pair[0].mode == Mode::Walk && pair[1].mode == Mode::Walk),
+                "no two walks in a row"
+            );
+        }
+        for leg in &it.legs {
+            assert_eq!(
+                leg.duration_s as i64,
+                (leg.arrival - leg.departure).num_seconds()
+            );
+            let Geometry::LineString { coordinates } = &leg.geometry;
+            assert!(coordinates.len() >= 2);
+            if leg.mode == Mode::Walk {
+                assert!(leg.route.is_none() && leg.trip_id.is_none());
+                assert!(leg.intermediate_stops.is_empty());
+            } else {
+                assert!(leg.route.is_some() && leg.trip_id.is_some());
+                assert!(leg.from.stop_id.is_some() && leg.to.stop_id.is_some());
+            }
+        }
+    }
+    let keys: Vec<_> = plan
+        .itineraries
+        .iter()
+        .map(|i| (i.arrival, i.transfers))
+        .collect();
+    let mut sorted = keys.clone();
+    sorted.sort();
+    assert_eq!(keys, sorted, "sorted by arrival then transfers");
+}
+
+fn transit(plan: &PlanResponse) -> Vec<&Itinerary> {
+    plan.itineraries
+        .iter()
+        .filter(|i| i.legs.iter().any(|l| l.mode != Mode::Walk))
+        .collect()
+}
+
+#[tokio::test]
+async fn single_ride() {
+    let (mock, router) = ready_app().await;
+    let before = mock.call_count();
+    let dep = "2026-11-30T06:15:00+01:00";
+    let plan1 = plan(&router, &body(NEAR_S1, NEAR_S3, dep, 3)).await;
+    check_invariants(&plan1, dep, 3);
+    assert_eq!(plan1.itineraries.len(), 3, "{plan1:#?}");
+    let rides = transit(&plan1);
+    assert!(!rides.is_empty());
+    let first = rides[0];
+    assert_eq!(first.transfers, 0);
+    let modes: Vec<Mode> = first.legs.iter().map(|l| l.mode).collect();
+    assert_eq!(modes, [Mode::Walk, Mode::Bus, Mode::Walk]);
+    let bus = &first.legs[1];
+    assert_eq!(bus.trip_id.as_deref(), Some("T02"), "06:20 from S1");
+    assert_eq!(bus.departure, time("2026-11-30T06:20:00+01:00"));
+    assert_eq!(bus.arrival, time("2026-11-30T06:24:00+01:00"));
+    assert_eq!(bus.from.stop_id.as_deref(), Some("S1"));
+    assert_eq!(bus.to.stop_id.as_deref(), Some("S3"));
+    assert_eq!(bus.headsign.as_deref(), Some("Fixture Sud"));
+    let route = bus.route.as_ref().unwrap();
+    assert_eq!(
+        (route.short_name.as_deref(), route.color.as_deref()),
+        (Some("1"), Some("#5B5B5B"))
+    );
+    assert_eq!(bus.intermediate_stops.len(), 1);
+    assert_eq!(bus.intermediate_stops[0].stop_id, "S2");
+    let Geometry::LineString { coordinates } = &bus.geometry;
+    assert_eq!(coordinates.len(), 3, "mock segment: straight lines via S2");
+    assert!(bus.distance_m > 400);
+    // The first walk is delayed so the traveller does not wait at S1.
+    assert_eq!(first.legs[0].arrival, bus.departure);
+    // Later departures fill the remaining slots; the direct walk (< 2 km) is included.
+    assert!(plan1.itineraries.iter().any(|i| i.legs.len() == 1));
+    assert!(rides
+        .iter()
+        .any(|i| i.legs[1].trip_id.as_deref() == Some("T03")));
+
+    // calendar + two rounds (S3 is too far to be an access stop) + segments.
+    assert_eq!(plan1.timing.graph_calls, 4);
+    assert_eq!(mock.call_count() - before, 4);
+
+    // The calendar answer is cached across requests and not counted.
+    let before = mock.call_count();
+    let plan2 = plan(&router, &body(NEAR_S1, NEAR_S3, dep, 5)).await;
+    check_invariants(&plan2, dep, 5);
+    assert_eq!(plan2.timing.graph_calls, 3);
+    assert_eq!(mock.call_count() - before, 3);
+    assert_eq!(plan2.itineraries.len(), 5);
+}
+
+#[tokio::test]
+async fn one_transfer_with_a_walk_between_lines() {
+    let (_mock, router) = ready_app().await;
+    let dep = "2026-11-30T06:15:00+01:00";
+    let plan = plan(&router, &body(NEAR_S1, NEAR_S4, dep, 3)).await;
+    check_invariants(&plan, dep, 3);
+    let it = transit(&plan)
+        .into_iter()
+        .find(|i| i.transfers == 1)
+        .unwrap_or_else(|| panic!("a one-transfer itinerary: {plan:#?}"));
+    let modes: Vec<Mode> = it.legs.iter().map(|l| l.mode).collect();
+    assert_eq!(
+        modes,
+        [Mode::Walk, Mode::Bus, Mode::Walk, Mode::Bus, Mode::Walk]
+    );
+    assert_eq!(it.legs[1].trip_id.as_deref(), Some("T02"));
+    // Getting off at S2 and walking ~170 m to S5 beats riding on to S3.
+    assert_eq!(
+        (
+            it.legs[2].from.stop_id.as_deref(),
+            it.legs[2].to.stop_id.as_deref()
+        ),
+        (Some("S2"), Some("S5"))
+    );
+    assert!(
+        (100..250).contains(&it.legs[2].distance_m),
+        "{:?}",
+        it.legs[2].distance_m
+    );
+    assert_eq!(it.legs[3].trip_id.as_deref(), Some("U02"));
+    assert_eq!(
+        it.legs[3].route.as_ref().unwrap().color.as_deref(),
+        Some("#E31E24")
+    );
+    // Slower than the ~330 m direct walk along the north street, but offered
+    // because it walks less.
+    assert!(it.walk_distance_m < 330, "{}", it.walk_distance_m);
+}
+
+#[tokio::test]
+async fn no_service_day_is_walk_only() {
+    let mut data = mock_graph::fixture();
+    data.no_service_dates = vec!["2026-12-24".parse().unwrap(), "2026-12-25".parse().unwrap()];
+    let (mock, router) = ready_app_with(data).await;
+    let dep = "2026-12-25T06:15:00+01:00";
+    let before = mock.call_count();
+    let plan1 = plan(&router, &body(NEAR_S1, NEAR_S3, dep, 3)).await;
+    check_invariants(&plan1, dep, 3);
+    assert!(transit(&plan1).is_empty(), "{plan1:#?}");
+    assert_eq!(plan1.itineraries.len(), 1, "the direct walk");
+    assert_eq!(plan1.timing.graph_calls, 1, "only the calendar");
+    assert_eq!(mock.call_count() - before, 1);
+    let plan2 = plan(&router, &body(NEAR_S1, NEAR_S3, dep, 3)).await;
+    assert_eq!(plan2.timing.graph_calls, 0, "calendar cached");
+
+    // The next day runs again.
+    let dep = "2026-12-26T06:15:00+01:00";
+    let plan3 = plan(&router, &body(NEAR_S1, NEAR_S3, dep, 3)).await;
+    assert!(!transit(&plan3).is_empty());
+}
+
+#[tokio::test]
+async fn after_midnight_trip_of_the_previous_service_day() {
+    let (_mock, router) = ready_app().await;
+    let dep = "2026-12-01T00:20:00+01:00";
+    let plan = plan(&router, &body(NEAR_S1, NEAR_S3, dep, 3)).await;
+    check_invariants(&plan, dep, 3);
+    let rides = transit(&plan);
+    assert_eq!(rides.len(), 1, "{plan:#?}");
+    let bus = &rides[0].legs[1];
+    assert_eq!(bus.trip_id.as_deref(), Some("TN"));
+    assert_eq!(bus.departure, time("2026-12-01T00:30:00+01:00"));
+    assert_eq!(bus.arrival, time("2026-12-01T00:34:00+01:00"));
+    assert_eq!(
+        bus.intermediate_stops[0].arrival,
+        time("2026-12-01T00:32:00+01:00")
+    );
+}
+
+#[tokio::test]
+async fn search_window_per_request() {
+    let (_mock, router) = ready_app().await;
+    // Line 1 starts at 06:00: four hours after the departure.
+    let dep = "2026-11-30T02:00:00+01:00";
+    let with_window = |window: Option<u32>| {
+        let mut b: serde_json::Value =
+            serde_json::from_str(&body(NEAR_S1, NEAR_S3, dep, 3)).unwrap();
+        if let Some(w) = window {
+            b["search_window_s"] = w.into();
+        }
+        b.to_string()
+    };
+    for window in [Some(1800), None, Some(10_800)] {
+        let plan = plan(&router, &with_window(window)).await;
+        check_invariants(&plan, dep, 3);
+        assert!(transit(&plan).is_empty(), "{window:?}: {plan:#?}");
+    }
+    let plan = plan(&router, &with_window(Some(5 * 3600))).await;
+    check_invariants(&plan, dep, 3);
+    let rides = transit(&plan);
+    assert!(!rides.is_empty(), "{plan:#?}");
+    assert_eq!(rides[0].legs[1].trip_id.as_deref(), Some("T00"), "06:00");
+}
+
+#[tokio::test]
+async fn max_access_per_request() {
+    let (_mock, router) = ready_app().await;
+    let dep = "2026-11-30T06:15:00+01:00";
+    // About 110 m from the nearest stop (S1 for the origin, S3 for the
+    // destination), the other end next to a stop.
+    for (from, to) in [(grid(3, 1), NEAR_S3), (NEAR_S1, grid(0, 2))] {
+        let with_access = |access: Option<u32>| {
+            let mut b: serde_json::Value = serde_json::from_str(&body(from, to, dep, 3)).unwrap();
+            if let Some(m) = access {
+                b["max_access_m"] = m.into();
+            }
+            b.to_string()
+        };
+        let near = plan(&router, &with_access(Some(100))).await;
+        check_invariants(&near, dep, 3);
+        assert!(transit(&near).is_empty(), "{from:?} {to:?}: {near:#?}");
+        assert!(!near.itineraries.is_empty(), "the direct walk");
+        for access in [None, Some(200)] {
+            let far = plan(&router, &with_access(access)).await;
+            check_invariants(&far, dep, 3);
+            assert!(
+                !transit(&far).is_empty(),
+                "{from:?} {to:?} {access:?}: {far:#?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn origin_equals_destination() {
+    let (mock, router) = ready_app().await;
+    let dep = "2026-11-30T06:15:00+01:00";
+    let before = mock.call_count();
+    let plan = plan(&router, &body(grid(1, 1), grid(1, 1), dep, 3)).await;
+    check_invariants(&plan, dep, 3);
+    assert_eq!(plan.itineraries.len(), 1);
+    let it = &plan.itineraries[0];
+    assert_eq!(
+        (it.legs.len(), it.duration_s, it.walk_distance_m),
+        (1, 0, 0)
+    );
+    assert_eq!(plan.timing.graph_calls, 0, "no transit search");
+    assert_eq!(mock.call_count(), before);
+}
+
+#[tokio::test]
+async fn graph_failures_are_502() {
+    for path in ["/v1/calendar", "/v1/patterns-by-stops", "/v1/trip-segments"] {
+        let mut data = mock_graph::fixture();
+        data.failing_paths = vec![path.into()];
+        let (_mock, router) = ready_app_with(data).await;
+        let request = body(NEAR_S1, NEAR_S3, "2026-11-30T06:15:00+01:00", 3);
+        let (status, _, json) = send(&router, post_json("/plan", &request)).await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY, "{path}: {json}");
+        let error: ErrorBody = serde_json::from_value(json).unwrap();
+        assert_eq!(error.error.code, ErrorCode::GraphUnavailable);
+        assert!(
+            error.error.message.contains(path),
+            "{}",
+            error.error.message
+        );
+    }
+}

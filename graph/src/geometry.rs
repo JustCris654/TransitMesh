@@ -1,0 +1,179 @@
+//! Cutting GTFS shapes between two stops of a trip.
+
+use crate::feed::{Feed, Shape, TripRec};
+
+/// A stop projected farther than this from its shape makes the shape unusable.
+const MAX_STOP_OFFSET_M: f64 = 500.0;
+/// When projecting a stop, prefer the earliest shape pass within this much
+/// of the closest one, so loops and returns do not skip ahead.
+const PASS_TOLERANCE_M: f64 = 50.0;
+const METRES_PER_DEGREE_LAT: f64 = 110_540.0;
+const METRES_PER_DEGREE_LON_AT_EQUATOR: f64 = 111_320.0;
+
+/// Coordinates (`[lon, lat]`) from stop `from` to stop `to` of `trip`, and
+/// whether they follow the GTFS shape (`false`: straight lines between stops).
+pub fn segment_geometry(
+    feed: &Feed,
+    trip: &TripRec,
+    from: usize,
+    to: usize,
+) -> (Vec<[f64; 2]>, bool) {
+    let stops: Vec<[f64; 2]> = feed.patterns[trip.pattern as usize].stops[..=to]
+        .iter()
+        .map(|&s| {
+            let stop = &feed.stops[s as usize].stop;
+            [stop.lon, stop.lat]
+        })
+        .collect();
+    let straight = || (stops[from..=to].to_vec(), false);
+    let Some(shape) = trip.shape.map(|s| &feed.shapes[s as usize]) else {
+        return straight();
+    };
+    if shape.points.len() < 2 {
+        return straight();
+    }
+    let positions = match (&trip.stop_dists, &shape.dists) {
+        (Some(stop_dists), Some(_)) => Some(
+            stop_dists[from..=to]
+                .iter()
+                .map(|&d| position_at_distance(shape, d))
+                .collect::<Vec<_>>(),
+        ),
+        _ => project_stops(&shape.points, &stops).map(|p| p[from..=to].to_vec()),
+    };
+    let Some(positions) = positions else {
+        return straight();
+    };
+    let (start, end) = (positions[0], positions[positions.len() - 1]);
+    if end < start {
+        return straight();
+    }
+    let mut coordinates = vec![stops[from]];
+    let first_inner = start.floor() as usize + 1;
+    let last_inner = (end.ceil() as usize)
+        .saturating_sub(1)
+        .min(shape.points.len() - 1);
+    for (j, point) in shape
+        .points
+        .iter()
+        .enumerate()
+        .take(last_inner + 1)
+        .skip(first_inner)
+    {
+        if (j as f64) > start && (j as f64) < end {
+            push_distinct(&mut coordinates, *point);
+        }
+    }
+    push_distinct(&mut coordinates, stops[to]);
+    if coordinates.len() < 2 {
+        coordinates.push(stops[to]);
+    }
+    (coordinates, true)
+}
+
+fn push_distinct(coordinates: &mut Vec<[f64; 2]>, point: [f64; 2]) {
+    if coordinates.last() != Some(&point) {
+        coordinates.push(point);
+    }
+}
+
+/// Position on the shape as `segment index + fraction` for a
+/// `shape_dist_traveled` value.
+fn position_at_distance(shape: &Shape, dist: f64) -> f64 {
+    let dists = shape.dists.as_deref().unwrap_or_default();
+    let last_segment = shape.points.len() - 2;
+    let segment = dists
+        .partition_point(|&d| d <= dist)
+        .saturating_sub(1)
+        .min(last_segment);
+    let (d0, d1) = (dists[segment], dists[segment + 1]);
+    let fraction = if d1 > d0 {
+        ((dist - d0) / (d1 - d0)).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    segment as f64 + fraction
+}
+
+/// Projects every stop, in order, onto the shape without going backwards.
+/// `None` when a stop is too far from the shape.
+fn project_stops(points: &[[f64; 2]], stops: &[[f64; 2]]) -> Option<Vec<f64>> {
+    let scale_lon = METRES_PER_DEGREE_LON_AT_EQUATOR * points[0][1].to_radians().cos();
+    let to_metres = |p: [f64; 2]| [p[0] * scale_lon, p[1] * METRES_PER_DEGREE_LAT];
+    let points: Vec<[f64; 2]> = points.iter().map(|&p| to_metres(p)).collect();
+    let mut previous = 0.0f64;
+    let mut positions = Vec::with_capacity(stops.len());
+    for &stop in stops {
+        let stop = to_metres(stop);
+        let first_segment = (previous.floor() as usize).min(points.len() - 2);
+        let candidates: Vec<(f64, f64)> = (first_segment..points.len() - 1)
+            .map(|segment| {
+                let minimum = (previous - segment as f64).max(0.0);
+                let (fraction, distance) =
+                    project(stop, points[segment], points[segment + 1], minimum);
+                let position = segment as f64 + fraction;
+                (position, distance)
+            })
+            .collect();
+        let best = candidates.iter().map(|c| c.1).fold(f64::INFINITY, f64::min);
+        if best > MAX_STOP_OFFSET_M {
+            return None;
+        }
+        let (position, _) = candidates
+            .into_iter()
+            .find(|c| c.1 <= best + PASS_TOLERANCE_M)?;
+        positions.push(position);
+        previous = position;
+    }
+    Some(positions)
+}
+
+/// Fraction along `a`→`b` of the point closest to `p`, and its distance (metres).
+fn project(p: [f64; 2], a: [f64; 2], b: [f64; 2], minimum: f64) -> (f64, f64) {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let length_sq = dx * dx + dy * dy;
+    let fraction = if length_sq > 0.0 {
+        (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length_sq).clamp(minimum, 1.0)
+    } else {
+        minimum
+    };
+    let (x, y) = (a[0] + fraction * dx, a[1] + fraction * dy);
+    (fraction, ((p[0] - x).powi(2) + (p[1] - y).powi(2)).sqrt())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn projects_stops_monotonically_on_a_loop() {
+        // Out along the x axis and back; the third stop sits on the way back.
+        let shape = [[12.0, 45.0], [12.01, 45.0], [12.0, 45.0001]];
+        let stops = [[12.0, 45.0], [12.01, 45.0], [12.0, 45.0001]];
+        let positions = project_stops(&shape, &stops).unwrap();
+        assert_eq!(positions[0], 0.0);
+        assert!((positions[1] - 1.0).abs() < 1e-9);
+        assert!(positions[2] > 1.9);
+    }
+
+    #[test]
+    fn repeated_terminal_stop_can_project_to_the_last_point_twice() {
+        let shape = [[12.0, 45.0], [12.02, 45.0]];
+        assert_eq!(
+            project_stops(&shape, &[shape[1], shape[1]]).unwrap(),
+            [1.0, 1.0]
+        );
+    }
+
+    #[test]
+    fn offset_is_measured_on_the_remaining_part_of_the_segment() {
+        let shape = [[12.0, 45.0], [12.02, 45.0]];
+        assert!(project_stops(&shape, &[[12.015, 45.0], shape[0]]).is_none());
+    }
+
+    #[test]
+    fn rejects_far_away_stops() {
+        let shape = [[12.0, 45.0], [12.01, 45.0]];
+        assert!(project_stops(&shape, &[[12.0, 45.1]]).is_none());
+    }
+}

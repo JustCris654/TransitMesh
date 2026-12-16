@@ -1,0 +1,80 @@
+import { Fragment } from 'react'
+import type { Leg } from '../api/contract.ts'
+import { formatDuration, formatNetworkChange, formatNetworkChangeWalk } from '../lib/format.ts'
+import { describeTransitLeg, getLegLabel, getLegOperator, getNetworkChange, isTransitLeg, MODE_LABELS, resolveLegColors, type NetworkChange } from '../lib/legs.ts'
+import { ModeIcon } from './mode-icon.tsx'
+
+/**
+ * Compact leg summary: walk chips with minutes, transit chips in line colour
+ * with the operator, and a "cambio rete" chip where the itinerary switches
+ * regional network.
+ */
+export function LegChips({ legs }: { legs: Leg[] }) {
+  return (
+    <ol className="leg-chips" aria-label="Tratte">
+      {legs.map((leg, index) => {
+        const change = getNetworkChange({ legs, index })
+        return (
+          <Fragment key={`${index}-${leg.mode}`}>
+            {index > 0 && <Separator />}
+            {/* Two networks meeting at one place: no walk leg carries the change. */}
+            {change && isTransitLeg(leg) && (
+              <>
+                <li>
+                  <NetworkChangeChip change={change} />
+                </li>
+                <Separator />
+              </>
+            )}
+            <li>{change && !isTransitLeg(leg) ? <NetworkChangeChip change={change} /> : <LegChip leg={leg} />}</li>
+          </Fragment>
+        )
+      })}
+    </ol>
+  )
+}
+
+export function LegChip({ leg }: { leg: Leg }) {
+  if (!isTransitLeg(leg))
+    return (
+      <span className="chip chip--walk" title={`${MODE_LABELS.walk}, ${formatDuration(leg.duration_s)}`}>
+        <ModeIcon mode="walk" size={14} />
+        {formatMinutes(leg.duration_s)}
+      </span>
+    )
+  const { color, textColor } = resolveLegColors(leg)
+  const operator = getLegOperator(leg)
+  return (
+    <span className={`chip chip--${leg.mode}`} style={{ background: color, color: textColor }} title={describeTransitLeg(leg)}>
+      <ModeIcon mode={leg.mode} size={14} />
+      {operator && <span className="chip__operator">{operator}</span>}
+      {/* A route without short name falls back to its long name: clipped by CSS. */}
+      <span className="chip__label">{getLegLabel(leg)}</span>
+    </span>
+  )
+}
+
+/** The walk (if any) between two networks: `⇄ Cambio rete 2′`. */
+export function NetworkChangeChip({ change }: { change: NetworkChange }) {
+  return (
+    <span className="chip chip--network-change" title={`${formatNetworkChange(change)}: ${formatNetworkChangeWalk(change)}`}>
+      <span className="chip__swap" aria-hidden="true">
+        ⇄
+      </span>
+      Cambio rete
+      {change.walkDurationS > 0 && <span className="chip__walk-time">{formatMinutes(change.walkDurationS)}</span>}
+    </span>
+  )
+}
+
+function Separator() {
+  return (
+    <li className="leg-chips__separator" aria-hidden="true">
+      ›
+    </li>
+  )
+}
+
+function formatMinutes(seconds: number) {
+  return formatDuration(seconds).replace(' min', '′')
+}

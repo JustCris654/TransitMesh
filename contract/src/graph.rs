@@ -1,0 +1,215 @@
+//! Graph service HTTP API (`graph/`), consumed only by the core.
+
+use chrono::NaiveDate;
+use serde::{Deserialize, Serialize};
+
+use crate::common::{
+    Bbox, Geometry, Mode, PatternId, RouteId, ServiceId, ServiceTime, StopId, TripId,
+};
+
+/// Max `stop_ids` per `POST /v1/patterns-by-stops`.
+pub const MAX_STOP_IDS_PER_REQUEST: usize = 10_000;
+/// Max `segments` per `POST /v1/trip-segments`.
+pub const MAX_SEGMENTS_PER_REQUEST: usize = 200;
+/// Max days spanned by `GET /v1/calendar`.
+pub const MAX_CALENDAR_DAYS: i64 = 31;
+/// Max `to_time - from_time` in `POST /v1/patterns-by-stops` (36 h).
+pub const MAX_WINDOW_SECONDS: ServiceTime = 36 * 3600;
+
+/// `GET /v1/feed`
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FeedInfo {
+    /// Short slug chosen by the graph operator, e.g. `"actv-aut"`.
+    pub feed_id: String,
+    pub name: String,
+    pub publisher_name: String,
+    pub publisher_url: Option<String>,
+    /// IANA timezone of the feed (first agency), e.g. `"Europe/Rome"`.
+    pub timezone: String,
+    pub lang: Option<String>,
+    /// Bbox of all stops served by at least one trip.
+    pub bbox: Bbox,
+    /// First and last date with any active service (inclusive).
+    pub valid_from: NaiveDate,
+    pub valid_to: NaiveDate,
+    /// Changes whenever the loaded GTFS changes; pattern ids are only stable
+    /// within one `feed_version`.
+    pub feed_version: String,
+    pub licence: Licence,
+    pub counts: FeedCounts,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Licence {
+    pub name: String,
+    pub url: String,
+    /// Text the frontend must show, e.g. `"Dati: ACTV S.p.A. / Comune di Venezia"`.
+    pub attribution: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FeedCounts {
+    pub stops: u32,
+    pub routes: u32,
+    pub trips: u32,
+    pub patterns: u32,
+}
+
+/// `GET /v1/stops?bbox=min_lon,min_lat,max_lon,max_lat` (bbox optional).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct StopsQuery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bbox: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StopsResponse {
+    pub stops: Vec<Stop>,
+}
+
+/// A boarding location (GTFS `location_type` 0 or empty). Stations,
+/// entrances and other location types are never returned.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Stop {
+    pub stop_id: StopId,
+    pub name: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub code: Option<String>,
+    pub parent_station: Option<StopId>,
+}
+
+/// `GET /v1/routes`
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RoutesResponse {
+    pub routes: Vec<Route>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Route {
+    pub route_id: RouteId,
+    pub agency_id: Option<String>,
+    /// `agency_name` of the route's agency (the feed's only agency when
+    /// `agency_id` is empty). Added for multi-graph plans; older graphs
+    /// may omit it.
+    #[serde(default)]
+    pub agency_name: Option<String>,
+    pub short_name: Option<String>,
+    pub long_name: Option<String>,
+    /// Raw GTFS `route_type`.
+    pub route_type: i32,
+    /// `Mode::from_gtfs_route_type(route_type)`; never `walk`.
+    pub mode: Mode,
+    /// `"#RRGGBB"` (upper-case hex), `null` when the feed has none.
+    pub color: Option<String>,
+    pub text_color: Option<String>,
+}
+
+/// `GET /v1/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD` (`to` optional, defaults to `from`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CalendarQuery {
+    pub from: NaiveDate,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<NaiveDate>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CalendarResponse {
+    pub days: Vec<ServiceDay>,
+}
+
+/// Service-day resolution of `calendar.txt` + `calendar_dates.txt` for one date.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ServiceDay {
+    pub date: NaiveDate,
+    /// `valid_from <= date <= valid_to`.
+    pub in_feed_range: bool,
+    /// Active service ids, sorted.
+    pub service_ids: Vec<ServiceId>,
+    /// Number of trips whose service is active on this date.
+    pub trip_count: u32,
+}
+
+/// `POST /v1/patterns-by-stops`: everything one RAPTOR round needs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PatternsByStopsRequest {
+    pub stop_ids: Vec<StopId>,
+    /// Reference service date; all times in the request and response are
+    /// relative to it.
+    pub date: NaiveDate,
+    /// Inclusive window `[from_time, to_time]` on the reference date.
+    pub from_time: ServiceTime,
+    pub to_time: ServiceTime,
+    /// Patterns the caller already holds; they are left out of the response.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude_pattern_ids: Vec<PatternId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PatternsByStopsResponse {
+    pub date: NaiveDate,
+    pub feed_version: String,
+    pub patterns: Vec<Pattern>,
+    /// Every route referenced by `patterns`, each once.
+    pub routes: Vec<Route>,
+    /// Requested ids the graph does not know.
+    pub unknown_stop_ids: Vec<StopId>,
+}
+
+/// A RAPTOR route: trips sharing one exact stop sequence, with no trip
+/// overtaking another (departures are non-decreasing at every stop index).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Pattern {
+    pub pattern_id: PatternId,
+    pub route_id: RouteId,
+    pub direction_id: Option<u8>,
+    pub stop_ids: Vec<StopId>,
+    /// Sorted by `departures[0]`, then `trip_id`.
+    pub trips: Vec<PatternTrip>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PatternTrip {
+    pub trip_id: TripId,
+    /// The trip's own GTFS service date (may be the reference date ± 1).
+    pub service_date: NaiveDate,
+    pub headsign: Option<String>,
+    /// Same length as the pattern's `stop_ids`, relative to the reference date.
+    pub arrivals: Vec<ServiceTime>,
+    pub departures: Vec<ServiceTime>,
+}
+
+/// `POST /v1/trip-segments`: geometry for the transit legs of final itineraries.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TripSegmentsRequest {
+    pub segments: Vec<TripSegmentRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TripSegmentRef {
+    pub trip_id: TripId,
+    /// 0-based indices into the trip's stop sequence (= its pattern's
+    /// `stop_ids`), `from_index < to_index`.
+    pub from_index: u32,
+    pub to_index: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TripSegmentsResponse {
+    /// Same order and length as the request.
+    pub segments: Vec<TripSegment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TripSegment {
+    pub trip_id: TripId,
+    pub from_index: u32,
+    pub to_index: u32,
+    /// Stops from `from_index` to `to_index`, both inclusive.
+    pub stop_ids: Vec<StopId>,
+    /// Starts at the `from_index` stop and ends at the `to_index` stop.
+    pub geometry: Geometry,
+    /// `false` when the trip has no usable shape and `geometry` is straight
+    /// lines between stops.
+    pub from_shape: bool,
+}

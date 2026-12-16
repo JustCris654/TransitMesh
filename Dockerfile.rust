@@ -1,0 +1,19 @@
+# One image recipe for both Rust services: docker build --build-arg BIN=tm-graph|tm-core
+FROM rust:1-bookworm AS build
+ARG BIN
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY contract contract
+COPY graph graph
+COPY core core
+RUN cargo build --release -j 4 -p ${BIN} && cp target/release/${BIN} /service
+
+FROM debian:bookworm-slim
+# curl is used by the compose healthchecks (GET /health until status is "ok").
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /service /usr/local/bin/service
+# Data is mounted read-only at /app/data; the services' default paths are relative.
+WORKDIR /app
+ENTRYPOINT ["service"]

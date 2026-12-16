@@ -1,0 +1,222 @@
+import { describe, expect, it } from 'vitest'
+import type { Itinerary, PlanRequest } from '../contract.ts'
+import { formatAttribution, getRegionBbox } from '../../lib/networks.ts'
+import { countNetworkChanges, getItineraryOperators, getNetworkChange } from '../../lib/legs.ts'
+import { buildMockInfo, buildMockPlan } from './mock-core.ts'
+
+/** Places on the mock network (`mock-network.ts`). */
+const stazione = { point: { lat: 45.48245, lon: 12.23175 } } // Venezia Mestre FS
+const centro = { point: { lat: 45.49065, lon: 12.24245 } } // Piazza Ferretto, Mestre
+const venezia = { point: { lat: 45.438, lon: 12.3187 } } // Piazzale Roma
+const padova = { point: { lat: 45.4177, lon: 11.8806 } } // Padova FS
+const treviso = { point: { lat: 45.666, lon: 12.2452 } } // Piazza dei Signori, Treviso
+const NOW = Date.parse('2026-11-30T07:02:00Z')
+const DEPARTURE = '2026-11-30T08:02:00+01:00'
+
+function plan(request: Partial<PlanRequest> = {}) {
+  return buildMockPlan({
+    request: { from: stazione.point, to: centro.point, departure: DEPARTURE, max_itineraries: 5, ...request },
+    nowMs: NOW,
+    latencyMs: 450,
+  })
+}
+
+/** The `docs/contracts.md` §3.3 rules every itinerary must satisfy. */
+function expectContractInvariants(itinerary: Itinerary, requestedMs: number) {
+  const { legs } = itinerary
+  expect(itinerary.departure).toBe(legs[0].departure)
+  expect(itinerary.arrival).toBe(legs[legs.length - 1].arrival)
+  expect(itinerary.duration_s).toBe((Date.parse(itinerary.arrival) - Date.parse(itinerary.departure)) / 1000)
+  expect(itinerary.transfers).toBe(Math.max(0, legs.filter((leg) => leg.mode !== 'walk').length - 1))
+  expect(itinerary.walk_distance_m).toBe(legs.filter((leg) => leg.mode === 'walk').reduce((sum, leg) => sum + leg.distance_m, 0))
+  expect(Date.parse(itinerary.departure)).toBeGreaterThanOrEqual(requestedMs)
+  expect(legs[0].from).toMatchObject({ name: 'Origin', stop_id: null })
+  expect(legs[legs.length - 1].to).toMatchObject({ name: 'Destination', stop_id: null })
+
+  for (const [index, leg] of legs.entries()) {
+    expect(leg.departure).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/)
+    expect(leg.duration_s).toBe((Date.parse(leg.arrival) - Date.parse(leg.departure)) / 1000)
+    expect(Number.isInteger(leg.distance_m)).toBe(true)
+    expect(leg.geometry.coordinates.length).toBeGreaterThanOrEqual(2)
+    if (leg.mode === 'walk') {
+      expect(leg).toMatchObject({ feed_id: null, route: null, trip_id: null, headsign: null, intermediate_stops: [] })
+    } else {
+      expect(leg.route?.route_id).toBeTruthy()
+      expect(leg.route?.agency_name).toBeTruthy()
+      expect(leg.from.stop_id).toBeTruthy()
+      expect(leg.to.stop_id).toBeTruthy()
+      // Stops of a transit leg belong to the leg's graph (ids are unique per feed only).
+      expect(leg.feed_id).toBeTruthy()
+      expect(leg.from.feed_id).toBe(leg.feed_id)
+      expect(leg.to.feed_id).toBe(leg.feed_id)
+    }
+    for (const place of [leg.from, leg.to]) expect(place.feed_id === null).toBe(place.stop_id === null)
+    const next = legs[index + 1]
+    if (!next) continue
+    expect(next.from).toEqual(leg.to)
+    expect(Date.parse(next.departure)).toBeGreaterThanOrEqual(Date.parse(leg.arrival))
+  }
+}
+
+describe('buildMockPlan', () => {
+  it('returns 3 to 5 contract-valid itineraries Stazione → Centro, sorted by arrival', () => {
+    const { itineraries, timing } = plan()
+    expect(itineraries.length).toBeGreaterThanOrEqual(3)
+    expect(itineraries.length).toBeLessThanOrEqual(5)
+    for (const itinerary of itineraries) expectContractInvariants(itinerary, Date.parse(DEPARTURE))
+    const arrivals = itineraries.map((itinerary) => Date.parse(itinerary.arrival))
+    expect(arrivals).toEqual([...arrivals].sort((a, b) => a - b))
+    expect(timing).toMatchObject({ total_ms: 457, graph_ms: 180, graph_calls: expect.any(Number), rounds: expect.any(Number) })
+    expect(timing.graphs.map((graph) => graph.graph_id)).toContain('actv-aut')
+    expect(timing.graphs.reduce((sum, graph) => sum + graph.calls, 0)).toBe(timing.graph_calls)
+    expect(timing.graph_wall_ms).toBeLessThanOrEqual(timing.graph_ms)
+    expect(plan().warnings).toEqual([])
+  })
+
+  it('covers walk, bus and tram legs, a change and a walk-only option', () => {
+    const { itineraries } = plan()
+    const modes = new Set(itineraries.flatMap((itinerary) => itinerary.legs.map((leg) => leg.mode)))
+    expect([...modes].sort()).toEqual(['bus', 'tram', 'walk'])
+    expect(itineraries.some((itinerary) => itinerary.transfers === 1)).toBe(true)
+    expect(itineraries.some((itinerary) => itinerary.legs.length === 1 && itinerary.legs[0].mode === 'walk')).toBe(true)
+  })
+
+  it('works in reverse and respects max_itineraries', () => {
+    const { itineraries } = plan({ from: centro.point, to: stazione.point, max_itineraries: 3 })
+    expect(itineraries).toHaveLength(3)
+    for (const itinerary of itineraries) expectContractInvariants(itinerary, Date.parse(DEPARTURE))
+  })
+
+  it('defaults departure to now and reads offset-less local times', () => {
+    const now = plan({ departure: undefined })
+    expect(Date.parse(now.itineraries[0].departure)).toBeGreaterThanOrEqual(NOW)
+    const local = plan({ departure: '2026-11-30T08:02:00' })
+    expect(local.itineraries).toEqual(plan().itineraries)
+  })
+
+  it('returns an empty list when nothing is reachable', () => {
+    const sanMarco = { lat: 45.4341, lon: 12.3388 }
+    expect(plan({ from: sanMarco }).itineraries).toEqual([])
+  })
+
+  it('reproduces the contract error codes', () => {
+    expect(() => plan({ from: { lat: 44.9, lon: 12.6 } })).toThrow(expect.objectContaining({ code: 'outside_coverage', status: 422 }))
+    expect(() => plan({ departure: '2028-01-01T08:00:00' })).toThrow(expect.objectContaining({ code: 'date_out_of_range', status: 422 }))
+    expect(() => plan({ departure: 'soon' })).toThrow(expect.objectContaining({ code: 'invalid_request', status: 400 }))
+    expect(() => plan({ max_itineraries: 9 })).toThrow(expect.objectContaining({ code: 'invalid_request', status: 400 }))
+  })
+
+  it('validates search_window_s and max_access_m against the contract bounds', () => {
+    expect(plan({ search_window_s: undefined, max_access_m: undefined }).itineraries.length).toBeGreaterThan(0)
+    expect(
+      plan({
+        search_window_s: null as unknown as number,
+        max_access_m: null as unknown as number,
+      }).itineraries.length,
+    ).toBeGreaterThan(0)
+    expect(plan({ search_window_s: 1800, max_access_m: 100 }).itineraries.length).toBeGreaterThan(0)
+    expect(plan({ search_window_s: 10800, max_access_m: 1000 }).itineraries.length).toBeGreaterThan(0)
+    expect(plan({ search_window_s: 43200, max_access_m: 5000 }).itineraries.length).toBeGreaterThan(0)
+
+    for (const bad of [0, 1799, 43201, 3600.5, Number.NaN]) {
+      expect(() => plan({ search_window_s: bad })).toThrow(
+        expect.objectContaining({ code: 'invalid_request', status: 400, message: 'search_window_s must be between 1800 and 43200' }),
+      )
+    }
+    for (const bad of [0, 99, 5001, 1000.5, Number.NaN]) {
+      expect(() => plan({ max_access_m: bad })).toThrow(
+        expect.objectContaining({ code: 'invalid_request', status: 400, message: 'max_access_m must be between 100 and 5000' }),
+      )
+    }
+  })
+  it('uses only stops within max_access_m of the endpoints', () => {
+    const modes = (request: Partial<PlanRequest>) =>
+      plan(request).itineraries.map((itinerary) => itinerary.legs.map((leg) => leg.mode).join('>'))
+    // The tram stop is 371 m from the origin, the bus stop 81 m.
+    expect(modes({})).toContain('walk>tram>walk')
+    expect(modes({ max_access_m: 300 })).not.toContain('walk>tram>walk')
+    expect(modes({ max_access_m: 300 })).toContain('walk>bus>walk')
+    expect(modes({ max_access_m: 100 })).toEqual(['walk'])
+  })
+})
+
+describe('buildMockPlan, interregional', () => {
+  const DAY = '2026-12-01T08:00:00+01:00'
+  const day = (request: Partial<PlanRequest>) => plan({ departure: DAY, ...request })
+  const chain = (itinerary: Itinerary) =>
+    itinerary.legs.filter((leg) => leg.mode !== 'walk').map((leg) => `${leg.mode}:${leg.feed_id}`).join(' > ')
+
+  it('describes the three graphs in /info, with coverage and credits', () => {
+    const info = buildMockInfo()
+    expect(info.feeds.map((feed) => feed.feed_id)).toEqual(['actv-aut', 'mom-treviso', 'trenitalia-veneto'])
+    expect(info.feeds.find((feed) => feed.feed_id === 'trenitalia-veneto')?.modes).toContain('rail')
+    for (const feed of info.feeds) {
+      expect(feed.bbox).toHaveLength(4)
+      expect(feed.stop_count).toBeGreaterThan(0)
+      expect(feed.connected_feeds.length).toBeGreaterThan(0)
+    }
+    expect(info.unavailable_graphs).toEqual([])
+    expect(getRegionBbox(info.feeds)).not.toBeNull()
+    expect(formatAttribution(info)).toContain('Trenitalia via deryclem/trenitalia-gtfs (CC BY 4.0)')
+  })
+
+  it('boards every ride inside search_window_s', () => {
+    const boardings = (request: Partial<PlanRequest>) =>
+      day({ from: centro.point, to: treviso.point, ...request }).itineraries.flatMap((itinerary) =>
+        itinerary.legs.filter((leg) => leg.mode !== 'walk').map((leg) => (Date.parse(leg.departure) - Date.parse(DAY)) / 1000),
+      )
+    // The connections of the default plan leave more than 30 minutes after the departure.
+    expect(Math.max(...boardings({}))).toBeGreaterThan(1800)
+    expect(Math.max(0, ...boardings({ search_window_s: 1800 }))).toBeLessThanOrEqual(1800)
+  })
+
+  it('plans Mestre centro → Treviso centro as bus ACTV, train, bus MOM with two network changes', () => {
+    const { itineraries, timing, warnings } = day({ from: centro.point, to: treviso.point })
+    for (const itinerary of itineraries) expectContractInvariants(itinerary, Date.parse(DAY))
+    const fixture = itineraries.find((itinerary) => chain(itinerary) === 'bus:actv-aut > rail:trenitalia-veneto > bus:mom-treviso')
+    expect(fixture).toBeDefined()
+    if (!fixture) return
+    expect(fixture.transfers).toBe(2)
+    expect(getItineraryOperators(fixture)).toEqual(['ACTV', 'Trenitalia', 'MOM'])
+    expect(countNetworkChanges(fixture)).toBe(2)
+    const changes = fixture.legs.flatMap((_, index) => getNetworkChange({ legs: fixture.legs, index }) ?? [])
+    expect(changes.map((change) => `${change.fromOperator}>${change.toOperator}`)).toEqual(['ACTV>Trenitalia', 'Trenitalia>MOM'])
+    for (const change of changes) {
+      expect(change.walkDistanceM).toBeGreaterThan(0)
+      expect(change.walkDistanceM).toBeLessThanOrEqual(600)
+      expect(change.walkDurationS).toBeGreaterThan(0)
+    }
+    const train = fixture.legs.find((leg) => leg.mode === 'rail')
+    expect(train?.route).toMatchObject({ agency_name: 'TRENITALIA', short_name: '0083_REG', color: null })
+    expect(train?.intermediate_stops.map((stop) => stop.name)).toContain('MOGLIANO VENETO')
+    expect(timing.graphs.map((graph) => [graph.graph_id, graph.status])).toEqual([
+      ['actv-aut', 'used'],
+      ['mom-treviso', 'used'],
+      ['trenitalia-veneto', 'used'],
+    ])
+    expect(timing.rounds).toBeGreaterThanOrEqual(4)
+    expect(warnings).toEqual([])
+  })
+
+  it('plans Venezia → Padova and Mestre → Treviso by train', () => {
+    const toPadova = day({ from: venezia.point, to: padova.point }).itineraries
+    expect(toPadova.length).toBeGreaterThan(0)
+    for (const itinerary of toPadova) expectContractInvariants(itinerary, Date.parse(DAY))
+    expect(toPadova.some((itinerary) => chain(itinerary) === 'rail:trenitalia-veneto')).toBe(true)
+    expect(toPadova[0].legs.at(-2)?.to.name).toBe('PADOVA')
+
+    const toTreviso = day({ from: stazione.point, to: treviso.point }).itineraries
+    expect(toTreviso.some((itinerary) => chain(itinerary) === 'rail:trenitalia-veneto > bus:mom-treviso')).toBe(true)
+    const back = day({ from: treviso.point, to: stazione.point }).itineraries
+    // The mock's chains are one-way: the way back is the train alone.
+    expect(back.some((itinerary) => chain(itinerary) === 'rail:trenitalia-veneto')).toBe(true)
+  })
+
+  it('leaves out a graph outside its validity, with a warning', () => {
+    // 2027-03-01: ACTV ended on 2027-01-15, MOM and Trenitalia still run.
+    const { itineraries, timing, warnings } = plan({ from: centro.point, to: treviso.point, departure: '2027-03-01T08:00:00' })
+    expect(warnings).toEqual([expect.objectContaining({ code: 'graph_out_of_range', graph_id: 'actv-aut' })])
+    expect(timing.graphs.find((graph) => graph.graph_id === 'actv-aut')).toMatchObject({ status: 'out_of_range', calls: 0 })
+    expect(itineraries.flatMap((itinerary) => itinerary.legs).some((leg) => leg.feed_id === 'actv-aut')).toBe(false)
+  })
+})

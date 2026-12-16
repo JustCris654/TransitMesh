@@ -1,0 +1,64 @@
+import type { Itinerary } from '../api/contract.ts'
+import { formatChanges, formatClock, formatDistance, formatDuration, getDayOffset } from '../lib/format.ts'
+import { countNetworkChanges, getItineraryKey, isTransitLeg } from '../lib/legs.ts'
+import { LegChips } from './leg-chips.tsx'
+
+/** Clickable itinerary cards: times, total duration, changes, walking and leg chips. */
+export function ItineraryList({
+  itineraries,
+  referenceDate,
+  onSelect,
+}: {
+  itineraries: Itinerary[]
+  referenceDate: string | null
+  onSelect: (key: string) => void
+}) {
+  return (
+    <ul className="itineraries">
+      {itineraries.map((itinerary) => {
+        const key = getItineraryKey(itinerary)
+        return (
+          <li key={key}>
+            <button type="button" className="itinerary-card" onClick={() => onSelect(key)}>
+              <ItinerarySummary itinerary={itinerary} referenceDate={referenceDate} />
+              <LegChips legs={itinerary.legs} />
+            </button>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/**
+ * Times, duration and changes of one itinerary. `+1` marks a time on the day
+ * after `referenceDate` (the service date the search started from, so a
+ * 23:50 search shows `00:06+1`); without it, after the itinerary's own start.
+ */
+export function ItinerarySummary({ itinerary, referenceDate }: { itinerary: Itinerary; referenceDate: string | null }) {
+  const from = referenceDate ?? itinerary.departure
+  return (
+    <div className="itinerary-summary">
+      <span className="itinerary-summary__times">
+        {formatClock(itinerary.departure)}
+        <DayOffset days={getDayOffset({ from, to: itinerary.departure })} /> – {formatClock(itinerary.arrival)}
+        <DayOffset days={getDayOffset({ from, to: itinerary.arrival })} />
+      </span>
+      <span className="itinerary-summary__duration">{formatDuration(itinerary.duration_s)}</span>
+      <span className="itinerary-summary__meta">
+        {itinerary.legs.some(isTransitLeg)
+          ? `${formatChanges({ transfers: itinerary.transfers, networkChanges: countNetworkChanges(itinerary) })} · ${formatDistance(itinerary.walk_distance_m)} a piedi`
+          : `solo a piedi · ${formatDistance(itinerary.walk_distance_m)}`}
+      </span>
+    </div>
+  )
+}
+
+function DayOffset({ days }: { days: number }) {
+  if (days <= 0) return null
+  return (
+    <sup className="day-offset" title={days === 1 ? 'il giorno dopo' : `${days} giorni dopo`}>
+      +{days}
+    </sup>
+  )
+}

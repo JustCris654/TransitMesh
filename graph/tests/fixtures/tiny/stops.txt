@@ -1,0 +1,8 @@
+﻿stop_id,stop_name,stop_lat,stop_lon,stop_code,location_type,parent_station
+STA,Central Station,45.4830,12.2320,,1,
+A,Station A,45.4826,12.2316,A1,0,STA
+B,Bravo,45.4900,12.2400,,,
+C,Charlie,45.5000,12.2500,C3,0,
+D,Delta,45.4400,12.3200,,0,
+E,Echo,45.4500,12.3300,,,
+F,Unserved,45.6000,12.1000,,,

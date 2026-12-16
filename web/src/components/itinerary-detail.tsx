@@ -1,0 +1,190 @@
+import type { Itinerary, Leg, Place } from '../api/contract.ts'
+import type { Endpoint } from '../lib/endpoints.ts'
+import { formatClock, formatDistance, formatDuration, formatNetworkChangeWalk, formatStopCount } from '../lib/format.ts'
+import {
+  describeTransitLeg,
+  getLegOperator,
+  getNetworkChange,
+  getWaitSeconds,
+  getWalkDescription,
+  isTransitLeg,
+  MODE_LABELS,
+  resolveLegColors,
+  type NetworkChange,
+} from '../lib/legs.ts'
+import { ItinerarySummary } from './itinerary-list.tsx'
+import { LegChip, LegChips } from './leg-chips.tsx'
+import { ModeIcon } from './mode-icon.tsx'
+
+const MIN_WAIT_SHOWN_S = 60
+
+export interface ItineraryDetailProps {
+  itinerary: Itinerary
+  origin: Endpoint | null
+  destination: Endpoint | null
+  /** Service date the search started from, see `ItinerarySummary`. */
+  referenceDate: string | null
+  onBack: () => void
+}
+
+/** Step-by-step list of the selected itinerary. */
+export function ItineraryDetail({ itinerary, origin, destination, referenceDate, onBack }: ItineraryDetailProps) {
+  const placeName = (place: Place) => getPlaceName({ place, origin, destination })
+  const lastLeg = itinerary.legs[itinerary.legs.length - 1]
+
+  return (
+    <section className="detail" aria-label="Dettaglio itinerario">
+      <button type="button" className="button button--ghost detail__back" onClick={onBack}>
+        ← Tutti i risultati
+      </button>
+      <div className="detail__header">
+        <ItinerarySummary itinerary={itinerary} referenceDate={referenceDate} />
+        <LegChips legs={itinerary.legs} />
+      </div>
+      <ol className="steps">
+        {itinerary.legs.map((leg, index) => {
+          const previous = itinerary.legs[index - 1]
+          const waitS = previous ? getWaitSeconds({ previous, next: leg }) : 0
+          return (
+            <li key={`${index}-${leg.mode}`} className="steps__group">
+              {waitS >= MIN_WAIT_SHOWN_S && (
+                <div className="step step--wait">
+                  <span className="step__time" />
+                  <span className="step__rail step__rail--wait" aria-hidden="true" />
+                  <span className="step__body">Attesa {formatDuration(waitS)}</span>
+                </div>
+              )}
+              <LegSteps
+                leg={leg}
+                change={getNetworkChange({ legs: itinerary.legs, index })}
+                fromName={placeName(leg.from)}
+                toName={placeName(leg.to)}
+              />
+            </li>
+          )
+        })}
+        <li className="step step--end">
+          <span className="step__time">{formatClock(lastLeg.arrival)}</span>
+          <span className="step__dot step__dot--destination" aria-hidden="true" />
+          <span className="step__body">
+            <span>
+              <strong>Arrivo</strong> · {placeName(lastLeg.to)}
+            </span>
+          </span>
+        </li>
+      </ol>
+    </section>
+  )
+}
+
+function LegSteps({ leg, change, fromName, toName }: { leg: Leg; change: NetworkChange | null; fromName: string; toName: string }) {
+  if (!isTransitLeg(leg))
+    return (
+      <div className={`step step--walk${change ? ' step--network-change' : ''}`}>
+        <span className="step__time">{formatClock(leg.departure)}</span>
+        <span className="step__rail step__rail--walk" aria-hidden="true" />
+        <span className="step__body">
+          {/* The badge of a network change already gives the walk's distance and time. */}
+          {change ? (
+            <NetworkChangeBadge change={change} />
+          ) : (
+            <span className="step__mode">
+              <ModeIcon mode="walk" />
+              {MODE_LABELS.walk} {formatDistance(leg.distance_m)} · {formatDuration(leg.duration_s)}
+            </span>
+          )}
+          <span className="step__sub">{getWalkDescription({ leg, fromName, toName })}</span>
+        </span>
+      </div>
+    )
+
+  const { color } = resolveLegColors(leg)
+  const stopsRidden = leg.intermediate_stops.length + 1
+  const operator = getLegOperator(leg)
+  const transit = (
+    <div className="step step--transit">
+      <span className="step__time">
+        {formatClock(leg.departure)}
+        <span className="step__time-end">{formatClock(leg.arrival)}</span>
+      </span>
+      <span className="step__rail" style={{ background: color }} aria-hidden="true" />
+      <span className="step__body">
+        <span className="step__mode">
+          <LegChip leg={leg} />
+          {leg.headsign && <span className="step__headsign">direzione {leg.headsign}</span>}
+        </span>
+        {operator && (
+          <span className="step__operator">
+            Operatore: <strong>{operator}</strong>
+            {leg.mode === 'rail' && leg.route?.long_name ? ` · ${leg.route.long_name}` : ''}
+          </span>
+        )}
+        <span className="step__stop">
+          Sali a <strong>{fromName}</strong>
+        </span>
+        <details className="step__intermediate">
+          <summary>
+            {formatStopCount(stopsRidden)} · {formatDuration(leg.duration_s)} · {describeTransitLeg(leg)}
+          </summary>
+          {leg.intermediate_stops.length > 0 ? (
+            <ul>
+              {leg.intermediate_stops.map((stop, index) => (
+                // A loop line can call at the same stop twice, so the id alone is not a key.
+                <li key={`${index}-${stop.stop_id}`}>
+                  <span className="step__intermediate-time">{formatClock(stop.departure)}</span> {stop.name}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>Nessuna fermata intermedia.</p>
+          )}
+        </details>
+        <span className="step__stop">
+          Scendi a <strong>{toName}</strong>
+        </span>
+      </span>
+    </div>
+  )
+  if (!change) return transit
+  // Two networks meeting at one place: the change has no walk leg of its own.
+  return (
+    <>
+      <div className="step step--network-change">
+        <span className="step__time" />
+        <span className="step__rail step__rail--walk" aria-hidden="true" />
+        <span className="step__body">
+          <NetworkChangeBadge change={change} />
+        </span>
+      </div>
+      {transit}
+    </>
+  )
+}
+
+/** `⇄ Cambio rete  ACTV → Trenitalia · 161 m a piedi · 2 min` */
+function NetworkChangeBadge({ change }: { change: NetworkChange }) {
+  return (
+    <span className="network-change">
+      <span className="network-change__badge">
+        <span aria-hidden="true">⇄</span> Cambio rete
+      </span>
+      <span className="network-change__text">
+        <strong>
+          {change.fromOperator} → {change.toOperator}
+        </strong>{' '}
+        · {formatNetworkChangeWalk(change)}
+      </span>
+    </span>
+  )
+}
+
+/**
+ * The core names request points `Origin`/`Destination`: show the sample's name
+ * when the user picked one, else "Partenza" / "Destinazione".
+ */
+function getPlaceName({ place, origin, destination }: { place: Place; origin: Endpoint | null; destination: Endpoint | null }) {
+  if (place.stop_id !== null) return place.name
+  if (place.name === 'Origin') return origin?.isNamed ? origin.label : 'Partenza'
+  if (place.name === 'Destination') return destination?.isNamed ? destination.label : 'Destinazione'
+  return place.name
+}

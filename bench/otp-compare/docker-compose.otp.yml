@@ -1,0 +1,59 @@
+# OpenTripPlanner 2.10.0 over exactly the data TransitMesh loads.
+#   docker compose -f bench/otp-compare/docker-compose.otp.yml --profile build run --rm otp-build   # build the graph
+#   docker compose -f bench/otp-compare/docker-compose.otp.yml up -d otp otp-b                     # serve it on :8090 (and variant B on :8091)
+# Run from the repo root (paths are relative to this file). Needs data/ from scripts/fetch-data.sh.
+# JAVA_OPTS caps the heap so OTP can run next to the TransitMesh stack.
+x-otp: &otp
+  image: opentripplanner/opentripplanner:2.10.0
+  volumes:
+    - ../../data:/data:ro
+    - ./otp:/var/opentripplanner:ro
+    - otp-graph:/graph
+
+services:
+  otp-build:
+    <<: *otp
+    profiles: ["build"]
+    # the image entrypoint needs /var/opentripplanner/graph.obj unless --build is given
+    command: ["--build", "--save"]
+    environment:
+      JAVA_OPTS: "-Xmx${OTP_BUILD_XMX:-4g}"
+
+  otp:
+    <<: *otp
+    command: ["--load"]
+    environment:
+      JAVA_OPTS: "-Xmx${OTP_XMX:-3g}"
+    ports:
+      - "8090:8080"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /otp/ HTTP/1.0\r\n\r\n' >&3 && head -1 <&3 | grep -q 200"]
+      interval: 2s
+      timeout: 2s
+      retries: 90
+      start_period: 5s
+
+  # Variant B: same graph, different router-config. OTP's street model (stairs, crossings,
+  # traffic signals) makes its effective walking speed about 1.07 m/s at a nominal 1.3 m/s;
+  # 1.55 nominal gives about 1.3 m/s effective, which is what TransitMesh walks at.
+  # The access/egress limit is then 770 s = about 1 km, like TM's 1 km.
+  otp-b:
+    image: opentripplanner/opentripplanner:2.10.0
+    command: ["--load"]
+    volumes:
+      - ../../data:/data:ro
+      - ./otp-b:/var/opentripplanner:ro
+      - otp-graph:/graph:ro
+    environment:
+      JAVA_OPTS: "-Xmx${OTP_XMX:-3g}"
+    ports:
+      - "8091:8080"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /otp/ HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q 200"]
+      interval: 2s
+      timeout: 2s
+      retries: 90
+      start_period: 5s
+
+volumes:
+  otp-graph:

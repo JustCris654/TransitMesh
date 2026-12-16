@@ -1,0 +1,1188 @@
+//! Loaded planner state and the `/plan` flow, over one or more regional
+//! graphs (`docs/interregional.md`).
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::Path;
+use std::str::FromStr;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use chrono::{DateTime, NaiveDate, Utc};
+use chrono_tz::Tz;
+use tm_contract::graph::{
+    FeedInfo, Route, Stop, TripSegment, TripSegmentRef, TripSegmentsRequest,
+    MAX_SEGMENTS_PER_REQUEST,
+};
+use tm_contract::plan::{
+    FeedSummary, GraphPlanStatus, GraphRole, GraphTiming, InfoResponse, Itinerary, Leg, MapStop,
+    Place, PlanRequest, PlanResponse, PlanWarning, StopsResponse, Timing, WarningCode,
+};
+use tm_contract::{Bbox, ErrorCode, Mode, ServiceTime};
+
+use crate::config::{Config, GraphSpec, Params};
+use crate::error::ApiError;
+use crate::graph_client::{CallStats, GraphClient, GraphError};
+use crate::graphs::{adjacency, corridor_counts, select_graphs, CalendarCache, RegionalGraph};
+use crate::osm::read_pbf;
+use crate::plan::{
+    check_feed_date, check_point, destination_place, itinerary, origin_place, resolve_departure,
+    select_journeys, stop_place, timed_walk_leg, transit_leg, walk_leg, DirectWalk, Selection,
+    ServiceClock,
+};
+use crate::raptor::{Journey, JourneyLeg, PatternStore, RaptorParams, Search};
+use crate::stops::{GraphIdx, LinkParams, LinkedStops, StopIdx, StopWalk};
+use crate::street::{Snap, StreetGraph};
+use crate::walk::{shortest_path, WalkPath};
+
+pub const OSM_ATTRIBUTION: &str = "© OpenStreetMap contributors (ODbL)";
+
+/// Everything `/plan` needs: one immutable planner generation. A registry
+/// change builds a new generation next to the serving one and swaps it in
+/// (`crate::registry`); requests keep the generation they started with.
+#[derive(Debug)]
+pub struct Planner {
+    /// Built once at startup and shared by every generation.
+    pub street: Arc<StreetGraph>,
+    /// Stops of every graph, in one global index space.
+    pub stops: LinkedStops,
+    /// In registry order (static graphs in configuration order, then
+    /// registered ones in first-registration order); `graphs[g].idx == g`.
+    pub graphs: Vec<RegionalGraph>,
+    /// Optional static graphs that did not answer before the startup deadline.
+    pub unavailable: Vec<String>,
+    /// Graphs linked by at least one interchange walk.
+    pub adjacency: Vec<BTreeSet<GraphIdx>>,
+    /// Plan timezone: the first graph's.
+    pub tz: Tz,
+    pub params: Params,
+}
+
+/// Street-side preparation of a plan.
+struct Prepared {
+    origin: Snap,
+    destination: Snap,
+    access: Vec<StopWalk>,
+    egress: Vec<StopWalk>,
+    walk: Option<WalkPath>,
+}
+
+/// Outcome of the transit search.
+struct TransitResult {
+    store: PatternStore,
+    pareto: Vec<Journey>,
+    later: Vec<Journey>,
+    rounds: usize,
+}
+
+/// Per-plan bookkeeping of the graphs: role, status, warnings, wall time.
+struct PlanGraphs {
+    roles: Vec<Option<GraphRole>>,
+    status: Vec<Option<GraphPlanStatus>>,
+    warnings: Vec<PlanWarning>,
+    /// First failure, answered as 502 when no graph of the plan is left.
+    first_error: Option<GraphError>,
+    wall: Duration,
+}
+
+impl PlanGraphs {
+    fn new(n: usize) -> PlanGraphs {
+        PlanGraphs {
+            roles: vec![None; n],
+            status: vec![None; n],
+            warnings: Vec::new(),
+            first_error: None,
+            wall: Duration::ZERO,
+        }
+    }
+
+    fn fail(&mut self, g: &RegionalGraph, error: GraphError) {
+        tracing::warn!(graph = %g.id, error = %error, "graph call failed; planning without it");
+        if self.status[g.idx as usize] != Some(GraphPlanStatus::Failed) {
+            self.warnings.push(PlanWarning {
+                code: WarningCode::GraphUnavailable,
+                graph_id: Some(g.id.clone()),
+                message: error.to_string(),
+            });
+        }
+        self.status[g.idx as usize] = Some(GraphPlanStatus::Failed);
+        self.first_error.get_or_insert(error);
+    }
+
+    fn failed(&self, g: GraphIdx) -> bool {
+        self.status[g as usize] == Some(GraphPlanStatus::Failed)
+    }
+
+    /// 502 when graphs were called and every one of them failed.
+    fn check_any_left(&self) -> Result<(), ApiError> {
+        let answered = self.status.iter().any(|s| {
+            matches!(
+                s,
+                Some(GraphPlanStatus::Used) | Some(GraphPlanStatus::NoService)
+            )
+        });
+        match &self.first_error {
+            Some(e) if !answered => Err(ApiError::from(e.clone())),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Transit data the core fetches from a graph at startup or registration.
+#[derive(Debug, Clone)]
+pub struct GraphSnapshot {
+    pub feed: FeedInfo,
+    pub stops: Vec<Stop>,
+    pub routes: Vec<Route>,
+}
+
+impl GraphSnapshot {
+    /// What [`Planner::build`] needs from one snapshot (a known timezone),
+    /// checked as soon as it is fetched so that a bad graph fails alone.
+    pub fn validate(&self) -> Result<(), String> {
+        Tz::from_str(&self.feed.timezone).map(|_| ()).map_err(|e| {
+            format!(
+                "feed {} timezone {:?}: {e}",
+                self.feed.feed_id, self.feed.timezone
+            )
+        })
+    }
+}
+
+/// One graph of a planner build.
+#[derive(Debug, Clone)]
+pub struct GraphInput {
+    pub client: GraphClient,
+    pub snapshot: Arc<GraphSnapshot>,
+    /// A new empty cache, or the previous generation's when the graph's
+    /// `(feed_id, feed_version)` is unchanged.
+    pub calendar: CalendarCache,
+}
+
+impl GraphInput {
+    /// A graph with an empty calendar cache.
+    pub fn new(client: GraphClient, snapshot: impl Into<Arc<GraphSnapshot>>) -> GraphInput {
+        GraphInput {
+            client,
+            snapshot: snapshot.into(),
+            calendar: CalendarCache::default(),
+        }
+    }
+}
+
+/// Startup outcome of one static graph.
+#[derive(Debug)]
+pub struct StaticGraph {
+    pub spec: GraphSpec,
+    pub client: GraphClient,
+    /// `None`: optional graph that did not answer within
+    /// `Params::optional_graph_wait`.
+    pub snapshot: Option<GraphSnapshot>,
+}
+
+impl StaticGraph {
+    /// The configured id, or the URL for an unnamed graph (`TM_GRAPH_URL`).
+    pub fn display_id(&self) -> String {
+        self.spec
+            .id
+            .clone()
+            .unwrap_or_else(|| self.spec.url.clone())
+    }
+}
+
+/// Reads the OSM extract and builds the walk graph (CPU bound; call from a
+/// blocking thread).
+pub fn load_street_graph(path: &Path) -> Result<StreetGraph, String> {
+    let started = Instant::now();
+    let raw = read_pbf(path)?;
+    let (raw_nodes, ways) = (raw.nodes.len(), raw.ways.len());
+    let read_ms = started.elapsed().as_millis();
+    let graph = StreetGraph::build(raw);
+    let stats = graph.stats();
+    tracing::info!(
+        path = %path.display(),
+        raw_nodes,
+        walkable_ways = ways,
+        nodes = stats.nodes,
+        edges = stats.edges,
+        components = stats.components,
+        largest_component = stats.largest_component_nodes,
+        heap_mb = stats.approx_heap_bytes / 1_000_000,
+        read_ms,
+        total_ms = started.elapsed().as_millis(),
+        "street graph built"
+    );
+    Ok(graph)
+}
+
+/// `GET /v1/feed`, `/v1/stops` and `/v1/routes`.
+pub async fn fetch_graph_snapshot(client: &GraphClient) -> Result<GraphSnapshot, GraphError> {
+    let mut stats = CallStats::default();
+    let feed = client.feed(&mut stats).await?;
+    let stops = client.stops(None, &mut stats).await?.stops;
+    let routes = client.routes(&mut stats).await?.routes;
+    tracing::info!(
+        url = %client.base_url(),
+        feed_id = %feed.feed_id,
+        feed_version = %feed.feed_version,
+        stops = stops.len(),
+        routes = routes.len(),
+        graph_ms = stats.elapsed_ms(),
+        "graph snapshot fetched"
+    );
+    Ok(GraphSnapshot {
+        feed,
+        stops,
+        routes,
+    })
+}
+
+/// Fetches one graph's snapshot, retrying every `params.graph_retry`:
+/// forever for a required graph, up to `params.optional_graph_wait` for an
+/// optional one (`None` then).
+pub async fn fetch_with_retry(
+    spec: &GraphSpec,
+    client: &GraphClient,
+    params: &Params,
+) -> Option<GraphSnapshot> {
+    let retry = async {
+        loop {
+            match fetch_graph_snapshot(client).await {
+                Ok(s) => return s,
+                Err(e) => {
+                    tracing::warn!(error = %e, url = %client.base_url(), optional = spec.optional, "graph not available yet, retrying");
+                    tokio::time::sleep(params.graph_retry).await;
+                }
+            }
+        }
+    };
+    if spec.optional {
+        tokio::time::timeout(params.optional_graph_wait, retry)
+            .await
+            .ok()
+    } else {
+        Some(retry.await)
+    }
+}
+
+/// Fetches every static graph in parallel ([`fetch_with_retry`]), returned in
+/// configuration order. A graph whose `feed_id` is not its configured id, or
+/// two graphs reporting one `feed_id`, is a startup error.
+pub async fn fetch_static_graphs(
+    specs: &[GraphSpec],
+    params: &Params,
+) -> Result<Vec<StaticGraph>, String> {
+    let params = *params;
+    let fetches: Vec<_> = specs
+        .iter()
+        .cloned()
+        .map(|spec| {
+            tokio::spawn(async move {
+                let mut client = GraphClient::new(&spec.url, params.graph_timeout);
+                if let Some(id) = &spec.id {
+                    client = client.labelled(id);
+                }
+                let snapshot = fetch_with_retry(&spec, &client, &params).await;
+                StaticGraph {
+                    spec,
+                    client,
+                    snapshot,
+                }
+            })
+        })
+        .collect();
+    let mut out: Vec<StaticGraph> = Vec::with_capacity(fetches.len());
+    for fetch in fetches {
+        let graph = fetch.await.map_err(|e| e.to_string())?;
+        match &graph.snapshot {
+            Some(s) => {
+                let spec = &graph.spec;
+                if let Some(id) = spec.id.as_deref().filter(|id| *id != s.feed.feed_id) {
+                    return Err(format!(
+                        "graph {} at {} reports feed_id {:?}, expected {id:?}",
+                        id, spec.url, s.feed.feed_id
+                    ));
+                }
+                let duplicate = out.iter().any(|o| {
+                    o.snapshot
+                        .as_ref()
+                        .is_some_and(|o| o.feed.feed_id == s.feed.feed_id)
+                });
+                if duplicate {
+                    return Err(format!("two graphs report feed_id {:?}", s.feed.feed_id));
+                }
+                s.validate()?;
+            }
+            None => {
+                tracing::error!(graph = %graph.display_id(), url = %graph.spec.url, wait_s = params.optional_graph_wait.as_secs_f64(), "optional graph did not answer; planning without it");
+            }
+        }
+        out.push(graph);
+    }
+    Ok(out)
+}
+
+impl Planner {
+    /// Links the stops of every graph to the shared `street` network and
+    /// precomputes transfers (CPU bound). `graphs` are in planner order
+    /// (the first one sets the plan timezone), non-empty, with unique
+    /// `feed_id`s.
+    pub fn build(
+        street: Arc<StreetGraph>,
+        graphs: Vec<GraphInput>,
+        unavailable: Vec<String>,
+        params: Params,
+    ) -> Result<Planner, String> {
+        if graphs.is_empty() {
+            return Err("no graph available".into());
+        }
+        let mut regional: Vec<RegionalGraph> = Vec::with_capacity(graphs.len());
+        let mut per_graph_stops = Vec::with_capacity(graphs.len());
+        for (i, input) in graphs.into_iter().enumerate() {
+            let GraphInput {
+                client,
+                snapshot,
+                calendar,
+            } = input;
+            let feed = snapshot.feed.clone();
+            if regional.iter().any(|g| g.id == feed.feed_id) {
+                return Err(format!("two graphs report feed_id {:?}", feed.feed_id));
+            }
+            let tz = Tz::from_str(&feed.timezone)
+                .map_err(|e| format!("feed {} timezone {:?}: {e}", feed.feed_id, feed.timezone))?;
+            per_graph_stops.push(snapshot.stops.clone());
+            regional.push(RegionalGraph {
+                idx: i as GraphIdx,
+                id: feed.feed_id.clone(),
+                client: client.labelled(&feed.feed_id),
+                routes: snapshot
+                    .routes
+                    .iter()
+                    .map(|r| (r.route_id.clone(), r.clone()))
+                    .collect(),
+                feed,
+                tz,
+                calendar,
+            });
+        }
+        let started = Instant::now();
+        let stops = LinkedStops::link_graphs(
+            &street,
+            per_graph_stops,
+            LinkParams {
+                stop_snap_radius_m: params.stop_snap_radius_m,
+                max_transfer_m: params.max_transfer_m,
+                max_cross_transfer_m: params.max_cross_transfer_m,
+                walk_speed_mps: params.walk_speed_mps,
+            },
+        );
+        for g in &regional {
+            tracing::info!(
+                graph = %g.id,
+                stops = stops.ranges[g.idx as usize].len(),
+                linked = stops.linked_in(g.idx).count(),
+                "graph stops linked"
+            );
+        }
+        for ((a, b), pairs) in stops.cross_transfer_counts() {
+            tracing::info!(
+                from = %regional[a as usize].id,
+                to = %regional[b as usize].id,
+                pairs,
+                "cross-graph transfers"
+            );
+        }
+        tracing::info!(
+            stops = stops.stops.len(),
+            linked = stops.linked_count(),
+            transfers = stops.transfer_count(),
+            ms = started.elapsed().as_millis(),
+            "stops linked"
+        );
+        let adjacency = adjacency(&stops);
+        let tz = regional[0].tz;
+        Ok(Planner {
+            street,
+            stops,
+            graphs: regional,
+            unavailable,
+            adjacency,
+            tz,
+            params,
+        })
+    }
+
+    /// One-shot load of the static graphs, without registry or rebuild
+    /// worker (tests and tools; the server starts through
+    /// [`crate::start`]): OSM and the graph snapshots load concurrently; each
+    /// graph is retried until it answers (optional graphs: until
+    /// `optional_graph_wait`, then left out). A graph whose `feed_id` is not
+    /// the configured id is an error.
+    pub async fn load(config: &Config) -> Result<Planner, String> {
+        let params = config.params;
+        let osm_path = config.osm_path.clone();
+        let street = tokio::task::spawn_blocking(move || load_street_graph(&osm_path));
+        let mut graphs = Vec::new();
+        let mut unavailable = Vec::new();
+        for g in fetch_static_graphs(&config.graphs, &params).await? {
+            let id = g.display_id();
+            match g.snapshot {
+                Some(s) => graphs.push(GraphInput::new(g.client, s)),
+                None => unavailable.push(id),
+            }
+        }
+        let street = Arc::new(street.await.map_err(|e| e.to_string())??);
+        tokio::task::spawn_blocking(move || Planner::build(street, graphs, unavailable, params))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+
+    pub fn graph_id(&self, g: GraphIdx) -> &str {
+        &self.graphs[g as usize].id
+    }
+
+    /// Index of the graph with this id.
+    pub fn graph_idx(&self, id: &str) -> Option<GraphIdx> {
+        self.graphs.iter().find(|g| g.id == id).map(|g| g.idx)
+    }
+
+    /// `GET /stops`: loaded stops inside `bbox` (inclusive, linked or not),
+    /// optionally of one graph, sorted by `feed_id` then `stop_id`.
+    pub fn stops_in_bbox(&self, bbox: Bbox, graph: Option<GraphIdx>) -> StopsResponse {
+        let [min_lon, min_lat, max_lon, max_lat] = bbox;
+        let mut stops: Vec<MapStop> = (0..self.stops.stops.len() as StopIdx)
+            .filter(|&i| graph.is_none_or(|g| self.stops.graph(i) == g))
+            .map(|i| (i, self.stops.stop(i)))
+            .filter(|(_, s)| {
+                (min_lon..=max_lon).contains(&s.lon) && (min_lat..=max_lat).contains(&s.lat)
+            })
+            .map(|(i, s)| MapStop {
+                stop_id: s.stop_id.clone(),
+                name: s.name.clone(),
+                lat: s.lat,
+                lon: s.lon,
+                feed_id: self.graph_id(self.stops.graph(i)).to_string(),
+            })
+            .collect();
+        stops.sort_by(|a, b| (&a.feed_id, &a.stop_id).cmp(&(&b.feed_id, &b.stop_id)));
+        StopsResponse { stops }
+    }
+
+    pub fn info(&self) -> InfoResponse {
+        let feeds = self
+            .graphs
+            .iter()
+            .map(|g| {
+                let modes: BTreeSet<Mode> = g.routes.values().map(|r| r.mode).collect();
+                FeedSummary {
+                    feed_id: g.id.clone(),
+                    name: g.feed.name.clone(),
+                    valid_from: g.feed.valid_from,
+                    valid_to: g.feed.valid_to,
+                    licence: g.feed.licence.clone(),
+                    bbox: self.stops.coverage_bbox(g.idx),
+                    stop_count: self.stops.linked_in(g.idx).count() as u32,
+                    modes: modes.into_iter().collect(),
+                    connected_feeds: self.adjacency[g.idx as usize]
+                        .iter()
+                        .map(|&h| self.graph_id(h).to_string())
+                        .collect(),
+                }
+            })
+            .collect();
+        let mut attributions = vec![OSM_ATTRIBUTION.to_string()];
+        for g in &self.graphs {
+            if !attributions.contains(&g.feed.licence.attribution) {
+                attributions.push(g.feed.licence.attribution.clone());
+            }
+        }
+        InfoResponse {
+            bbox: self.street.bbox(),
+            timezone: self.graphs[0].feed.timezone.clone(),
+            feeds,
+            attributions,
+            unavailable_graphs: self.unavailable.clone(),
+        }
+    }
+
+    /// Snaps a request point, or 422 `outside_coverage`.
+    pub fn snap_request_point(&self, p: [f64; 2], which: &str) -> Result<Snap, ApiError> {
+        self.street
+            .snap(p, self.params.snap_radius_m)
+            .ok_or_else(|| {
+                ApiError::new(
+                    ErrorCode::OutsideCoverage,
+                    format!(
+                        "{which} is more than {} m from the street network",
+                        self.params.snap_radius_m
+                    ),
+                )
+            })
+    }
+
+    /// Stops within `max_access_m` walking of `snap`, nearest first.
+    pub fn access_stops(&self, snap: &Snap, max_access_m: f64) -> Vec<StopWalk> {
+        self.stops
+            .walks_from(&self.street, snap, max_access_m, self.params.walk_speed_mps)
+    }
+
+    /// `POST /plan`: direct walk plus a RAPTOR search over patterns
+    /// fetched round by round from the graphs selected for this plan
+    /// (`docs/contracts.md` 3.3, `docs/interregional.md`).
+    pub async fn plan(
+        self: Arc<Self>,
+        request: PlanRequest,
+        now: DateTime<Utc>,
+    ) -> Result<PlanResponse, ApiError> {
+        let started = Instant::now();
+        let mut stats = CallStats::default();
+        let cap = request.itinerary_cap().map_err(ApiError::invalid_request)? as usize;
+        request.search_window().map_err(ApiError::invalid_request)?;
+        request.access_limit().map_err(ApiError::invalid_request)?;
+        // Absent fields keep the server defaults (`Params`, which start from
+        // the contract defaults).
+        let window_s = request
+            .search_window_s
+            .unwrap_or(self.params.search_window_s);
+        let access_m = request
+            .max_access_m
+            .map_or(self.params.max_access_m, f64::from);
+        let from = check_point(request.from, "from")?;
+        let to = check_point(request.to, "to")?;
+        let departure = resolve_departure(request.departure.as_deref(), self.tz, now)?;
+        check_feed_date(&departure, self.graphs.iter().map(|g| &g.feed))?;
+        let (clock, t0) = ServiceClock::of(&departure);
+
+        let planner = self.clone();
+        let prepared = tokio::task::spawn_blocking(move || planner.prepare(from, to, access_m))
+            .await
+            .map_err(|e| ApiError::internal(e.to_string()))??;
+        tracing::debug!(
+            access = prepared.access.len(),
+            egress = prepared.egress.len(),
+            walk_m = prepared.walk.as_ref().map(|w| w.distance_m),
+            "access/egress stops"
+        );
+        let direct = prepared.walk.as_ref().map(|w| DirectWalk {
+            distance_m: w.distance_m,
+            arrival: t0
+                + crate::walk::walk_duration_s(w.distance_m, self.params.walk_speed_mps)
+                    as ServiceTime,
+        });
+
+        let mut pg = PlanGraphs::new(self.graphs.len());
+        let mut transit = None;
+        if self.transit_worth_searching(&prepared) {
+            self.select(&prepared, from, to, clock.date, &mut pg);
+            let active = self
+                .service_check(clock.date, t0, window_s, &mut pg, &mut stats)
+                .await;
+            pg.check_any_left()?;
+            if !active.is_empty() {
+                transit = Some(
+                    self.transit_search(
+                        &clock, t0, window_s, &prepared, &active, cap, &mut pg, &mut stats,
+                    )
+                    .await?,
+                );
+            }
+        }
+        let rounds = transit.as_ref().map_or(0, |t| t.rounds);
+        let selection = match &transit {
+            Some(t) => select_journeys(
+                &t.store,
+                &t.pareto,
+                &t.later,
+                direct,
+                self.params.walk_itinerary_max_m,
+                cap,
+            ),
+            None => Selection {
+                journeys: Vec::new(),
+                include_walk: direct.is_some(),
+            },
+        };
+        let segments = match &transit {
+            Some(t) => {
+                self.trip_segments(&t.store, &selection.journeys, &mut pg, &mut stats)
+                    .await?
+            }
+            None => HashMap::new(),
+        };
+        let multi_graph = transit.as_ref().map_or(0, |t| {
+            selection
+                .journeys
+                .iter()
+                .filter(|j| j.graphs(&t.store).len() > 1)
+                .count()
+        });
+
+        let planner = self.clone();
+        let itineraries = tokio::task::spawn_blocking(move || {
+            planner.assemble(
+                &request,
+                &clock,
+                t0,
+                prepared,
+                transit.as_ref().map(|t| &t.store),
+                &selection,
+                &segments,
+            )
+        })
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+
+        let per_graph = stats.per_graph();
+        let graphs: Vec<GraphTiming> = self
+            .graphs
+            .iter()
+            .filter_map(|g| {
+                let role = pg.roles[g.idx as usize]?;
+                let (calls, ms) = per_graph.get(&g.id).copied().unwrap_or_default();
+                Some(GraphTiming {
+                    graph_id: g.id.clone(),
+                    role,
+                    status: pg.status[g.idx as usize].unwrap_or(GraphPlanStatus::Used),
+                    calls,
+                    ms: ms.as_millis() as u64,
+                })
+            })
+            .collect();
+        let timing = Timing {
+            total_ms: started.elapsed().as_millis() as u64,
+            graph_ms: stats.elapsed_ms(),
+            graph_calls: stats.calls,
+            graph_wall_ms: pg.wall.as_millis() as u64,
+            rounds: rounds as u32,
+            graphs,
+        };
+        let used: Vec<String> = timing
+            .graphs
+            .iter()
+            .map(|g| format!("{}:{:?}:{:?}", g.graph_id, g.role, g.status).to_lowercase())
+            .collect();
+        tracing::info!(
+            total_ms = timing.total_ms,
+            graph_ms = timing.graph_ms,
+            graph_wall_ms = timing.graph_wall_ms,
+            graph_calls = timing.graph_calls,
+            rounds,
+            itineraries = itineraries.len(),
+            multi_graph,
+            graphs = %used.join(","),
+            warnings = pg.warnings.len(),
+            calls = %stats.breakdown(),
+            "plan"
+        );
+        Ok(PlanResponse {
+            itineraries,
+            timing,
+            warnings: pg.warnings,
+        })
+    }
+
+    /// Snaps the request points, finds access/egress stops within
+    /// `max_access_m` and the direct walk.
+    fn prepare(
+        &self,
+        from: [f64; 2],
+        to: [f64; 2],
+        max_access_m: f64,
+    ) -> Result<Prepared, ApiError> {
+        let origin = self.snap_request_point(from, "origin")?;
+        let destination = self.snap_request_point(to, "destination")?;
+        let mut access = self.access_stops(&origin, max_access_m);
+        let mut egress = self.access_stops(&destination, max_access_m);
+        let walk = shortest_path(
+            &self.street,
+            &origin,
+            &destination,
+            self.params.max_direct_walk_m,
+        );
+        // A journey whose access or egress alone walks as far as the direct
+        // walk is never offered (`select_journeys`), so it must not prune
+        // the search either.
+        if let Some(w) = &walk {
+            access.retain(|a| a.distance_m < w.distance_m);
+            egress.retain(|e| e.distance_m < w.distance_m);
+        }
+        Ok(Prepared {
+            origin,
+            destination,
+            access,
+            egress,
+            walk,
+        })
+    }
+
+    /// No transit journey can beat walking when its shortest possible walk
+    /// (nearest access plus nearest egress stop) is already as long as the
+    /// direct walk; origin = destination is the extreme case.
+    fn transit_worth_searching(&self, p: &Prepared) -> bool {
+        let (Some(a), Some(e)) = (p.access.first(), p.egress.first()) else {
+            return false;
+        };
+        p.walk
+            .as_ref()
+            .is_none_or(|w| a.distance_m + e.distance_m < w.distance_m)
+    }
+
+    /// Chooses the graphs of this plan (`crate::graphs`). Selected graphs
+    /// whose validity does not include `date` get `OutOfRange` and a warning.
+    fn select(
+        &self,
+        p: &Prepared,
+        from: [f64; 2],
+        to: [f64; 2],
+        date: NaiveDate,
+        pg: &mut PlanGraphs,
+    ) {
+        let endpoint: Vec<GraphIdx> = p
+            .access
+            .iter()
+            .chain(&p.egress)
+            .map(|w| self.stops.graph(w.stop))
+            .collect();
+        let corridor = corridor_counts(
+            &self.stops,
+            from,
+            to,
+            self.params.corridor_detour,
+            self.params.corridor_margin_m,
+        );
+        let all = vec![true; self.graphs.len()];
+        let ignoring_dates =
+            select_graphs(endpoint.iter().copied(), &corridor, &self.adjacency, &all);
+        let valid: Vec<bool> = self.graphs.iter().map(|g| g.valid_on(date)).collect();
+        pg.roles = select_graphs(endpoint, &corridor, &self.adjacency, &valid);
+        for g in &self.graphs {
+            let gi = g.idx as usize;
+            if let (Some(role), false) = (ignoring_dates[gi], valid[gi]) {
+                pg.roles[gi] = Some(role);
+                pg.status[gi] = Some(GraphPlanStatus::OutOfRange);
+                pg.warnings.push(PlanWarning {
+                    code: WarningCode::GraphOutOfRange,
+                    graph_id: Some(g.id.clone()),
+                    message: format!(
+                        "{date} is outside the timetable validity {}..{} of {}",
+                        g.feed.valid_from, g.feed.valid_to, g.id
+                    ),
+                });
+            }
+        }
+        tracing::debug!(?corridor, roles = ?pg.roles, "graph selection");
+    }
+
+    /// Whether any trip of each selected graph can run in the search window:
+    /// the services of `date - 1` (after-midnight trips), `date`, and
+    /// `date + 1` when the window `[t0, t0 + window_s]` passes midnight. One
+    /// `GET /v1/calendar` per graph not cached yet, all in parallel. Returns
+    /// the graphs to search.
+    async fn service_check(
+        &self,
+        date: NaiveDate,
+        t0: ServiceTime,
+        window_s: u32,
+        pg: &mut PlanGraphs,
+        stats: &mut CallStats,
+    ) -> Vec<GraphIdx> {
+        let mut days = vec![date - chrono::Duration::days(1), date];
+        if t0 + window_s as ServiceTime >= 86_400 {
+            days.push(date + chrono::Duration::days(1));
+        }
+        let cached = |g: &RegionalGraph| -> Option<bool> {
+            let cache = g.calendar.lock().expect("calendar lock");
+            days.iter()
+                .map(|d| cache.get(d).map(|s| s.trip_count > 0))
+                .try_fold(false, |any, has| Some(any || has?))
+        };
+        let mut answers: Vec<(GraphIdx, bool)> = Vec::new();
+        let mut tasks = Vec::new();
+        for g in &self.graphs {
+            if pg.roles[g.idx as usize].is_none() || pg.status[g.idx as usize].is_some() {
+                continue;
+            }
+            match cached(g) {
+                Some(answer) => answers.push((g.idx, answer)),
+                None => {
+                    let (client, from, to) = (g.client.clone(), days[0], *days.last().unwrap());
+                    let idx = g.idx;
+                    tasks.push(tokio::spawn(async move {
+                        let mut s = CallStats::default();
+                        let r = client.calendar(from, Some(to), &mut s).await;
+                        (idx, r, s)
+                    }));
+                }
+            }
+        }
+        let waited = Instant::now();
+        for task in tasks {
+            let Ok((g, result, s)) = task.await else {
+                continue;
+            };
+            stats.merge(s);
+            let graph = &self.graphs[g as usize];
+            match result {
+                Ok(response) => {
+                    let mut cache = graph.calendar.lock().expect("calendar lock");
+                    for day in response.days {
+                        cache.insert(day.date, day);
+                    }
+                    drop(cache);
+                    answers.push((g, cached(graph).unwrap_or(false)));
+                }
+                Err(e) => pg.fail(graph, e),
+            }
+        }
+        pg.wall += waited.elapsed();
+        answers.sort_unstable();
+        answers
+            .into_iter()
+            .filter_map(|(g, has)| {
+                pg.status[g as usize] = Some(if has {
+                    GraphPlanStatus::Used
+                } else {
+                    GraphPlanStatus::NoService
+                });
+                has.then_some(g)
+            })
+            .collect()
+    }
+
+    /// RAPTOR from `t0` over the `active` graphs, trips fetched for
+    /// `[t0, t0 + window_s]`. Each round partitions the newly marked stops
+    /// by graph and sends one `/v1/patterns-by-stops` per graph, all in
+    /// parallel; then up to `cap` reruns from later
+    /// departures over the patterns already fetched (no further graph calls)
+    /// fill the remaining slots. A graph that fails is dropped from the
+    /// rest of the search with a warning; 502 if none is left.
+    #[allow(clippy::too_many_arguments)]
+    async fn transit_search(
+        &self,
+        clock: &ServiceClock,
+        t0: ServiceTime,
+        window_s: u32,
+        p: &Prepared,
+        active: &[GraphIdx],
+        cap: usize,
+        pg: &mut PlanGraphs,
+        stats: &mut CallStats,
+    ) -> Result<TransitResult, ApiError> {
+        let params = RaptorParams {
+            max_rounds: self.params.max_transfers as usize + 1,
+            min_transfer_s: self.params.min_transfer_s as ServiceTime,
+        };
+        let window_end = t0 + window_s as ServiceTime;
+        let mut store = PatternStore::new(&self.stops, clock.date, t0, window_end);
+        for g in &self.graphs {
+            if !active.contains(&g.idx) {
+                store.deactivate(g.idx);
+            } else if g.tz != self.tz {
+                let graph_clock = ServiceClock::new(clock.date, g.tz);
+                store.set_offset(g.idx, clock.offset_of(&graph_clock));
+            }
+        }
+        let mut search = Search::new(&self.stops, params, t0, &p.access, &p.egress);
+        while let Some(marked) = search.next_round() {
+            let needed = store.unfetched(&self.stops, &marked);
+            let parts = PatternStore::partition(&self.stops, &needed);
+            let tasks: Vec<_> = parts
+                .into_iter()
+                .map(|(g, stops)| {
+                    let request = store.request(&self.stops, g, &stops);
+                    let client = self.graphs[g as usize].client.clone();
+                    tokio::spawn(async move {
+                        let mut s = CallStats::default();
+                        let r = client.patterns_by_stops(&request, &mut s).await;
+                        (g, stops, r, s)
+                    })
+                })
+                .collect();
+            let waited = Instant::now();
+            for task in tasks {
+                let (g, stops, result, s) =
+                    task.await.map_err(|e| ApiError::internal(e.to_string()))?;
+                stats.merge(s);
+                let graph = &self.graphs[g as usize];
+                match result {
+                    Ok(response) => {
+                        if response.feed_version != graph.feed.feed_version {
+                            tracing::warn!(
+                                graph = %graph.id,
+                                startup = %graph.feed.feed_version,
+                                now = %response.feed_version,
+                                "graph feed_version changed; its stops reload when it registers again (or at core restart)"
+                            );
+                            graph.calendar.lock().expect("calendar lock").clear();
+                        }
+                        store.add(&self.stops, g, &stops, response);
+                    }
+                    Err(e) => {
+                        store.deactivate(g);
+                        store.mark_fetched(&stops);
+                        pg.fail(graph, e);
+                    }
+                }
+            }
+            pg.wall += waited.elapsed();
+            pg.check_any_left()?;
+            search.scan_round(&store);
+        }
+        let rounds = search.rounds();
+        let pareto = search.journeys(&store);
+
+        // Later departures: rerun just after the last option found. A rerun
+        // may find the same trips boarded further down the line; skip those
+        // and go on (each rerun is well under a millisecond).
+        let mut seen: HashSet<Vec<String>> = pareto.iter().map(|j| j.key(&store)).collect();
+        let mut later = Vec::new();
+        let mut next = pareto
+            .iter()
+            .min_by_key(|j| (j.arrival, j.rides()))
+            .map(|j| j.departure + 1);
+        let mut reruns = 0;
+        while let Some(departure) = next.filter(|&d| d < window_end && later.len() < cap) {
+            if reruns == 4 * cap {
+                break;
+            }
+            reruns += 1;
+            let mut rerun = Search::new(&self.stops, params, departure, &p.access, &p.egress);
+            while rerun.next_round().is_some() {
+                rerun.scan_round(&store);
+            }
+            let best = rerun
+                .journeys(&store)
+                .into_iter()
+                .min_by_key(|j| (j.arrival, j.rides()));
+            next = best.as_ref().map(|j| j.departure + 1);
+            later.extend(best.filter(|j| seen.insert(j.key(&store))));
+        }
+        tracing::debug!(
+            rounds,
+            patterns = store.pattern_count(),
+            pareto = pareto.len(),
+            later = later.len(),
+            reruns,
+            "transit search"
+        );
+        Ok(TransitResult {
+            store,
+            pareto,
+            later,
+            rounds,
+        })
+    }
+
+    /// One `POST /v1/trip-segments` per graph for every ride of the chosen
+    /// journeys, graphs in parallel. A failing graph's legs fall back to
+    /// straight lines between stops (with a warning); 502 only if every
+    /// graph of the plan has failed.
+    async fn trip_segments(
+        &self,
+        store: &PatternStore,
+        journeys: &[Journey],
+        pg: &mut PlanGraphs,
+        stats: &mut CallStats,
+    ) -> Result<HashMap<(GraphIdx, String, u32, u32), TripSegment>, ApiError> {
+        let mut refs: Vec<Vec<TripSegmentRef>> = vec![Vec::new(); self.graphs.len()];
+        for leg in journeys.iter().flat_map(|j| &j.legs) {
+            if let JourneyLeg::Ride {
+                pattern,
+                trip,
+                board_pos,
+                alight_pos,
+            } = *leg
+            {
+                let p = store.pattern(pattern);
+                let r = TripSegmentRef {
+                    trip_id: p.trips[trip as usize].trip_id.clone(),
+                    from_index: board_pos,
+                    to_index: alight_pos,
+                };
+                let list = &mut refs[p.graph as usize];
+                if !list.contains(&r) {
+                    list.push(r);
+                }
+            }
+        }
+        let mut tasks = Vec::new();
+        for (g, list) in refs.into_iter().enumerate() {
+            if list.is_empty() || pg.failed(g as GraphIdx) {
+                continue;
+            }
+            let client = self.graphs[g].client.clone();
+            tasks.push(tokio::spawn(async move {
+                let mut s = CallStats::default();
+                let mut out = Vec::new();
+                for chunk in list.chunks(MAX_SEGMENTS_PER_REQUEST) {
+                    let request = TripSegmentsRequest {
+                        segments: chunk.to_vec(),
+                    };
+                    match client.trip_segments(&request, &mut s).await {
+                        Ok(r) => out.extend(r.segments),
+                        Err(e) => return (g as GraphIdx, Err(e), s),
+                    }
+                }
+                (g as GraphIdx, Ok(out), s)
+            }));
+        }
+        let waited = Instant::now();
+        let mut out = HashMap::new();
+        for task in tasks {
+            let (g, result, s) = task.await.map_err(|e| ApiError::internal(e.to_string()))?;
+            stats.merge(s);
+            match result {
+                Ok(segments) => {
+                    for seg in segments {
+                        out.insert((g, seg.trip_id.clone(), seg.from_index, seg.to_index), seg);
+                    }
+                }
+                Err(e) => pg.fail(&self.graphs[g as usize], e),
+            }
+        }
+        pg.wall += waited.elapsed();
+        pg.check_any_left()?;
+        Ok(out)
+    }
+
+    /// Builds the response itineraries (walk geometry by A*), sorted by
+    /// arrival then transfers.
+    #[allow(clippy::too_many_arguments)]
+    fn assemble(
+        &self,
+        request: &PlanRequest,
+        clock: &ServiceClock,
+        t0: ServiceTime,
+        prepared: Prepared,
+        store: Option<&PatternStore>,
+        selection: &Selection,
+        segments: &HashMap<(GraphIdx, String, u32, u32), TripSegment>,
+    ) -> Vec<Itinerary> {
+        let origin = origin_place(request.from);
+        let destination = destination_place(request.to);
+        let mut itineraries: Vec<Itinerary> = Vec::new();
+        if selection.include_walk {
+            if let Some(path) = prepared.walk.clone() {
+                let leg = walk_leg(
+                    origin.clone(),
+                    destination.clone(),
+                    path,
+                    clock.at(t0),
+                    self.params.walk_speed_mps,
+                );
+                itineraries.extend(itinerary(vec![leg]));
+            }
+        }
+        if let Some(store) = store {
+            for journey in &selection.journeys {
+                let legs = self.journey_legs(
+                    journey,
+                    store,
+                    clock,
+                    &prepared,
+                    &origin,
+                    &destination,
+                    segments,
+                );
+                match legs.and_then(itinerary) {
+                    Some(it) => itineraries.push(it),
+                    None => tracing::warn!(?journey, "could not assemble journey"),
+                }
+            }
+        }
+        itineraries.sort_by_key(|it| (it.arrival, it.transfers, it.departure));
+        itineraries
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn journey_legs(
+        &self,
+        journey: &Journey,
+        store: &PatternStore,
+        clock: &ServiceClock,
+        prepared: &Prepared,
+        origin: &Place,
+        destination: &Place,
+        segments: &HashMap<(GraphIdx, String, u32, u32), TripSegment>,
+    ) -> Option<Vec<Leg>> {
+        let mut legs: Vec<Leg> = Vec::with_capacity(journey.legs.len());
+        let mut time = clock.at(journey.departure);
+        for leg in &journey.legs {
+            let built = match *leg {
+                JourneyLeg::Access { to, duration_s, .. } => {
+                    let snap = self.stops.snaps[to as usize].as_ref()?;
+                    let path = self.walk_path(&prepared.origin, snap, origin, &self.stop_place(to));
+                    timed_walk_leg(origin.clone(), self.stop_place(to), path, time, duration_s)
+                }
+                JourneyLeg::Transfer {
+                    from,
+                    to,
+                    duration_s,
+                    ..
+                } => {
+                    let (a, b) = (
+                        self.stops.snaps[from as usize].as_ref()?,
+                        self.stops.snaps[to as usize].as_ref()?,
+                    );
+                    let (pa, pb) = (self.stop_place(from), self.stop_place(to));
+                    let path = self.walk_path(a, b, &pa, &pb);
+                    timed_walk_leg(pa, pb, path, time, duration_s)
+                }
+                JourneyLeg::Egress {
+                    from, duration_s, ..
+                } => {
+                    let snap = self.stops.snaps[from as usize].as_ref()?;
+                    let place = self.stop_place(from);
+                    let path = self.walk_path(snap, &prepared.destination, &place, destination);
+                    timed_walk_leg(place, destination.clone(), path, time, duration_s)
+                }
+                JourneyLeg::Ride {
+                    pattern,
+                    trip,
+                    board_pos,
+                    alight_pos,
+                } => {
+                    let p = store.pattern(pattern);
+                    let trip = &p.trips[trip as usize];
+                    let stops: Vec<Option<&Stop>> = p
+                        .stops
+                        .iter()
+                        .map(|&s| self.stops.stops.get(s as usize))
+                        .collect();
+                    let geometry = segments
+                        .get(&(p.graph, trip.trip_id.clone(), board_pos, alight_pos))
+                        .map(|seg| seg.geometry.clone());
+                    transit_leg(
+                        self.graph_id(p.graph),
+                        clock,
+                        store.route(p),
+                        &p.route_id,
+                        trip,
+                        &stops,
+                        board_pos as usize,
+                        alight_pos as usize,
+                        geometry,
+                    )?
+                }
+            };
+            time = built.arrival;
+            legs.push(built);
+        }
+        Some(legs)
+    }
+
+    fn stop_place(&self, s: StopIdx) -> Place {
+        stop_place(self.stops.stop(s), self.graph_id(self.stops.graph(s)))
+    }
+
+    /// A* walk between two snaps; a straight line if none is found (the
+    /// search found one, so this only guards against float edge cases).
+    fn walk_path(&self, from: &Snap, to: &Snap, a: &Place, b: &Place) -> WalkPath {
+        shortest_path(&self.street, from, to, self.params.max_direct_walk_m).unwrap_or_else(|| {
+            let geometry = vec![[a.lon, a.lat], [b.lon, b.lat]];
+            WalkPath {
+                distance_m: crate::geo::line_length_m(&geometry),
+                geometry,
+            }
+        })
+    }
+}

@@ -1,0 +1,45 @@
+import type { Bbox, LatLon } from '../api/contract.ts'
+
+const EARTH_RADIUS_M = 6_371_008.8
+
+/** Great-circle distance in metres. */
+export function haversineMetres(a: LatLon, b: LatLon) {
+  const toRad = (deg: number) => (deg * Math.PI) / 180
+  const dLat = toRad(b.lat - a.lat)
+  const dLon = toRad(b.lon - a.lon)
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLon / 2) ** 2
+  return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)))
+}
+
+/** Length in metres of GeoJSON `[lon, lat]` coordinates. */
+export function lineLengthMetres(coordinates: [number, number][]) {
+  let total = 0
+  for (let i = 1; i < coordinates.length; i++)
+    total += haversineMetres(toLatLon(coordinates[i - 1]), toLatLon(coordinates[i]))
+  return total
+}
+
+/** Bbox of GeoJSON `[lon, lat]` coordinates, `null` when empty. */
+export function boundsOfCoordinates(coordinates: [number, number][]): Bbox | null {
+  if (coordinates.length === 0) return null
+  const bbox: Bbox = [Infinity, Infinity, -Infinity, -Infinity]
+  for (const [lon, lat] of coordinates) {
+    bbox[0] = Math.min(bbox[0], lon)
+    bbox[1] = Math.min(bbox[1], lat)
+    bbox[2] = Math.max(bbox[2], lon)
+    bbox[3] = Math.max(bbox[3], lat)
+  }
+  return bbox
+}
+
+export function isInsideBbox({ point, bbox }: { point: LatLon; bbox: Bbox }) {
+  return point.lon >= bbox[0] && point.lat >= bbox[1] && point.lon <= bbox[2] && point.lat <= bbox[3]
+}
+
+export function toLatLon([lon, lat]: [number, number]): LatLon {
+  return { lat, lon }
+}
+
+export function toLonLat(point: LatLon): [number, number] {
+  return [point.lon, point.lat]
+}
