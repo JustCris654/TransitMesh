@@ -1,76 +1,76 @@
-# TransitMesh, idea di prototipo
+# TransitMesh: prototype idea
 
-## L'idea in una riga
+## The idea in one line
 
-TransitMesh è un journey planner che ti trova il percorso migliore con qualsiasi mezzo e poi ti accompagna durante il viaggio, anche quando attraversi più regioni.
+TransitMesh is a journey planner that finds the best route using any mode of transport and guides you along the way, even when you cross multiple regions.
 
-## Il problema
+## The problem
 
-Chi si sposta ogni giorno usa più mezzi diversi: treno, autobus, bici, monopattino in sharing, auto propria o a noleggio. I planner di oggi lavorano bene dentro una singola area, ma quando il viaggio passa da una regione all'altra il risultato peggiora o non arriva proprio. Poi, una volta scelto il percorso, finisce lì e nessuno ti segue mentre viaggi.
+People who get around every day use several different modes: train, bus, bike, shared scooter, their own car, or a rental. Today's planners work well inside a single area, but when a trip crosses from one region to another, the results get worse or never come back at all. And once you pick a route, that's it: nothing follows you while you travel.
 
-## Cosa fa TransitMesh
+## What TransitMesh does
 
-- **Pianifica con tutti i mezzi.** Combina mezzi pubblici, piedi, micromobilità, bici propria, auto a noleggio e auto propria in un unico percorso.
-- **Ti accompagna.** Dopo che hai scelto un percorso ti segue in tempo reale e ti dà le indicazioni passo passo.
-- **Si adatta.** Se vai più lento o più veloce del previsto, o se cambia il traffico, aggiorna il percorso e i tempi.
+- **Plans across every mode.** Combines public transit, walking, micromobility, your own bike, a rental car, and your own car into one route.
+- **Guides you along the trip.** Once you pick a route, it follows you in real time and gives turn-by-turn directions.
+- **Adapts as you go.** If you move slower or faster than expected, or if traffic changes, it updates the route and times.
 
-## L'idea centrale: una sola ricerca, senza confini
+## The main idea: one search, no borders
 
-Al centro c'è un unico motore di ricerca dei percorsi. Ogni ricerca gira lì, in un posto solo.
+At the centre is a single routing engine. Every search runs there, in one place.
 
-### Il core tiene la mappa grande
+### The core holds the big map
 
-Il core tiene con sé tutta la rete stradale, presa da OpenStreetMap, anche per l'Italia intera. Dalla mappa si tengono solo le cose che servono a muoversi: strade, ciclabili, sentieri, sensi unici, accessi e limiti di velocità. Edifici, uso del suolo, punti di interesse e confini si scartano.
+The core holds the entire street network from OpenStreetMap, even for all of Italy. From the map, we keep only what is needed to move around: roads, cycleways, footpaths, one-way streets, access rules, and speed limits. Buildings, land use, points of interest, and boundaries are discarded.
 
-Con la mappa in locale, il core fa da solo tutta la parte su strada: piedi, bici, micromobilità, auto, il collegamento tra strada e fermate, i trasbordi a piedi tra fermate e la navigazione passo passo durante il viaggio. Ai confini tra regioni la strada non si interrompe, perché la mappa è una sola.
+With the map kept locally, the core handles all street-level work on its own: walking, cycling, micromobility, driving, linking streets to stops, walk transfers between stops, and turn-by-turn navigation during the trip. Roads don't stop at regional borders because there is only one map.
 
-Stima a occhio, da verificare con un import vero: l'estratto OSM dell'Italia pesa circa 2 GB e, filtrato e compattato, dovrebbe stare in pochi GB di memoria. Basta un'istanza del core, replicabile in orizzontale perché la mappa è di sola lettura e si prepara una volta prima dell'avvio.
+Rough estimate, to be checked with a real import: the OSM extract for Italy is around 2 GB and, once filtered and compacted, should fit in a few GB of memory. One core instance is enough, and it can be replicated horizontally because the map is read-only and prepared once before startup.
 
-### I grafi regionali portano solo il trasporto pubblico
+### Regional graphs carry only public transit
 
-Le regioni, per esempio Veneto, Lombardia e Piemonte, sono coperte da grafi regionali che si attaccano al core. Ogni grafo porta solo i dati del trasporto pubblico della sua regione, presi da GTFS o NeTEx: fermate, linee, corse e calendari, più in futuro gli aggiornamenti in tempo reale.
+Regions, such as Veneto, Lombardy, and Piedmont, are covered by regional graphs that attach to the core. Each graph carries only its region's public transit data, taken from GTFS or NeTEx: stops, routes, trips, and calendars, plus real-time updates later on.
 
-Un grafo regionale non è un motore di ricerca completo. Risponde a domande precise e il core gli chiede queste informazioni solo quando gli servono, mentre cerca. Aggiungere una regione vuol dire attaccare il suo grafo, senza toccare la mappa del core.
+A regional graph is not a full routing engine. It answers specific queries, and the core asks it for that information only when needed during a search. Adding a region means attaching its graph, without touching the core's map.
 
-Per questo, dentro una ricerca i confini tra regioni spariscono. Il motore vede un'unica rete continua e trova il percorso migliore anche se attraversa tre regioni.
+Because of this, regional borders disappear inside a search. The engine sees one continuous network and finds the best route even when it crosses three regions.
 
-### Ricapitolando
+### To sum up
 
-- **Core con la mappa grande:** rete stradale di tutta l'area, ricerca dei percorsi, navigazione.
-- **Grafi attaccabili:** solo dati del trasporto pubblico, uno per regione.
+- **Core with the big map:** street network for the whole area, route search, navigation.
+- **Attachable graphs:** public transit data only, one per region.
 
-### Prestazioni con RAPTOR
+### Performance with RAPTOR
 
-L'ipotesi è che con RAPTOR come algoritmo per il trasporto pubblico non si perda molto: i dati che servono a una singola ricerca sono pochi rispetto all'intera rete e il core li chiede al grafo giusto in pochi millisecondi. RAPTOR lavora a giri, uno per ogni cambio di mezzo, e di solito bastano pochi giri, quindi le richieste ai grafi restano poche se il core raccoglie tutto quello che gli serve per un giro in una sola richiesta.
+The assumption is that using RAPTOR for public transit won't lose much in performance: a single search needs very little data compared with the whole network, and the core fetches it from the right graph in a few milliseconds. RAPTOR runs in rounds, one per transfer, and a few rounds are usually enough, so requests to the graphs stay low if the core batches everything it needs for a round into a single request.
 
-Il punto da misurare sono i viaggi lunghi: per un viaggio interregionale RAPTOR può toccare molte linee e corse in un intervallo di ore, e i dati richiesti crescono. Se serve, il core può tenere una copia in cache degli orari del giorno, che cambiano di rado, e chiedere ai grafi solo le novità.
+The thing to measure is long trips: for an interregional journey, RAPTOR can touch many routes and trips over a span of hours, and the data requested grows. If needed, the core can keep a cached copy of the day's timetables, which rarely change, and ask the graphs only for updates.
 
-## Il confronto con OpenTripPlanner
+## Compared with OpenTripPlanner
 
-In OpenTripPlanner ogni router copre una sola area ed esegue da solo la sua ricerca. Per un viaggio tra due regioni bisogna chiedere un piano separato a ciascun router e poi cucire i pezzi lato client. Ai confini il risultato può essere peggiore di quello possibile, e il lavoro cresce con ogni regione in più.
+In OpenTripPlanner, each router covers a single area and runs its own search. For a trip between two regions, you have to ask each router for a separate plan and then stitch the pieces together on the client side. At borders, the result can be worse than what is possible, and the work grows with each extra region.
 
-In TransitMesh un viaggio interregionale è una sola ricerca, non un insieme di piani da cucire.
+In TransitMesh, an interregional trip is a single search, not a set of plans to stitch together.
 
-## Perché conta
+## Why it matters
 
-- I viaggi tra regioni diventano normali quanto quelli dentro una città.
-- Si può aggiungere una regione nuova collegando il suo grafo, senza ricostruire tutto.
-- Le indicazioni durante il viaggio restano coerenti anche quando si passa il confine.
+- Trips between regions become just as normal as trips inside a city.
+- You can add a new region by attaching its graph, without rebuilding everything.
+- Directions during the trip stay consistent even when you cross a border.
 
-## Cosa vogliamo verificare con il prototipo
+## What we want to verify with the prototype
 
-1. Che una ricerca unica su due regioni dia percorsi buoni quanto un'unica mappa fusa.
-2. Che i grafi regionali possano restare sottili e indipendenti, con solo i dati del trasporto pubblico.
-3. Che chiedere ai grafi i dati durante la ricerca costi pochi millisecondi anche per viaggi lunghi.
-4. Quanta memoria serve davvero al core per la mappa stradale dell'Italia filtrata.
-5. Che seguire l'utente e ricalcolare il percorso sia utile davvero e non dia fastidio.
+1. Whether a single search across two regions gives routes as good as a single merged map.
+2. Whether regional graphs can stay thin and independent, holding only public transit data.
+3. Whether asking the graphs for data during a search costs only a few milliseconds, even for long trips.
+4. How much memory the core really needs for the filtered Italian street map.
+5. Whether following the user and recalculating the route is actually useful and not annoying.
 
-## Domande aperte
+## Open questions
 
-- Quanti dei viaggi reali attraversano una regione?
-- Quali mezzi servono già dal primo prototipo?
-- Il prototipo deve poter usare i router OpenTripPlanner che esistono già?
+- How many real trips cross regional borders?
+- Which modes of transport are needed right from the first prototype?
+- Should the prototype be able to use existing OpenTripPlanner routers?
 
-## Come viene prototipato
+## How it is prototyped
 
-Ogni passo diventa una bozza da condividere: una draft PR con screenshot dei percorsi principali, un breve video e, se servono, mock in Figma o immagini. Niente viene unito, pubblicato o condiviso senza il sì di Cristian.
+Each step becomes a draft to share: a draft PR with screenshots of the main routes, a short video, and Figma mocks or images if needed. Nothing is merged, published, or shared without Cristian's go-ahead.
