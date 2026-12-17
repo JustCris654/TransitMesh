@@ -110,7 +110,7 @@ Key properties of this mechanism:
 
 ### 2. No offline graph build step
 
-There is no offline pre-compilation step on disk (`graph.obj` or similar) to regenerate after every timetable change. Both `tm-core` and `tm-graph` load raw data into memory at startup in a few seconds and return temporary loading buffers to the OS (`malloc_trim`). Updating a single network only requires restarting its `tm-graph` process.
+There is no offline pre-compilation step on disk to regenerate after every timetable change. Both `tm-core` and `tm-graph` load raw data into memory at startup in a few seconds and return temporary loading buffers to the OS (`malloc_trim`). Updating a single network only requires restarting its `tm-graph` process.
 
 ### 3. Unified multi-graph search without borders
 
@@ -122,7 +122,7 @@ Each graph runs in its own process. If a graph crashes or exceeds the 5 s timeou
 
 ### 5. Low latency and native parallelism
 
-Even though processes communicate over HTTP/JSON, graph calls run **in parallel per graph and batched per round** (one `POST /v1/patterns-by-stops` per graph per round, excluding already fetched patterns). In internal multi-graph benchmarks against traditional monolithic planners (see [`bench/otp-compare/`](bench/otp-compare/)), response times stay in the tens of milliseconds with a noticeably smaller memory footprint.
+Even though processes communicate over HTTP/JSON, graph calls run **in parallel per graph and batched per round** (one `POST /v1/patterns-by-stops` per graph per round, excluding already fetched patterns). In internal multi-graph benchmarks (see [`bench/`](bench/)), response times stay in the tens of milliseconds with a compact memory footprint.
 
 ---
 
@@ -305,7 +305,7 @@ All times exchanged between the core and graphs are `ServiceTime` (`i32`) intege
 | [`web/`](web/) | Vite + React + TypeScript + MapLibre GL frontend (`:5173`), with an offline mock mode (`VITE_TM_MOCK=true`). |
 | [`docs/`](docs/) | API contract specification, architectural design, hot-reloading details, interregional planning and data licences. |
 | [`scripts/`](scripts/) | Helper scripts for data preparation, GTFS/OSM clipping, Compose file generation and local startup. |
-| [`bench/otp-compare/`](bench/otp-compare/) | Comparative benchmark suite (latency, throughput, RAM, startup times and itinerary quality). |
+| [`bench/`](bench/) | Benchmark suite (latency, throughput, RAM, startup times and itinerary output). |
 | [`Dockerfile.rust`](Dockerfile.rust), [`Dockerfile.web`](Dockerfile.web) | Container images for the Rust binaries (`BIN=tm-graph` / `BIN=tm-core`) and the web app. |
 
 ---

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Lifecycle numbers for TransitMesh, on a private copy of the stack (own
 # network, no published ports) so the running compose stack is untouched.
-# TM has no build step and no graph file: GTFS is parsed by each tm-graph and
-# the OSM extract is read by tm-core at every start, so "build" = startup.
+# TransitMesh has no offline build step: GTFS is parsed by each tm-graph and
+# the OSM extract is read by tm-core at every start.
 # Uses the images the compose file built (transitmesh-graph / transitmesh-core).
 # Prints JSON on stdout. Run from the repo root.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-repo=$(cd "$here/../.." && pwd)
+repo=$(cd "$here/.." && pwd)
 . "$here/lib.sh"
 runs=${RUNS:-3}
 net=tmbench

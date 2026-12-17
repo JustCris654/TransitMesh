@@ -45,12 +45,6 @@ The assumption is that using RAPTOR for public transit won't lose much in perfor
 
 The thing to measure is long trips: for an interregional journey, RAPTOR can touch many routes and trips over a span of hours, and the data requested grows. If needed, the core can keep a cached copy of the day's timetables, which rarely change, and ask the graphs only for updates.
 
-## Compared with OpenTripPlanner
-
-In OpenTripPlanner, each router covers a single area and runs its own search. For a trip between two regions, you have to ask each router for a separate plan and then stitch the pieces together on the client side. At borders, the result can be worse than what is possible, and the work grows with each extra region.
-
-In TransitMesh, an interregional trip is a single search, not a set of plans to stitch together.
-
 ## Why it matters
 
 - Trips between regions become just as normal as trips inside a city.
@@ -69,7 +63,6 @@ In TransitMesh, an interregional trip is a single search, not a set of plans to 
 
 - How many real trips cross regional borders?
 - Which modes of transport are needed right from the first prototype?
-- Should the prototype be able to use existing OpenTripPlanner routers?
 
 ## How it is prototyped
 

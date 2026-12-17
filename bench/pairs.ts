@@ -1,6 +1,5 @@
-// Origin/destination pairs shared by both systems. Coordinates are [lon, lat]
-// as in core/tests/interregional_real.rs (first five), plus five more realistic trips.
-// (A Chioggia → Piazzale Roma pair was tried and dropped: TM's 3 h window finds nothing, OTP only a 4 h-later trip.)
+// Origin/destination pairs for TransitMesh benchmarking. Coordinates are [lon, lat]
+// as in core/tests/interregional_real.rs (first five), plus five more realistic Veneto trips.
 export interface Pair {
   id: string;
   name: string;
