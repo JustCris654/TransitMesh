@@ -1,0 +1,120 @@
+# AGENTS.md
+
+This file provides guidance to coding agents when working with code in this repository.
+
+## Project
+
+TransitMesh is a prototype interregional journey planner: a Rust workspace (`contract/`, `core/`, `graph/`, MSRV 1.83) plus a Vite + React + MapLibre frontend (`web/`, Node 22+). There is no CI configuration in the repo; the checks below are run by hand.
+
+`README.md` describes the algorithms and in-memory data in depth. `docs/contracts.md` is the normative API specification. `core/README.md`, `graph/README.md` and `web/README.md` hold component details and measured numbers.
+
+## Commands
+
+### Rust
+
+```bash
+cargo build --release --workspace
+cargo test --workspace                                  # a few seconds; fixtures and mock graph only, no data/ needed
+cargo test -p tm-core --test plan_transit               # one integration test file
+cargo test -p tm-core --test plan_transit <test_name>   # one test
+cargo test -p tm-core raptor::                          # unit tests of one module
+```
+
+Tests on real data are `#[ignore]` and need `data/` (see "Running the stack" below):
+
+```bash
+cargo test --release -p tm-core --test interregional_real -- --ignored --nocapture --test-threads 1
+cargo test --release -p tm-core --test real_extract -- --ignored --nocapture
+cargo test --release -p tm-graph --test regional_smoke -- --ignored --nocapture
+```
+
+`graph/tests/actv_smoke.rs` is not ignored: it runs when `data/gtfs/actv_aut.zip` exists (about 20 s in a debug build) and is skipped otherwise.
+
+Dependency updates must keep `Cargo.lock` compatible with Rust 1.83:
+`CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo +stable update`.
+
+### Web (`cd web`)
+
+```bash
+npm ci
+npm run dev                             # :5173, proxies /plan /info /stops /health to TM_CORE_URL (default http://127.0.0.1:8080)
+VITE_TM_MOCK=true npm run dev           # offline, answers from src/api/mock/, no Rust services
+npm test                                # vitest run
+npx vitest run src/lib/legs.test.ts     # one test file
+npm run lint                            # oxlint
+npm run build                           # tsc -b && vite build (this is the type check)
+```
+
+### Scripts
+
+```bash
+python3 -m unittest discover -s scripts/tests                     # catalog rules, compose generation, GTFS clipping
+python3 -m unittest discover -s scripts/tests -p test_feeds.py    # one file
+python3 scripts/feeds.py compose                                  # regenerate docker-compose.yml
+python3 scripts/feeds.py --catalog feeds/italy.json compose       # regenerate docker-compose.italy.yml
+```
+
+### Running the stack
+
+Without any downloaded data (mock graph plus the test street grid):
+
+```bash
+cargo run -p tm-core --bin tm-mock-graph                                  # fake graph on 127.0.0.1:8081
+TM_OSM_PATH=core/tests/fixtures/grid.osm.pbf cargo run -p tm-core         # core on :8080
+```
+
+With real data:
+
+```bash
+scripts/fetch-data.sh        # once; needs curl, unzip, python3, osmium-tool; writes the gitignored data/
+scripts/dev.sh               # release build, one tm-graph per catalog feed, the core, the web dev server
+FEEDS=actv-aut,trenitalia-veneto scripts/dev.sh
+TM_SINGLE=1 scripts/dev.sh   # ACTV only, one graph
+docker compose up --build    # same stack in containers (feeds/catalog.json)
+```
+
+The whole-Italy stack uses `CATALOG=feeds/italy.json scripts/fetch-data.sh` and `docker compose -f docker-compose.italy.yml up --build` (44 feeds, data in `data/italy/`). Benchmarks: `bench/README.md`.
+
+## Architecture
+
+Three kinds of process, with a strict split of responsibilities:
+
+- **`tm-core`** (`core/`, Axum, `:8080`) owns the OSM walk network and runs the search. It links the stops of every graph into one index space, precomputes walk transfers inside and between graphs, selects the graphs relevant to a request, and runs one RAPTOR search over all of them. It never reads GTFS. `tm-graph` appears in its `dev-dependencies` only for the ignored real-data tests.
+- **`tm-graph`** (`graph/`, Axum, `:8081..`) is one process per GTFS feed. It loads the feed into memory, builds FIFO (non-overtaking) patterns and answers read-only `/v1/*` queries. It holds no street data, computes no transfers and runs no search.
+- **`tm-contract`** (`contract/`) holds the serde types of both HTTP APIs and of `/admin/graphs`.
+- **`web/`** talks only to `tm-core` (`GET /info`, `GET /stops`, `POST /plan`).
+
+### `/plan` flow (`core/src/planner.rs`, `raptor.rs`, `plan.rs`)
+
+1. Snap origin and destination to the street graph, find access and egress stops with a bounded Dijkstra, compute the direct walk with A* (`walk.rs`, `street.rs`).
+2. Select graphs (`graphs.rs`): endpoint graphs near either end, plus bridge graphs reached by BFS over graph adjacency that have stops inside the origin-destination corridor.
+3. Check `GET /v1/calendar` per graph (cached per date in the core).
+4. RAPTOR rounds. Each round sends one `POST /v1/patterns-by-stops` per graph, in parallel, only for newly marked stops and excluding patterns already held. The patterns live in a per-request `PatternStore`.
+5. Later departures are reruns over the patterns already fetched, with no further graph calls.
+6. One `POST /v1/trip-segments` per graph for the geometry of the rides that were kept.
+
+A graph that fails or times out (5 s) is dropped from that search with a `warnings` entry; the core answers 502 only when no graph is left.
+
+### Planner generations and hot reload (`core/src/registry.rs`, `admin.rs`, `lib.rs`)
+
+- `AppState` holds `RwLock<Option<Arc<Planner>>>`. A `Planner` is an immutable generation: linked stops, transfers, graph adjacency, graph clients.
+- The rebuild worker (`registry::run_worker`) is the only task that builds planners. It coalesces registry changes for 500 ms, fetches snapshots only for changed graphs, runs `Planner::build` on a blocking thread and swaps the `Arc`.
+- Handlers clone the `Arc<Planner>` once per request and use only that clone. `StopIdx` and `GraphIdx` values are valid only inside one generation, so never carry them across requests or generations.
+- The `Arc<StreetGraph>` is loaded once at startup and shared by every generation.
+- Graph order (static graphs in configuration order, then registered graphs in first-registration order) defines `GraphIdx`, the order of `/info` `feeds`, and the plan timezone (the first graph's).
+- `/admin/graphs` exists only when `TM_REGISTER_TOKEN` is set; without it the routes answer 404 like any unknown path. A `tm-graph` started with `--register-url` registers itself, repeats the request as a heartbeat and sends `DELETE` on SIGINT or SIGTERM (`graph/src/register.rs`). The registry lives only in memory.
+
+### Time model
+
+Times between core and graphs are `ServiceTime` (`i32` seconds) on the GTFS service-day clock of a reference date `D`. The graph folds the trips of `D-1` and `D+1` into the same response (shifted by -86 400 s and +86 400 s), so times can be negative or above 86 400 and the core has no midnight logic. This is also why `split_overtaking` (`graph/src/feed.rs`) checks the FIFO property under the same shifts. The public core API uses RFC 3339 timestamps with offset.
+
+### Data pipeline (`feeds/`, `scripts/`)
+
+`feeds/catalog.json` (north-east Italy, 10 feeds) and `feeds/italy.json` (44 feeds) are the single source for feed ids, ports, files, licence texts and clip settings. `scripts/feeds.py` reads them for downloads and clipping (`scripts/fetch-data.sh`), for the feed list of `scripts/dev.sh`, and to generate both compose files.
+
+## Changes that span several files
+
+- **API contract.** `docs/contracts.md` is normative. Every JSON block that follows an `<!-- example: NAME -->` comment must round-trip through its Rust type (`contract/tests/doc_examples.rs`); a new example name must be added to that test or it panics. `web/src/api/contract.ts` is a hand-kept mirror of `contract/src/plan.rs` and `contract/src/common.rs`. A contract change therefore touches the Rust types, the document, the TypeScript mirror, the web mock (`web/src/api/mock/`) and the core's fake graph (`core/src/mock_graph.rs`, used by the integration tests and by `tm-mock-graph`).
+- **Compose files.** `docker-compose.yml` and `docker-compose.italy.yml` are generated. Do not edit them by hand; edit the catalog or `scripts/feeds.py` and regenerate. `scripts/tests/test_compose.py` fails when a committed file is stale.
+- **Feed catalogs.** Every feed must have `"usage": "open"`, and `request_headers` are rejected: this repository ships only feeds with an open licence. Adding or removing a feed also changes `EXPECTED_COUNTS` in `scripts/tests/test_feeds.py`, the generated compose file and the licence notes in `docs/data-licences.md`.
+- **Web language.** UI strings and error texts shown to the user are in Italian (`web/src/api/errors.ts`, components). Code, comments and docs are in English.
