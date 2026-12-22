@@ -132,9 +132,10 @@ pub fn read_csv<const N: usize>(
     mut each: impl FnMut(u64, [&str; N]) -> Result<(), LoadError>,
 ) -> Result<bool, LoadError> {
     let found = source.with_table(name, |input| {
+        // The reader could trim whole records, but it copies each one to do so.
         let mut reader = csv::ReaderBuilder::new()
             .flexible(true)
-            .trim(csv::Trim::All)
+            .trim(csv::Trim::Headers)
             .from_reader(input);
         let headers = reader
             .headers()
@@ -161,7 +162,7 @@ pub fn read_csv<const N: usize>(
                 return Ok(());
             }
             line += 1;
-            let values = indices.map(|index| index.and_then(|i| record.get(i)).unwrap_or(""));
+            let values = indices.map(|index| index.and_then(|i| record.get(i)).unwrap_or("").trim());
             each(line, values).map_err(|e| load_error(format!("{name}: line {line}: {}", e.0)))?;
         }
     })?;
