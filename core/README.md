@@ -250,4 +250,12 @@ arrivals are there and every itinerary is feasible. Its ignored tests are the
 known gaps of the search (`-- --ignored` shows them). The A* vs Dijkstra
 check on the real extract is opt-in:
 `cargo test --release -p tm-core --test real_extract -- --ignored --nocapture`,
-and so is the interregional end-to-end test above.
+and so is the interregional end-to-end test above. `examples/street_bench.rs`
+times the walk network alone, in process: load, stop linking, snaps, access
+searches and direct walks, with the heap they use. It takes an extract and the
+`GET /v1/stops` answers of the graphs:
+
+```bash
+curl -s localhost:8081/v1/stops > stops.json
+cargo run --release -p tm-core --example street_bench -- data/osm/region-walk.osm.pbf stops.json
+```
