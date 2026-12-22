@@ -79,7 +79,7 @@ The whole-Italy stack uses `CATALOG=feeds/italy.json scripts/fetch-data.sh` and 
 
 Three kinds of process, with a strict split of responsibilities:
 
-- **`tm-core`** (`core/`, Axum, `:8080`) owns the OSM walk network and runs the search. It links the stops of every graph into one index space, precomputes walk transfers inside and between graphs, selects the graphs relevant to a request, and runs one RAPTOR search over all of them. It never reads GTFS. `tm-graph` appears in its `dev-dependencies` only for the ignored real-data tests.
+- **`tm-core`** (`core/`, Axum, `:8080`) owns the OSM walk network and runs the search. It links the stops of every graph into one index space, precomputes walk transfers inside and between graphs, selects the graphs relevant to a request, and runs one RAPTOR search over all of them. It never reads GTFS. `tm-graph` appears in its `dev-dependencies` only for the ignored real-data tests and the `ingest` example.
 - **`tm-graph`** (`graph/`, Axum, `:8081..`) is one process per GTFS feed. It loads the feed into memory, builds FIFO (non-overtaking) patterns and answers read-only `/v1/*` queries. It holds no street data, computes no transfers and runs no search.
 - **`tm-contract`** (`contract/`) holds the wire types of both HTTP APIs and of `/admin/graphs`, and the JSON/rkyv negotiation of the graph API (`http.rs`, `wire.rs`).
 - **`web/`** talks only to `tm-core` (`GET /info`, `GET /stops`, `POST /plan`).

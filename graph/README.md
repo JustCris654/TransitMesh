@@ -109,20 +109,26 @@ clipped Trenitalia Veneto feed (150 stations, 379 patterns, 0.1 s):
 `cargo test --release -p tm-graph --test regional_smoke -- --ignored --nocapture`.
 Routes carry `agency_name` from `agency.txt`.
 
-## Performance (ACTV, `feed_version` f38f3460291c)
+## Performance (ACTV)
 
-`cargo run --release -p tm-graph --example bench` measures in process (query
-plus JSON serialisation). Numbers from a 4-core cloud VM, Monday 2026-11-30,
+`cargo run --release -p tm-graph --example bench` measures in process, without
+HTTP: the query, then its answer written and read as JSON and as rkyv (reading
+rkyv is its validation). Median ms of 200 runs on an Apple M4 Max that was
+also running other builds, `feed_version` e51d7f890eb9, Monday 2026-12-07,
 stops nearest to Mestre station:
 
-| Case | p50 | p95 | Patterns | Trips | Response |
-| --- | --- | --- | --- | --- | --- |
-| 20 stops, 07:00 + 2 h | 0.33 ms | 0.39 ms | 69 | 228 | 124 kB |
-| 50 stops, 07:00 + 2 h | 0.60 ms | 0.67 ms | 111 | 363 | 194 kB |
-| 100 stops, 07:00 + 2 h | 0.69 ms | 0.77 ms | 132 | 392 | 214 kB |
-| 100 stops, 07:00 + 3 h | 0.80 ms | 0.93 ms | 135 | 496 | 257 kB |
-| Round 2: 904 stops, 114 excluded, 3 h | 1.13 ms | 1.26 ms | 238 | 530 | 279 kB |
-| All 2 230 stops, 3 h | 2.09 ms | 2.31 ms | 376 | 1 158 | 569 kB |
+| Case | Patterns | Query | JSON write / read | JSON | rkyv write / read | rkyv |
+| --- | --- | --- | --- | --- | --- | --- |
+| 20 stops, 07:00 + 2 h | 55 | 0.06 | 0.09 / 0.25 | 115 kB | 0.01 / 0.009 | 80 kB |
+| 50 stops, 07:00 + 2 h | 86 | 0.10 | 0.13 / 0.38 | 174 kB | 0.02 / 0.014 | 121 kB |
+| 100 stops, 07:00 + 2 h | 89 | 0.11 | 0.13 / 0.38 | 176 kB | 0.02 / 0.014 | 122 kB |
+| 100 stops, 07:00 + 3 h | 92 | 0.12 | 0.17 / 0.46 | 219 kB | 0.02 / 0.015 | 150 kB |
+| Round 2: 829 stops, 89 excluded, 3 h | 131 | 0.30 | 0.15 / 0.46 | 196 kB | 0.03 / 0.018 | 137 kB |
+| All 2 255 stops, 3 h | 242 | 0.72 | 0.35 / 1.05 | 467 kB | 0.06 / 0.039 | 322 kB |
+| `trip-segments`, 20 full-length trips | | 0.65 | 0.25 / 0.84 | 288 kB | 0.01 / 0.002 | 213 kB |
+
+The numbers below are from a 4-core cloud VM with `feed_version` f38f3460291c
+and JSON bodies.
 
 Over HTTP on loopback (curl, release server) the 20 to 100 stop cases take
 1.0 to 1.6 ms p50. `trip-segments` for 20 full-length trips takes 1.6 ms.

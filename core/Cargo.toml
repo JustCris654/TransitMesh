@@ -26,6 +26,7 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 # Only for the ignored real-data tests (tests/interregional_real.rs), which run
-# the graph services in process; the core itself never reads GTFS.
+# the graph services in process, and the `ingest` example; the core itself
+# never reads GTFS.
 tm-graph = { path = "../graph" }
 tower.workspace = true
