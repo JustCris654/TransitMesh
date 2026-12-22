@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+package transitmesh.v1;
+
+// Ids are the GTFS ids of the feed, unchanged. They are unique only within
+// one feed: the `feed_id` is in the same message or in the one around it.
+
+enum Mode {
+  MODE_UNSPECIFIED = 0;
+  MODE_WALK = 1;
+  MODE_BUS = 2;
+  MODE_TRAM = 3;
+  // Rail and metro.
+  MODE_RAIL = 4;
+  MODE_FERRY = 5;
+}
+
+// WGS84 degrees.
+message LatLon {
+  double lat = 1;
+  double lon = 2;
+}
+
+// WGS84 degrees, bounds included. A box cannot cross the antimeridian.
+message BoundingBox {
+  double min_lon = 1;
+  double min_lat = 2;
+  double max_lon = 3;
+  double max_lat = 4;
+}
+
+// A line in the encoded polyline format (precision 5), as OpenTripPlanner and
+// the usual map libraries read it.
+message Polyline {
+  string points = 1;
+}
+
+// Where vehicles pick up passengers (GTFS `location_type` 0). Stations and
+// entrances are not returned.
+message Stop {
+  string feed_id = 1;
+  string stop_id = 2;
+  string name = 3;
+  double lat = 4;
+  double lon = 5;
+  // Code shown to passengers at the stop.
+  optional string code = 6;
+  // `stop_id` of the station this stop belongs to.
+  optional string parent_station_id = 7;
+}
+
+message Route {
+  string feed_id = 1;
+  string route_id = 2;
+  optional string short_name = 3;
+  optional string long_name = 4;
+  Mode mode = 5;
+  // GTFS `route_type`, basic or extended.
+  int32 route_type = 6;
+  optional string agency_name = 7;
+  // "#RRGGBB".
+  optional string color = 8;
+  // "#RRGGBB".
+  optional string text_color = 9;
+}

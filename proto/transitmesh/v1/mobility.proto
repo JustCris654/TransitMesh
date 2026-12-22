@@ -1,0 +1,185 @@
+syntax = "proto3";
+
+package transitmesh.v1;
+
+import "transitmesh/v1/common.proto";
+
+// Timetable data of the loaded feeds: stops, routes and trips.
+//
+// Every list call works on the whole mesh, or on one feed when `feed_id` is
+// set (`PlannerService.GetInfo` lists the feeds). Lists are paginated: send the
+// `next_page_token` of a response as the `page_token` of the next request, with
+// the other fields unchanged, until it comes back empty.
+//
+// Errors use the gRPC status codes. The `tm-error-code` trailer holds the
+// error code of the TransitMesh contract (for example `not_found`).
+service MobilityService {
+  // All stops, ordered by `feed_id`, then `stop_id`.
+  rpc ListStops(ListStopsRequest) returns (ListStopsResponse);
+  // The stops inside a bounding box, ordered by `feed_id`, then `stop_id`.
+  rpc ListStopsInBbox(ListStopsInBboxRequest) returns (ListStopsInBboxResponse);
+  // One stop, with the routes that serve it and its departures on one day.
+  rpc GetStop(GetStopRequest) returns (GetStopResponse);
+  // All routes, ordered by `feed_id`, then `route_id`.
+  rpc ListRoutes(ListRoutesRequest) returns (ListRoutesResponse);
+  // All trips, ordered by `feed_id`, then `trip_id`.
+  rpc ListTrips(ListTripsRequest) returns (ListTripsResponse);
+  // One trip, with its route, its stop times and its geometry.
+  rpc GetTrip(GetTripRequest) returns (GetTripResponse);
+  // The trips of one route, ordered by start time, then `trip_id`.
+  rpc ListRouteTrips(ListRouteTripsRequest) returns (ListRouteTripsResponse);
+}
+
+message ListStopsRequest {
+  // Only the stops of this feed. Empty: all feeds.
+  string feed_id = 1;
+  // At most this many stops: 1 to 5000. 0 means 100.
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListStopsResponse {
+  repeated Stop stops = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+}
+
+message ListStopsInBboxRequest {
+  BoundingBox bbox = 1;
+  // Only the stops of this feed. Empty: all feeds.
+  string feed_id = 2;
+  // At most this many stops: 1 to 5000. 0 means 100.
+  int32 page_size = 3;
+  string page_token = 4;
+}
+
+message ListStopsInBboxResponse {
+  repeated Stop stops = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+}
+
+message GetStopRequest {
+  string feed_id = 1;
+  string stop_id = 2;
+  // Service day of the departures, "YYYY-MM-DD". Empty: today in the timezone
+  // of the feed.
+  string date = 3;
+}
+
+message GetStopResponse {
+  Stop stop = 1;
+  // The routes with at least one trip at this stop, on any day, ordered by
+  // `route_id`.
+  repeated Route routes = 2;
+  // The service day of `departures`, "YYYY-MM-DD".
+  string date = 3;
+  // The trips of that service day that take passengers at this stop, in time
+  // order.
+  repeated StopDeparture departures = 4;
+}
+
+message StopDeparture {
+  string trip_id = 1;
+  string route_id = 2;
+  optional string headsign = 3;
+  // RFC 3339 with the offset of the feed timezone.
+  string arrival = 4;
+  // RFC 3339 with the offset of the feed timezone.
+  string departure = 5;
+}
+
+message ListRoutesRequest {
+  // Only the routes of this feed. Empty: all feeds.
+  string feed_id = 1;
+  // At most this many routes: 1 to 1000. 0 means 100.
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListRoutesResponse {
+  repeated Route routes = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+}
+
+message Trip {
+  string feed_id = 1;
+  string trip_id = 2;
+  string route_id = 3;
+  optional string headsign = 4;
+  // Public number of the trip, such as a train number (`trip_short_name`).
+  optional string short_name = 5;
+  // GTFS `direction_id`, 0 or 1.
+  optional uint32 direction_id = 6;
+  // GTFS `service_id`: the calendar of the trip.
+  string service_id = 7;
+  // Departure from the first stop, in seconds from the start of the service
+  // day (GTFS time). Can exceed 86400.
+  int32 start_time_s = 8;
+  // Arrival at the last stop, on the same clock.
+  int32 end_time_s = 9;
+}
+
+message ListTripsRequest {
+  // Only the trips of this feed. Empty: all feeds.
+  string feed_id = 1;
+  // Only the trips that run on this service day, "YYYY-MM-DD". Empty: all.
+  string date = 2;
+  // At most this many trips: 1 to 1000. 0 means 100.
+  int32 page_size = 3;
+  string page_token = 4;
+}
+
+message ListTripsResponse {
+  repeated Trip trips = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+}
+
+message GetTripRequest {
+  string feed_id = 1;
+  string trip_id = 2;
+  // Service day, "YYYY-MM-DD". When set, `stop_times` carry absolute times, and
+  // the call answers NOT_FOUND if the trip does not run on that day.
+  string date = 3;
+}
+
+message GetTripResponse {
+  Trip trip = 1;
+  Route route = 2;
+  repeated StopTime stop_times = 3;
+  // From the first to the last stop. Straight lines between the stops when the
+  // feed has no shape for the trip.
+  Polyline geometry = 4;
+}
+
+message StopTime {
+  Stop stop = 1;
+  // Seconds from the start of the service day (GTFS time). Can exceed 86400.
+  int32 arrival_s = 2;
+  int32 departure_s = 3;
+  // RFC 3339 with the offset of the feed timezone. Set when the request has a
+  // `date`.
+  optional string arrival = 4;
+  optional string departure = 5;
+}
+
+message ListRouteTripsRequest {
+  string feed_id = 1;
+  string route_id = 2;
+  // Only the trips that run on this service day, "YYYY-MM-DD". Empty: all.
+  string date = 3;
+  // Only this GTFS `direction_id`, 0 or 1.
+  optional uint32 direction_id = 4;
+  // At most this many trips: 1 to 1000. 0 means 100.
+  int32 page_size = 5;
+  string page_token = 6;
+}
+
+message ListRouteTripsResponse {
+  Route route = 1;
+  repeated Trip trips = 2;
+  // Empty on the last page.
+  string next_page_token = 3;
+}
