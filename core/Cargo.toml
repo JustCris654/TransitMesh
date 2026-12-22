@@ -17,6 +17,9 @@ chrono.workspace = true
 chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
+# TLS in Rust, with the root certificates in the binary: no OpenSSL, and the
+# container needs no ca-certificates.
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "tls12", "webpki-tokio"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "server-auto", "server-graceful", "service", "tokio"] }
 osmpbf = "0.3"
 percent-encoding = "2"

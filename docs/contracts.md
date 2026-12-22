@@ -70,7 +70,7 @@ Every non-2xx response from either service has this body:
 | Service | Default bind | Env vars |
 | --- | --- | --- |
 | graph (`tm-graph`) | `0.0.0.0:8081` | `TM_GRAPH_ADDR`, `TM_GTFS_PATH` (default `data/gtfs/actv_aut.zip`), `TM_FEED_ID` (default `actv-aut`; also selects built-in name and licence for `actv-aut`, `mom-treviso`, `trenitalia-veneto`), `TM_FEED_NAME`, `TM_FEED_LICENCE_NAME`, `TM_FEED_LICENCE_URL`, `TM_FEED_ATTRIBUTION`; registration (3.5): `TM_REGISTER_URL`, `TM_ADVERTISE_URL`, `TM_REGISTER_INTERVAL_S`, `TM_REGISTER_TOKEN` |
-| core (`tm-core`) | `0.0.0.0:8080` | `TM_CORE_ADDR`, `TM_GRAPH_URL` (default `http://127.0.0.1:8081`), `TM_OSM_PATH` (default `data/osm/actv-walk.osm.pbf`); M4a: `TM_GRAPHS`, `TM_GRAPHS_FILE`, `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` (below); registration (3.5): `TM_REGISTER_TOKEN` |
+| core (`tm-core`) | `0.0.0.0:8080` | `TM_CORE_ADDR`, `TM_GRAPH_URL` (default `http://127.0.0.1:8081`), `TM_OSM_PATH` (default `data/osm/actv-walk.osm.pbf`); M4a: `TM_GRAPHS`, `TM_GRAPHS_FILE`, `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` (below); registration (3.5): `TM_REGISTER_TOKEN`; shared vehicles (below): `TM_SHARING_FILE` |
 | web (Vite dev) | `localhost:5173` | `TM_CORE_URL` (default `http://127.0.0.1:8080`); the dev server proxies the gRPC-web calls to the core. |
 
 Several graphs (M4a). `TM_GRAPHS` is a comma-separated list of `id=url`;
@@ -87,6 +87,27 @@ and every graph registers itself (3.5). Example:
 TM_OSM_PATH=data/osm/region-walk.osm.pbf
 TM_GRAPHS=actv-aut=http://127.0.0.1:8081,mom-treviso=http://127.0.0.1:8082,trenitalia-veneto=http://127.0.0.1:8083
 ```
+
+Shared vehicles. `TM_SHARING_FILE` names a JSON file with the public GBFS
+systems the core reads (3.6); not set, it reads none. The file is a catalog:
+the core ignores the fields that are not below.
+
+```
+{"systems": [{
+  "id": "odh-merano",
+  "name": "Bike sharing Merano",
+  "url": "https://gbfs.otp.opendatahub.com/me/2.1/gbfs.json",
+  "website": "https://www.comune.merano.bz.it/it/Bikesharing",
+  "mode": "bicycle",
+  "licence_name": "...", "licence_url": "...", "attribution": "..."
+}]}
+```
+
+`id` is a slug, unique in the file, and the `system_id` of the API. `url` is the
+GBFS discovery document. `website` and `mode` are optional: `mode` (`bicycle`,
+`scooter`, `moped` or `car`) says what a vehicle is when the feed does not
+describe its type; default: the first type of the feed, or `bicycle` when it
+describes none. A file that cannot be read stops the core at startup.
 
 `RUST_LOG` controls logging for both Rust services. The core sends
 `Access-Control-Allow-Origin: *` so the web app can also call it directly.
@@ -1091,6 +1112,9 @@ which is normative for this API:
   the timetable data of the feeds. The core answers the lists of stops and
   routes from memory; trips and the timetable of a stop are one or more calls to
   the graphs (2.8 to 2.10).
+- [`sharing.proto`](../proto/transitmesh/v1/sharing.proto): `SharingService`,
+  the shared vehicles of the systems in `TM_SHARING_FILE` (1.2). The core answers
+  from memory, also while its planner is loading.
 - [`common.proto`](../proto/transitmesh/v1/common.proto): shared messages.
 
 What differs from the JSON API: a graph id is always called `feed_id`, leg
@@ -1107,6 +1131,16 @@ the first page. When a graph that the page needs does not answer, the call is
 later. An unknown `feed_id` is `INVALID_ARGUMENT` in every call; an unknown
 stop, route or trip is `NOT_FOUND`, and an id that is empty or longer than 1024
 bytes is `INVALID_ARGUMENT`.
+
+Lists of shared vehicles work in the same way by `system_id`: an unknown one is
+`INVALID_ARGUMENT`, and so is a mode that is not of a shared vehicle. Without a
+`bbox` they cover every place. The data is live, so a vehicle that is rented or
+returned between two pages can be missing from both, but none is repeated.
+Vehicles that are reserved, disabled or in a zone where no ride starts are not
+listed, and vehicles at a station
+are only counted there. When a system does not answer, its last state is served
+for ten minutes (three times the `ttl` of the document, if that is longer); then
+it is listed without vehicles and stations.
 
 | Client | Protocol |
 | --- | --- |
