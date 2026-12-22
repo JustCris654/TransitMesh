@@ -83,9 +83,12 @@ fn builds_patterns_split_where_trips_overtake() {
             ("R1:1", vec!["A", "B", "C"], vec!["R1_0810_FAST", "R1_LATE"]),
             ("R1:2", vec!["C", "B", "A"], vec!["R1_BACK_0830"]),
             ("T1:0", vec!["D", "E"], vec!["T1_HOL_1000", "T1_SA_1000"]),
+            ("X9:0", vec!["A", "B", "C"], vec!["X9_0700", "X9_0730"]),
+            ("X9:1", vec!["A", "B", "C"], vec!["X9_0800"]),
+            ("X9:2", vec!["A", "B", "C"], vec!["X9_0830"]),
         ]
     );
-    assert_eq!(feed.stats.stop_sequences, 3);
+    assert_eq!(feed.stats.stop_sequences, 6);
     assert_eq!(feed.stats.dropped_trips, 1, "X9_BROKEN has one stop time");
 
     let r1_0900 = &feed.trips[feed.trip_by_id["R1_0900"] as usize];
@@ -126,7 +129,7 @@ async fn health_and_feed_metadata() {
     assert_eq!(feed["valid_to"], "2027-01-02");
     assert_eq!(
         feed["counts"],
-        json!({"stops": 6, "routes": 3, "trips": 10, "patterns": 4})
+        json!({"stops": 6, "routes": 3, "trips": 14, "patterns": 7})
     );
     let version = feed["feed_version"].as_str().unwrap();
     assert_eq!(version.len(), 12);
@@ -444,6 +447,32 @@ async fn holiday_and_saturday_services() {
         .map(|r| r.route_id.as_str())
         .collect();
     assert_eq!(routes, ["R1", "T1"]);
+}
+
+#[tokio::test]
+async fn boarding_and_alighting_restrictions_split_patterns() {
+    let body = json!({
+        "stop_ids": ["A"], "date": "2026-12-20", "from_time": hm(7, 0), "to_time": hm(9, 0)
+    });
+    let response = patterns(body.clone()).await;
+    let restrictions: Vec<(&str, &[u32], &[u32])> = response
+        .patterns
+        .iter()
+        .map(|p| (p.pattern_id.as_str(), &p.no_pickup[..], &p.no_drop_off[..]))
+        .collect();
+    assert_eq!(
+        restrictions,
+        [
+            ("X9:0", &[1][..], &[][..]),
+            ("X9:1", &[], &[]),
+            ("X9:2", &[], &[1]),
+        ]
+    );
+    let (_, raw) = post(&fixture_app(), "/v1/patterns-by-stops", body).await;
+    assert!(
+        raw["patterns"][1].get("no_pickup").is_none(),
+        "empty lists are left out"
+    );
 }
 
 #[tokio::test]
