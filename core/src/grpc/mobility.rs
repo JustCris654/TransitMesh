@@ -99,8 +99,10 @@ impl MobilityService for Mobility {
                     headsign: d.headsign,
                     arrival: convert::time(clock.at(d.arrival)),
                     departure: convert::time(clock.at(d.departure)),
+                    ..Default::default()
                 })
                 .collect(),
+            ..Default::default()
         }))
     }
 
@@ -190,9 +192,11 @@ impl MobilityService for Mobility {
                     departure_s: s.departure,
                     arrival: time(s.arrival),
                     departure: time(s.departure),
+                    ..Default::default()
                 })
                 .collect(),
             geometry: Some(convert::polyline(&detail.geometry)),
+            ..Default::default()
         }))
     }
 

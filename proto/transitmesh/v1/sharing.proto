@@ -1,0 +1,121 @@
+syntax = "proto3";
+
+package transitmesh.v1;
+
+import "transitmesh/v1/common.proto";
+
+// Shared vehicles (GBFS): bicycles, kick scooters, mopeds and cars, with or
+// without stations. Lists are paginated as in `MobilityService`.
+service SharingService {
+  // The sharing systems this server reads, ordered by `system_id`.
+  rpc ListSharingSystems(ListSharingSystemsRequest) returns (ListSharingSystemsResponse);
+  // Vehicles outside stations that can be rented now, ordered by `system_id`,
+  // then `vehicle_id`.
+  rpc ListSharingVehicles(ListSharingVehiclesRequest) returns (ListSharingVehiclesResponse);
+  // Stations with what they hold now, ordered by `system_id`, then
+  // `station_id`.
+  rpc ListSharingStations(ListSharingStationsRequest) returns (ListSharingStationsResponse);
+}
+
+message ListSharingSystemsRequest {}
+
+message ListSharingSystemsResponse {
+  repeated SharingSystem systems = 1;
+}
+
+message SharingSystem {
+  string system_id = 1;
+  string name = 2;
+  // What it rents: MODE_BICYCLE, MODE_SCOOTER, MODE_MOPED, MODE_CAR.
+  repeated Mode modes = 3;
+  optional string url = 4;
+  Licence licence = 5;
+  // Extent of its vehicles and stations. Not set while there is none.
+  BoundingBox bbox = 6;
+  uint32 vehicle_count = 7;
+  uint32 station_count = 8;
+  // How recent the data is, RFC 3339: when it was last read with success, or
+  // when the operator last updated it, if that is older. Not set: never read.
+  optional string updated_at = 9;
+}
+
+message ListSharingVehiclesRequest {
+  BoundingBox bbox = 1;
+  // Only this system. Empty: all systems.
+  string system_id = 2;
+  // Only these modes. Empty: all.
+  repeated Mode modes = 3;
+  // At most this many vehicles: 1 to 5000. 0 means 100.
+  int32 page_size = 4;
+  string page_token = 5;
+}
+
+message ListSharingVehiclesResponse {
+  repeated SharedVehicle vehicles = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+}
+
+message SharedVehicle {
+  double lat = 1;
+  double lon = 2;
+  RentalVehicle rental = 3;
+}
+
+// A vehicle, or a kind of vehicle at a station, that can be rented.
+message RentalVehicle {
+  string system_id = 1;
+  string system_name = 2;
+  Mode mode = 3;
+  // Not set for a vehicle taken at a station. Operators change it after every
+  // ride.
+  optional string vehicle_id = 4;
+  // Name of the vehicle type.
+  optional string type_name = 5;
+  // Has a motor: electric, assisted or fuel.
+  bool motorized = 6;
+  // Distance it can still go.
+  optional uint32 range_m = 7;
+  // Links that open the rental in the app or on the site of the operator.
+  optional string android_url = 8;
+  optional string ios_url = 9;
+  optional string web_url = 10;
+  // Price as the operator describes it.
+  optional string price = 11;
+}
+
+message ListSharingStationsRequest {
+  BoundingBox bbox = 1;
+  // Only this system. Empty: all systems.
+  string system_id = 2;
+  // Only stations that rent one of these modes. Empty: all.
+  repeated Mode modes = 3;
+  // At most this many stations: 1 to 5000. 0 means 100.
+  int32 page_size = 4;
+  string page_token = 5;
+}
+
+message ListSharingStationsResponse {
+  repeated SharingStation stations = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+}
+
+message SharingStation {
+  string system_id = 1;
+  string station_id = 2;
+  string name = 3;
+  double lat = 4;
+  double lon = 5;
+  // What can be rented here now, by mode.
+  repeated VehicleCount vehicles = 6;
+  // Free places to return a vehicle. Not set when the operator does not say.
+  optional uint32 free_docks = 7;
+  bool is_renting = 8;
+  bool is_returning = 9;
+}
+
+message VehicleCount {
+  Mode mode = 1;
+  uint32 count = 2;
+}
