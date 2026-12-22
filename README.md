@@ -200,7 +200,7 @@ Everything lives in an immutable `Feed` struct shared across HTTP handlers:
 | `patterns: Vec<PatternRec>` | Stop sequence (`Vec<u32>`), positions where boarding or alighting is forbidden (`no_pickup`, `no_drop_off`), trips sorted by first departure and `id_rank`, `arrivals` and `departures` matrices in **contiguous row-major layout** (`rows = trips`, `columns = stops`), and a monotonic `max_last_arrival` vector for binary search. |
 | `stop_patterns: Vec<Vec<u32>>` | **Inverted index** mapping each stop $\to$ sorted, deduplicated list of patterns serving it. |
 | `calendar: Calendar` & `trips_per_service` | Weekly rules per service, `date -> added/removed exceptions` maps, and trip counts per service. |
-| `shapes: Vec<Shape>` | `[lon, lat]` coordinate sequences and their `shape_dist_traveled` values (when complete and non-decreasing). |
+| `shapes: Vec<Shape>` | `[lon, lat]` coordinate sequences in $10^{-7}$ degrees (`i32`) and their `shape_dist_traveled` values (`f32`, when complete and non-decreasing). |
 | Lookup maps | `stop_by_id`, `trip_by_id`, `pattern_by_id` (`HashMap<String, u32>`). |
 
 ---
@@ -282,7 +282,7 @@ The search engine (`core/src/raptor.rs`) implements **RAPTOR** (*Round-bAsed Pub
 
 - **Later departures at zero network cost:** to fill slots up to `max_itineraries` (`3..=5`, default `3`), the core reruns RAPTOR starting from `best_departure + 1 s` using **only the patterns already loaded in `PatternStore`** (no further calls to the graphs), deduplicating by `(graph, trip_id)` sequence.
 - **Selection and wait trimming:** discards solutions that walk at least as far as the direct walk; includes the direct walk if it is $\le 2\text{ km}$ or arrives no later than the first transit option; shifts the start of the initial access walk later to eliminate unnecessary waiting at the boarding stop.
-- **Graph-side geometry clipping (`graph/src/geometry.rs`):** for each selected leg, slices the GTFS `Shape` using `shape_dist_traveled` when available on both the trip and the shape; otherwise projects stops in order along the polyline, picking the first pass within `50 m` of the closest point (handling loops and out-and-back routes properly). Beyond `500 m` of deviation, or when no shape is present, it falls back to a straight-line polyline between stops (`from_shape: false`).
+- **Graph-side geometry clipping (`graph/src/geometry.rs`):** for each selected leg, slices the GTFS `Shape` using `shape_dist_traveled` when available on both the trip and the shape and when it leads within `500 m` of every stop of the trip (some feeds use different units in the two files); otherwise projects stops in order along the polyline, picking the first pass within `50 m` of the closest point (handling loops and out-and-back routes properly). Beyond `500 m` of deviation, or when no shape is present, it falls back to a straight-line polyline between stops (`from_shape: false`).
 
 ---
 

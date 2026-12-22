@@ -103,7 +103,7 @@ pub struct TripRec {
     /// contract's `trip_id` tie-breaker without string comparisons.
     pub id_rank: u32,
     /// `shape_dist_traveled` per stop, only when every stop has one.
-    pub stop_dists: Option<Vec<f64>>,
+    pub stop_dists: Option<Box<[f32]>>,
 }
 
 /// A RAPTOR route. Times are stored row-major: `trips.len()` rows of
@@ -147,13 +147,24 @@ impl PatternRec {
     }
 }
 
+/// Shapes are most of a loaded feed, so their numbers are kept small.
 #[derive(Debug, Clone)]
 pub struct Shape {
-    /// `[lon, lat]`.
-    pub points: Vec<[f64; 2]>,
+    /// `[lon, lat]` in 1e-7 degrees (1 cm).
+    points: Box<[[i32; 2]]>,
     /// `shape_dist_traveled` per point, only when every point has one and
     /// they never decrease.
-    pub dists: Option<Vec<f64>>,
+    pub dists: Option<Box<[f32]>>,
+}
+
+const UNITS_PER_DEGREE: f64 = 1e7;
+
+impl Shape {
+    /// `[lon, lat]` in degrees, in shape order.
+    pub fn points(&self) -> Vec<[f64; 2]> {
+        let degrees = |p: &[i32; 2]| p.map(|v| f64::from(v) / UNITS_PER_DEGREE);
+        self.points.iter().map(degrees).collect()
+    }
 }
 
 /// Counters for rows and trips the loader had to skip or repair.
@@ -235,8 +246,9 @@ struct Publisher {
     start_date: Option<chrono::NaiveDate>,
 }
 
-/// A `shapes.txt` row: sequence, `[lon, lat]`, `shape_dist_traveled`.
-type ShapePoint = (u32, [f64; 2], Option<f64>);
+/// A `shapes.txt` row: sequence, `[lon, lat]` as in [`Shape`],
+/// `shape_dist_traveled` (NaN: none).
+type ShapePoint = (u32, [i32; 2], f32);
 
 struct RawTrip {
     trip_id: String,
@@ -255,7 +267,7 @@ struct RawStopTime {
     stop: u32,
     arrival: Option<i32>,
     departure: Option<i32>,
-    dist: Option<f64>,
+    dist: Option<f32>,
     no_pickup: bool,
     no_drop_off: bool,
 }
@@ -277,7 +289,7 @@ struct TripTimes {
     stops: Vec<u32>,
     arrivals: Vec<i32>,
     departures: Vec<i32>,
-    dists: Option<Vec<f64>>,
+    dists: Option<Box<[f32]>>,
     no_pickup: Vec<u32>,
     no_drop_off: Vec<u32>,
 }
@@ -389,7 +401,7 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
                 stop,
                 arrival,
                 departure,
-                dist: dist.parse().ok().filter(|d: &f64| d.is_finite()),
+                dist: dist.parse().ok().filter(|d: &f32| d.is_finite()),
                 no_pickup: pickup == "1",
                 no_drop_off: drop_off == "1",
             });
@@ -651,11 +663,12 @@ fn read_shapes(source: &Source) -> Result<BTreeMap<String, Shape>, LoadError> {
             let sequence = sequence
                 .parse()
                 .map_err(|_| load_error(format!("invalid shape_pt_sequence {sequence:?}")))?;
-            let dist = dist.parse().ok().filter(|d: &f64| d.is_finite());
+            let point = [lon, lat].map(|v| (v * UNITS_PER_DEGREE).round() as i32);
+            let point = (sequence, point, dist.parse().unwrap_or(f32::NAN));
             if let Some(list) = points.get_mut(shape_id) {
-                list.push((sequence, [lon, lat], dist));
+                list.push(point);
             } else {
-                points.insert(shape_id.to_string(), vec![(sequence, [lon, lat], dist)]);
+                points.insert(shape_id.to_string(), vec![point]);
             }
             Ok(())
         },
@@ -664,11 +677,11 @@ fn read_shapes(source: &Source) -> Result<BTreeMap<String, Shape>, LoadError> {
         .into_iter()
         .map(|(id, mut list)| {
             list.sort_by_key(|p| p.0);
-            let dists: Option<Vec<f64>> = list.iter().map(|p| p.2).collect();
-            let dists = dists.filter(|d| d.windows(2).all(|w| w[0] <= w[1]));
+            let has_dists = list.iter().all(|p| p.2.is_finite())
+                && list.windows(2).all(|w| w[0].2 <= w[1].2);
             let shape = Shape {
-                points: list.into_iter().map(|p| p.1).collect(),
-                dists,
+                points: list.iter().map(|p| p.1).collect(),
+                dists: has_dists.then(|| list.iter().map(|p| p.2).collect()),
             };
             (id, shape)
         })
@@ -695,8 +708,8 @@ fn resolve_trip_times(
     if departures[0].is_none() || arrivals[last].is_none() {
         return Err("first or last stop has no time");
     }
-    let dists: Option<Vec<f64>> = raw.iter().map(|st| st.dist).collect();
-    let position = |i: usize| dists.as_ref().map_or(i as f64, |d| d[i]);
+    let dists: Option<Box<[f32]>> = raw.iter().map(|st| st.dist).collect();
+    let position = |i: usize| dists.as_ref().map_or(i as f64, |d| f64::from(d[i]));
     let mut previous = 0;
     for i in 1..=last {
         if departures[i].is_none() {
