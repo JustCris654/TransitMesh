@@ -12,6 +12,7 @@ pub mod gtfs;
 pub mod mobility;
 mod netex;
 pub mod query;
+pub mod realtime;
 
 pub use api::{app, AppState};
 pub use feed::{Feed, FeedMeta};
