@@ -2,14 +2,17 @@
 //!
 //! `cargo run --release -p tm-graph --example bench [-- path/to/gtfs.zip]`
 //!
-//! Times `patterns-by-stops` in process (query + JSON serialisation, no
-//! HTTP) for batches of stops nearest to Mestre station, a simulated
-//! second RAPTOR round, and `trip-segments`.
+//! Times `patterns-by-stops` in process (no HTTP) for batches of stops
+//! nearest to Mestre station, a simulated second RAPTOR round, and
+//! `trip-segments`: the query, then writing and reading the answer as JSON
+//! and as rkyv. Reading rkyv is its validation; `tm-core`'s `ingest` example
+//! goes on from there.
 
 use std::{path::PathBuf, time::Instant};
 
 use chrono::{Datelike, NaiveDate, Weekday};
 use tm_contract::graph::{PatternsByStopsRequest, TripSegmentRef, TripSegmentsRequest};
+use tm_contract::wire::{encode, ValidatedArchive, WireType};
 use tm_graph::{query, Feed, FeedMeta, DEFAULT_GTFS_PATH};
 
 const MESTRE_STATION: (f64, f64) = (45.4826, 12.2316);
@@ -37,8 +40,8 @@ fn main() {
     let date = monday_in_feed(&feed);
     println!("date {date} (Monday), stops nearest to Mestre station, {ITERATIONS} runs each\n");
     println!(
-        "{:<34} {:>8} {:>8} {:>8} {:>8} {:>9} {:>7} {:>10}",
-        "case", "p50 ms", "p95 ms", "max ms", "json ms", "patterns", "trips", "bytes"
+        "{:<34} {:>8} {:>6} | JSON {:>7} {:>8} {:>9} | rkyv {:>7} {:>8} {:>9}",
+        "median ms", "patterns", "query", "write", "read", "bytes", "write", "read", "bytes"
     );
     for count in [20, 50, 100] {
         let stop_ids = nearest_stops(&feed, count);
@@ -96,41 +99,42 @@ fn main() {
         })
         .collect();
     let request = TripSegmentsRequest { segments };
-    let mut times = Vec::with_capacity(ITERATIONS);
-    let mut bytes = 0;
-    for _ in 0..ITERATIONS {
-        let started = Instant::now();
-        let response = query::trip_segments(&feed, &request).unwrap();
-        bytes = serde_json::to_vec(&response).unwrap().len();
-        times.push(started.elapsed().as_secs_f64() * 1000.0);
-    }
-    let (p50, p95, max) = percentiles(&mut times);
-    println!(
-        "\ntrip-segments, {} full-length trips: p50 {p50:.2} ms, p95 {p95:.2} ms, max {max:.2} ms, {bytes} bytes",
-        request.segments.len()
-    );
+    let label = format!("trip-segments: {} full trips", request.segments.len());
+    measure(&label, "-", || {
+        query::trip_segments(&feed, &request).unwrap()
+    });
 }
 
 fn run_case(feed: &Feed, label: &str, request: &PatternsByStopsRequest) {
-    let mut query_ms = Vec::with_capacity(ITERATIONS);
-    let mut json_ms = Vec::with_capacity(ITERATIONS);
-    let (mut patterns, mut trips, mut bytes) = (0, 0, 0);
+    let run = || query::patterns_by_stops(feed, request).unwrap();
+    measure(label, &run().patterns.len().to_string(), run);
+}
+
+/// Prints one row: `query`, and its answer written and read in both formats.
+fn measure<T: WireType>(label: &str, patterns: &str, query: impl Fn() -> T) {
+    let mut times: [Vec<f64>; 5] = Default::default();
+    let (mut json_bytes, mut rkyv_bytes) = (0, 0);
     for _ in 0..ITERATIONS {
-        let started = Instant::now();
-        let response = query::patterns_by_stops(feed, request).unwrap();
-        let queried = Instant::now();
-        let body = serde_json::to_vec(&response).unwrap();
-        json_ms.push(queried.elapsed().as_secs_f64() * 1000.0);
-        query_ms.push(started.elapsed().as_secs_f64() * 1000.0);
-        patterns = response.patterns.len();
-        trips = response.patterns.iter().map(|p| p.trips.len()).sum();
-        bytes = body.len();
+        let answer = timed(&mut times[0], &query);
+        let json = timed(&mut times[1], || serde_json::to_vec(&answer).unwrap());
+        timed(&mut times[2], || {
+            serde_json::from_slice::<T>(&json).unwrap()
+        });
+        let rkyv = timed(&mut times[3], || encode(&answer).unwrap());
+        (json_bytes, rkyv_bytes) = (json.len(), rkyv.len());
+        timed(&mut times[4], || ValidatedArchive::<T>::new(rkyv).unwrap());
     }
-    let (p50, p95, max) = percentiles(&mut query_ms);
-    let (json_p50, _, _) = percentiles(&mut json_ms);
+    let [query, json_write, json_read, rkyv_write, rkyv_read] = times.map(median);
     println!(
-        "{label:<34} {p50:>8.2} {p95:>8.2} {max:>8.2} {json_p50:>8.2} {patterns:>9} {trips:>7} {bytes:>10}"
+        "{label:<34} {patterns:>8} {query:>6.2} |      {json_write:>7.2} {json_read:>8.2} {json_bytes:>9} |      {rkyv_write:>7.2} {rkyv_read:>8.3} {rkyv_bytes:>9}"
     );
+}
+
+fn timed<R>(times: &mut Vec<f64>, run: impl FnOnce() -> R) -> R {
+    let started = Instant::now();
+    let result = run();
+    times.push(started.elapsed().as_secs_f64() * 1000.0);
+    result
 }
 
 fn window_request(
@@ -148,10 +152,9 @@ fn window_request(
     }
 }
 
-fn percentiles(values: &mut [f64]) -> (f64, f64, f64) {
+fn median(mut values: Vec<f64>) -> f64 {
     values.sort_by(f64::total_cmp);
-    let at = |q: f64| values[((values.len() - 1) as f64 * q).round() as usize];
-    (at(0.5), at(0.95), at(1.0))
+    values[values.len() / 2]
 }
 
 /// 2026-11-30 (the contract's example date) when the feed covers it, else

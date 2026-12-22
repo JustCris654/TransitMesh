@@ -218,6 +218,20 @@ legs, summary fields, routes and shape geometry on transit legs). After
 midnight (2026-12-01 00:30, pair 2) the first option is the N1 night bus at
 00:36 from the previous service day.
 
+## Reading graph answers
+
+`cargo run --release -p tm-core --example ingest` times what the core does
+with one `patterns-by-stops` answer: read it (validate rkyv, or parse JSON and
+archive it), add it to the `PatternStore`, search over it. Median ms of 200
+runs on an Apple M4 Max that was also running other builds, ACTV
+`feed_version` e51d7f890eb9, 3 h window, stops spread over the feed:
+
+| Stops | Patterns | Trips | rkyv: read | add | search | JSON: read | add | search |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 20 | 37 | 165 | 0.007 | 0.022 | 0.022 | 0.217 | 0.023 | 0.023 |
+| 100 | 150 | 664 | 0.026 | 0.091 | 0.095 | 0.816 | 0.092 | 0.097 |
+| 2 255 | 208 | 902 | 0.034 | 0.113 | 0.102 | 1.063 | 0.118 | 0.107 |
+
 ## Tests
 
 `cargo test -p tm-core` uses `tests/fixtures/grid.osm.pbf` (generated from
