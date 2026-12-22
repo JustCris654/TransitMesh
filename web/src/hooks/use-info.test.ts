@@ -27,7 +27,7 @@ function deferred<T>() {
 }
 
 describe('createInfoRefresher', () => {
-  it('refetches /info once when a /plan or /stops response brings an unknown feed_id', async () => {
+  it('refetches GetInfo once when a Plan or ListStopsInBbox response brings an unknown feed_id', async () => {
     let current = makeInfo([ACTV])
     const updated = makeInfo([ACTV, MOM])
     const fetchInfo = vi.fn(async () => updated)
@@ -65,7 +65,7 @@ describe('createInfoRefresher', () => {
     expect(current).toBe(updated)
     expect(formatAttribution(current)).toContain('MOM Mobilità di Marca')
 
-    // A later /stops response with the newly learned feed triggers no refetch.
+    // A later ListStopsInBbox response with the newly learned feed triggers no refetch.
     const stops: StopsResponse = {
       stops: [
         { stop_id: '1', name: 'A', lat: 45.49, lon: 12.24, feed_id: 'actv-aut' },
@@ -149,7 +149,7 @@ describe('createInfoRefresher', () => {
     expect(current).toBe(updated)
   })
 
-  it('shares an in-flight startup /info fetch instead of issuing a second request', async () => {
+  it('shares an in-flight startup GetInfo fetch instead of issuing a second request', async () => {
     const startup = deferred<InfoResponse>()
     const fetchInfo = vi.fn(async () => MOCK_INFO)
     const onInfo = vi.fn()
@@ -172,7 +172,7 @@ describe('createInfoRefresher', () => {
   it('keeps the previous info and warns when the refetch fails', async () => {
     const initial = makeInfo([ACTV])
     let current = initial
-    const failure = createApiError({ code: 'network', message: 'HTTP 502', status: 502 })
+    const failure = createApiError({ code: 'network', message: 'HTTP 502' })
     const fetchInfo = vi.fn<() => Promise<InfoResponse>>().mockRejectedValueOnce(failure)
     const onInfo = vi.fn((next: InfoResponse) => {
       current = next
@@ -185,7 +185,7 @@ describe('createInfoRefresher', () => {
       expect(fetchInfo).toHaveBeenCalledTimes(1)
       expect(onInfo).not.toHaveBeenCalled()
       expect(current).toBe(initial)
-      expect(warnSpy).toHaveBeenCalledWith('GET /info refresh failed', failure)
+      expect(warnSpy).toHaveBeenCalledWith('GetInfo refresh failed', failure)
 
       // Once the server recovers, a later response can still pick up the new feed.
       const recovered = makeInfo([ACTV, MOM])

@@ -5,7 +5,7 @@ import { describeSampleTrip, getAvailableTrips, LOCAL_SAMPLE_TRIPS, SAMPLE_TRIPS
 import { MAX_ACCESS_OPTIONS, SEARCH_WINDOW_OPTIONS } from './search-options.ts'
 import { parseLocalDateTime, toDepartureParam } from './time.ts'
 
-/** `/info` bbox of the Italy stack. */
+/** `GetInfo` bbox of the Italy stack. */
 const ITALY_BBOX: Bbox = [6.602696, 35.07638, 19.12499, 47.100045]
 
 describe('SAMPLE_TRIPS', () => {

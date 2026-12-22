@@ -59,7 +59,7 @@ export function parseLocalDateTime(value: string): WallTime | null {
 }
 
 /**
- * Parses a `/plan` departure: RFC 3339 with offset, or a wall-clock time
+ * Parses a `Plan` departure: RFC 3339 with offset, or a wall-clock time
  * without offset in `timeZone`. Returns epoch ms or `null`.
  */
 export function parseDeparture({ value, timeZone }: { value: string; timeZone: string }) {

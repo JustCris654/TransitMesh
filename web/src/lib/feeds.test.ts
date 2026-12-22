@@ -47,7 +47,7 @@ describe('isDateInValidity', () => {
 })
 
 describe('collectPlanFeedIds and collectStopsFeedIds', () => {
-  it('collects unique feed_ids from legs and places defensively', () => {
+  it('collects the unique feed_ids of legs and places', () => {
     const plan = {
       itineraries: [
         {
@@ -64,29 +64,25 @@ describe('collectPlanFeedIds and collectStopsFeedIds', () => {
               from: { name: 'Stazione', lat: 45, lon: 12, stop_id: '2', feed_id: 'trenitalia-veneto' },
               to: { name: 'Treviso', lat: 45.6, lon: 12.2, stop_id: '3', feed_id: 'mom-treviso' },
             },
-            { mode: 'bus' },
           ],
         },
       ],
     } as unknown as PlanResponse
 
     expect(collectPlanFeedIds(plan)).toEqual(['actv-aut', 'trenitalia-veneto', 'mom-treviso'])
-    expect(collectPlanFeedIds(null)).toEqual([])
     expect(collectPlanFeedIds({ itineraries: [] })).toEqual([])
   })
 
-  it('collects unique feed_ids from /stops defensively', () => {
-    const stops = {
+  it('collects the unique feed_ids of a stop list', () => {
+    const stops: StopsResponse = {
       stops: [
         { stop_id: '1', name: 'A', lat: 45, lon: 12, feed_id: 'actv-aut' },
         { stop_id: '2', name: 'B', lat: 45, lon: 12, feed_id: 'mom-treviso' },
         { stop_id: '3', name: 'C', lat: 45, lon: 12, feed_id: 'actv-aut' },
-        { stop_id: '4', name: 'D', lat: 45, lon: 12, feed_id: '' },
       ],
-    } as unknown as StopsResponse
+    }
 
     expect(collectStopsFeedIds(stops)).toEqual(['actv-aut', 'mom-treviso'])
-    expect(collectStopsFeedIds(undefined)).toEqual([])
     expect(collectStopsFeedIds({ stops: [] })).toEqual([])
   })
 })

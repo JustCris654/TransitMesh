@@ -1,0 +1,13 @@
+# `npm run generate`: TypeScript messages and services of the public gRPC API.
+version: v2
+clean: true
+inputs:
+  - directory: ../proto
+plugins:
+  - local: protoc-gen-es
+    out: src/api/gen
+    opt:
+      - target=ts
+      - import_extension=ts
+      # The generated enums must compile with `erasableSyntaxOnly`.
+      - erasable_syntax=true

@@ -8,10 +8,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      '/plan': coreUrl,
-      '/info': coreUrl,
-      '/stops': coreUrl,
-      '/health': coreUrl,
+      '/transitmesh.v1.PlannerService': coreUrl,
+      '/transitmesh.v1.MobilityService': coreUrl,
     },
   },
   build: {

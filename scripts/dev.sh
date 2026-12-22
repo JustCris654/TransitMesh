@@ -91,7 +91,9 @@ wait_ok() { # name url pid
 log "building graph and core (release)"
 cargo build --release -j 4 -p tm-graph -p tm-core
 
-if [[ ! -d web/node_modules ]]; then
+# npm writes this file at the end of every install.
+installed=web/node_modules/.package-lock.json
+if [[ ! -f $installed || web/package-lock.json -nt $installed ]]; then
   log "installing web dependencies"
   (cd web && npm ci)
 fi

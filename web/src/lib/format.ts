@@ -91,10 +91,9 @@ export function formatNetworkChangeWalk(change: Pick<NetworkChange, 'walkDistanc
  */
 export function formatTiming(timing: Timing) {
   const calls = formatCalls(timing.graph_calls)
-  const graphCount = timing.graphs?.length ?? 0
+  const graphCount = timing.graphs.length
   if (graphCount < 2) return `${timing.total_ms} ms totali · grafo ${timing.graph_ms} ms · ${calls}`
-  const wall = typeof timing.graph_wall_ms === 'number' ? ` (${timing.graph_wall_ms} ms in parallelo)` : ''
-  return `${timing.total_ms} ms totali · ${graphCount} grafi ${timing.graph_ms} ms${wall} · ${calls}`
+  return `${timing.total_ms} ms totali · ${graphCount} grafi ${timing.graph_ms} ms (${timing.graph_wall_ms} ms in parallelo) · ${calls}`
 }
 
 const GRAPH_STATUS_NOTES: Record<GraphPlanStatus, string> = {
@@ -109,7 +108,7 @@ const GRAPH_STATUS_NOTES: Record<GraphPlanStatus, string> = {
  * `ACTV: 6 chiamate, 6 ms`, `MOM: 0 chiamate, 0 ms (fuori calendario)`.
  */
 export function formatGraphTimings(timing: Timing) {
-  return (timing.graphs ?? []).map((graph) => {
+  return timing.graphs.map((graph) => {
     const name = getOperatorName({ feedId: graph.graph_id }) ?? graph.graph_id
     return `${name}: ${formatCalls(graph.calls)}, ${graph.ms} ms${GRAPH_STATUS_NOTES[graph.status] ?? ''}`
   })

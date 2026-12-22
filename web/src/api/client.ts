@@ -1,34 +1,67 @@
-import { buildUrl, readApiConfig, type ApiConfig } from './config.ts'
-import type { Bbox, FeedSummary, InfoResponse, Itinerary, Leg, MapStop, Place, PlanRequest, PlanResponse, StopsResponse } from './contract.ts'
-import { createApiError, isErrorBody } from './errors.ts'
-import { toStopsQuery } from '../lib/network-stops.ts'
+import { Code, ConnectError, createClient, type Transport } from '@connectrpc/connect'
+import { createGrpcWebTransport } from '@connectrpc/connect-web'
+import { readApiConfig, type ApiConfig } from './config.ts'
+import type {
+  Bbox,
+  FeedSummary,
+  GraphPlanStatus,
+  GraphRole,
+  GraphTiming,
+  InfoResponse,
+  Itinerary,
+  Leg,
+  LegRoute,
+  MapStop,
+  Mode,
+  Place,
+  PlanRequest,
+  PlanResponse,
+  PlanWarning,
+  StopsResponse,
+  WarningCode,
+} from './contract.ts'
+import { createApiError, isErrorCode, type ClientErrorCode } from './errors.ts'
+import * as common from './gen/transitmesh/v1/common_pb.ts'
+import { MobilityService } from './gen/transitmesh/v1/mobility_pb.ts'
+import * as planner from './gen/transitmesh/v1/planner_pb.ts'
+import { decodePolyline } from '../lib/geo.ts'
 
 export interface ApiClient {
   config: ApiConfig
+  /** `PlannerService.GetInfo` */
   fetchInfo: (options?: { signal?: AbortSignal }) => Promise<InfoResponse>
+  /** `PlannerService.Plan` */
   fetchPlan: (options: { request: PlanRequest; signal?: AbortSignal }) => Promise<PlanResponse>
-  /** The stops of the loaded graphs inside `bbox` (`GET /stops`), of one graph with `graphId`. */
-  fetchStops: (options: { bbox: Bbox; graphId?: string; signal?: AbortSignal }) => Promise<StopsResponse>
+  /** Every stop of the loaded graphs inside `bbox`: all pages of `MobilityService.ListStopsInBbox`. */
+  fetchStops: (options: { bbox: Bbox; signal?: AbortSignal }) => Promise<StopsResponse>
 }
 
-type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
-
-const GATEWAY_STATUSES = [502, 503, 504]
+/** The largest page the contract allows. */
+const STOPS_PAGE_SIZE = 5000
 
 /**
- * Core API client. With `config.isMockEnabled` the calls are answered by the
- * fixture in `./mock/` (loaded lazily, so it stays out of the real bundle path).
+ * Core API client (gRPC-web), the only module that knows the wire format: the
+ * rest of the app uses the types in `./contract.ts`. With
+ * `config.isMockEnabled` the calls are answered by the fixture in `./mock/`
+ * (loaded lazily, so it stays out of the real bundle path).
  */
-export function createApiClient({ config, fetchImpl = fetch }: { config: ApiConfig; fetchImpl?: FetchLike }): ApiClient {
+export function createApiClient({
+  config,
+  transport = createGrpcWebTransport({ baseUrl: config.baseUrl }),
+}: {
+  config: ApiConfig
+  transport?: Transport
+}): ApiClient {
+  const plannerClient = createClient(planner.PlannerService, transport)
+  const mobilityClient = createClient(MobilityService, transport)
+
   async function fetchInfo({ signal }: { signal?: AbortSignal } = {}) {
     if (config.isMockEnabled) {
       const mock = await import('./mock/mock-core.ts')
       await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
       return mock.buildMockInfo()
     }
-    const body = await requestJson({ fetchImpl, url: buildUrl({ baseUrl: config.baseUrl, path: '/info' }), signal })
-    if (!isInfoResponse(body)) throw createApiError({ code: 'bad_response', message: 'unexpected /info body', status: 200 })
-    return normalizeInfoResponse(body)
+    return toInfoResponse(await call({ request: plannerClient.getInfo({}, { signal }), signal }))
   }
 
   async function fetchPlan({ request, signal }: { request: PlanRequest; signal?: AbortSignal }) {
@@ -37,29 +70,33 @@ export function createApiClient({ config, fetchImpl = fetch }: { config: ApiConf
       await wait({ ms: config.mockLatencyMs, signal })
       return mock.buildMockPlan({ request, nowMs: Date.now(), latencyMs: config.mockLatencyMs })
     }
-    const body = await requestJson({
-      fetchImpl,
-      url: buildUrl({ baseUrl: config.baseUrl, path: '/plan' }),
-      init: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request) },
-      signal,
-    })
-    if (!isPlanResponse(body)) throw createApiError({ code: 'bad_response', message: 'unexpected /plan body', status: 200 })
-    return normalizePlanResponse(body)
+    const message = {
+      from: request.from,
+      to: request.to,
+      departure: request.departure,
+      maxItineraries: request.max_itineraries,
+      searchWindowS: request.search_window_s,
+      maxAccessM: request.max_access_m,
+    }
+    return toPlanResponse(await call({ request: plannerClient.plan(message, { signal }), signal }))
   }
 
-  async function fetchStops({ bbox, graphId, signal }: { bbox: Bbox; graphId?: string; signal?: AbortSignal }) {
+  async function fetchStops({ bbox, signal }: { bbox: Bbox; signal?: AbortSignal }) {
     if (config.isMockEnabled) {
       const mock = await import('./mock/mock-core.ts')
       await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
-      return mock.buildMockStops({ bbox, graphId })
+      return mock.buildMockStops({ bbox })
     }
-    const body = await requestJson({
-      fetchImpl,
-      url: buildUrl({ baseUrl: config.baseUrl, path: `/stops?${toStopsQuery({ bbox, graphId })}` }),
-      signal,
-    })
-    if (!isStopsResponse(body)) throw createApiError({ code: 'bad_response', message: 'unexpected /stops body', status: 200 })
-    return body
+    const [minLon, minLat, maxLon, maxLat] = bbox
+    const stops: MapStop[] = []
+    let pageToken = ''
+    do {
+      const message = { bbox: { minLon, minLat, maxLon, maxLat }, pageSize: STOPS_PAGE_SIZE, pageToken }
+      const page = await call({ request: mobilityClient.listStopsInBbox(message, { signal }), signal })
+      for (const { stopId, name, lat, lon, feedId } of page.stops) stops.push({ stop_id: stopId, name, lat, lon, feed_id: feedId })
+      pageToken = page.nextPageToken
+    } while (pageToken)
+    return { stops }
   }
 
   return { config, fetchInfo, fetchPlan, fetchStops }
@@ -67,139 +104,163 @@ export function createApiClient({ config, fetchImpl = fetch }: { config: ApiConf
 
 export const apiClient = createApiClient({ config: readApiConfig(import.meta.env) })
 
-/** Minimal structural check of a `/plan` body; the contract guarantees the rest. */
-export function isPlanResponse(value: unknown): value is PlanResponse {
-  if (typeof value !== 'object' || value === null) return false
-  const { itineraries, timing } = value as Partial<PlanResponse>
-  return (
-    Array.isArray(itineraries) &&
-    typeof timing === 'object' &&
-    timing !== null &&
-    typeof timing.total_ms === 'number' &&
-    typeof timing.graph_ms === 'number' &&
-    typeof timing.graph_calls === 'number' &&
-    itineraries.every((itinerary) => Array.isArray(itinerary?.legs))
-  )
-}
-
-export function isInfoResponse(value: unknown): value is InfoResponse {
-  if (typeof value !== 'object' || value === null) return false
-  const { bbox, timezone, attributions } = value as Partial<InfoResponse>
-  return Array.isArray(bbox) && bbox.length === 4 && typeof timezone === 'string' && Array.isArray(attributions)
-}
-
-/** Full check of a `/stops` body: every stop ends up on the map and in a popup. */
-export function isStopsResponse(value: unknown): value is StopsResponse {
-  if (typeof value !== 'object' || value === null) return false
-  const { stops } = value as Partial<StopsResponse>
-  return Array.isArray(stops) && stops.every(isMapStop)
-}
-
-function isMapStop(value: unknown): value is MapStop {
-  if (typeof value !== 'object' || value === null) return false
-  const { stop_id, name, lat, lon, feed_id } = value as Partial<MapStop>
-  return (
-    typeof stop_id === 'string' &&
-    typeof name === 'string' &&
-    typeof feed_id === 'string' &&
-    typeof lat === 'number' &&
-    Number.isFinite(lat) &&
-    typeof lon === 'number' &&
-    Number.isFinite(lon)
-  )
-}
-
-/**
- * Fills the additive M4a fields a core older than multi-graph plans omits
- * (`warnings`, per-graph `timing`, `feed_id`, `agency_name`), so the rest of
- * the app can rely on the contract types.
- */
-export function normalizePlanResponse(body: PlanResponse): PlanResponse {
-  const timing = body.timing
-  return {
-    ...body,
-    itineraries: body.itineraries.map(
-      (itinerary): Itinerary => ({ ...itinerary, legs: itinerary.legs.map(normalizeLeg) }),
-    ),
-    timing: {
-      ...timing,
-      graph_wall_ms: typeof timing.graph_wall_ms === 'number' ? timing.graph_wall_ms : timing.graph_ms,
-      rounds: typeof timing.rounds === 'number' ? timing.rounds : 0,
-      graphs: Array.isArray(timing.graphs) ? timing.graphs : [],
-    },
-    warnings: Array.isArray(body.warnings) ? body.warnings : [],
-  }
-}
-
-/** As `normalizePlanResponse`, for `/info`: per-graph coverage and `unavailable_graphs`. */
-export function normalizeInfoResponse(body: InfoResponse): InfoResponse {
-  return {
-    ...body,
-    feeds: (Array.isArray(body.feeds) ? body.feeds : []).map(
-      (feed): FeedSummary => ({
-        ...feed,
-        bbox: Array.isArray(feed.bbox) && feed.bbox.length === 4 ? feed.bbox : null,
-        stop_count: typeof feed.stop_count === 'number' ? feed.stop_count : 0,
-        modes: Array.isArray(feed.modes) ? feed.modes : [],
-        connected_feeds: Array.isArray(feed.connected_feeds) ? feed.connected_feeds : [],
-      }),
-    ),
-    unavailable_graphs: Array.isArray(body.unavailable_graphs) ? body.unavailable_graphs : [],
-  }
-}
-
-function normalizeLeg(leg: Leg): Leg {
-  return {
-    ...leg,
-    feed_id: leg.feed_id ?? null,
-    from: normalizePlace(leg.from),
-    to: normalizePlace(leg.to),
-    route: leg.route ? { ...leg.route, agency_name: leg.route.agency_name ?? null } : null,
-  }
-}
-
-function normalizePlace(place: Place): Place {
-  return { ...place, feed_id: place.feed_id ?? null }
-}
-
-async function requestJson({
-  fetchImpl,
-  url,
-  init,
-  signal,
-}: {
-  fetchImpl: FetchLike
-  url: string
-  init?: RequestInit
-  signal?: AbortSignal
-}): Promise<unknown> {
-  let response: Response
+/** Awaits a call and turns its failure into an `ApiError`, or an `AbortError` once `signal` is aborted. */
+async function call<T>({ request, signal }: { request: Promise<T>; signal?: AbortSignal }): Promise<T> {
   try {
-    response = await fetchImpl(url, { ...init, signal, headers: { Accept: 'application/json', ...init?.headers } })
+    return await request
   } catch (error) {
-    if (isAbortError(error)) throw error
-    throw createApiError({ code: 'network', message: error instanceof Error ? error.message : String(error), status: null })
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+    const failure = ConnectError.from(error)
+    throw createApiError({ code: toErrorCode(failure), message: failure.rawMessage })
   }
+}
 
-  const body: unknown = await response.json().catch(() => null)
-  if (response.ok) {
-    if (body === null) throw createApiError({ code: 'bad_response', message: 'response is not JSON', status: response.status })
-    return body
-  }
-  if (isErrorBody(body))
-    throw createApiError({ code: body.error.code, message: body.error.message, status: response.status })
-  // A gateway error without a contract body comes from a proxy in front of an unreachable core.
-  if (GATEWAY_STATUSES.includes(response.status))
-    throw createApiError({ code: 'network', message: `HTTP ${response.status}`, status: response.status })
-  throw createApiError({
-    code: response.status >= 500 ? 'internal' : 'bad_response',
-    message: `HTTP ${response.status}`,
-    status: response.status,
-  })
+function toErrorCode({ code, metadata, cause, rawMessage }: ConnectError): ClientErrorCode {
+  const contractCode = metadata.get('tm-error-code')
+  if (isErrorCode(contractCode)) return contractCode
+  // `fetch` reports a network failure as a TypeError. Unavailable without a
+  // contract code is an HTTP 429 or 502 to 504 of a proxy in front of the core.
+  if (cause instanceof TypeError || code === Code.Unavailable) return 'network'
+  if (/^HTTP 5\d\d$/.test(rawMessage)) return 'internal'
+  // No such service at this address (also HTTP 404). The rest is not an answer of the core.
+  return code === Code.Unimplemented ? 'not_found' : 'bad_response'
 }
 
 export function isAbortError(error: unknown) {
   return error instanceof DOMException && error.name === 'AbortError'
+}
+
+const MODES: Record<number, Mode> = {
+  [common.Mode.WALK]: 'walk',
+  [common.Mode.BUS]: 'bus',
+  [common.Mode.TRAM]: 'tram',
+  [common.Mode.RAIL]: 'rail',
+  [common.Mode.FERRY]: 'ferry',
+}
+
+const WARNING_CODES: Record<number, WarningCode> = {
+  [planner.PlanWarning_Code.GRAPH_UNAVAILABLE]: 'graph_unavailable',
+  [planner.PlanWarning_Code.GRAPH_OUT_OF_RANGE]: 'graph_out_of_range',
+}
+
+const GRAPH_ROLES: Record<number, GraphRole> = {
+  [planner.GraphTiming_Role.ENDPOINT]: 'endpoint',
+  [planner.GraphTiming_Role.BRIDGE]: 'bridge',
+}
+
+const GRAPH_STATUSES: Record<number, GraphPlanStatus> = {
+  [planner.GraphTiming_Status.USED]: 'used',
+  [planner.GraphTiming_Status.NO_SERVICE]: 'no_service',
+  [planner.GraphTiming_Status.OUT_OF_RANGE]: 'out_of_range',
+  [planner.GraphTiming_Status.FAILED]: 'failed',
+}
+
+/** Protobuf has no required fields: a message the contract always sets can still be missing. */
+function required<T>(message: T | undefined, name: string): T {
+  if (message === undefined) throw createApiError({ code: 'bad_response', message: `missing ${name}` })
+  return message
+}
+
+function toInfoResponse(info: planner.GetInfoResponse): InfoResponse {
+  return {
+    bbox: toBbox(required(info.bbox, 'bbox')),
+    timezone: info.timezone,
+    feeds: info.feeds.map(toFeedSummary),
+    attributions: info.attributions,
+    unavailable_graphs: info.unavailableFeeds,
+  }
+}
+
+function toFeedSummary(feed: planner.Feed): FeedSummary {
+  const { name, url, attribution } = required(feed.licence, 'licence')
+  return {
+    feed_id: feed.feedId,
+    name: feed.name,
+    valid_from: feed.validFrom,
+    valid_to: feed.validTo,
+    licence: { name, url, attribution },
+    bbox: feed.bbox ? toBbox(feed.bbox) : null,
+    stop_count: feed.stopCount,
+    modes: feed.modes.map((mode) => MODES[mode]),
+    connected_feeds: feed.connectedFeeds,
+  }
+}
+
+function toBbox({ minLon, minLat, maxLon, maxLat }: common.BoundingBox): Bbox {
+  return [minLon, minLat, maxLon, maxLat]
+}
+
+function toPlanResponse(plan: planner.PlanResponse): PlanResponse {
+  const timing = required(plan.timing, 'timing')
+  return {
+    itineraries: plan.itineraries.map(toItinerary),
+    timing: {
+      total_ms: timing.totalMs,
+      graph_ms: timing.graphMs,
+      graph_calls: timing.graphCalls,
+      graph_wall_ms: timing.graphWallMs,
+      rounds: timing.rounds,
+      graphs: timing.graphs.map(toGraphTiming),
+    },
+    warnings: plan.warnings.map(
+      ({ code, feedId, message }): PlanWarning => ({ code: WARNING_CODES[code], graph_id: feedId ?? null, message }),
+    ),
+  }
+}
+
+function toGraphTiming({ feedId, role, status, calls, ms }: planner.GraphTiming): GraphTiming {
+  return { graph_id: feedId, role: GRAPH_ROLES[role], status: GRAPH_STATUSES[status], calls, ms }
+}
+
+function toItinerary(itinerary: planner.Itinerary): Itinerary {
+  return {
+    departure: itinerary.departure,
+    arrival: itinerary.arrival,
+    duration_s: itinerary.durationS,
+    transfers: itinerary.transfers,
+    walk_distance_m: itinerary.walkDistanceM,
+    legs: itinerary.legs.map(toLeg),
+  }
+}
+
+function toLeg(leg: planner.Leg): Leg {
+  return {
+    mode: MODES[leg.mode],
+    feed_id: leg.feedId ?? null,
+    from: toPlace(required(leg.from, 'leg from')),
+    to: toPlace(required(leg.to, 'leg to')),
+    departure: leg.departure,
+    arrival: leg.arrival,
+    duration_s: leg.durationS,
+    distance_m: leg.distanceM,
+    route: leg.route ? toLegRoute(leg.route) : null,
+    trip_id: leg.tripId ?? null,
+    headsign: leg.headsign ?? null,
+    intermediate_stops: leg.intermediateStops.map(({ stopId, name, lat, lon, arrival, departure }) => ({
+      stop_id: stopId,
+      name,
+      lat,
+      lon,
+      arrival,
+      departure,
+    })),
+    geometry: { type: 'LineString', coordinates: decodePolyline(required(leg.geometry, 'leg geometry').points) },
+  }
+}
+
+function toLegRoute(route: common.Route): LegRoute {
+  return {
+    route_id: route.routeId,
+    agency_name: route.agencyName ?? null,
+    short_name: route.shortName ?? null,
+    long_name: route.longName ?? null,
+    color: route.color ?? null,
+    text_color: route.textColor ?? null,
+  }
+}
+
+function toPlace({ name, lat, lon, stopId, feedId }: planner.Place): Place {
+  return { name, lat, lon, stop_id: stopId ?? null, feed_id: feedId ?? null }
 }
 
 function wait({ ms, signal }: { ms: number; signal?: AbortSignal }) {

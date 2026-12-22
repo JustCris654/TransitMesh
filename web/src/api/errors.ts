@@ -1,15 +1,13 @@
 import { formatDate } from '../lib/format.ts'
 import type { Validity } from '../lib/feeds.ts'
-import type { ErrorBody, ErrorCode } from './contract.ts'
+import type { ErrorCode } from './contract.ts'
 
-/** Contract error codes plus the client-side failures that have no response body. */
+/** Contract error codes plus the client-side failures that have none. */
 export type ClientErrorCode = ErrorCode | 'network' | 'bad_response'
 
 export interface ApiError extends Error {
   name: 'ApiError'
   code: ClientErrorCode
-  /** HTTP status, `null` when no response arrived. */
-  status: number | null
 }
 
 export interface ErrorDescription {
@@ -71,33 +69,21 @@ const ERROR_TEXTS: Record<ClientErrorCode, { title: string; hint: string | null;
   bad_response: { title: 'Risposta del server non valida.', hint: 'Riprova tra poco.', isRetryable: true },
 }
 
-export function createApiError({
-  code,
-  message,
-  status,
-}: {
-  code: ClientErrorCode
-  message: string
-  status: number | null
-}): ApiError {
-  return Object.assign(new Error(message), { name: 'ApiError' as const, code, status })
+export function createApiError({ code, message }: { code: ClientErrorCode; message: string }): ApiError {
+  return Object.assign(new Error(message), { name: 'ApiError' as const, code })
 }
 
 export function isApiError(value: unknown): value is ApiError {
   return value instanceof Error && value.name === 'ApiError' && 'code' in value
 }
 
-/** Type guard for the contract's error body (`{"error": {"code", "message"}}`). */
-export function isErrorBody(value: unknown): value is ErrorBody {
-  if (typeof value !== 'object' || value === null || !('error' in value)) return false
-  const { error } = value as { error: unknown }
-  if (typeof error !== 'object' || error === null) return false
-  const { code, message } = error as { code?: unknown; message?: unknown }
-  return typeof code === 'string' && ERROR_CODES.includes(code) && typeof message === 'string'
+/** Type guard for the `tm-error-code` trailer of a failed call. */
+export function isErrorCode(value: string | null): value is ErrorCode {
+  return value !== null && ERROR_CODES.includes(value)
 }
 
 /**
- * User-facing Italian text for a failed call. `validity` (from `/info`) lets
+ * User-facing Italian text for a failed call. `validity` (from `GetInfo`) lets
  * `date_out_of_range` name the dates that do have a timetable.
  */
 export function describeError({ error, validity = null }: { error: unknown; validity?: Validity | null }): ErrorDescription {

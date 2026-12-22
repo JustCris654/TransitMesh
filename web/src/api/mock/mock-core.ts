@@ -13,9 +13,9 @@ import { formatRfc3339, getZoneOffsetMinutes, parseDeparture, toServiceDate } fr
 import { MOCK_INFO, MOCK_PATTERNS, MOCK_TEMPLATES, MOCK_TIME_ZONE, type MockPattern, type MockStop, type MockTemplate } from './mock-network.ts'
 
 /**
- * Fake core: answers `/plan` from the three-graph network in
+ * Fake core: answers `Plan` from the three-graph network in
  * `mock-network.ts`, honouring the contract's rules (contiguous legs, delayed
- * first walk, `transfers`, walk-only option, error codes, and the M4a
+ * first walk, `transfers`, walk-only option, error codes, and the
  * multi-graph fields: `feed_id`, `agency_name`, per-graph `timing`, a
  * `graph_out_of_range` warning) for any origin/destination. Mestre centro to
  * Treviso centro gives the interregional fixture: bus ACTV, train, bus MOM.
@@ -36,16 +36,13 @@ export function buildMockInfo(): InfoResponse {
 }
 
 /**
- * `GET /stops` over the mock network: the stops of every pattern, once per
+ * `ListStopsInBbox` over the mock network: the stops of every pattern, once per
  * `(feed_id, stop_id)`, inside the inclusive bbox; sorted as the core does.
  */
-export function buildMockStops({ bbox, graphId }: { bbox: Bbox; graphId?: string }): StopsResponse {
-  if (!isValidBbox(bbox)) throw invalidRequest('bbox must be min_lon,min_lat,max_lon,max_lat')
-  if (graphId !== undefined && !MOCK_INFO.feeds.some((feed) => feed.feed_id === graphId))
-    throw invalidRequest(`unknown graph_id ${graphId}`)
+export function buildMockStops({ bbox }: { bbox: Bbox }): StopsResponse {
+  if (!isValidBbox(bbox)) throw invalidRequest('bbox bounds are not in order')
   const byKey = new Map<string, MapStop>()
   for (const pattern of Object.values(MOCK_PATTERNS)) {
-    if (graphId !== undefined && pattern.feed_id !== graphId) continue
     for (const stop of pattern.stops) {
       const key = `${pattern.feed_id}\u0000${stop.stop_id}`
       if (byKey.has(key) || !isInsideBbox({ point: stop, bbox })) continue
@@ -66,7 +63,7 @@ function isValidBbox(bbox: unknown): bbox is Bbox {
   return minLon <= maxLon && minLat <= maxLat
 }
 
-/** Mocked `POST /plan`. Throws an `ApiError` where the core would answer non-2xx. */
+/** Mocked `Plan`. Throws an `ApiError` where the core would answer with an error. */
 export function buildMockPlan({
   request,
   nowMs,
@@ -103,7 +100,6 @@ export function buildMockPlan({
       message: `departure date ${serviceDate} is outside the validity of every feed (${MOCK_INFO.feeds
         .map((feed) => `${feed.feed_id} ${feed.valid_from}..${feed.valid_to}`)
         .join(', ')})`,
-      status: 422,
     })
   const expiredFeedIds = new Set(expiredFeeds.map((feed) => feed.feed_id))
   const templates = MOCK_TEMPLATES.filter((template) => template.patterns.every((id) => !expiredFeedIds.has(MOCK_PATTERNS[id].feed_id)))
@@ -409,9 +405,9 @@ function isLatLon(value: unknown): value is LatLon {
 }
 
 function invalidRequest(message: string) {
-  return createApiError({ code: 'invalid_request', message, status: 400 })
+  return createApiError({ code: 'invalid_request', message })
 }
 
 function outsideCoverage(message: string) {
-  return createApiError({ code: 'outside_coverage', message, status: 422 })
+  return createApiError({ code: 'outside_coverage', message })
 }

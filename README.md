@@ -44,7 +44,7 @@ flowchart TB
         gn["<b>tm-graph (:808N)</b><br/>1 GTFS dataset"]
     end
 
-    web -->|"HTTP/JSON<br/>POST /plan · GET /info · GET /stops"| core
+    web -->|"gRPC-web<br/>Plan · GetInfo · ListStopsInBbox"| core
     core -->|"HTTP/rkyv or JSON (/v1/*) in parallel"| graphs
     graphs -.->|"POST · DELETE /admin/graphs"| core
 ```
@@ -54,7 +54,7 @@ Responsibilities are strictly separated and checked against the typed contract (
 - **`tm-core`** owns the entire walk network (OpenStreetMap), links every stop from every graph into a single index space, precomputes intra-network and inter-network walk transfers, and runs a single **RAPTOR** search across all relevant networks. **It never reads GTFS files.**
 - **`tm-graph`** is a lightweight microservice that holds no search state: it loads **a single GTFS dataset** into memory, indexes it into RAPTOR-ready patterns, and answers point queries over transit data. **It holds no street maps, computes no transfers, and runs no route searches.**
 - **`tm-contract`** defines the Rust types shared by both APIs, with their JSON (`serde`) and binary (`rkyv`, graph API only) forms. A test suite (`contract/tests/doc_examples.rs`) checks that every JSON example in [`docs/contracts.md`](docs/contracts.md) matches the compiled types.
-- **`web/`** is the user interface (React + MapLibre). It talks only to `tm-core` and includes an offline mock mode.
+- **`web/`** is the user interface (React + MapLibre). It talks only to `tm-core`, with gRPC-web ([`proto/transitmesh/v1/`](proto/transitmesh/v1/)), and includes an offline mock mode.
 
 ---
 
@@ -399,6 +399,8 @@ grpcurl -plaintext -d '{
 cd web && npm install && npm run dev
 # Offline mock mode without Rust services:
 cd web && VITE_TM_MOCK=true npm run dev
+# After a change in proto/: regenerate the TypeScript client (web/src/api/gen/, committed):
+cd web && npm run generate
 ```
 
 ### Main environment variables
