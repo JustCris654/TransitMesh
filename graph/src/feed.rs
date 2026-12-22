@@ -24,6 +24,9 @@ pub const DAY: i32 = 86_400;
 /// Shifts under which two trips of one pattern may be compared: trips of
 /// the previous, same and next service date all appear in one response.
 const DAY_SHIFTS: [i32; 3] = [-DAY, 0, DAY];
+/// A stop time earlier than the one before it is moved forward by at most
+/// this many seconds; a trip that needs more has no believable times.
+const MAX_TIME_REPAIR_S: i32 = 300;
 
 /// Operator configuration that the GTFS itself does not carry.
 #[derive(Debug, Clone, PartialEq)]
@@ -658,7 +661,7 @@ fn read_shapes(source: &Source) -> Result<BTreeMap<String, Shape>, LoadError> {
 }
 
 /// Sorts a trip's stop times, fills missing times by interpolation and
-/// repairs decreasing times. `Err` when the trip is unusable.
+/// repairs small steps back in time. `Err` when the trip is unusable.
 fn resolve_trip_times(
     raw: &mut [RawStopTime],
     stats: &mut LoadStats,
@@ -702,18 +705,21 @@ fn resolve_trip_times(
     }
     let mut arrivals: Vec<i32> = arrivals.into_iter().map(|t| t.unwrap_or(0)).collect();
     let mut departures: Vec<i32> = departures.into_iter().map(|t| t.unwrap_or(0)).collect();
-    let mut is_repaired = false;
+    let mut largest_repair = 0;
     for i in 0..=last {
         if i > 0 && arrivals[i] < departures[i - 1] {
+            largest_repair = largest_repair.max(departures[i - 1] - arrivals[i]);
             arrivals[i] = departures[i - 1];
-            is_repaired = true;
         }
         if departures[i] < arrivals[i] {
+            largest_repair = largest_repair.max(arrivals[i] - departures[i]);
             departures[i] = arrivals[i];
-            is_repaired = true;
         }
     }
-    if is_repaired {
+    if largest_repair > MAX_TIME_REPAIR_S {
+        return Err("times go back by more than 5 minutes");
+    }
+    if largest_repair > 0 {
         stats.repaired_times += 1;
     }
     // Nobody boards at the last stop or gets off at the first one: a
