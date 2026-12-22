@@ -1235,7 +1235,7 @@ hits must not be counted in `timing`.
 | Walking speed | 1.3 m/s, durations rounded up to a whole second |
 | Max access / egress walk | 1 000 m each, per request: `max_access_m` (100 to 5 000 m) |
 | Max walking transfer | 1 000 m within a graph and between graphs (the latter: `TM_CROSS_TRANSFER_M`) |
-| Min transfer time at the same stop | 60 s |
+| Time to change vehicles | 60 s, plus the walk when the next one leaves from another stop |
 | Max transfers | 5 (6 RAPTOR rounds), `TM_MAX_TRANSFERS` |
 | Optional graph wait at startup | 30 s |
 | Graph selection corridor | `d(o,s) + d(s,d) <= 1.5 d(o,d) + 2 km` |

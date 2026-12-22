@@ -23,7 +23,7 @@ use tm_core::geo::haversine_m;
 use tm_core::mock_graph::{self, MockGraph, MockGraphData};
 use tm_core::{app, AppState, Config, GraphSpec, Planner};
 
-const SEEDS: u64 = 80;
+const SEEDS: u64 = 200;
 const QUERIES: usize = 10;
 const MAX_ITINERARIES: usize = 5;
 const FEEDS: [&str; 2] = ["net-a", "net-b"];
@@ -38,7 +38,8 @@ const ACCESS_M: f64 = 150.0;
 const TRANSFER_M: f64 = 150.0;
 const CROSS_TRANSFER_M: f64 = 240.0;
 const WALK_MPS: f64 = 1.3;
-const MIN_TRANSFER_S: i64 = 60;
+/// Time to change vehicles, on top of the walk.
+const CHANGE_S: i64 = 60;
 const MAX_RIDES: usize = 6;
 const WINDOW_S: i64 = 4 * 3600;
 
@@ -271,16 +272,13 @@ impl Network {
 
     /// Seconds to change from a stop to another (or the same) stop.
     fn change_s(&self, from: usize, to: usize) -> Option<i64> {
-        if from == to {
-            return Some(MIN_TRANSFER_S);
-        }
         let limit = if self.owner[from] == self.owner[to] {
             TRANSFER_M
         } else {
             CROSS_TRANSFER_M
         };
         let distance = self.walk_m[from][to];
-        (distance <= limit).then(|| walk_s(distance))
+        (distance <= limit).then(|| walk_s(distance) + CHANGE_S)
     }
 
     fn access_s(&self, point: usize, stop: usize) -> Option<i64> {
@@ -528,8 +526,6 @@ fn earliest_arrivals(case: &Case) -> Result<(), String> {
     Ok(())
 }
 
-/// `walking_can_beat_riding_on` is the one known way to fail this. It is rare
-/// and not in these seeds: raise `SEEDS` once it is fixed.
 #[tokio::test]
 async fn earliest_arrivals_are_returned() {
     let cases = random_cases().await;
@@ -559,12 +555,9 @@ async fn earliest_arrivals_are_returned() {
     );
 }
 
-/// Riding on to node 0 arrives first (10 s before the walk from node 1), but
-/// the change there takes 60 s and misses the bus that the walk catches.
+/// The bus goes from node 1 to node 0 by a detour: who gets off and walks the
+/// block catches the next bus there, who rides on misses it by 10 s.
 #[tokio::test]
-#[ignore = "known gap: a transfer walk that arrives after a ride at the same stop is pruned, \
-            although the ride can only be boarded from after min_transfer_s (Search::scan_round \
-            compares the walk with `best`, not with the ready time)"]
 async fn walking_can_beat_riding_on() {
     let start = 7 * 3600;
     let trip = |id: &str, first: i64, calls: &[(usize, i64)]| {
@@ -584,9 +577,9 @@ async fn walking_can_beat_riding_on() {
     let net = Rc::new(Network {
         owner: vec![0; NODES],
         trips: vec![
-            trip("A1", 300, &[(3, 0), (1, 300), (0, 374)]),
-            trip("B1", 300, &[(0, 400), (16, 600)]),
-            trip("B2", 900, &[(0, 400), (16, 600)]),
+            trip("A1", 300, &[(3, 0), (1, 300), (0, 410)]),
+            trip("B1", 300, &[(0, 460), (16, 660)]),
+            trip("B2", 900, &[(0, 460), (16, 660)]),
         ],
         start,
         walk_m: street_distances(),
@@ -642,8 +635,16 @@ fn feasible(case: &Case, it: &Itinerary) -> Result<(), String> {
         check(pair[0].to == pair[1].from, "legs do not touch")?;
         check(wait >= 0, "time goes back between legs")?;
         check(!(walks(&pair[0]) && walks(&pair[1])), "two walks in a row")?;
-        let change = !walks(&pair[0]) && !walks(&pair[1]);
-        check(!change || wait >= MIN_TRANSFER_S, "change under 60 s")?;
+    }
+    let (mut alighted, mut walked) = (None, 0);
+    for leg in &it.legs {
+        if walks(leg) {
+            walked = i64::from(leg.duration_s);
+            continue;
+        }
+        let change = alighted.map(|t: i64| leg.departure.timestamp() - t - walked);
+        check(change.is_none_or(|s| s >= CHANGE_S), "change under 60 s")?;
+        (alighted, walked) = (Some(leg.arrival.timestamp()), 0);
     }
     for (i, leg) in it.legs.iter().enumerate() {
         let (left, arrival) = (leg.departure.timestamp(), leg.arrival.timestamp());

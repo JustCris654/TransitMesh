@@ -277,7 +277,7 @@ The search engine (`core/src/raptor.rs`) implements **RAPTOR** (*Round-bAsed Pub
      - *Alighting:* if the current trip improves `best_ride[s]` and beats `target_best` (target pruning), updates `rides[k][s]`.
      - *Boarding:* if `ready[s]` allows catching an earlier trip, uses **binary search** to find the first trip departing at $\ge \text{ready}[s]$.
   3. **Transfer relaxation:** from stops improved by a transit ride, relaxes precomputed walk transfers (`transfers[s]`) to update `walks[k][t]` (at most one walk transfer between two rides). `best_ride` and `best` labels are kept separate: a walk never prunes an arriving ride, preventing valid solutions from being hidden near the destination.
-  4. **Target evaluation and marking:** updates `target_best` via `rides[k][s] + egress[s]` and marks stops whose `ready` time improved (applying `min_transfer_s = 60 s` for transfers at the same stop).
+  4. **Target evaluation and marking:** updates `target_best` via `rides[k][s] + egress[s]` and marks stops whose `ready` time improved (a change of vehicle takes `min_transfer_s = 60 s` on top of the walk).
 - **Pareto front:** because each round only enters the result set when it strictly improves `target_best`, the reconstructed solutions form the exact Pareto front on `(arrival, number of transfers)`.
 
 ### 6. Later departures, itinerary selection and geometries

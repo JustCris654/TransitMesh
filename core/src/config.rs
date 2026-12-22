@@ -292,7 +292,7 @@ pub struct Params {
     pub max_direct_walk_m: f64,
     /// Max transfers per itinerary (RAPTOR rounds = this + 1).
     pub max_transfers: u32,
-    /// Min time to change vehicles at the same stop.
+    /// Time to change vehicles, on top of the walk between the two stops.
     pub min_transfer_s: u32,
     /// Trips are fetched for `[departure, departure + search_window_s]`.
     /// Default of the per-request `search_window_s`.
