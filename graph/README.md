@@ -77,12 +77,13 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
   the whole trip, resolves each
   trip's stop times (sorted by `stop_sequence`, missing times interpolated,
   times that go back by up to 5 minutes clamped, trips that go back further
-  dropped), groups trips by `(route_id, stop sequence,
-  boarding and alighting restrictions)` and splits each group into the fewest greedy lanes in which no trip overtakes
-  another. Lanes compare arrivals and departures at every stop, and also
-  compare each trip with the others shifted by ±24 h, because a response
-  mixes trips of `date - 1`, `date` and `date + 1`. Times are stored
-  row-major per pattern; patterns are indexed by stop.
+  dropped), groups trips by `(route_id, stop sequence, boarding and alighting
+  restrictions)` and splits each group into the fewest greedy lanes in which
+  no trip overtakes another. Lanes compare arrivals and departures at every
+  stop, and also compare each trip with the others shifted by ±24 h, because
+  a response mixes trips of `date - 1`, `date` and `date + 1`. Times are stored
+  row-major per pattern; patterns are indexed by the stops where they can be
+  boarded.
 - `src/calendar.rs`: active services per date from `calendar.txt` plus
   `calendar_dates.txt` (either may be missing; MOM Treviso has only
   `calendar_dates.txt`). `valid_from`/`valid_to` are the first and last dates
@@ -114,33 +115,26 @@ clipped Trenitalia Veneto feed (150 stations, 379 patterns, 0.1 s):
 `cargo test --release -p tm-graph --test regional_smoke -- --ignored --nocapture`.
 Routes carry `agency_name` from `agency.txt`.
 
-## Performance (ACTV)
+## Performance (ACTV, `feed_version` e51d7f890eb9)
 
 `cargo run --release -p tm-graph --example bench` measures in process, without
 HTTP: the query, then its answer written and read as JSON and as rkyv (reading
 rkyv is its validation). Median ms of 200 runs on an Apple M4 Max that was
-also running other builds, `feed_version` e51d7f890eb9, Monday 2026-12-07,
-stops nearest to Mestre station:
+also running other builds, Monday 2026-12-07, stops nearest to Mestre station:
 
 | Case | Patterns | Query | JSON write / read | JSON | rkyv write / read | rkyv |
 | --- | --- | --- | --- | --- | --- | --- |
-| 20 stops, 07:00 + 2 h | 55 | 0.06 | 0.09 / 0.25 | 115 kB | 0.01 / 0.009 | 80 kB |
-| 50 stops, 07:00 + 2 h | 86 | 0.10 | 0.13 / 0.38 | 174 kB | 0.02 / 0.014 | 121 kB |
-| 100 stops, 07:00 + 2 h | 89 | 0.11 | 0.13 / 0.38 | 176 kB | 0.02 / 0.014 | 122 kB |
-| 100 stops, 07:00 + 3 h | 92 | 0.12 | 0.17 / 0.46 | 219 kB | 0.02 / 0.015 | 150 kB |
-| Round 2: 829 stops, 89 excluded, 3 h | 131 | 0.30 | 0.15 / 0.46 | 196 kB | 0.03 / 0.018 | 137 kB |
-| All 2 255 stops, 3 h | 242 | 0.72 | 0.35 / 1.05 | 467 kB | 0.06 / 0.039 | 322 kB |
-| `trip-segments`, 20 full-length trips | | 0.65 | 0.25 / 0.84 | 288 kB | 0.01 / 0.002 | 213 kB |
+| 20 stops, 07:00 + 2 h | 43 | 0.04 | 0.07 / 0.19 | 100 kB | 0.01 / 0.006 | 70 kB |
+| 50 stops, 07:00 + 2 h | 78 | 0.07 | 0.11 / 0.32 | 165 kB | 0.02 / 0.010 | 116 kB |
+| 100 stops, 07:00 + 3 h | 81 | 0.09 | 0.14 / 0.39 | 208 kB | 0.02 / 0.010 | 144 kB |
+| Round 2: 732 stops, 81 excluded, 3 h | 126 | 0.13 | 0.13 / 0.40 | 197 kB | 0.02 / 0.014 | 141 kB |
+| All 2 255 stops, 3 h | 244 | 0.26 | 0.31 / 0.92 | 471 kB | 0.05 / 0.029 | 330 kB |
+| `trip-segments`, 20 full-length trips | | 0.52 | 0.21 / 0.75 | 288 kB | 0.01 / 0.002 | 213 kB |
 
-The numbers below are from a 4-core cloud VM with `feed_version` f38f3460291c
-and JSON bodies.
-
-Over HTTP on loopback (curl, release server) the 20 to 100 stop cases take
-1.0 to 1.6 ms p50. `trip-segments` for 20 full-length trips takes 1.6 ms.
-Startup to ready is about 1.6 s; RSS is about 68 MB once loaded (peak 175 MB
-while loading; freed load buffers are returned to the OS with `malloc_trim`).
-The feed has 64 166 trips in 744 distinct stop sequences, which become 745
-patterns.
+The feed loads in 0.5 s and then holds 44 MB of heap (peak 140 MB while
+loading; on Linux with glibc the freed load buffers are returned to the OS with
+`malloc_trim`). Its 77 792 trips in 943 distinct groups of route, stop sequence
+and restrictions become 950 patterns.
 
 ## M2 real-data numbers
 
