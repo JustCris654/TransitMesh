@@ -119,23 +119,25 @@ pub fn patterns_by_stops(
         )));
     }
 
-    let excluded: HashSet<&str> = request
-        .exclude_pattern_ids
-        .iter()
-        .map(String::as_str)
-        .collect();
     let mut unknown_stop_ids = Vec::new();
     let mut seen_unknown = HashSet::new();
-    let mut candidates: Vec<u32> = Vec::new();
+    let mut is_wanted = vec![false; feed.patterns.len()];
     for stop_id in &request.stop_ids {
         match feed.stop_by_id.get(stop_id) {
-            Some(&stop) => candidates.extend(&feed.boarding_patterns[stop as usize]),
+            Some(&stop) => {
+                for &pattern in &feed.boarding_patterns[stop as usize] {
+                    is_wanted[pattern as usize] = true;
+                }
+            }
             None if seen_unknown.insert(stop_id.as_str()) => unknown_stop_ids.push(stop_id.clone()),
             None => {}
         }
     }
-    candidates.sort_unstable();
-    candidates.dedup();
+    for pattern_id in &request.exclude_pattern_ids {
+        if let Some(&pattern) = feed.pattern_by_id.get(pattern_id) {
+            is_wanted[pattern as usize] = false;
+        }
+    }
 
     // Trips of service date `date + offset` run `offset` days later on the reference clock.
     let service_days: Vec<(i32, Vec<bool>)> = [-1i32, 0, 1]
@@ -149,12 +151,10 @@ pub fn patterns_by_stops(
 
     let mut patterns = Vec::new();
     let mut route_indices = Vec::new();
-    for &index in &candidates {
-        let pattern = &feed.patterns[index as usize];
-        if excluded.contains(pattern.pattern_id.as_str()) {
-            continue;
-        }
-        let mut selected: Vec<(i32, u32, usize, i32)> = Vec::new();
+    // `(first departure, trip, row, shift)` of the trips of one pattern.
+    let mut selected: Vec<(i32, u32, usize, i32)> = Vec::new();
+    for (pattern, _) in feed.patterns.iter().zip(is_wanted).filter(|(_, w)| *w) {
+        selected.clear();
         for (offset, active) in &service_days {
             let shift = offset * DAY;
             let (from, to) = (from_time - i64::from(shift), to_time - i64::from(shift));
@@ -183,8 +183,8 @@ pub fn patterns_by_stops(
         let service_date =
             |shift: i32| shift_date(request.date, shift / DAY).unwrap_or(request.date);
         let trips = selected
-            .into_iter()
-            .map(|(_, _, row, shift)| {
+            .iter()
+            .map(|&(_, _, row, shift)| {
                 let trip = &feed.trips[pattern.trips[row] as usize];
                 PatternTrip {
                     trip_id: trip.trip_id.clone(),
