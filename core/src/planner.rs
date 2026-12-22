@@ -194,7 +194,7 @@ impl StaticGraph {
 pub fn load_street_graph(path: &Path) -> Result<StreetGraph, String> {
     let started = Instant::now();
     let raw = read_pbf(path)?;
-    let (raw_nodes, ways) = (raw.nodes.len(), raw.ways.len());
+    let (raw_nodes, ways) = (raw.points.len(), raw.way_ends.len());
     let read_ms = started.elapsed().as_millis();
     let graph = StreetGraph::build(raw);
     let stats = graph.stats();

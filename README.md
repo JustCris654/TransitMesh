@@ -146,11 +146,11 @@ Even though processes communicate over HTTP, graph calls run **in parallel per g
 ### What data `tm-core` holds in memory
 
 1. **Shared street network (`Arc<StreetGraph>`)** (built once at startup, immutable across generations):
-   - Compact `i32` node coordinates (`lon_e7`, `lat_e7`, precision $10^{-7}$ degrees).
-   - Deduplicated undirected edge list with Haversine lengths (`f32`).
-   - Adjacency list in **CSR** (*Compressed Sparse Row*) format (`first_out`, `heads`, `head_lengths`).
+   - Vertices only where ways end or meet, with compact `i32` coordinates (precision $10^{-7}$ degrees).
+   - Undirected edge list with Haversine lengths in whole millimetres (`u32`) and, for each edge, the nodes in between as varint differences (about 4 bytes each).
+   - Adjacency list in **CSR** (*Compressed Sparse Row*) format (`first_out`, `out`).
    - **Connected component** labels and sizes.
-   - **CSR spatial grid** ($0.002^\circ \times 0.003^\circ$ cells, roughly $220 \times 235\text{ m}$ at $45^\circ\text{ N}$) mapping each cell to the edges whose bounding box intersects it.
+   - **CSR spatial grid** ($0.002^\circ \times 0.003^\circ$ cells, roughly $220 \times 235\text{ m}$ at $45^\circ\text{ N}$) mapping each cell to the edges with a segment whose bounding box intersects it.
 2. **Linked stops and transfers (`LinkedStops`)** (rebuilt for each `Planner` generation):
    - All boarding stops from all active graphs concatenated into one global `StopIdx` (`u32`) space, with ownership `graph_of: Vec<GraphIdx>` (`u16`) and per-graph slices `ranges`.
    - Per-graph reverse map `HashMap<stop_id, StopIdx>` (since GTFS IDs are only unique within a single graph).
@@ -228,12 +228,12 @@ All communication between `tm-core` and `tm-graph` uses HTTP/1.1 (`docs/contract
 ### 1. Building and indexing the walk network (`StreetGraph`)
 
 - **OSM pedestrian filter (`core/src/osm.rs`):** decodes PBF blobs in parallel and keeps `way` elements with walkable `highway` tags (excludes `motorway`, `motorway_link`, `construction`, `proposed`, `abandoned`, `disused`, `razed`, `raceway`, `bus_guideway`, `escape`, `no`, and `trunk` with `motorroad=yes`; respects `foot=*` precedence over `access=*`). All walkable ways are treated as bidirectional.
-- **Compact representation (`core/src/street.rs`):** every node of a way becomes a vertex (so geometries are exact without auxiliary tables), stored as `i32` coordinates at $10^{-7}$ degrees. Edges are stored in a **CSR** adjacency structure with Haversine weights in `f32`.
-- **Connected components and snapping:** an iterative DFS labels connected components and records their sizes. `snap(point, radius)` uses a uniform CSR grid ($0.002^\circ \times 0.003^\circ$) and projects the point onto edges in cells within the radius, **preferring components with at least 200 nodes** (`MIN_MAJOR_COMPONENT_NODES`): enclosed courtyards or isolated platforms are only used when no main street lies within range.
+- **Compact representation (`core/src/street.rs`):** the vertices are the nodes where a way ends or that are used twice; the nodes in between are kept as the shape of an edge, so geometries stay exact. Edges are stored in a **CSR** adjacency structure with Haversine weights in whole millimetres, so a walk has the same length in both directions.
+- **Connected components and snapping:** an iterative DFS labels connected components and records their sizes. `snap(point, radius)` uses a uniform CSR grid ($0.002^\circ \times 0.003^\circ$) and projects the point onto the edges of the cells within the radius, nearest cells first, **preferring components with at least 200 nodes** (`MIN_MAJOR_COMPONENT_NODES`, counting OSM nodes): enclosed courtyards or isolated platforms are only used when no main street lies within range.
 
 ### 2. Walk routing: bounded Dijkstra and A\*
 
-Both algorithms (`core/src/walk.rs`) work in metres (duration converted at a fixed walking speed of `1.3 m/s`, rounded to the nearest second) over a **`thread_local!`** `(dist, pred)` workspace with **lazy clearing** tracked via the list of touched nodes, so each search costs time proportional only to the nodes it visits rather than the size of the whole street network.
+Both algorithms (`core/src/walk.rs`) work in millimetres (duration converted at a fixed walking speed of `1.3 m/s`, rounded to the nearest second) over a **`thread_local!`** hash table of labels that grows with the vertices a search reaches, so both its time and its memory depend on the search rather than on the size of the whole street network.
 
 - **Bounded Dijkstra (one-to-many):**
   - Uses a binary priority queue and stops once past the distance limit.
