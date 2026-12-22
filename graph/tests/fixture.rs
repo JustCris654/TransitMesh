@@ -279,10 +279,20 @@ async fn calendar_resolves_weekdays_and_exceptions() {
 
 #[tokio::test]
 async fn patterns_by_stops_selects_trips_in_window() {
-    let response = patterns(json!({
-        "stop_ids": ["A"], "date": "2026-11-30", "from_time": hm(8, 0), "to_time": hm(8, 30)
-    }))
-    .await;
+    let body = |stop: &str| {
+        json!({
+            "stop_ids": [stop], "date": "2026-11-30", "from_time": hm(8, 0), "to_time": hm(8, 30)
+        })
+    };
+    let at_a = patterns(body("A")).await;
+    let ids: Vec<&str> = at_a
+        .patterns
+        .iter()
+        .map(|p| p.pattern_id.as_str())
+        .collect();
+    assert_eq!(ids, ["R1:0", "R1:1"], "R1:2 ends at A: no use boarding it");
+
+    let response = patterns(body("B")).await;
     assert_eq!(response.date, date("2026-11-30"));
     assert_eq!(response.feed_version.len(), 12);
     assert_eq!(
@@ -314,7 +324,7 @@ async fn window_bounds_are_inclusive_on_trip_span() {
     // R1_0800 spans 08:00-08:20: a window ending at 08:00 or starting at 08:20 touches it.
     for (from, to) in [(hm(7, 0), hm(8, 0)), (hm(8, 20), hm(8, 20))] {
         let response = patterns(json!({
-            "stop_ids": ["C"], "date": "2026-11-30", "from_time": from, "to_time": to
+            "stop_ids": ["B"], "date": "2026-11-30", "from_time": from, "to_time": to
         }))
         .await;
         let ids: Vec<&str> = response.patterns[0]
@@ -469,6 +479,11 @@ async fn boarding_and_alighting_restrictions_split_patterns() {
             ("X9:2", &[], &[1]),
         ]
     );
+    let at_b = json!({
+        "stop_ids": ["B"], "date": "2026-12-20", "from_time": hm(7, 0), "to_time": hm(9, 0)
+    });
+    let at_b = patterns(at_b).await;
+    assert_eq!(at_b.patterns.len(), 2, "X9:0 cannot be boarded at B");
     let headsigns = response.patterns[1].trips.iter().map(|t| &t.headsign);
     assert!(
         headsigns.eq(&[None, Some("Bravo - Charlie".to_string())]),

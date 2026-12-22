@@ -309,9 +309,10 @@ a RAPTOR "route". `pattern_id` is opaque.
 | `from_time`, `to_time` | int | Inclusive window on the reference date. `to_time >= from_time` and `to_time - from_time <= 129600` (36 h), else 400. |
 | `exclude_pattern_ids` | string[] | Optional. Patterns the caller already holds; they are omitted from the response. |
 
-**Semantics.** The response contains every pattern that serves at least one
-of `stop_ids` (at any position), except excluded ones, with those trips of the
-pattern that
+**Semantics.** The response contains every pattern that can be boarded at one
+or more of `stop_ids`, except excluded ones: a pattern that only ends there, or
+only lets people off, is of no use to a search that stands at the stop. Each
+comes with those trips of the pattern that
 
 1. run on an active service of service date `date - 1`, `date` or `date + 1`, and
 2. after shifting their times onto the reference date (`+86400` for `date + 1`,
