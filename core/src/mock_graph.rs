@@ -535,6 +535,8 @@ pub fn fixture() -> MockGraphData {
                 route_id: "R1".into(),
                 direction_id: Some(0),
                 stop_ids: vec!["S1".into(), "S2".into(), "S3".into()],
+                no_pickup: vec![],
+                no_drop_off: vec![],
                 trips: line1,
             },
             Pattern {
@@ -542,6 +544,8 @@ pub fn fixture() -> MockGraphData {
                 route_id: "R2".into(),
                 direction_id: Some(0),
                 stop_ids: vec!["S5".into(), "S4".into()],
+                no_pickup: vec![],
+                no_drop_off: vec![],
                 trips: trips("U", 6 * 3600 + 400, 18, 2, 60, "Fixture Nord Est"),
             },
         ],
@@ -569,6 +573,8 @@ pub fn multi_fixture() -> [MockGraphData; 3] {
         route_id: id.into(),
         direction_id: Some(0),
         stop_ids: stops.iter().map(|s| s.to_string()).collect(),
+        no_pickup: vec![],
+        no_drop_off: vec![],
         trips,
     };
     let bus = MockGraphData {
