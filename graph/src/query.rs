@@ -31,7 +31,7 @@ pub fn invalid_request(message: impl Into<String>) -> QueryError {
     }
 }
 
-fn query_error(code: ErrorCode, message: impl Into<String>) -> QueryError {
+pub(crate) fn query_error(code: ErrorCode, message: impl Into<String>) -> QueryError {
     QueryError {
         code,
         message: message.into(),

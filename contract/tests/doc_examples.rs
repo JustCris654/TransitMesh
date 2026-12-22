@@ -6,7 +6,7 @@
 use std::fmt::Debug;
 
 use tm_contract::wire::{encode, AlignedVec, ValidatedArchive, WireType, RKYV_SCHEMA};
-use tm_contract::{admin, graph, plan, ErrorBody, Health, Mode};
+use tm_contract::{admin, graph, mobility, plan, ErrorBody, Health, Mode};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 
@@ -23,6 +23,9 @@ const EXPECTED_EXAMPLES: &[&str] = &[
     "graph.patterns_by_stops.response",
     "graph.trip_segments.request",
     "graph.trip_segments.response",
+    "graph.trips.response",
+    "graph.trip.response",
+    "graph.stop.response",
     "core.info.response",
     "core.stops.response",
     "core.plan.request",
@@ -145,6 +148,15 @@ fn doc_examples_match_types() {
             }
             "graph.trip_segments.response" => {
                 assert_wire_round_trip::<graph::TripSegmentsResponse>(name, json, &mut layout)
+            }
+            "graph.trips.response" => {
+                assert_wire_round_trip::<mobility::TripsResponse>(name, json, &mut layout)
+            }
+            "graph.trip.response" => {
+                assert_wire_round_trip::<mobility::TripDetail>(name, json, &mut layout)
+            }
+            "graph.stop.response" => {
+                assert_wire_round_trip::<mobility::StopDetail>(name, json, &mut layout)
             }
             "core.info.response" => assert_round_trip::<plan::InfoResponse>(name, json),
             "core.stops.response" => assert_round_trip::<plan::StopsResponse>(name, json),

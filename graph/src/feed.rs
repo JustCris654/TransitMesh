@@ -95,6 +95,8 @@ pub struct TripRec {
     pub route: u32,
     pub service: u32,
     pub headsign: Option<String>,
+    pub short_name: Option<String>,
+    pub direction_id: Option<u8>,
     pub shape: Option<u32>,
     pub pattern: u32,
     /// Row of this trip in its pattern's time tables.
@@ -128,6 +130,11 @@ pub struct PatternRec {
 }
 
 impl PatternRec {
+    /// Whether its trips can be boarded at stop `position`: not where they end.
+    pub fn can_board(&self, position: usize) -> bool {
+        position + 1 < self.stops.len() && !self.no_pickup.contains(&(position as u32))
+    }
+
     pub fn arrivals(&self, row: usize) -> &[i32] {
         let n = self.stops.len();
         &self.arrivals[row * n..(row + 1) * n]
@@ -196,7 +203,10 @@ pub struct Feed {
     pub services: Vec<String>,
     pub calendar: Calendar,
     pub trips_per_service: Vec<u32>,
+    /// Sorted by `trip_id`.
     pub trips: Vec<TripRec>,
+    /// Trips of each route, by start time, then `trip_id`.
+    pub route_trips: Vec<Vec<u32>>,
     pub trip_by_id: HashMap<String, u32>,
     pub patterns: Vec<PatternRec>,
     pub pattern_by_id: HashMap<String, u32>,
@@ -260,6 +270,7 @@ struct RawTrip {
     /// The `stop_headsign` of the trip, empty when it changes along the way.
     stop_headsign: Option<String>,
     headsign: Option<String>,
+    short_name: Option<String>,
     direction_id: Option<u8>,
     shape_id: Option<String>,
     stop_times: Vec<RawStopTime>,
@@ -333,10 +344,11 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
             ("service_id", true),
             ("trip_id", true),
             ("trip_headsign", false),
+            ("trip_short_name", false),
             ("direction_id", false),
             ("shape_id", false),
         ],
-        |_, [route_id, service_id, trip_id, headsign, direction_id, shape_id]| {
+        |_, [route_id, service_id, trip_id, headsign, short_name, direction_id, shape_id]| {
             let (Some(&route), Some(&service)) =
                 (route_by_id.get(route_id), service_by_id.get(service_id))
             else {
@@ -354,6 +366,7 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
                 service,
                 stop_headsign: None,
                 headsign: non_empty(headsign),
+                short_name: non_empty(short_name),
                 direction_id: direction_id.parse().ok().filter(|d| *d <= 1),
                 shape_id: non_empty(shape_id),
                 stop_times: Vec::new(),
@@ -969,6 +982,8 @@ fn build_feed(
                 route: trip.route,
                 service: trip.service,
                 headsign: trip.headsign,
+                short_name: trip.short_name,
+                direction_id: trip.direction_id,
                 shape,
                 pattern,
                 row,
@@ -977,6 +992,17 @@ fn build_feed(
             }
         })
         .collect();
+    let mut route_trips: Vec<Vec<u32>> = vec![Vec::new(); routes.len()];
+    for (i, trip) in trips.iter().enumerate() {
+        route_trips[trip.route as usize].push(i as u32);
+    }
+    for list in &mut route_trips {
+        list.sort_by_key(|&t| {
+            let trip = &trips[t as usize];
+            let start = patterns[trip.pattern as usize].first_departure(trip.row as usize);
+            (start, trip.id_rank)
+        });
+    }
     let trip_by_id = trips
         .iter()
         .enumerate()
@@ -998,9 +1024,7 @@ fn build_feed(
         };
         for (position, &stop) in pattern.stops.iter().enumerate() {
             add(&mut stop_patterns[stop as usize]);
-            if position + 1 < pattern.stops.len()
-                && !pattern.no_pickup.contains(&(position as u32))
-            {
+            if pattern.can_board(position) {
                 add(&mut boarding_patterns[stop as usize]);
             }
         }
@@ -1067,6 +1091,7 @@ fn build_feed(
         calendar,
         trips_per_service,
         trips,
+        route_trips,
         trip_by_id,
         patterns,
         pattern_by_id,

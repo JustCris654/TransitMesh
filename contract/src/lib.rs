@@ -8,6 +8,7 @@ pub mod admin;
 pub mod common;
 pub mod graph;
 pub mod http;
+pub mod mobility;
 pub mod plan;
 pub mod wire;
 
