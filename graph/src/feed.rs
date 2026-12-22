@@ -202,6 +202,9 @@ pub struct Feed {
     pub pattern_by_id: HashMap<String, u32>,
     /// Patterns serving each stop, ascending, each once.
     pub stop_patterns: Vec<Vec<u32>>,
+    /// Those that can also be boarded there: not only at their last stop or
+    /// where pickup is forbidden.
+    pub boarding_patterns: Vec<Vec<u32>>,
     pub shapes: Vec<Shape>,
     pub stats: LoadStats,
 }
@@ -986,11 +989,19 @@ fn build_feed(
         .collect();
 
     let mut stop_patterns: Vec<Vec<u32>> = vec![Vec::new(); stops.len()];
+    let mut boarding_patterns = stop_patterns.clone();
     for (i, pattern) in patterns.iter().enumerate() {
-        for &stop in &pattern.stops {
-            let list = &mut stop_patterns[stop as usize];
+        let add = |list: &mut Vec<u32>| {
             if list.last() != Some(&(i as u32)) {
                 list.push(i as u32);
+            }
+        };
+        for (position, &stop) in pattern.stops.iter().enumerate() {
+            add(&mut stop_patterns[stop as usize]);
+            if position + 1 < pattern.stops.len()
+                && !pattern.no_pickup.contains(&(position as u32))
+            {
+                add(&mut boarding_patterns[stop as usize]);
             }
         }
     }
@@ -1060,6 +1071,7 @@ fn build_feed(
         patterns,
         pattern_by_id,
         stop_patterns,
+        boarding_patterns,
         shapes: shapes_by_id.into_values().collect(),
         stats,
     })

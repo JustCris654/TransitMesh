@@ -129,7 +129,7 @@ pub fn patterns_by_stops(
     let mut candidates: Vec<u32> = Vec::new();
     for stop_id in &request.stop_ids {
         match feed.stop_by_id.get(stop_id) {
-            Some(&stop) => candidates.extend(&feed.stop_patterns[stop as usize]),
+            Some(&stop) => candidates.extend(&feed.boarding_patterns[stop as usize]),
             None if seen_unknown.insert(stop_id.as_str()) => unknown_stop_ids.push(stop_id.clone()),
             None => {}
         }
