@@ -84,12 +84,13 @@ fn builds_patterns_split_where_trips_overtake() {
             ("R1:2", vec!["C", "B", "A"], vec!["R1_BACK_0830"]),
             ("T1:0", vec!["D", "E"], vec!["T1_HOL_1000", "T1_SA_1000"]),
             ("X9:0", vec!["A", "B", "C"], vec!["X9_0700", "X9_0730"]),
-            ("X9:1", vec!["A", "B", "C"], vec!["X9_0800"]),
+            ("X9:1", vec!["A", "B", "C"], vec!["X9_0800", "X9_0900"]),
             ("X9:2", vec!["A", "B", "C"], vec!["X9_0830"]),
         ]
     );
     assert_eq!(feed.stats.stop_sequences, 6);
-    assert_eq!(feed.stats.dropped_trips, 1, "X9_BROKEN has one stop time");
+    assert_eq!(feed.stats.dropped_trips, 2, "X9_BROKEN and X9_GARBLED");
+    assert_eq!(feed.stats.repaired_times, 1, "X9_0900");
 
     let r1_0900 = &feed.trips[feed.trip_by_id["R1_0900"] as usize];
     let pattern = &feed.patterns[r1_0900.pattern as usize];
@@ -129,7 +130,7 @@ async fn health_and_feed_metadata() {
     assert_eq!(feed["valid_to"], "2027-01-02");
     assert_eq!(
         feed["counts"],
-        json!({"stops": 6, "routes": 3, "trips": 14, "patterns": 7})
+        json!({"stops": 6, "routes": 3, "trips": 15, "patterns": 7})
     );
     let version = feed["feed_version"].as_str().unwrap();
     assert_eq!(version.len(), 12);

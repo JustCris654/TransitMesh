@@ -74,7 +74,8 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
   (BOM and whitespace tolerant), time/date/colour parsing.
 - `src/feed.rs`: loads the tables (shapes on a second thread), resolves each
   trip's stop times (sorted by `stop_sequence`, missing times interpolated,
-  decreasing times clamped), groups trips by `(route_id, stop sequence,
+  times that go back by up to 5 minutes clamped, trips that go back further
+  dropped), groups trips by `(route_id, stop sequence,
   boarding and alighting restrictions)` and splits each group into the fewest greedy lanes in which no trip overtakes
   another. Lanes compare arrivals and departures at every stop, and also
   compare each trip with the others shifted by ±24 h, because a response

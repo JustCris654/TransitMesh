@@ -16,4 +16,6 @@ Hand-written feed for `graph/tests`. Every row exists for a test:
 - Route `X9` runs only on Sun 2026-12-20 (service `XP`), A -> B -> C. `X9_0700` and `X9_0730` cannot
   be boarded at B and share a pattern: the restrictions of `X9_0700` at its first and last stop mean
   nothing. `X9_0800` has B on request (types 2 and 3, no restriction). `X9_0830` cannot be left at B.
-- `X9_BROKEN` has a single stop time and is dropped at load.
+- `X9_0900` reaches C two minutes before it leaves B: C is moved to 09:12.
+- `X9_BROKEN` has a single stop time and `X9_GARBLED` goes back in time by a day: both are dropped at
+  load.
