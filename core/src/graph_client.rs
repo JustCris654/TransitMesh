@@ -14,13 +14,15 @@ use hyper::body::{Body, Bytes};
 use hyper::{header, Method, Request, StatusCode};
 use hyper_util::client::legacy::{connect::HttpConnector, Client};
 use hyper_util::rt::TokioExecutor;
+use percent_encoding::{utf8_percent_encode, PercentEncode, NON_ALPHANUMERIC};
 use tm_contract::graph::{
     CalendarResponse, FeedInfo, PatternsByStopsRequest, PatternsByStopsResponse, RoutesResponse,
     StopsResponse, TripSegmentsRequest, TripSegmentsResponse,
 };
 use tm_contract::http::{WireFormat, RKYV_MEDIA_TYPE, SCHEMA_HEADER};
+use tm_contract::mobility::{StopDetail, TripDetail, TripsQuery, TripsResponse};
 use tm_contract::wire::{encode, AlignedVec, ValidatedArchive, WireType, RKYV_SCHEMA};
-use tm_contract::{Bbox, ErrorBody, Health};
+use tm_contract::{Bbox, ErrorBody, ErrorDetail, Health};
 
 /// Largest response body read from a graph.
 const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
@@ -106,6 +108,8 @@ pub struct GraphError {
     pub graph: String,
     pub path: String,
     pub message: String,
+    /// The error body of a graph that answered with an error.
+    pub answer: Option<ErrorDetail>,
 }
 
 impl fmt::Display for GraphError {
@@ -254,6 +258,50 @@ impl GraphClient {
         self.post("/v1/trip-segments", request, stats).await
     }
 
+    pub async fn trips(
+        &self,
+        query: &TripsQuery,
+        stats: &mut CallStats,
+    ) -> Result<TripsResponse, GraphError> {
+        let mut path = format!("/v1/trips?limit={}", query.limit);
+        if let Some(date) = query.date {
+            path += &format!("&date={date}");
+        }
+        if let Some(id) = &query.route_id {
+            path += &format!("&route_id={}", encoded(id));
+        }
+        if let Some(direction) = query.direction_id {
+            path += &format!("&direction_id={direction}");
+        }
+        if let Some(id) = &query.after {
+            path += &format!("&after={}", encoded(id));
+        }
+        self.get(&path, stats).await
+    }
+
+    pub async fn trip_detail(
+        &self,
+        trip_id: &str,
+        date: Option<chrono::NaiveDate>,
+        stats: &mut CallStats,
+    ) -> Result<TripDetail, GraphError> {
+        let mut path = format!("/v1/trips/{}", encoded(trip_id));
+        if let Some(date) = date {
+            path += &format!("?date={date}");
+        }
+        self.get(&path, stats).await
+    }
+
+    pub async fn stop_detail(
+        &self,
+        stop_id: &str,
+        date: chrono::NaiveDate,
+        stats: &mut CallStats,
+    ) -> Result<StopDetail, GraphError> {
+        let path = format!("/v1/stops/{}?date={date}", encoded(stop_id));
+        self.get(&path, stats).await
+    }
+
     /// `GET path` (with its query) of any graph API endpoint.
     pub async fn get<T: WireType>(
         &self,
@@ -280,6 +328,7 @@ impl GraphClient {
             graph: self.label.clone(),
             path: path.to_string(),
             message,
+            answer: None,
         }
     }
 
@@ -334,15 +383,17 @@ impl GraphClient {
                 continue;
             }
             if status != StatusCode::OK {
-                let detail = serde_json::from_slice::<ErrorBody>(&reply.body)
-                    .map(|b| format!("{:?}: {}", b.error.code, b.error.message))
-                    .unwrap_or_else(|_| {
-                        String::from_utf8_lossy(&reply.body)
-                            .chars()
-                            .take(200)
-                            .collect()
-                    });
-                return Err(fail(format!("HTTP {status}: {detail}")));
+                let answer = serde_json::from_slice::<ErrorBody>(&reply.body)
+                    .ok()
+                    .map(|b| b.error);
+                let detail = match &answer {
+                    Some(e) => format!("{:?}: {}", e.code, e.message),
+                    None => String::from_utf8_lossy(&reply.body).chars().take(200).collect(),
+                };
+                return Err(GraphError {
+                    answer,
+                    ..fail(format!("HTTP {status}: {detail}"))
+                });
             }
             if reply.format == WireFormat::Rkyv {
                 self.speaks_rkyv.store(true, Ordering::Relaxed);
@@ -374,4 +425,9 @@ impl GraphClient {
         }
         Ok((status, Reply { format, body }))
     }
+}
+
+/// An id as one path segment or query value: ids can hold any character.
+fn encoded(id: &str) -> PercentEncode<'_> {
+    utf8_percent_encode(id, NON_ALPHANUMERIC)
 }

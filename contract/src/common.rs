@@ -66,12 +66,14 @@ pub fn parse_bbox(raw: &str) -> Result<Bbox, String> {
         .map(|p| p.trim().parse::<f64>())
         .collect::<Result<_, _>>()
         .map_err(|_| format!("bbox must be four comma-separated numbers, got {raw:?}"))?;
-    let [min_lon, min_lat, max_lon, max_lat] = parts[..] else {
-        return Err(format!(
-            "bbox must have exactly 4 values, got {}",
-            parts.len()
-        ));
-    };
+    let bbox = Bbox::try_from(parts)
+        .map_err(|parts| format!("bbox must have exactly 4 values, got {}", parts.len()))?;
+    check_bbox(bbox)
+}
+
+/// `bbox` itself when it is a box in WGS84 degrees.
+pub fn check_bbox(bbox: Bbox) -> Result<Bbox, String> {
+    let [min_lon, min_lat, max_lon, max_lat] = bbox;
     if min_lon > max_lon || min_lat > max_lat {
         return Err("bbox min values must not exceed max values".into());
     }
@@ -82,7 +84,7 @@ pub fn parse_bbox(raw: &str) -> Result<Bbox, String> {
     {
         return Err("bbox values out of WGS84 range".into());
     }
-    Ok([min_lon, min_lat, max_lon, max_lat])
+    Ok(bbox)
 }
 
 /// `GET /health` on every service.
@@ -109,7 +111,7 @@ pub struct ErrorBody {
     pub error: ErrorDetail,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErrorDetail {
     pub code: ErrorCode,
     /// Human-readable, English, safe to show to a developer.

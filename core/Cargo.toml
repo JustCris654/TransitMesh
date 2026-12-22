@@ -12,12 +12,14 @@ default-run = "tm-core"
 tm-contract.workspace = true
 tm-proto.workspace = true
 axum.workspace = true
+base64 = "0.22"
 chrono.workspace = true
 chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "server-auto", "server-graceful", "service", "tokio"] }
 osmpbf = "0.3"
+percent-encoding = "2"
 rayon = "1"
 serde.workspace = true
 serde_json.workspace = true
@@ -32,7 +34,7 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 prost.workspace = true
-# Only for the ignored real-data tests (tests/interregional_real.rs), which run
-# the graph services in process, and the `ingest` example; the core itself
-# never reads GTFS.
+# For the tests that run graph services in process (tests/grpc_mobility.rs and
+# the ignored real-data tests of tests/interregional_real.rs) and the `ingest`
+# example; the core itself never reads GTFS.
 tm-graph = { path = "../graph" }

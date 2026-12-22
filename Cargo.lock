@@ -1564,12 +1564,14 @@ name = "tm-core"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64",
  "chrono",
  "chrono-tz",
  "http-body-util",
  "hyper",
  "hyper-util",
  "osmpbf",
+ "percent-encoding",
  "prost",
  "rayon",
  "serde",
