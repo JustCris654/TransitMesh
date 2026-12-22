@@ -242,6 +242,8 @@ struct RawTrip {
     trip_id: String,
     route: u32,
     service: u32,
+    /// The `stop_headsign` of the trip, empty when it changes along the way.
+    stop_headsign: Option<String>,
     headsign: Option<String>,
     direction_id: Option<u8>,
     shape_id: Option<String>,
@@ -335,6 +337,7 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
                 trip_id: trip_id.to_string(),
                 route,
                 service,
+                stop_headsign: None,
                 headsign: non_empty(headsign),
                 direction_id: direction_id.parse().ok().filter(|d| *d <= 1),
                 shape_id: non_empty(shape_id),
@@ -359,8 +362,9 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
             ("shape_dist_traveled", false),
             ("pickup_type", false),
             ("drop_off_type", false),
+            ("stop_headsign", false),
         ],
-        |_, [trip_id, arrival, departure, stop_id, sequence, dist, pickup, drop_off]| {
+        |_, [trip_id, arrival, departure, stop_id, sequence, dist, pickup, drop_off, headsign]| {
             let (Some(&trip), Some(&stop)) = (trip_by_id.get(trip_id), stop_by_id.get(stop_id))
             else {
                 stats.skip("stop_times.txt: unknown trip_id or stop_id");
@@ -372,7 +376,15 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
                 stats.skip("stop_times.txt: invalid stop_sequence or time");
                 return Ok(());
             };
-            trips[trip as usize].stop_times.push(RawStopTime {
+            let trip = &mut trips[trip as usize];
+            if trip.headsign.is_none() && !headsign.is_empty() {
+                match &mut trip.stop_headsign {
+                    None => trip.stop_headsign = Some(headsign.to_string()),
+                    Some(seen) if seen != headsign => seen.clear(),
+                    Some(_) => {}
+                }
+            }
+            trip.stop_times.push(RawStopTime {
                 sequence,
                 stop,
                 arrival,
@@ -839,6 +851,8 @@ fn build_feed(
         match resolve_trip_times(&mut trip.stop_times, &mut stats) {
             Ok(times) => {
                 trip.stop_times = Vec::new();
+                let stop_headsign = trip.stop_headsign.take().filter(|h| !h.is_empty());
+                trip.headsign = trip.headsign.or(stop_headsign);
                 kept.push((trip, times));
             }
             Err(reason) => {
