@@ -119,6 +119,7 @@ fn bounded_dijkstra_visits_in_order_within_radius() {
 #[test]
 fn duration_uses_walking_speed() {
     assert_eq!(walk_duration_s(130.0, 1.3), 100);
+    assert_eq!(walk_duration_s(130.1, 1.3), 101, "never faster than 1.3 m/s");
     assert_eq!(walk_duration_s(0.0, 1.3), 0);
 }
 
