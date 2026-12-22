@@ -803,7 +803,7 @@ async fn bad_rkyv_bodies_are_json_errors() {
 #[tokio::test]
 async fn unknown_paths_and_methods_are_json_404() {
     let app = fixture_app();
-    for uri in ["/nope", "/v1", "/v1/stops/A"] {
+    for uri in ["/nope", "/v1", "/v1/routes/R1"] {
         let (status, body) = get(&app, uri).await;
         assert_eq!(
             (status.as_u16(), error_code(&body)),

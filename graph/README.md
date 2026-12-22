@@ -59,7 +59,8 @@ reachable from the core. See [graph registration](../docs/graph-registration.md)
 
 `GET /health`, `GET /v1/feed`, `GET /v1/stops[?bbox=]`, `GET /v1/routes`,
 `GET /v1/calendar?from=[&to=]`, `POST /v1/patterns-by-stops`,
-`POST /v1/trip-segments`. Every error, including unknown paths and wrong
+`POST /v1/trip-segments`, `GET /v1/trips?limit=`, `GET /v1/trips/{trip_id}`,
+`GET /v1/stops/{stop_id}?date=`. Every error, including unknown paths and wrong
 methods (404 `not_found`), has the contract's JSON error body.
 
 Bodies are JSON by default. A client with the same rkyv schema can ask for
@@ -89,7 +90,9 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
   `calendar_dates.txt`). `valid_from`/`valid_to` are the first and last dates
   on which a service with at least one trip runs; dates before the feed's
   `feed_start_date` do not count (some feeds park unused services in 1970).
-- `src/query.rs`: one function per endpoint. Per pattern and service date,
+- `src/mobility.rs`: the endpoints behind the public mobility API (trips, one
+  trip, one stop).
+- `src/query.rs`: one function per endpoint of the planner. Per pattern and service date,
   trip rows are cut with two binary searches (first departure `<= to`,
   running max of last arrival `>= from`), then filtered by active service.
 - `src/geometry.rs`: cuts the shape by `shape_dist_traveled` when the trip's
