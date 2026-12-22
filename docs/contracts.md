@@ -1089,12 +1089,25 @@ which is normative for this API:
   `Plan` and `GetInfo` have the validation and the semantics of `POST /plan`
   (3.3) and `GET /info` (3.2).
 - [`mobility.proto`](../proto/transitmesh/v1/mobility.proto): `MobilityService`,
-  the timetable data of the feeds.
+  the timetable data of the feeds. The core answers the lists of stops and
+  routes from memory; trips and the timetable of a stop are one or more calls to
+  the graphs (2.8 to 2.10).
 - [`common.proto`](../proto/transitmesh/v1/common.proto): shared messages.
 
 What differs from the JSON API: a graph id is always called `feed_id`, leg
 geometry is an encoded polyline (precision 5), and a leg `route` also has its
 `route_type`.
+
+List calls walk the graphs by `feed_id` and fill each page across graphs. A
+`page_token` is opaque; it stays valid when the core rebuilds its planner, and
+while the feeds do not change no item is repeated or left out. Only
+`ListRouteTrips` refuses a token with `INVALID_ARGUMENT` when a new version of
+the feed no longer has the last trip of the page on that route: start again from
+the first page. When a graph that the page needs does not answer, the call is
+`UNAVAILABLE`: a page never skips a graph. The same request can be sent again
+later. An unknown `feed_id` is `INVALID_ARGUMENT` in every call; an unknown
+stop, route or trip is `NOT_FOUND`, and an id that is empty or longer than 1024
+bytes is `INVALID_ARGUMENT`.
 
 | Client | Protocol |
 | --- | --- |

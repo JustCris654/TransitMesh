@@ -131,7 +131,7 @@ pub fn polyline(Geometry::LineString { coordinates }: &Geometry) -> v1::Polyline
 }
 
 /// As serde writes the times of the JSON API.
-fn time(t: DateTime<FixedOffset>) -> String {
+pub fn time(t: DateTime<FixedOffset>) -> String {
     t.to_rfc3339_opts(SecondsFormat::AutoSi, true)
 }
 

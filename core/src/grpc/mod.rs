@@ -2,6 +2,7 @@
 //! port of the HTTP API: native gRPC over HTTP/2 and gRPC-web for browsers.
 
 mod convert;
+mod mobility;
 mod planner;
 
 use std::time::Duration;
@@ -11,6 +12,7 @@ use axum::http::header;
 use axum::middleware::{from_fn, Next};
 use axum::response::Response;
 use axum::Router;
+use tm_proto::v1::mobility_service_server::MobilityServiceServer;
 use tm_proto::v1::planner_service_server::PlannerServiceServer;
 use tonic::codec::CompressionEncoding::Gzip;
 use tonic::service::Routes;
@@ -29,7 +31,12 @@ pub fn router(state: AppState) -> Router {
     // A new service of the API is one more `add_service` here.
     Routes::new(reflection)
         .add_service(
-            PlannerServiceServer::new(planner::Planner(state))
+            PlannerServiceServer::new(planner::Planner(state.clone()))
+                .accept_compressed(Gzip)
+                .send_compressed(Gzip),
+        )
+        .add_service(
+            MobilityServiceServer::new(mobility::Mobility(state))
                 .accept_compressed(Gzip)
                 .send_compressed(Gzip),
         )

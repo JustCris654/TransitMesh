@@ -1,0 +1,430 @@
+//! `MobilityService`: stops and routes from the memory of the planner; trips
+//! and timetables from the graphs (`docs/contracts.md` 2.8 to 2.10).
+
+use std::ops::Bound;
+
+use base64::prelude::{Engine, BASE64_URL_SAFE_NO_PAD};
+use chrono::{NaiveDate, Utc};
+use tm_contract::graph::{Route, Stop};
+use tm_contract::mobility::{Trip, TripsQuery};
+use tm_contract::{check_bbox, ErrorCode};
+use tm_proto::v1;
+use tm_proto::v1::mobility_service_server::MobilityService;
+use tonic::{Request, Response, Status};
+
+use super::convert;
+use crate::graph_client::{CallStats, GraphError};
+use crate::graphs::RegionalGraph;
+use crate::plan::ServiceClock;
+use crate::{ApiError, AppState, Planner};
+
+const DEFAULT_PAGE_SIZE: usize = 100;
+const MAX_STOPS_PER_PAGE: usize = 5000;
+const MAX_ROUTES_PER_PAGE: usize = 1000;
+const MAX_TRIPS_PER_PAGE: usize = 1000;
+/// Ids of trips and stops go in the URL of a graph call, and from there in the
+/// log when the call fails.
+const MAX_ID_BYTES: usize = 1024;
+
+pub struct Mobility(pub AppState);
+
+#[tonic::async_trait]
+impl MobilityService for Mobility {
+    async fn list_stops(
+        &self,
+        request: Request<v1::ListStopsRequest>,
+    ) -> Result<Response<v1::ListStopsResponse>, Status> {
+        let r = request.into_inner();
+        let size = page_size(r.page_size, MAX_STOPS_PER_PAGE)?;
+        let token = PageToken::decode(&r.page_token)?;
+        let planner = self.0.planner()?;
+        let graphs = graphs_from(&planner, &r.feed_id, token.as_ref())?;
+        let (stops, next_page_token) = stops_page(&planner, &graphs, size, |_| true);
+        Ok(Response::new(v1::ListStopsResponse {
+            stops,
+            next_page_token,
+        }))
+    }
+
+    async fn list_stops_in_bbox(
+        &self,
+        request: Request<v1::ListStopsInBboxRequest>,
+    ) -> Result<Response<v1::ListStopsInBboxResponse>, Status> {
+        let r = request.into_inner();
+        let size = page_size(r.page_size, MAX_STOPS_PER_PAGE)?;
+        let token = PageToken::decode(&r.page_token)?;
+        let bbox = r
+            .bbox
+            .ok_or_else(|| ApiError::invalid_request("bbox is required"))?;
+        let [min_lon, min_lat, max_lon, max_lat] =
+            check_bbox([bbox.min_lon, bbox.min_lat, bbox.max_lon, bbox.max_lat])
+                .map_err(ApiError::invalid_request)?;
+        let planner = self.0.planner()?;
+        let graphs = graphs_from(&planner, &r.feed_id, token.as_ref())?;
+        let (stops, next_page_token) = stops_page(&planner, &graphs, size, |s| {
+            (min_lon..=max_lon).contains(&s.lon) && (min_lat..=max_lat).contains(&s.lat)
+        });
+        Ok(Response::new(v1::ListStopsInBboxResponse {
+            stops,
+            next_page_token,
+        }))
+    }
+
+    async fn get_stop(
+        &self,
+        request: Request<v1::GetStopRequest>,
+    ) -> Result<Response<v1::GetStopResponse>, Status> {
+        let r = request.into_inner();
+        check_id("stop_id", &r.stop_id)?;
+        let date = parse_date(&r.date)?;
+        let planner = self.0.planner()?;
+        let graph = graph(&planner, &r.feed_id)?;
+        let date = date.unwrap_or_else(|| Utc::now().with_timezone(&graph.tz).date_naive());
+        let detail = graph
+            .client
+            .stop_detail(&r.stop_id, date, &mut CallStats::default())
+            .await
+            .map_err(graph_error)?;
+        let clock = ServiceClock::new(date, graph.tz);
+        Ok(Response::new(v1::GetStopResponse {
+            stop: Some(stop(&graph.id, &detail.stop)),
+            routes: detail.routes.iter().map(|r| route(&graph.id, r)).collect(),
+            date: date.to_string(),
+            departures: detail
+                .departures
+                .into_iter()
+                .map(|d| v1::StopDeparture {
+                    trip_id: d.trip_id,
+                    route_id: d.route_id,
+                    headsign: d.headsign,
+                    arrival: convert::time(clock.at(d.arrival)),
+                    departure: convert::time(clock.at(d.departure)),
+                })
+                .collect(),
+        }))
+    }
+
+    async fn list_routes(
+        &self,
+        request: Request<v1::ListRoutesRequest>,
+    ) -> Result<Response<v1::ListRoutesResponse>, Status> {
+        let r = request.into_inner();
+        let size = page_size(r.page_size, MAX_ROUTES_PER_PAGE)?;
+        let token = PageToken::decode(&r.page_token)?;
+        let planner = self.0.planner()?;
+        let graphs = graphs_from(&planner, &r.feed_id, token.as_ref())?;
+        let (routes, next_page_token) = page(
+            graphs.iter().flat_map(|&(graph, after)| {
+                let start = after.map_or(Bound::Unbounded, Bound::Excluded);
+                graph
+                    .routes
+                    .range::<str, _>((start, Bound::Unbounded))
+                    .map(move |(_, r)| route(&graph.id, r))
+            }),
+            size,
+            |r| PageToken::encode(&r.feed_id, &r.route_id),
+        );
+        Ok(Response::new(v1::ListRoutesResponse {
+            routes,
+            next_page_token,
+        }))
+    }
+
+    async fn list_trips(
+        &self,
+        request: Request<v1::ListTripsRequest>,
+    ) -> Result<Response<v1::ListTripsResponse>, Status> {
+        let r = request.into_inner();
+        let size = page_size(r.page_size, MAX_TRIPS_PER_PAGE)?;
+        let date = parse_date(&r.date)?;
+        let token = PageToken::decode(&r.page_token)?;
+        let planner = self.0.planner()?;
+        // One trip more than the page, to know whether another page follows.
+        let mut trips: Vec<v1::Trip> = Vec::new();
+        for (graph, after) in graphs_from(&planner, &r.feed_id, token.as_ref())? {
+            let query = TripsQuery {
+                limit: (size + 1 - trips.len()) as u32,
+                date,
+                after: after.map(str::to_string),
+                ..Default::default()
+            };
+            let answer = graph.client.trips(&query, &mut CallStats::default()).await;
+            let listed = answer.map_err(graph_error)?.trips;
+            trips.extend(listed.into_iter().map(|t| trip(&graph.id, t)));
+            if trips.len() > size {
+                break;
+            }
+        }
+        let (trips, next_page_token) = trips_page(trips, size);
+        Ok(Response::new(v1::ListTripsResponse {
+            trips,
+            next_page_token,
+        }))
+    }
+
+    async fn get_trip(
+        &self,
+        request: Request<v1::GetTripRequest>,
+    ) -> Result<Response<v1::GetTripResponse>, Status> {
+        let r = request.into_inner();
+        check_id("trip_id", &r.trip_id)?;
+        let date = parse_date(&r.date)?;
+        let planner = self.0.planner()?;
+        let graph = graph(&planner, &r.feed_id)?;
+        let detail = graph
+            .client
+            .trip_detail(&r.trip_id, date, &mut CallStats::default())
+            .await
+            .map_err(graph_error)?;
+        let clock = date.map(|date| ServiceClock::new(date, graph.tz));
+        let time = |t| clock.map(|clock| convert::time(clock.at(t)));
+        Ok(Response::new(v1::GetTripResponse {
+            trip: Some(trip(&graph.id, detail.trip)),
+            route: Some(route(&graph.id, &detail.route)),
+            stop_times: detail
+                .stop_times
+                .iter()
+                .map(|s| v1::StopTime {
+                    stop: Some(stop(&graph.id, &s.stop)),
+                    arrival_s: s.arrival,
+                    departure_s: s.departure,
+                    arrival: time(s.arrival),
+                    departure: time(s.departure),
+                })
+                .collect(),
+            geometry: Some(convert::polyline(&detail.geometry)),
+        }))
+    }
+
+    async fn list_route_trips(
+        &self,
+        request: Request<v1::ListRouteTripsRequest>,
+    ) -> Result<Response<v1::ListRouteTripsResponse>, Status> {
+        let r = request.into_inner();
+        check_id("route_id", &r.route_id)?;
+        let size = page_size(r.page_size, MAX_TRIPS_PER_PAGE)?;
+        let date = parse_date(&r.date)?;
+        let direction_id = match r.direction_id {
+            None => None,
+            Some(d @ (0 | 1)) => Some(d as u8),
+            Some(d) => {
+                let message = format!("direction_id must be 0 or 1, got {d}");
+                return Err(ApiError::invalid_request(message).into());
+            }
+        };
+        let token = PageToken::decode(&r.page_token)?;
+        let planner = self.0.planner()?;
+        // An empty `feed_id` means all feeds only in the calls on the mesh.
+        let graph = graph(&planner, &r.feed_id)?;
+        let after = graphs_from(&planner, &r.feed_id, token.as_ref())?[0].1;
+        let known = graph.routes.get(&r.route_id).ok_or_else(|| {
+            let message = format!("unknown route_id {:?}", r.route_id);
+            ApiError::new(ErrorCode::NotFound, message)
+        })?;
+        let query = TripsQuery {
+            limit: size as u32 + 1,
+            date,
+            route_id: Some(r.route_id),
+            direction_id,
+            after: after.map(str::to_string),
+        };
+        let answer = graph.client.trips(&query, &mut CallStats::default()).await;
+        let listed = answer.map_err(graph_error)?.trips;
+        let trips = listed.into_iter().map(|t| trip(&graph.id, t));
+        let (trips, next_page_token) = trips_page(trips, size);
+        Ok(Response::new(v1::ListRouteTripsResponse {
+            route: Some(route(&graph.id, known)),
+            trips,
+            next_page_token,
+        }))
+    }
+}
+
+/// The last item of a page; the next page starts after it.
+struct PageToken {
+    feed_id: String,
+    last_id: String,
+}
+
+impl PageToken {
+    /// Ids may hold any character of a CSV field; feed ids hold no NUL.
+    fn encode(feed_id: &str, last_id: &str) -> String {
+        BASE64_URL_SAFE_NO_PAD.encode(format!("{feed_id}\0{last_id}"))
+    }
+
+    /// `None` for an empty token: the first page.
+    fn decode(raw: &str) -> Result<Option<PageToken>, ApiError> {
+        if raw.is_empty() {
+            return Ok(None);
+        }
+        let token = BASE64_URL_SAFE_NO_PAD
+            .decode(raw)
+            .ok()
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .and_then(|text| {
+                let (feed_id, last_id) = text.split_once('\0')?;
+                Some(PageToken {
+                    feed_id: feed_id.to_string(),
+                    last_id: last_id.to_string(),
+                })
+            })
+            .filter(|token| token.last_id.len() <= MAX_ID_BYTES);
+        match token {
+            Some(token) => Ok(Some(token)),
+            None => Err(ApiError::invalid_request("invalid page_token")),
+        }
+    }
+}
+
+fn page_size(requested: i32, max: usize) -> Result<usize, ApiError> {
+    match usize::try_from(requested) {
+        Ok(0) => Ok(DEFAULT_PAGE_SIZE),
+        Ok(size) if size <= max => Ok(size),
+        _ => Err(ApiError::invalid_request(format!(
+            "page_size must be between 1 and {max}, or 0 for {DEFAULT_PAGE_SIZE}, got {requested}"
+        ))),
+    }
+}
+
+fn check_id(field: &str, id: &str) -> Result<(), ApiError> {
+    if id.is_empty() || id.len() > MAX_ID_BYTES {
+        let message = format!("{field} must be 1 to {MAX_ID_BYTES} bytes long");
+        return Err(ApiError::invalid_request(message));
+    }
+    Ok(())
+}
+
+/// `YYYY-MM-DD`; `None` when empty.
+fn parse_date(raw: &str) -> Result<Option<NaiveDate>, ApiError> {
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    match raw.parse::<NaiveDate>() {
+        // chrono also reads forms like `2026-1-5`.
+        Ok(date) if raw.len() == 10 => Ok(Some(date)),
+        _ => Err(ApiError::invalid_request(format!(
+            "date must be a day like 2026-11-30, got {raw:?}"
+        ))),
+    }
+}
+
+fn graph<'a>(planner: &'a Planner, feed_id: &str) -> Result<&'a RegionalGraph, ApiError> {
+    planner
+        .graph_idx(feed_id)
+        .map(|g| &planner.graphs[g as usize])
+        .ok_or_else(|| ApiError::invalid_request(format!("unknown feed_id {feed_id:?}")))
+}
+
+/// The graphs a page can take items from, by `feed_id`: all of them, or the
+/// one of `feed_id`, without those the earlier pages have finished. The first
+/// one comes with the id after which the page starts.
+fn graphs_from<'a>(
+    planner: &'a Planner,
+    feed_id: &str,
+    token: Option<&'a PageToken>,
+) -> Result<Vec<(&'a RegionalGraph, Option<&'a str>)>, ApiError> {
+    let mut graphs: Vec<&RegionalGraph> = if feed_id.is_empty() {
+        planner.graphs.iter().collect()
+    } else {
+        vec![graph(planner, feed_id)?]
+    };
+    graphs.sort_by(|a, b| a.id.cmp(&b.id));
+    if let Some(token) = token {
+        if !feed_id.is_empty() && token.feed_id != feed_id {
+            let message = "page_token belongs to a request with another feed_id";
+            return Err(ApiError::invalid_request(message));
+        }
+        graphs.retain(|g| g.id >= token.feed_id);
+    }
+    let after = |g: &RegionalGraph| token.filter(|t| t.feed_id == g.id).map(|t| &*t.last_id);
+    Ok(graphs.into_iter().map(|g| (g, after(g))).collect())
+}
+
+/// The first `size` items, and the token of the last one if more follow.
+fn page<T>(
+    items: impl IntoIterator<Item = T>,
+    size: usize,
+    token: impl Fn(&T) -> String,
+) -> (Vec<T>, String) {
+    let mut items = items.into_iter();
+    let page: Vec<T> = items.by_ref().take(size).collect();
+    let next = match page.last() {
+        Some(last) if items.next().is_some() => token(last),
+        _ => String::new(),
+    };
+    (page, next)
+}
+
+fn trips_page(trips: impl IntoIterator<Item = v1::Trip>, size: usize) -> (Vec<v1::Trip>, String) {
+    page(trips, size, |t| PageToken::encode(&t.feed_id, &t.trip_id))
+}
+
+fn stops_page(
+    planner: &Planner,
+    graphs: &[(&RegionalGraph, Option<&str>)],
+    size: usize,
+    is_listed: impl Fn(&Stop) -> bool,
+) -> (Vec<v1::Stop>, String) {
+    let stops = graphs.iter().flat_map(|&(graph, after)| {
+        // The graph lists its stops by `stop_id`, and the core keeps that order.
+        let range = planner.stops.ranges[graph.idx as usize].clone();
+        let stops = &planner.stops.stops[range.start as usize..range.end as usize];
+        let start = after.map_or(0, |id| stops.partition_point(|s| s.stop_id.as_str() <= id));
+        stops[start..].iter().map(move |s| (graph, s))
+    });
+    let listed = stops
+        .filter(|(_, s)| is_listed(s))
+        .map(|(graph, s)| stop(&graph.id, s));
+    page(listed, size, |s| PageToken::encode(&s.feed_id, &s.stop_id))
+}
+
+/// What the graph refused (an unknown id, a cursor it does not know) is the
+/// caller's error; anything else makes the graph unavailable.
+fn graph_error(e: GraphError) -> ApiError {
+    match e.answer {
+        Some(a) if matches!(a.code, ErrorCode::NotFound | ErrorCode::InvalidRequest) => {
+            ApiError::new(a.code, a.message)
+        }
+        _ => e.into(),
+    }
+}
+
+fn stop(feed_id: &str, s: &Stop) -> v1::Stop {
+    v1::Stop {
+        feed_id: feed_id.to_string(),
+        stop_id: s.stop_id.clone(),
+        name: s.name.clone(),
+        lat: s.lat,
+        lon: s.lon,
+        code: s.code.clone(),
+        parent_station_id: s.parent_station.clone(),
+    }
+}
+
+fn route(feed_id: &str, r: &Route) -> v1::Route {
+    v1::Route {
+        feed_id: feed_id.to_string(),
+        route_id: r.route_id.clone(),
+        short_name: r.short_name.clone(),
+        long_name: r.long_name.clone(),
+        mode: convert::mode(r.mode) as i32,
+        route_type: r.route_type,
+        agency_name: r.agency_name.clone(),
+        color: r.color.clone(),
+        text_color: r.text_color.clone(),
+    }
+}
+
+fn trip(feed_id: &str, t: Trip) -> v1::Trip {
+    v1::Trip {
+        feed_id: feed_id.to_string(),
+        trip_id: t.trip_id,
+        route_id: t.route_id,
+        headsign: t.headsign,
+        short_name: t.short_name,
+        direction_id: t.direction_id.map(u32::from),
+        service_id: t.service_id,
+        start_time_s: t.start_time,
+        end_time_s: t.end_time,
+    }
+}
