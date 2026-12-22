@@ -1,68 +1,84 @@
 # TransitMesh Benchmark
 
-Reproducible startup, memory, latency, throughput, and itinerary benchmark for TransitMesh (`tm-core` + 3 `tm-graph` services).
-Latest results are in [`results/results.md`](results/results.md), with the latency chart in [`results/latency.png`](results/latency.png).
+Startup, memory, latency, throughput and itinerary benchmark for a running TransitMesh stack, and a comparison of two builds.
+The latest published results (3 Veneto feeds, Docker) are in [`results/results.md`](results/results.md), with the latency chart in [`results/latency.png`](results/latency.png).
 
-## Inputs
+Requires Node >= 22.18 (native TypeScript execution, no install step) and Python 3. The client runs on the same machine as the stack.
 
-| Input | File | Service |
-| --- | --- | --- |
-| Street map | `data/osm/region-walk.osm.pbf` (37.5 MB, `highway=*` ways only) | `tm-core` (`TM_OSM_PATH`) |
-| ACTV | `data/gtfs/actv_aut.zip` (23.0 MB) | `graph-actv` |
-| MOM Treviso | `data/gtfs/mom_treviso.zip` (4.7 MB) | `graph-mom` |
-| Trenitalia (clipped to Veneto) | `data/gtfs/trenitalia_veneto.zip` (0.8 MB) | `graph-tren` |
+## What is measured
 
-Only these static files are loaded (no elevation data, no realtime feeds).
-
-## Benchmark settings
+- **34 OD pairs** ([`pairs.ts`](pairs.ts)). The first 10 run on the three Veneto feeds; the others need the north-east stack (`feeds/catalog.json`): urban trips in Venezia, Bologna and Trento, long interregional trips, trains that two feeds publish, rural trips, night departures, origin close to destination, and pairs where nothing runs. A pair that the core refuses (outside the street network of a smaller stack) is reported and left out of the timings.
+- **Itineraries** (one request per pair): earliest arrival, travel time, transfers and walking, and how many options are dominated. An option is dominated when another one departs no earlier than it, arrives no later and has no more transfers. The direct walk takes no part in this.
+- **Latency**, single client, p50 and p95 per pair, with the server's own `timing`: total, wall time waiting for graphs, graph calls, RAPTOR rounds.
+- **Throughput** with 4 and 16 clients that cycle over the pairs.
+- **Startup time and RSS** of the processes.
 
 | Parameter | Value |
 | --- | --- |
-| Departure | `2026-11-30T08:00:00+01:00` (Monday) |
-| Max itineraries | `5` (Pareto-optimal on arrival and transfers) |
+| Departure | `2026-12-16T08:00:00+01:00` (Wednesday); some pairs have their own date or time |
+| Max itineraries | `5` |
 | Walk speed | `1.3 m/s` flat |
 | Max access / egress walk | `1000 m` |
-| Max walking transfer | `500 m` within a graph, `600 m` across graphs |
-| Min transfer time | `60 s` |
+| Max walking transfer | `1000 m` |
+| Min transfer time at a stop | `60 s` |
 | Search window | `3 h` from departure |
-| OD pairs | 10 realistic Veneto trips (interregional, regional, and ACTV-only) |
 
-## Run it
+The departure must be inside the validity of the downloaded feeds. The ferry feed (`actv-nav`) starts on 2026-12-24, so the two ferry pairs depart on 2027-01-07.
 
-Requires Docker, dataset files in `data/` (fetched via `scripts/fetch-data.sh`), Node >= 22.18 (native TypeScript execution, no install step), and the TransitMesh stack running (`docker compose up -d`, `tm-core` on `:8080`). From the repo root:
+## Compare two builds
+
+Start the stack of each build in turn on the same data, measure it, then compare. `START` is any command that starts a native stack and `STOP` one that stops it; the ports are the core's first, then the graphs':
 
 ```bash
-# 1. Measure cold startup time and RSS on an isolated copy of the stack (running stack is untouched)
+START="./start-stack.sh" STOP="./stop-stack.sh" RUNS=3 \
+  bench/measure-native.sh 8080 8081 8082 8083 > before-lifecycle.json
+./start-stack.sh
+node bench/bench.ts --tm http://127.0.0.1:8080 --lifecycle before-lifecycle.json --out before.json
+./stop-stack.sh
+# the same with the other build into after-lifecycle.json and after.json, then:
+node bench/bench.ts compare before.json after.json
+```
+
+`compare` prints a Markdown table (before, after, change in percent) and the pairs whose itineraries got better, worse or mixed: earliest arrival, options lost or gained (differences under a minute are ignored), dominated options. An option is lost when no option of the other result is as good in departure, arrival and transfers.
+
+Latency depends on the load of the machine: measure on a quiet one, and first compare a build with itself to see how large the noise is.
+
+## Publish results
+
+With the Docker stack (`docker compose up -d`, `tm-core` on `:8080`) and the data in `data/` (`scripts/fetch-data.sh`), from the repo root:
+
+```bash
+# 1. Startup time and RSS on an isolated copy of the 3-feed stack (the running stack is untouched)
 bench/measure-tm.sh > bench/results/tm-lifecycle.json
-
-# 2. Run query benchmark: itinerary output, single-client latency (N=30/pair after warm-up), and concurrent load (4 & 16 clients, 20 s each)
-node bench/bench.ts --runs 30 --warmup 50 --conc 4,16 --conc-seconds 20
-
-# 3. Generate markdown tables and latency chart (requires matplotlib for latency.png)
+# 2. Itineraries, latency and load
+node bench/bench.ts --runs 30 --warmup 50
+# 3. Update the settings and numbers quoted in bench/notes.md, which opens results.md
+# 4. results.md and the chart (the chart needs matplotlib)
 python3 bench/report.py
 ```
 
-### Useful flags for `bench.ts`
+## Flags of `bench.ts`
 
-- `--tm URL`: TransitMesh core base URL (default `http://127.0.0.1:8080`)
-- `--departure ISO`: departure timestamp (default `2026-11-30T08:00:00+01:00`)
-- `--runs N`: timed requests per OD pair (default `30`)
-- `--warmup N`: warm-up requests per OD pair before timing (default `20`)
-- `--conc LIST`: comma-separated client counts for concurrent load (default `4,16`)
-- `--conc-seconds S`: duration in seconds per concurrency level (default `20`)
+- `--tm URL`: core base URL (default `http://127.0.0.1:8080`)
+- `--departure ISO`: departure timestamp (default above)
+- `--runs N`: timed requests per pair (default `30`)
+- `--warmup N`: warm-up requests per pair before timing (default `20`)
+- `--conc LIST`: client counts for concurrent load (default `4,16`)
+- `--conc-seconds S`: seconds per client count (default `20`)
 - `--phases LIST`: subset of `quality,latency,load` to run and merge into `--out`
-- `--out PATH`: output JSON path (default `bench/results/bench.json`)
+- `--lifecycle PATH`: output of `measure-native.sh` to store in the result, for `compare`
+- `--out PATH`: output JSON (default `bench/results/bench.json`)
 
 ## Files
 
-- `bench.ts`, `pairs.ts`: query benchmark runner and the 10 OD pairs.
-- `measure-tm.sh`, `lib.sh`: container startup and RSS measurement (`VmRSS` / `VmHWM`).
-- `report.py`: generates `results/results.md` and `results/latency.png` from `results/*.json`.
-- `notes.md`: summary and methodology notes included at the top of `results/results.md`.
-- `results/`: raw JSON measurements (`bench.json`, `tm-lifecycle.json`) and generated report artifacts.
+- `bench.ts`, `pairs.ts`: query benchmark, comparison, and the OD pairs.
+- `measure-native.sh`: startup and RSS of native processes (`lsof`, `ps`; macOS and Linux). Without `START` it measures the RSS of a running stack.
+- `measure-tm.sh`: startup and RSS of the Docker containers (`VmRSS` / `VmHWM`). `lib.sh`: helpers of both scripts.
+- `report.py`, `notes.md`: generate `results/results.md` and `results/latency.png` from `results/*.json`.
+- `results/`: raw JSON and generated report.
 
 ## Caveats
 
-- The benchmark client and all 4 TransitMesh containers run on the same 8-core / 16 GB machine.
-- Single-client latency uses N=30 samples per pair (p95 is the second-highest sample).
-- TransitMesh uses a flat 1.3 m/s walking speed and a fixed 3 h RAPTOR window without street-level turn, stair, or signal penalties.
+- With 30 samples per pair, p95 is the second-highest sample.
+- Native "peak" RSS is sampled about every 50 ms or slower while the stack starts, so a short peak can be missed.
+- macOS compresses memory of idle processes, and `ps` does not count it: compare RSS right after a start, as the script does, and not on a stack that has been idle for minutes.

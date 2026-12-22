@@ -13,7 +13,7 @@ os.makedirs(out_dir, exist_ok=True)
 bench = json.load(open(os.path.join(res, "bench.json")))
 tm_life = json.load(open(os.path.join(res, "tm-lifecycle.json")))["runs"]
 meta = bench["meta"]
-pairs = bench["pairs"]
+pairs = [p for p in bench["pairs"] if p["id"] in bench["latency"]]  # not those that failed
 
 
 def med(xs):
@@ -71,13 +71,13 @@ Q = bench["quality"]
 ws = bench["walk_speed"]
 w(f"## Itinerary output (one request per pair, {meta['departure']}, {meta['itineraries']} itineraries max)\n")
 w(f"Effective walking speed over all returned walk legs ({ws['distance_m']} m total): {ws['speed_mps']:.2f} m/s.\n")
-w("| Pair | Itineraries | Earliest arrival | Min transfers | Fastest (min) | Max walk leg (m) |")
-w("| --- | ---: | :---: | ---: | ---: | ---: |")
+w("| Pair | Itineraries | Dominated | Earliest arrival | Min transfers | Fastest (min) | Max walk leg (m) |")
+w("| --- | ---: | ---: | :---: | ---: | ---: | ---: |")
 for p in pairs:
     q = Q[p["id"]]
     tr = q["min_transfers"] if q["min_transfers"] is not None else "-"
     fast = q["fastest_duration_min"] if q["fastest_duration_min"] is not None else "-"
-    w(f"| {p['name']} | {q['count']} | {q['earliest_arrival'] or '-'} | {tr} | {fast} | {q['max_walk_leg_m']} |")
+    w(f"| {p['name']} | {q['count']} | {q.get('dominated', '-')} | {q['earliest_arrival'] or '-'} | {tr} | {fast} | {q['max_walk_leg_m']} |")
 w("")
 w("Itineraries per pair (departure-arrival, minutes, transfers, walk metres, legs):\n")
 for p in pairs:
