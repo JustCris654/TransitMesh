@@ -153,7 +153,8 @@ once queries can be answered. While loading, every `/v1` endpoint returns 503
 
 - `bbox`: bbox of all stops served by at least one trip.
 - `valid_from` / `valid_to`: first and last date (inclusive) on which any
-  service is active, from `calendar.txt` + `calendar_dates.txt`.
+  service is active, from `calendar.txt` + `calendar_dates.txt`, without the
+  dates before `feed_start_date` of `feed_info.txt`.
 - `feed_version`: first 12 hex chars of the SHA-256 of the GTFS zip. The core
   must drop cached patterns when it changes.
 - `feed_id`, `name` and `licence` are graph configuration (`TM_FEED_ID`,

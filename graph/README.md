@@ -84,7 +84,8 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
 - `src/calendar.rs`: active services per date from `calendar.txt` plus
   `calendar_dates.txt` (either may be missing; MOM Treviso has only
   `calendar_dates.txt`). `valid_from`/`valid_to` are the first and last dates
-  on which a service with at least one trip runs.
+  on which a service with at least one trip runs; dates before the feed's
+  `feed_start_date` do not count (some feeds park unused services in 1970).
 - `src/query.rs`: one function per endpoint. Per pattern and service date,
   trip rows are cut with two binary searches (first departure `<= to`,
   running max of last arrival `>= from`), then filtered by active service.

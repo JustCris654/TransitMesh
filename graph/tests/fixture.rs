@@ -865,7 +865,12 @@ fn loads_a_feed_with_only_calendar_dates() {
     }
     std::fs::write(
         dir.join("calendar_dates.txt"),
-        "service_id,date,exception_type\nWK,20261130,1\nWK,20261201,1\nSA,20261205,1\n",
+        "service_id,date,exception_type\nWK,20261130,1\nWK,20261201,1\nSA,20261205,1\nHOL,19700101,1\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("feed_info.txt"),
+        "feed_publisher_name,feed_publisher_url,feed_lang,feed_start_date\nP,http://p,it,20261101\n",
     )
     .unwrap();
     let feed = Feed::load(&dir, FeedMeta::preset("mom-treviso"));
@@ -877,7 +882,8 @@ fn loads_a_feed_with_only_calendar_dates() {
             feed.info.valid_from.to_string(),
             feed.info.valid_to.to_string()
         ),
-        ("2026-11-30".into(), "2026-12-05".into())
+        ("2026-11-30".into(), "2026-12-05".into()),
+        "the 1970 placeholder of HOL lies before feed_start_date"
     );
     let days = tm_graph::query::calendar_days(
         &feed,

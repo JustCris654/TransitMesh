@@ -232,6 +232,7 @@ struct Publisher {
     name: String,
     url: Option<String>,
     lang: Option<String>,
+    start_date: Option<chrono::NaiveDate>,
 }
 
 /// A `shapes.txt` row: sequence, `[lon, lat]`, `shape_dist_traveled`.
@@ -444,13 +445,15 @@ fn read_feed_info(source: &Source) -> Result<Option<Publisher>, LoadError> {
             ("feed_publisher_name", false),
             ("feed_publisher_url", false),
             ("feed_lang", false),
+            ("feed_start_date", false),
         ],
-        |_, [name, url, lang]| {
+        |_, [name, url, lang, start_date]| {
             if info.is_none() && !name.is_empty() {
                 info = Some(Publisher {
                     name: name.to_string(),
                     url: non_empty(url),
                     lang: non_empty(lang),
+                    start_date: parse_date(start_date).ok(),
                 });
             }
             Ok(())
@@ -977,7 +980,8 @@ fn build_feed(
         })
         .ok_or_else(|| load_error("no stop is served by any trip"))?;
 
-    let (valid_from, valid_to) = validity(&calendar, &trips_per_service)?;
+    let start_date = publisher.as_ref().and_then(|p| p.start_date);
+    let (valid_from, valid_to) = validity(&calendar, &trips_per_service, start_date)?;
 
     let mut boarding_stops: Vec<u32> = (0..stops.len() as u32)
         .filter(|&s| stops[s as usize].is_boarding)
@@ -993,6 +997,7 @@ fn build_feed(
         name: agency.name.clone(),
         url: None,
         lang: None,
+        start_date: None,
     });
     let info = FeedInfo {
         feed_id: meta.feed_id,
@@ -1033,10 +1038,12 @@ fn build_feed(
     })
 }
 
-/// First and last date on which a service with at least one trip runs.
+/// First and last date on which a service with at least one trip runs. Dates
+/// before `feed_start_date` do not count: feeds park unused services in 1970.
 fn validity(
     calendar: &Calendar,
     trips_per_service: &[u32],
+    feed_start_date: Option<chrono::NaiveDate>,
 ) -> Result<(chrono::NaiveDate, chrono::NaiveDate), LoadError> {
     let no_service = || load_error("no service with trips is active on any date");
     let (first, last) = calendar.date_span().ok_or_else(no_service)?;
@@ -1047,14 +1054,16 @@ fn validity(
             .zip(trips_per_service)
             .any(|(is_active, &count)| *is_active && count > 0)
     };
-    let valid_from = first
-        .iter_days()
-        .take_while(|d| *d <= last)
-        .find(|d| is_active(*d))
-        .ok_or_else(no_service)?;
     let valid_to = (0..)
         .map_while(|n| last.checked_sub_days(chrono::Days::new(n)))
-        .take_while(|d| *d >= valid_from)
+        .take_while(|d| *d >= first)
+        .find(|d| is_active(*d))
+        .ok_or_else(no_service)?;
+    let valid_from = feed_start_date
+        .filter(|d| (first..=valid_to).contains(d))
+        .unwrap_or(first)
+        .iter_days()
+        .take_while(|d| *d <= valid_to)
         .find(|d| is_active(*d))
         .ok_or_else(no_service)?;
     Ok((valid_from, valid_to))
