@@ -1,0 +1,232 @@
+//! Conversion between the contract types of the JSON API and the proto messages.
+
+use chrono::{DateTime, FixedOffset, SecondsFormat};
+use tm_contract::plan::{self, GraphPlanStatus, GraphRole, WarningCode};
+use tm_contract::{Bbox, Geometry, LatLon, Mode};
+use tm_proto::v1;
+
+use crate::{ApiError, Planner};
+
+/// Only what the proto types cannot express is checked here: the rest is
+/// validated by [`Planner::plan`], as for `POST /plan`.
+pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
+    let point = |p: Option<v1::LatLon>, field| {
+        p.map(|p| LatLon {
+            lat: p.lat,
+            lon: p.lon,
+        })
+        .ok_or_else(|| ApiError::invalid_request(format!("{field} is required")))
+    };
+    let max_itineraries = r
+        .max_itineraries
+        .map(|n| {
+            u8::try_from(n).map_err(|_| {
+                ApiError::invalid_request(format!(
+                    "max_itineraries must be between {} and {}, got {n}",
+                    plan::MIN_ITINERARIES,
+                    plan::MAX_ITINERARIES
+                ))
+            })
+        })
+        .transpose()?;
+    Ok(plan::PlanRequest {
+        from: point(r.from, "from")?,
+        to: point(r.to, "to")?,
+        departure: Some(r.departure).filter(|d| !d.is_empty()),
+        max_itineraries,
+        search_window_s: r.search_window_s,
+        max_access_m: r.max_access_m,
+    })
+}
+
+/// `planner` is the one that made the plan: it knows the `route_type` of the
+/// routes, which the JSON API does not return.
+pub fn plan_response(r: plan::PlanResponse, planner: &Planner) -> v1::PlanResponse {
+    v1::PlanResponse {
+        itineraries: r
+            .itineraries
+            .into_iter()
+            .map(|i| v1::Itinerary {
+                departure: time(i.departure),
+                arrival: time(i.arrival),
+                duration_s: i.duration_s,
+                transfers: i.transfers,
+                walk_distance_m: i.walk_distance_m,
+                legs: i.legs.into_iter().map(|l| leg(l, planner)).collect(),
+            })
+            .collect(),
+        timing: Some(timing(r.timing)),
+        warnings: r
+            .warnings
+            .into_iter()
+            .map(|w| v1::PlanWarning {
+                code: match w.code {
+                    WarningCode::GraphUnavailable => v1::plan_warning::Code::GraphUnavailable,
+                    WarningCode::GraphOutOfRange => v1::plan_warning::Code::GraphOutOfRange,
+                } as i32,
+                feed_id: w.graph_id,
+                message: w.message,
+            })
+            .collect(),
+    }
+}
+
+pub fn info_response(r: plan::InfoResponse) -> v1::GetInfoResponse {
+    v1::GetInfoResponse {
+        bbox: Some(bounding_box(r.bbox)),
+        timezone: r.timezone,
+        feeds: r
+            .feeds
+            .into_iter()
+            .map(|f| v1::Feed {
+                feed_id: f.feed_id,
+                name: f.name,
+                valid_from: f.valid_from.to_string(),
+                valid_to: f.valid_to.to_string(),
+                licence: Some(v1::Licence {
+                    name: f.licence.name,
+                    url: f.licence.url,
+                    attribution: f.licence.attribution,
+                }),
+                bbox: f.bbox.map(bounding_box),
+                stop_count: f.stop_count,
+                modes: f.modes.into_iter().map(|m| mode(m) as i32).collect(),
+                connected_feeds: f.connected_feeds,
+            })
+            .collect(),
+        attributions: r.attributions,
+        unavailable_feeds: r.unavailable_graphs,
+    }
+}
+
+pub fn mode(m: Mode) -> v1::Mode {
+    match m {
+        Mode::Walk => v1::Mode::Walk,
+        Mode::Bus => v1::Mode::Bus,
+        Mode::Tram => v1::Mode::Tram,
+        Mode::Rail => v1::Mode::Rail,
+        Mode::Ferry => v1::Mode::Ferry,
+    }
+}
+
+/// Encoded polyline, precision 5.
+pub fn polyline(Geometry::LineString { coordinates }: &Geometry) -> v1::Polyline {
+    let mut points = String::new();
+    let mut previous = [0i64; 2];
+    for &[lon, lat] in coordinates {
+        let point = [lat, lon].map(|degrees| (degrees * 1e5).round() as i64);
+        for (value, before) in point.into_iter().zip(previous) {
+            let delta = value - before;
+            // Zigzag, then groups of 5 bits, lowest first.
+            let mut bits = ((delta << 1) ^ (delta >> 63)) as u64;
+            while bits >= 0x20 {
+                points.push((((bits & 0x1f) | 0x20) as u8 + 63) as char);
+                bits >>= 5;
+            }
+            points.push((bits as u8 + 63) as char);
+        }
+        previous = point;
+    }
+    v1::Polyline { points }
+}
+
+/// As serde writes the times of the JSON API.
+fn time(t: DateTime<FixedOffset>) -> String {
+    t.to_rfc3339_opts(SecondsFormat::AutoSi, true)
+}
+
+fn bounding_box([min_lon, min_lat, max_lon, max_lat]: Bbox) -> v1::BoundingBox {
+    v1::BoundingBox {
+        min_lon,
+        min_lat,
+        max_lon,
+        max_lat,
+    }
+}
+
+fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
+    let route = l.route.zip(l.feed_id.clone()).map(|(r, feed_id)| {
+        let known = planner
+            .graph_idx(&feed_id)
+            .and_then(|g| planner.graphs[g as usize].routes.get(&r.route_id));
+        v1::Route {
+            feed_id,
+            route_id: r.route_id,
+            short_name: r.short_name,
+            long_name: r.long_name,
+            mode: mode(l.mode) as i32,
+            // Bus, as the mode of a leg whose route the graph did not list.
+            route_type: known.map_or(3, |r| r.route_type),
+            agency_name: r.agency_name,
+            color: r.color,
+            text_color: r.text_color,
+        }
+    });
+    v1::Leg {
+        mode: mode(l.mode) as i32,
+        from: Some(place(l.from)),
+        to: Some(place(l.to)),
+        departure: time(l.departure),
+        arrival: time(l.arrival),
+        duration_s: l.duration_s,
+        distance_m: l.distance_m,
+        geometry: Some(polyline(&l.geometry)),
+        feed_id: l.feed_id,
+        trip_id: l.trip_id,
+        headsign: l.headsign,
+        route,
+        intermediate_stops: l
+            .intermediate_stops
+            .into_iter()
+            .map(|s| v1::StopCall {
+                stop_id: s.stop_id,
+                name: s.name,
+                lat: s.lat,
+                lon: s.lon,
+                arrival: time(s.arrival),
+                departure: time(s.departure),
+            })
+            .collect(),
+    }
+}
+
+fn place(p: plan::Place) -> v1::Place {
+    v1::Place {
+        name: p.name,
+        lat: p.lat,
+        lon: p.lon,
+        feed_id: p.feed_id,
+        stop_id: p.stop_id,
+    }
+}
+
+fn timing(t: plan::Timing) -> v1::PlanTiming {
+    use v1::graph_timing::{Role, Status};
+    let ms = |ms: u64| u32::try_from(ms).unwrap_or(u32::MAX);
+    v1::PlanTiming {
+        total_ms: ms(t.total_ms),
+        graph_ms: ms(t.graph_ms),
+        graph_wall_ms: ms(t.graph_wall_ms),
+        graph_calls: t.graph_calls,
+        rounds: t.rounds,
+        graphs: t
+            .graphs
+            .into_iter()
+            .map(|g| v1::GraphTiming {
+                feed_id: g.graph_id,
+                role: match g.role {
+                    GraphRole::Endpoint => Role::Endpoint,
+                    GraphRole::Bridge => Role::Bridge,
+                } as i32,
+                status: match g.status {
+                    GraphPlanStatus::Used => Status::Used,
+                    GraphPlanStatus::NoService => Status::NoService,
+                    GraphPlanStatus::OutOfRange => Status::OutOfRange,
+                    GraphPlanStatus::Failed => Status::Failed,
+                } as i32,
+                calls: g.calls,
+                ms: ms(g.ms),
+            })
+            .collect(),
+    }
+}

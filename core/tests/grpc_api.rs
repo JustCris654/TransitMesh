@@ -1,0 +1,359 @@
+//! The gRPC API on a real socket, next to the HTTP API.
+
+mod common;
+
+use std::future::pending;
+use std::time::Duration;
+
+use axum::http::StatusCode;
+use common::{fixture_config, get, post_json, ready_app, ready_app_with, send};
+use http_body_util::BodyExt;
+use hyper_util::client::legacy::Client;
+use hyper_util::rt::TokioExecutor;
+use prost::Message;
+use serde_json::{json, Value};
+use tm_core::mock_graph::{self, MockGraph};
+use tm_core::{app, serve, AppState, GraphSpec, Planner};
+use tm_proto::v1::planner_service_client::PlannerServiceClient;
+use tm_proto::v1::{self, GetInfoRequest, GetInfoResponse, LatLon, PlanRequest};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tonic::codec::CompressionEncoding::Gzip;
+use tonic::transport::Endpoint;
+use tonic::Code;
+
+/// The core on a free port over a mock graph, with its router for JSON requests.
+async fn start() -> (MockGraph, String, axum::Router) {
+    let (mock, router) = ready_app().await;
+    let url = listen(&router).await;
+    (mock, url, router)
+}
+
+async fn listen(router: &axum::Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(serve::serve(listener, router.clone(), pending()));
+    url
+}
+
+fn request(from: (f64, f64), to: (f64, f64)) -> PlanRequest {
+    let point = |(lat, lon)| Some(LatLon { lat, lon });
+    PlanRequest {
+        from: point(from),
+        to: point(to),
+        departure: "2026-11-30T08:00:00".into(),
+        ..Default::default()
+    }
+}
+
+/// Decodes a precision 5 polyline to `[lon, lat]` points.
+fn decode(points: &str) -> Vec<[f64; 2]> {
+    let mut bytes = points.bytes().map(|b| (b - 63) as i64);
+    let mut next = || {
+        let (mut bits, mut shift) = (0, 0);
+        loop {
+            let b = bytes.next()?;
+            bits |= (b & 0x1f) << shift;
+            shift += 5;
+            if b < 0x20 {
+                return Some((bits >> 1) ^ -(bits & 1));
+            }
+        }
+    };
+    let (mut lat, mut lon) = (0, 0);
+    let mut line = Vec::new();
+    while let Some(d) = next() {
+        lat += d;
+        lon += next().unwrap();
+        line.push([lon as f64 / 1e5, lat as f64 / 1e5]);
+    }
+    line
+}
+
+/// The leg as the JSON API writes it, its geometry left out.
+fn leg_json(leg: &v1::Leg) -> Value {
+    let place = |p: &Option<v1::Place>| {
+        let p = p.as_ref().unwrap();
+        json!({ "name": p.name, "lat": p.lat, "lon": p.lon, "stop_id": p.stop_id, "feed_id": p.feed_id })
+    };
+    json!({
+        "mode": leg.mode().as_str_name().trim_start_matches("MODE_").to_lowercase(),
+        "feed_id": leg.feed_id,
+        "from": place(&leg.from),
+        "to": place(&leg.to),
+        "departure": leg.departure,
+        "arrival": leg.arrival,
+        "duration_s": leg.duration_s,
+        "distance_m": leg.distance_m,
+        "route": leg.route.as_ref().map(|r| json!({
+            "route_id": r.route_id,
+            "agency_name": r.agency_name,
+            "short_name": r.short_name,
+            "long_name": r.long_name,
+            "color": r.color,
+            "text_color": r.text_color,
+        })),
+        "trip_id": leg.trip_id,
+        "headsign": leg.headsign,
+        "intermediate_stops": leg.intermediate_stops.iter().map(|s| json!({
+            "stop_id": s.stop_id,
+            "name": s.name,
+            "lat": s.lat,
+            "lon": s.lon,
+            "arrival": s.arrival,
+            "departure": s.departure,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+#[tokio::test]
+async fn native_client_gets_the_plan_of_the_json_api() {
+    let (_mock, url, router) = start().await;
+    let channel = Endpoint::from_shared(url).unwrap().connect().await.unwrap();
+    let mut client = PlannerServiceClient::new(channel).accept_compressed(Gzip);
+
+    let response = client
+        .plan(request((45.4930, 12.2400), (45.4900, 12.2442)))
+        .await
+        .unwrap();
+    assert_eq!(response.metadata().get("grpc-encoding").unwrap(), "gzip");
+    let plan = response.into_inner();
+    let body = r#"{"from":{"lat":45.4930,"lon":12.2400},"to":{"lat":45.4900,"lon":12.2442},"departure":"2026-11-30T08:00:00"}"#;
+    let (status, _, mut expected) = send(&router, post_json("/plan", body)).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let legs: Vec<_> = plan.itineraries.iter().flat_map(|i| &i.legs).collect();
+    let rides: Vec<_> = legs.iter().filter_map(|l| l.route.as_ref()).collect();
+    assert!(!rides.is_empty());
+    assert!(rides
+        .iter()
+        .all(|r| r.feed_id == "actv-aut" && r.route_type == 3));
+    let expected_itineraries = expected["itineraries"].as_array_mut().unwrap();
+    let geometries: Vec<Value> = expected_itineraries
+        .iter_mut()
+        .flat_map(|i| i["legs"].as_array_mut().unwrap())
+        .map(|l| l.as_object_mut().unwrap().remove("geometry").unwrap())
+        .collect();
+    let itineraries: Vec<Value> = plan
+        .itineraries
+        .iter()
+        .map(|i| {
+            json!({
+                "departure": i.departure,
+                "arrival": i.arrival,
+                "duration_s": i.duration_s,
+                "transfers": i.transfers,
+                "walk_distance_m": i.walk_distance_m,
+                "legs": i.legs.iter().map(leg_json).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    assert_eq!(itineraries, *expected_itineraries);
+    for (leg, geometry) in legs.iter().zip(&geometries) {
+        let line = decode(&leg.geometry.as_ref().unwrap().points);
+        let expected: Vec<[f64; 2]> =
+            serde_json::from_value(geometry["coordinates"].clone()).unwrap();
+        assert_eq!(line.len(), expected.len());
+        for (a, b) in line.iter().zip(&expected) {
+            assert!((a[0] - b[0]).abs() < 6e-6 && (a[1] - b[1]).abs() < 6e-6);
+        }
+    }
+
+    let info = client
+        .get_info(GetInfoRequest {})
+        .await
+        .unwrap()
+        .into_inner();
+    let (_, _, expected) = send(&router, get("/info")).await;
+    let bbox = info.bbox.unwrap();
+    assert_eq!(
+        json!([bbox.min_lon, bbox.min_lat, bbox.max_lon, bbox.max_lat]),
+        expected["bbox"]
+    );
+    assert_eq!(json!(info.timezone), expected["timezone"]);
+    assert_eq!(json!(info.attributions), expected["attributions"]);
+    assert_eq!(
+        json!(info.feeds[0].valid_from),
+        expected["feeds"][0]["valid_from"]
+    );
+
+    // Same validation as the JSON API, also for what `u8` cannot hold.
+    let near = (45.4930, 12.2400);
+    let cases = [
+        (
+            PlanRequest {
+                from: None,
+                ..request(near, near)
+            },
+            Code::InvalidArgument,
+            "invalid_request",
+        ),
+        (
+            PlanRequest {
+                max_itineraries: Some(259),
+                ..request(near, near)
+            },
+            Code::InvalidArgument,
+            "invalid_request",
+        ),
+        (
+            PlanRequest {
+                departure: "2027-02-01T08:00:00".into(),
+                ..request(near, near)
+            },
+            Code::FailedPrecondition,
+            "date_out_of_range",
+        ),
+        // The message quotes the value, but must fit in the headers.
+        (
+            PlanRequest {
+                departure: "\u{e8}".repeat(100_000),
+                ..request(near, near)
+            },
+            Code::InvalidArgument,
+            "invalid_request",
+        ),
+    ];
+    for (request, code, name) in cases {
+        let error = client.plan(request).await.unwrap_err();
+        assert_eq!(error.code(), code, "{error}");
+        assert_eq!(error.metadata().get("tm-error-code").unwrap(), name);
+    }
+}
+
+#[tokio::test]
+async fn browser_client_uses_grpc_web() {
+    let (_mock, url, router) = start().await;
+    let http = Client::builder(TokioExecutor::new()).build_http();
+    // A gRPC-web message: flags, length, and here an empty request.
+    let call = |method: &str| {
+        let request = axum::http::Request::post(format!("{url}/{method}"))
+            .header("content-type", "application/grpc-web+proto")
+            .header("x-grpc-web", "1")
+            .header("origin", "http://localhost:5173")
+            .body(axum::body::Body::from(vec![0u8; 5]))
+            .unwrap();
+        http.request(request)
+    };
+
+    let response = call("transitmesh.v1.PlannerService/GetInfo").await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let (len, rest) = body[1..].split_at(4);
+    let (message, trailers) = rest.split_at(u32::from_be_bytes(len.try_into().unwrap()) as usize);
+    let info = GetInfoResponse::decode(message).unwrap();
+    assert_eq!(info.feeds[0].feed_id, "actv-aut");
+    assert_eq!(trailers[0], 0x80);
+    assert_eq!(&trailers[5..], b"grpc-status:0\r\n");
+
+    let response = call("transitmesh.v1.PlannerService/Plan").await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let headers = response.headers();
+    assert_eq!(headers["content-type"], "application/grpc-web+proto");
+    assert_eq!(headers["grpc-status"], "3");
+    assert_eq!(headers["tm-error-code"], "invalid_request");
+    assert_eq!(headers["access-control-allow-origin"], "*");
+    let exposed = headers["access-control-expose-headers"].to_str().unwrap();
+    assert!(exposed.contains("tm-error-code"));
+
+    for unknown in ["transitmesh.v1.PlannerService/Nope", "nope.Service/Nope"] {
+        let response = call(unknown).await.unwrap();
+        assert_eq!(response.headers()["grpc-status"], "12", "{unknown}");
+    }
+    let (status, _, json) = send(&router, get("/nope.Service/Nope")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(json["error"]["code"], "not_found");
+}
+
+#[tokio::test]
+async fn warnings_and_statuses_are_those_of_the_json_api() {
+    let [bus, rail, _] = mock_graph::multi_fixture();
+    let mut old = rail.clone().with_feed_id("rail-old");
+    old.feed.valid_to = old.feed.valid_from;
+    let mut mocks = Vec::new();
+    let mut config = fixture_config("http://unused".into());
+    config.graphs.clear();
+    for (id, data) in [("bus-a", bus), ("rail-b", rail), ("rail-old", old)] {
+        let mock = mock_graph::spawn(data, "127.0.0.1:0").await.unwrap();
+        config
+            .graphs
+            .push(GraphSpec::required(Some(id), &mock.url()));
+        mocks.push(mock);
+    }
+    let router = app(AppState::ready(Planner::load(&config).await.unwrap()));
+    mocks[1].set_down(true);
+
+    let channel = Endpoint::from_shared(listen(&router).await).unwrap();
+    let mut client = PlannerServiceClient::new(channel.connect().await.unwrap());
+    let request = request((45.4930, 12.2400), (45.4900, 12.2400));
+    let plan = client.plan(request).await.unwrap().into_inner();
+    let body = r#"{"from":{"lat":45.4930,"lon":12.2400},"to":{"lat":45.4900,"lon":12.2400},"departure":"2026-11-30T08:00:00"}"#;
+    let (_, _, expected) = send(&router, post_json("/plan", body)).await;
+
+    let json_name = |name: &str| name.split_once('_').unwrap().1.to_lowercase();
+    let warnings: Vec<_> = plan
+        .warnings
+        .iter()
+        .map(|w| json!([json_name(w.code().as_str_name()), w.feed_id]))
+        .collect();
+    let expected_warnings = expected["warnings"].as_array().unwrap().iter();
+    let expected_warnings: Vec<_> = expected_warnings
+        .map(|w| json!([w["code"], w["graph_id"]]))
+        .collect();
+    assert_eq!(warnings, expected_warnings);
+    assert_eq!(warnings.len(), 2, "one of each code");
+
+    let graphs = plan.timing.unwrap().graphs;
+    let graphs: Vec<_> = graphs
+        .iter()
+        .map(|g| {
+            let status = json_name(g.status().as_str_name());
+            json!([g.feed_id, json_name(g.role().as_str_name()), status])
+        })
+        .collect();
+    let expected_graphs = expected["timing"]["graphs"].as_array().unwrap().iter();
+    let expected_graphs: Vec<_> = expected_graphs
+        .map(|g| json!([g["graph_id"], g["role"], g["status"]]))
+        .collect();
+    assert_eq!(graphs, expected_graphs);
+}
+
+#[tokio::test]
+async fn grpc_timeout_ends_the_call() {
+    let mut data = mock_graph::fixture();
+    data.delayed_paths = vec![("/v1/calendar".into(), Duration::from_millis(500))];
+    let (_mock, router) = ready_app_with(data).await;
+    let message = request((45.4930, 12.2400), (45.4900, 12.2442)).encode_to_vec();
+    let mut body = vec![0];
+    body.extend((message.len() as u32).to_be_bytes());
+    body.extend(message);
+    // Not with the tonic client: it reads the header too and gives up first.
+    let call = axum::http::Request::post("/transitmesh.v1.PlannerService/Plan")
+        .header("content-type", "application/grpc-web+proto")
+        .header("grpc-timeout", "50m")
+        .body(axum::body::Body::from(body))
+        .unwrap();
+    let (_, headers, _) = send(&router, call).await;
+    assert_eq!(headers["grpc-status"], "4");
+}
+
+/// Without a limit one connection makes the core hold 200 unread answers.
+#[tokio::test]
+async fn http2_connections_have_a_stream_limit() {
+    let (_mock, url, _) = start().await;
+    let mut stream = TcpStream::connect(&url["http://".len()..]).await.unwrap();
+    // The preface and an empty SETTINGS frame.
+    let hello = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0";
+    stream.write_all(hello).await.unwrap();
+    // The answer starts with the SETTINGS of the server: a 9 byte header with
+    // the length first, then an id (2 bytes) and a value (4 bytes) for each.
+    let mut header = [0; 9];
+    stream.read_exact(&mut header).await.unwrap();
+    let mut settings = vec![0; header[2] as usize];
+    stream.read_exact(&mut settings).await.unwrap();
+    let max_streams = settings.chunks(6).find(|s| s[1] == 3).expect("a limit");
+    assert_eq!(
+        max_streams[2..],
+        serve::MAX_CONCURRENT_STREAMS.to_be_bytes()
+    );
+}

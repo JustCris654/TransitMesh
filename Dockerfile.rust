@@ -4,6 +4,7 @@ ARG BIN
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY contract contract
+COPY proto proto
 COPY graph graph
 COPY core core
 RUN cargo build --release -j 4 -p ${BIN} && cp target/release/${BIN} /service
