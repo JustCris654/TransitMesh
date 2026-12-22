@@ -54,19 +54,21 @@ const NON_WALKABLE_HIGHWAYS: &[&str] = &[
     "motorway_link",
     "construction",
     "proposed",
+    "planned",
     "abandoned",
     "disused",
     "razed",
     "raceway",
     "bus_guideway",
     "escape",
+    "via_ferrata",
     "no",
 ];
 
 /// Whether a way with these tags can be walked on (in both directions).
 ///
-/// `highway` must be present and not motorway-like; `foot` wins over
-/// `access`; trunk roads count only when not tagged `motorroad=yes`.
+/// `highway` must be present and not motorway-like; `foot` wins over `access`
+/// and over `motorroad=yes`, which bans pedestrians from any class of road.
 pub fn is_walkable<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)>) -> bool {
     let (mut highway, mut foot, mut access, mut is_motorroad) = (None, None, None, false);
     for (key, value) in tags {
@@ -87,10 +89,7 @@ pub fn is_walkable<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)>) -> bo
         Some("yes" | "designated" | "permissive" | "destination" | "customers") => return true,
         _ => {}
     }
-    if matches!(access, Some("no" | "private")) {
-        return false;
-    }
-    !(is_motorroad && highway.starts_with("trunk"))
+    !is_motorroad && !matches!(access, Some("no" | "private"))
 }
 
 /// Reads `path`, decoding blobs in parallel. Keeps all nodes and the walkable
@@ -202,6 +201,11 @@ mod tests {
             ("highway", "service"),
             ("access", "private")
         ]));
-        assert!(!is_walkable([("highway", "trunk"), ("motorroad", "yes")]));
+        assert!(!is_walkable([("highway", "primary"), ("motorroad", "yes")]));
+        assert!(is_walkable([
+            ("highway", "trunk"),
+            ("motorroad", "yes"),
+            ("foot", "yes")
+        ]));
     }
 }
