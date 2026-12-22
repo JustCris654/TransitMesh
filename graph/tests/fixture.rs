@@ -469,6 +469,11 @@ async fn boarding_and_alighting_restrictions_split_patterns() {
             ("X9:2", &[], &[1]),
         ]
     );
+    let headsigns = response.patterns[1].trips.iter().map(|t| &t.headsign);
+    assert!(
+        headsigns.eq(&[None, Some("Bravo - Charlie".to_string())]),
+        "stop_headsign when the trip has none and it stays the same"
+    );
     let (_, raw) = post(&fixture_app(), "/v1/patterns-by-stops", body).await;
     assert!(
         raw["patterns"][1].get("no_pickup").is_none(),
