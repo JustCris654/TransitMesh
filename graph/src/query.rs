@@ -205,6 +205,8 @@ pub fn patterns_by_stops(
                 .iter()
                 .map(|&s| feed.stop_id(s).to_string())
                 .collect(),
+            no_pickup: Vec::new(),
+            no_drop_off: Vec::new(),
             trips,
         });
     }
