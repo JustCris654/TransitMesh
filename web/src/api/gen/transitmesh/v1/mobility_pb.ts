@@ -4,15 +4,17 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
-import type { BoundingBox, Polyline, Route, Stop } from "./common_pb.ts";
+import type { BoundingBox, Polyline, RealtimeState, Route, Stop } from "./common_pb.ts";
 import { file_transitmesh_v1_common } from "./common_pb.ts";
+import type { Alert } from "./realtime_pb.ts";
+import { file_transitmesh_v1_realtime } from "./realtime_pb.ts";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file transitmesh/v1/mobility.proto.
  */
 export const file_transitmesh_v1_mobility: GenFile = /*@__PURE__*/
-  fileDesc("Ch10cmFuc2l0bWVzaC92MS9tb2JpbGl0eS5wcm90bxIOdHJhbnNpdG1lc2gudjEiSgoQTGlzdFN0b3BzUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoBRISCgpwYWdlX3Rva2VuGAMgASgJIlEKEUxpc3RTdG9wc1Jlc3BvbnNlEiMKBXN0b3BzGAEgAygLMhQudHJhbnNpdG1lc2gudjEuU3RvcBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiewoWTGlzdFN0b3BzSW5CYm94UmVxdWVzdBIpCgRiYm94GAEgASgLMhsudHJhbnNpdG1lc2gudjEuQm91bmRpbmdCb3gSDwoHZmVlZF9pZBgCIAEoCRIRCglwYWdlX3NpemUYAyABKAUSEgoKcGFnZV90b2tlbhgEIAEoCSJXChdMaXN0U3RvcHNJbkJib3hSZXNwb25zZRIjCgVzdG9wcxgBIAMoCzIULnRyYW5zaXRtZXNoLnYxLlN0b3ASFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIkAKDkdldFN0b3BSZXF1ZXN0Eg8KB2ZlZWRfaWQYASABKAkSDwoHc3RvcF9pZBgCIAEoCRIMCgRkYXRlGAMgASgJIp0BCg9HZXRTdG9wUmVzcG9uc2USIgoEc3RvcBgBIAEoCzIULnRyYW5zaXRtZXNoLnYxLlN0b3ASJQoGcm91dGVzGAIgAygLMhUudHJhbnNpdG1lc2gudjEuUm91dGUSDAoEZGF0ZRgDIAEoCRIxCgpkZXBhcnR1cmVzGAQgAygLMh0udHJhbnNpdG1lc2gudjEuU3RvcERlcGFydHVyZSJ6Cg1TdG9wRGVwYXJ0dXJlEg8KB3RyaXBfaWQYASABKAkSEAoIcm91dGVfaWQYAiABKAkSFQoIaGVhZHNpZ24YAyABKAlIAIgBARIPCgdhcnJpdmFsGAQgASgJEhEKCWRlcGFydHVyZRgFIAEoCUILCglfaGVhZHNpZ24iSwoRTGlzdFJvdXRlc1JlcXVlc3QSDwoHZmVlZF9pZBgBIAEoCRIRCglwYWdlX3NpemUYAiABKAUSEgoKcGFnZV90b2tlbhgDIAEoCSJUChJMaXN0Um91dGVzUmVzcG9uc2USJQoGcm91dGVzGAEgAygLMhUudHJhbnNpdG1lc2gudjEuUm91dGUSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIvABCgRUcmlwEg8KB2ZlZWRfaWQYASABKAkSDwoHdHJpcF9pZBgCIAEoCRIQCghyb3V0ZV9pZBgDIAEoCRIVCghoZWFkc2lnbhgEIAEoCUgAiAEBEhcKCnNob3J0X25hbWUYBSABKAlIAYgBARIZCgxkaXJlY3Rpb25faWQYBiABKA1IAogBARISCgpzZXJ2aWNlX2lkGAcgASgJEhQKDHN0YXJ0X3RpbWVfcxgIIAEoBRISCgplbmRfdGltZV9zGAkgASgFQgsKCV9oZWFkc2lnbkINCgtfc2hvcnRfbmFtZUIPCg1fZGlyZWN0aW9uX2lkIlgKEExpc3RUcmlwc1JlcXVlc3QSDwoHZmVlZF9pZBgBIAEoCRIMCgRkYXRlGAIgASgJEhEKCXBhZ2Vfc2l6ZRgDIAEoBRISCgpwYWdlX3Rva2VuGAQgASgJIlEKEUxpc3RUcmlwc1Jlc3BvbnNlEiMKBXRyaXBzGAEgAygLMhQudHJhbnNpdG1lc2gudjEuVHJpcBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiQAoOR2V0VHJpcFJlcXVlc3QSDwoHZmVlZF9pZBgBIAEoCRIPCgd0cmlwX2lkGAIgASgJEgwKBGRhdGUYAyABKAkitQEKD0dldFRyaXBSZXNwb25zZRIiCgR0cmlwGAEgASgLMhQudHJhbnNpdG1lc2gudjEuVHJpcBIkCgVyb3V0ZRgCIAEoCzIVLnRyYW5zaXRtZXNoLnYxLlJvdXRlEiwKCnN0b3BfdGltZXMYAyADKAsyGC50cmFuc2l0bWVzaC52MS5TdG9wVGltZRIqCghnZW9tZXRyeRgEIAEoCzIYLnRyYW5zaXRtZXNoLnYxLlBvbHlsaW5lIp4BCghTdG9wVGltZRIiCgRzdG9wGAEgASgLMhQudHJhbnNpdG1lc2gudjEuU3RvcBIRCglhcnJpdmFsX3MYAiABKAUSEwoLZGVwYXJ0dXJlX3MYAyABKAUSFAoHYXJyaXZhbBgEIAEoCUgAiAEBEhYKCWRlcGFydHVyZRgFIAEoCUgBiAEBQgoKCF9hcnJpdmFsQgwKCl9kZXBhcnR1cmUimwEKFUxpc3RSb3V0ZVRyaXBzUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEhAKCHJvdXRlX2lkGAIgASgJEgwKBGRhdGUYAyABKAkSGQoMZGlyZWN0aW9uX2lkGAQgASgNSACIAQESEQoJcGFnZV9zaXplGAUgASgFEhIKCnBhZ2VfdG9rZW4YBiABKAlCDwoNX2RpcmVjdGlvbl9pZCJ8ChZMaXN0Um91dGVUcmlwc1Jlc3BvbnNlEiQKBXJvdXRlGAEgASgLMhUudHJhbnNpdG1lc2gudjEuUm91dGUSIwoFdHJpcHMYAiADKAsyFC50cmFuc2l0bWVzaC52MS5UcmlwEhcKD25leHRfcGFnZV90b2tlbhgDIAEoCTLnBAoPTW9iaWxpdHlTZXJ2aWNlElAKCUxpc3RTdG9wcxIgLnRyYW5zaXRtZXNoLnYxLkxpc3RTdG9wc1JlcXVlc3QaIS50cmFuc2l0bWVzaC52MS5MaXN0U3RvcHNSZXNwb25zZRJiCg9MaXN0U3RvcHNJbkJib3gSJi50cmFuc2l0bWVzaC52MS5MaXN0U3RvcHNJbkJib3hSZXF1ZXN0GicudHJhbnNpdG1lc2gudjEuTGlzdFN0b3BzSW5CYm94UmVzcG9uc2USSgoHR2V0U3RvcBIeLnRyYW5zaXRtZXNoLnYxLkdldFN0b3BSZXF1ZXN0Gh8udHJhbnNpdG1lc2gudjEuR2V0U3RvcFJlc3BvbnNlElMKCkxpc3RSb3V0ZXMSIS50cmFuc2l0bWVzaC52MS5MaXN0Um91dGVzUmVxdWVzdBoiLnRyYW5zaXRtZXNoLnYxLkxpc3RSb3V0ZXNSZXNwb25zZRJQCglMaXN0VHJpcHMSIC50cmFuc2l0bWVzaC52MS5MaXN0VHJpcHNSZXF1ZXN0GiEudHJhbnNpdG1lc2gudjEuTGlzdFRyaXBzUmVzcG9uc2USSgoHR2V0VHJpcBIeLnRyYW5zaXRtZXNoLnYxLkdldFRyaXBSZXF1ZXN0Gh8udHJhbnNpdG1lc2gudjEuR2V0VHJpcFJlc3BvbnNlEl8KDkxpc3RSb3V0ZVRyaXBzEiUudHJhbnNpdG1lc2gudjEuTGlzdFJvdXRlVHJpcHNSZXF1ZXN0GiYudHJhbnNpdG1lc2gudjEuTGlzdFJvdXRlVHJpcHNSZXNwb25zZWIGcHJvdG8z", [file_transitmesh_v1_common]);
+  fileDesc("Ch10cmFuc2l0bWVzaC92MS9tb2JpbGl0eS5wcm90bxIOdHJhbnNpdG1lc2gudjEiSgoQTGlzdFN0b3BzUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoBRISCgpwYWdlX3Rva2VuGAMgASgJIlEKEUxpc3RTdG9wc1Jlc3BvbnNlEiMKBXN0b3BzGAEgAygLMhQudHJhbnNpdG1lc2gudjEuU3RvcBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiewoWTGlzdFN0b3BzSW5CYm94UmVxdWVzdBIpCgRiYm94GAEgASgLMhsudHJhbnNpdG1lc2gudjEuQm91bmRpbmdCb3gSDwoHZmVlZF9pZBgCIAEoCRIRCglwYWdlX3NpemUYAyABKAUSEgoKcGFnZV90b2tlbhgEIAEoCSJXChdMaXN0U3RvcHNJbkJib3hSZXNwb25zZRIjCgVzdG9wcxgBIAMoCzIULnRyYW5zaXRtZXNoLnYxLlN0b3ASFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIkAKDkdldFN0b3BSZXF1ZXN0Eg8KB2ZlZWRfaWQYASABKAkSDwoHc3RvcF9pZBgCIAEoCRIMCgRkYXRlGAMgASgJIsQBCg9HZXRTdG9wUmVzcG9uc2USIgoEc3RvcBgBIAEoCzIULnRyYW5zaXRtZXNoLnYxLlN0b3ASJQoGcm91dGVzGAIgAygLMhUudHJhbnNpdG1lc2gudjEuUm91dGUSDAoEZGF0ZRgDIAEoCRIxCgpkZXBhcnR1cmVzGAQgAygLMh0udHJhbnNpdG1lc2gudjEuU3RvcERlcGFydHVyZRIlCgZhbGVydHMYBSADKAsyFS50cmFuc2l0bWVzaC52MS5BbGVydCKhAgoNU3RvcERlcGFydHVyZRIPCgd0cmlwX2lkGAEgASgJEhAKCHJvdXRlX2lkGAIgASgJEhUKCGhlYWRzaWduGAMgASgJSACIAQESDwoHYXJyaXZhbBgEIAEoCRIRCglkZXBhcnR1cmUYBSABKAkSHgoRc2NoZWR1bGVkX2Fycml2YWwYBiABKAlIAYgBARIgChNzY2hlZHVsZWRfZGVwYXJ0dXJlGAcgASgJSAKIAQESNQoOcmVhbHRpbWVfc3RhdGUYCCABKA4yHS50cmFuc2l0bWVzaC52MS5SZWFsdGltZVN0YXRlQgsKCV9oZWFkc2lnbkIUChJfc2NoZWR1bGVkX2Fycml2YWxCFgoUX3NjaGVkdWxlZF9kZXBhcnR1cmUiSwoRTGlzdFJvdXRlc1JlcXVlc3QSDwoHZmVlZF9pZBgBIAEoCRIRCglwYWdlX3NpemUYAiABKAUSEgoKcGFnZV90b2tlbhgDIAEoCSJUChJMaXN0Um91dGVzUmVzcG9uc2USJQoGcm91dGVzGAEgAygLMhUudHJhbnNpdG1lc2gudjEuUm91dGUSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIvABCgRUcmlwEg8KB2ZlZWRfaWQYASABKAkSDwoHdHJpcF9pZBgCIAEoCRIQCghyb3V0ZV9pZBgDIAEoCRIVCghoZWFkc2lnbhgEIAEoCUgAiAEBEhcKCnNob3J0X25hbWUYBSABKAlIAYgBARIZCgxkaXJlY3Rpb25faWQYBiABKA1IAogBARISCgpzZXJ2aWNlX2lkGAcgASgJEhQKDHN0YXJ0X3RpbWVfcxgIIAEoBRISCgplbmRfdGltZV9zGAkgASgFQgsKCV9oZWFkc2lnbkINCgtfc2hvcnRfbmFtZUIPCg1fZGlyZWN0aW9uX2lkIlgKEExpc3RUcmlwc1JlcXVlc3QSDwoHZmVlZF9pZBgBIAEoCRIMCgRkYXRlGAIgASgJEhEKCXBhZ2Vfc2l6ZRgDIAEoBRISCgpwYWdlX3Rva2VuGAQgASgJIlEKEUxpc3RUcmlwc1Jlc3BvbnNlEiMKBXRyaXBzGAEgAygLMhQudHJhbnNpdG1lc2gudjEuVHJpcBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiQAoOR2V0VHJpcFJlcXVlc3QSDwoHZmVlZF9pZBgBIAEoCRIPCgd0cmlwX2lkGAIgASgJEgwKBGRhdGUYAyABKAkikwIKD0dldFRyaXBSZXNwb25zZRIiCgR0cmlwGAEgASgLMhQudHJhbnNpdG1lc2gudjEuVHJpcBIkCgVyb3V0ZRgCIAEoCzIVLnRyYW5zaXRtZXNoLnYxLlJvdXRlEiwKCnN0b3BfdGltZXMYAyADKAsyGC50cmFuc2l0bWVzaC52MS5TdG9wVGltZRIqCghnZW9tZXRyeRgEIAEoCzIYLnRyYW5zaXRtZXNoLnYxLlBvbHlsaW5lEjUKDnJlYWx0aW1lX3N0YXRlGAUgASgOMh0udHJhbnNpdG1lc2gudjEuUmVhbHRpbWVTdGF0ZRIlCgZhbGVydHMYBiADKAsyFS50cmFuc2l0bWVzaC52MS5BbGVydCLVAQoIU3RvcFRpbWUSIgoEc3RvcBgBIAEoCzIULnRyYW5zaXRtZXNoLnYxLlN0b3ASEQoJYXJyaXZhbF9zGAIgASgFEhMKC2RlcGFydHVyZV9zGAMgASgFEhQKB2Fycml2YWwYBCABKAlIAIgBARIWCglkZXBhcnR1cmUYBSABKAlIAYgBARI1Cg5yZWFsdGltZV9zdGF0ZRgGIAEoDjIdLnRyYW5zaXRtZXNoLnYxLlJlYWx0aW1lU3RhdGVCCgoIX2Fycml2YWxCDAoKX2RlcGFydHVyZSKbAQoVTGlzdFJvdXRlVHJpcHNSZXF1ZXN0Eg8KB2ZlZWRfaWQYASABKAkSEAoIcm91dGVfaWQYAiABKAkSDAoEZGF0ZRgDIAEoCRIZCgxkaXJlY3Rpb25faWQYBCABKA1IAIgBARIRCglwYWdlX3NpemUYBSABKAUSEgoKcGFnZV90b2tlbhgGIAEoCUIPCg1fZGlyZWN0aW9uX2lkInwKFkxpc3RSb3V0ZVRyaXBzUmVzcG9uc2USJAoFcm91dGUYASABKAsyFS50cmFuc2l0bWVzaC52MS5Sb3V0ZRIjCgV0cmlwcxgCIAMoCzIULnRyYW5zaXRtZXNoLnYxLlRyaXASFwoPbmV4dF9wYWdlX3Rva2VuGAMgASgJMucECg9Nb2JpbGl0eVNlcnZpY2USUAoJTGlzdFN0b3BzEiAudHJhbnNpdG1lc2gudjEuTGlzdFN0b3BzUmVxdWVzdBohLnRyYW5zaXRtZXNoLnYxLkxpc3RTdG9wc1Jlc3BvbnNlEmIKD0xpc3RTdG9wc0luQmJveBImLnRyYW5zaXRtZXNoLnYxLkxpc3RTdG9wc0luQmJveFJlcXVlc3QaJy50cmFuc2l0bWVzaC52MS5MaXN0U3RvcHNJbkJib3hSZXNwb25zZRJKCgdHZXRTdG9wEh4udHJhbnNpdG1lc2gudjEuR2V0U3RvcFJlcXVlc3QaHy50cmFuc2l0bWVzaC52MS5HZXRTdG9wUmVzcG9uc2USUwoKTGlzdFJvdXRlcxIhLnRyYW5zaXRtZXNoLnYxLkxpc3RSb3V0ZXNSZXF1ZXN0GiIudHJhbnNpdG1lc2gudjEuTGlzdFJvdXRlc1Jlc3BvbnNlElAKCUxpc3RUcmlwcxIgLnRyYW5zaXRtZXNoLnYxLkxpc3RUcmlwc1JlcXVlc3QaIS50cmFuc2l0bWVzaC52MS5MaXN0VHJpcHNSZXNwb25zZRJKCgdHZXRUcmlwEh4udHJhbnNpdG1lc2gudjEuR2V0VHJpcFJlcXVlc3QaHy50cmFuc2l0bWVzaC52MS5HZXRUcmlwUmVzcG9uc2USXwoOTGlzdFJvdXRlVHJpcHMSJS50cmFuc2l0bWVzaC52MS5MaXN0Um91dGVUcmlwc1JlcXVlc3QaJi50cmFuc2l0bWVzaC52MS5MaXN0Um91dGVUcmlwc1Jlc3BvbnNlYgZwcm90bzM", [file_transitmesh_v1_common, file_transitmesh_v1_realtime]);
 
 /**
  * @generated from message transitmesh.v1.ListStopsRequest
@@ -185,11 +187,18 @@ export type GetStopResponse = Message<"transitmesh.v1.GetStopResponse"> & {
 
   /**
    * The trips of that service day that take passengers at this stop, in time
-   * order.
+   * order. Canceled ones are included, with their timetable times.
    *
    * @generated from field: repeated transitmesh.v1.StopDeparture departures = 4;
    */
   departures: StopDeparture[];
+
+  /**
+   * Alerts in force for this stop.
+   *
+   * @generated from field: repeated transitmesh.v1.Alert alerts = 5;
+   */
+  alerts: Alert[];
 };
 
 /**
@@ -219,18 +228,35 @@ export type StopDeparture = Message<"transitmesh.v1.StopDeparture"> & {
   headsign?: string | undefined;
 
   /**
-   * RFC 3339 with the offset of the feed timezone.
+   * Best known time: predicted when there is real-time data, else from the
+   * timetable. RFC 3339 with the offset of the feed timezone, as every time of
+   * this message.
    *
    * @generated from field: string arrival = 4;
    */
   arrival: string;
 
   /**
-   * RFC 3339 with the offset of the feed timezone.
-   *
    * @generated from field: string departure = 5;
    */
   departure: string;
+
+  /**
+   * Times of the timetable. Not set for an added trip.
+   *
+   * @generated from field: optional string scheduled_arrival = 6;
+   */
+  scheduledArrival?: string | undefined;
+
+  /**
+   * @generated from field: optional string scheduled_departure = 7;
+   */
+  scheduledDeparture?: string | undefined;
+
+  /**
+   * @generated from field: transitmesh.v1.RealtimeState realtime_state = 8;
+   */
+  realtimeState: RealtimeState;
 };
 
 /**
@@ -481,6 +507,20 @@ export type GetTripResponse = Message<"transitmesh.v1.GetTripResponse"> & {
    * @generated from field: transitmesh.v1.Polyline geometry = 4;
    */
   geometry?: Polyline | undefined;
+
+  /**
+   * State of the trip on the requested `date`. Not set without a `date`.
+   *
+   * @generated from field: transitmesh.v1.RealtimeState realtime_state = 5;
+   */
+  realtimeState: RealtimeState;
+
+  /**
+   * Alerts in force for this trip or its route.
+   *
+   * @generated from field: repeated transitmesh.v1.Alert alerts = 6;
+   */
+  alerts: Alert[];
 };
 
 /**
@@ -500,7 +540,8 @@ export type StopTime = Message<"transitmesh.v1.StopTime"> & {
   stop?: Stop | undefined;
 
   /**
-   * Seconds from the start of the service day (GTFS time). Can exceed 86400.
+   * Timetable, in seconds from the start of the service day (GTFS time). Can
+   * exceed 86400.
    *
    * @generated from field: int32 arrival_s = 2;
    */
@@ -512,8 +553,8 @@ export type StopTime = Message<"transitmesh.v1.StopTime"> & {
   departureS: number;
 
   /**
-   * RFC 3339 with the offset of the feed timezone. Set when the request has a
-   * `date`.
+   * Best known time, predicted when there is real-time data. RFC 3339 with the
+   * offset of the feed timezone. Set when the request has a `date`.
    *
    * @generated from field: optional string arrival = 4;
    */
@@ -523,6 +564,13 @@ export type StopTime = Message<"transitmesh.v1.StopTime"> & {
    * @generated from field: optional string departure = 5;
    */
   departure?: string | undefined;
+
+  /**
+   * State of this stop on the requested `date`.
+   *
+   * @generated from field: transitmesh.v1.RealtimeState realtime_state = 6;
+   */
+  realtimeState: RealtimeState;
 };
 
 /**

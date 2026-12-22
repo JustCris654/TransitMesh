@@ -3,6 +3,7 @@ syntax = "proto3";
 package transitmesh.v1;
 
 import "transitmesh/v1/common.proto";
+import "transitmesh/v1/realtime.proto";
 
 // Timetable data of the loaded feeds: stops, routes and trips.
 //
@@ -75,18 +76,25 @@ message GetStopResponse {
   // The service day of `departures`, "YYYY-MM-DD".
   string date = 3;
   // The trips of that service day that take passengers at this stop, in time
-  // order.
+  // order. Canceled ones are included, with their timetable times.
   repeated StopDeparture departures = 4;
+  // Alerts in force for this stop.
+  repeated Alert alerts = 5;
 }
 
 message StopDeparture {
   string trip_id = 1;
   string route_id = 2;
   optional string headsign = 3;
-  // RFC 3339 with the offset of the feed timezone.
+  // Best known time: predicted when there is real-time data, else from the
+  // timetable. RFC 3339 with the offset of the feed timezone, as every time of
+  // this message.
   string arrival = 4;
-  // RFC 3339 with the offset of the feed timezone.
   string departure = 5;
+  // Times of the timetable. Not set for an added trip.
+  optional string scheduled_arrival = 6;
+  optional string scheduled_departure = 7;
+  RealtimeState realtime_state = 8;
 }
 
 message ListRoutesRequest {
@@ -152,17 +160,24 @@ message GetTripResponse {
   // From the first to the last stop. Straight lines between the stops when the
   // feed has no shape for the trip.
   Polyline geometry = 4;
+  // State of the trip on the requested `date`. Not set without a `date`.
+  RealtimeState realtime_state = 5;
+  // Alerts in force for this trip or its route.
+  repeated Alert alerts = 6;
 }
 
 message StopTime {
   Stop stop = 1;
-  // Seconds from the start of the service day (GTFS time). Can exceed 86400.
+  // Timetable, in seconds from the start of the service day (GTFS time). Can
+  // exceed 86400.
   int32 arrival_s = 2;
   int32 departure_s = 3;
-  // RFC 3339 with the offset of the feed timezone. Set when the request has a
-  // `date`.
+  // Best known time, predicted when there is real-time data. RFC 3339 with the
+  // offset of the feed timezone. Set when the request has a `date`.
   optional string arrival = 4;
   optional string departure = 5;
+  // State of this stop on the requested `date`.
+  RealtimeState realtime_state = 6;
 }
 
 message ListRouteTripsRequest {
