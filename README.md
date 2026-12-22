@@ -38,10 +38,10 @@ flowchart TB
         reg ~~~ raptor
     end
 
-    subgraph graphs["Public transit microservices (GTFS data only)"]
-        g1["<b>tm-graph (:8081)</b><br/>1 GTFS dataset"]
-        g2["<b>tm-graph (:8082)</b><br/>1 GTFS dataset"]
-        gn["<b>tm-graph (:808N)</b><br/>1 GTFS dataset"]
+    subgraph graphs["Public transit microservices (timetable data only)"]
+        g1["<b>tm-graph (:8081)</b><br/>1 GTFS or NeTEx dataset"]
+        g2["<b>tm-graph (:8082)</b><br/>1 GTFS or NeTEx dataset"]
+        gn["<b>tm-graph (:808N)</b><br/>1 GTFS or NeTEx dataset"]
     end
 
     web -->|"gRPC-web<br/>Plan · GetInfo · ListStopsInBbox"| core
@@ -51,8 +51,8 @@ flowchart TB
 
 Responsibilities are strictly separated and checked against the typed contract (`tm-contract`):
 
-- **`tm-core`** owns the entire walk network (OpenStreetMap), links every stop from every graph into a single index space, precomputes intra-network and inter-network walk transfers, and runs a single **RAPTOR** search across all relevant networks. **It never reads GTFS files.**
-- **`tm-graph`** is a lightweight microservice that holds no search state: it loads **a single GTFS dataset** into memory, indexes it into RAPTOR-ready patterns, and answers point queries over transit data. **It holds no street maps, computes no transfers, and runs no route searches.**
+- **`tm-core`** owns the entire walk network (OpenStreetMap), links every stop from every graph into a single index space, precomputes intra-network and inter-network walk transfers, and runs a single **RAPTOR** search across all relevant networks. **It never reads GTFS or NeTEx files.**
+- **`tm-graph`** is a lightweight microservice that holds no search state: it loads **a single GTFS or NeTEx dataset** into memory, indexes it into RAPTOR-ready patterns, and answers point queries over transit data. **It holds no street maps, computes no transfers, and runs no route searches.**
 - **`tm-contract`** defines the Rust types shared by both APIs, with their JSON (`serde`) and binary (`rkyv`, graph API only) forms. A test suite (`contract/tests/doc_examples.rs`) checks that every JSON example in [`docs/contracts.md`](docs/contracts.md) matches the compiled types.
 - **`web/`** is the user interface (React + MapLibre). It talks only to `tm-core`, with gRPC-web ([`proto/transitmesh/v1/`](proto/transitmesh/v1/)), and includes an offline mock mode.
 
@@ -142,7 +142,7 @@ Even though processes communicate over HTTP, graph calls run **in parallel per g
 | **Registry and hot reload** (`registry.rs`, `admin.rs`) | `/admin/graphs` API, graph state machine, coalescing (500 ms), asynchronous rebuilds, and atomic swap of `Planner` generations. |
 | **Client API** (`lib.rs`) | `GET /health`, `GET /info`, `GET /stops` (served directly from core RAM without calling graphs), and `POST /plan`. |
 
-> **What does NOT run on the core:** the core never opens or parses GTFS files and never permanently stores public transit timetables, trips or shapes.
+> **What does NOT run on the core:** the core never opens or parses GTFS or NeTEx files and never permanently stores public transit timetables, trips or shapes.
 
 ### What data `tm-core` holds in memory
 
@@ -174,13 +174,14 @@ Even though processes communicate over HTTP, graph calls run **in parallel per g
 
 ### What runs on `tm-graph`
 
-Each `tm-graph` instance is a standalone process serving **exactly one GTFS dataset** (a `.zip` archive or a directory of `.txt` files):
+Each `tm-graph` instance is a standalone process serving **exactly one dataset**: GTFS (a `.zip` archive or a directory of `.txt` files) or [NeTEx](graph/README.md#netex) (XML files, plain, gzipped or zipped, or a directory of them). The format is detected from the content:
 
-1. **Early bind and readiness state:** opens its HTTP port immediately (`GET /health` returns `200` with `"status": "loading"`, while `/v1/*` endpoints return `503 not_ready`) and loads the GTFS feed on a blocking thread.
+1. **Early bind and readiness state:** opens its HTTP port immediately (`GET /health` returns `200` with `"status": "loading"`, while `/v1/*` endpoints return `503 not_ready`) and loads the feed on a blocking thread.
 2. **Parallel GTFS loading and sanitisation** (`gtfs.rs`, `feed.rs`):
    - Computes `feed_version` (first 6 bytes / 12 hex characters of the SHA-256 hash of the file or directory).
    - Streams CSV files (tolerant of BOMs and whitespace), loading `shapes.txt` in parallel on a second thread.
    - Resolves stop times for each trip: sorts by `stop_sequence`, discards invalid trips (< 2 stops, duplicate sequences, endpoints without times, or times that go back by more than 5 minutes), interpolates missing intermediate times (proportional to `shape_dist_traveled` or stop index), and repairs times that go back by less.
+   - A NeTEx dataset (`netex.rs`: European, Italian and Nordic profiles) is streamed file by file in parallel, references across files are resolved at the end, and the result is the same tables, with `ServiceJourney`, `Quay` and `Line` ids as `trip_id`, `stop_id` and `route_id`.
 3. **FIFO pattern construction** (`feed.rs`): groups trips by `(route_id, stop sequence, boarding and alighting restrictions)` and splits them into non-overtaking lanes (see the [`split_overtaking` algorithm](#3-non-overtaking-fifo-patterns-and-patterns-by-stops-queries)).
 4. **Calendar resolution** (`calendar.rs`): combines weekly rules from `calendar.txt` with exceptions (additions and removals) from `calendar_dates.txt` (both optional) and computes `valid_from..=valid_to` over services that have at least one trip, ignoring dates before `feed_start_date`.
 5. **Read-only query execution** (`query.rs`, `geometry.rs`): answers HTTP requests from the core for metadata, stops, routes, calendar, patterns by stops in a time window, and geometry clipping.
@@ -303,7 +304,7 @@ All times exchanged between the core and graphs are `ServiceTime` (`i32`) intege
 | [`contract/`](contract/) | `tm-contract` crate: wire types for the graph, core and admin APIs, the content negotiation of the graph API, plus tests verifying the JSON examples in `docs/contracts.md`. |
 | [`proto/`](proto/) | `.proto` files of the public gRPC API (`transitmesh.v1`) and the `tm-proto` crate generated from them. |
 | [`core/`](core/) | `tm-core` crate: OSM walk network, stop linking, transfers, graph selection, RAPTOR, `Registry` + hot reloading, HTTP and gRPC APIs (`:8080`), and the `tm-mock-graph` test binary. |
-| [`graph/`](graph/) | `tm-graph` crate: GTFS loading, FIFO pattern construction, calendar, `/v1/*` queries, geometry clipping and self-registration (`:8081`). |
+| [`graph/`](graph/) | `tm-graph` crate: GTFS and NeTEx loading, FIFO pattern construction, calendar, `/v1/*` queries, geometry clipping and self-registration (`:8081`). |
 | [`web/`](web/) | Vite + React + TypeScript + MapLibre GL frontend (`:5173`), with an offline mock mode (`VITE_TM_MOCK=true`). |
 | [`docs/`](docs/) | API contract specification, architectural design, hot-reloading details, interregional planning and data licences. |
 | [`scripts/`](scripts/) | Helper scripts for data preparation, GTFS/OSM clipping, Compose file generation and local startup. |
@@ -328,11 +329,11 @@ cargo build --release --workspace
 
 ### Mode 1: static multi-graph configuration
 
-Start one `tm-graph` process per GTFS dataset (zip or directory of `.txt` files) and point `tm-core` at them via `TM_GRAPHS` (use `id?=url` for optional graphs) or `TM_GRAPHS_FILE`:
+Start one `tm-graph` process per GTFS or NeTEx dataset and point `tm-core` at them via `TM_GRAPHS` (use `id?=url` for optional graphs) or `TM_GRAPHS_FILE`:
 
 ```bash
-target/release/tm-graph --port 8081 --gtfs path/to/feed-a.zip --feed-id feed-a &
-target/release/tm-graph --port 8082 --gtfs path/to/feed-b.zip --feed-id feed-b &
+target/release/tm-graph --port 8081 --feed path/to/feed-a.zip --feed-id feed-a &
+target/release/tm-graph --port 8082 --feed path/to/feed-b.zip --feed-id feed-b &
 
 TM_OSM_PATH=path/to/walk.osm.pbf \
 TM_GRAPHS="feed-a=http://127.0.0.1:8081,feed-b=http://127.0.0.1:8082" \
@@ -352,11 +353,11 @@ TM_GRAPHS="" \
 
 # 2. Start one or more graphs: they register automatically as soon as they are ready
 TM_REGISTER_TOKEN=dev-secret \
-  target/release/tm-graph --port 8081 --gtfs path/to/feed-a.zip --feed-id feed-a \
+  target/release/tm-graph --port 8081 --feed path/to/feed-a.zip --feed-id feed-a \
     --register-url http://127.0.0.1:8080 &
 
 TM_REGISTER_TOKEN=dev-secret \
-  target/release/tm-graph --port 8082 --gtfs path/to/feed-b.zip --feed-id feed-b \
+  target/release/tm-graph --port 8082 --feed path/to/feed-b.zip --feed-id feed-b \
     --register-url http://127.0.0.1:8080 &
 
 # 3. Inspect registry state and the active generation version
@@ -417,7 +418,7 @@ cd web && npm run generate
 | `tm-core` | `TM_OPTIONAL_GRAPH_WAIT_S` | `30` (`0..=3600`) | Maximum startup wait for optional static graphs (s) |
 | `tm-core` | `TM_SHARING_FILE` | disabled | Catalog of the GBFS systems to read (shared bicycles, scooters, mopeds and cars), e.g. `feeds/sharing.json` |
 | `tm-graph` | `TM_GRAPH_ADDR` / `--addr` / `--port` | `0.0.0.0:8081` | Listen address/port |
-| `tm-graph` | `TM_GTFS_PATH` / `--gtfs` | — | Path to the GTFS zip or directory |
+| `tm-graph` | `TM_FEED_PATH` / `--feed` | `data/gtfs/actv_aut.zip` | Path to the GTFS zip or directory, or to the NeTEx file or directory. `TM_GTFS_PATH` and `--gtfs` mean the same |
 | `tm-graph` | `TM_FEED_ID` / `--feed-id` | — | Unique graph identifier |
 | `tm-graph` | `TM_FEED_NAME`, `TM_FEED_LICENCE_*`, `TM_FEED_ATTRIBUTION` | — | Metadata and attribution exposed on `/v1/feed` |
 | `tm-graph` | `TM_REGISTER_URL` / `--register-url` | disabled | One or more comma-separated core URLs for self-registration |

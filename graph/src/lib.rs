@@ -1,6 +1,6 @@
 //! Regional graph service. See `docs/contracts.md`, section "Graph API".
 //!
-//! Loads one GTFS feed at startup, groups its trips into RAPTOR patterns and
+//! Loads one GTFS or NeTEx feed at startup, groups its trips into RAPTOR patterns and
 //! answers transit data queries over HTTP. No street data, no search.
 
 pub mod api;
@@ -10,6 +10,7 @@ pub mod feed;
 pub mod geometry;
 pub mod gtfs;
 pub mod mobility;
+mod netex;
 pub mod query;
 
 pub use api::{app, AppState};
