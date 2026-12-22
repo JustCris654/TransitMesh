@@ -123,6 +123,14 @@ impl TripRec {
             None => Some(stop_sequence.checked_sub(self.first_sequence)? as usize),
         }
     }
+
+    /// GTFS `stop_sequence` of the stop at `position`.
+    pub fn sequence_at(&self, position: usize) -> u32 {
+        match &self.stop_sequences {
+            Some(list) => list[position],
+            None => self.first_sequence + position as u32,
+        }
+    }
 }
 
 /// A RAPTOR route. Times are stored row-major: `trips.len()` rows of

@@ -233,6 +233,8 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
     `proto/gtfs-realtime.proto`), `fetch.rs` is the HTTP client, `poll.rs` the
     task that asks all sources and builds the overlay. A new format is a new
     `Kind` there with a function from bytes to `Snapshot`.
+  - `siri/` reads SIRI Estimated Timetable, Vehicle Monitoring and Situation
+    Exchange ([`docs/siri.md`](../docs/siri.md)).
   - `AppState` holds the last two overlays. A request reads the `Arc` once; the
     calls of one search name the version of the first answer.
 
