@@ -111,6 +111,10 @@ pub struct PatternRec {
     pub route: u32,
     pub direction_id: Option<u8>,
     pub stops: Vec<u32>,
+    /// Positions where the trips cannot be boarded (`pickup_type` 1), ascending.
+    pub no_pickup: Vec<u32>,
+    /// Positions where the trips cannot be left (`drop_off_type` 1), ascending.
+    pub no_drop_off: Vec<u32>,
     /// Sorted by first departure, then `trip_id`.
     pub trips: Vec<u32>,
     pub arrivals: Vec<i32>,
@@ -153,7 +157,8 @@ pub struct Shape {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LoadStats {
     pub load_ms: u64,
-    /// Distinct `(route_id, stop sequence)` groups before the overtaking split.
+    /// Distinct `(route_id, stop sequence, restrictions)` groups before the
+    /// overtaking split.
     pub stop_sequences: u32,
     pub skipped_rows: BTreeMap<String, u32>,
     pub dropped_trips: u32,
@@ -245,6 +250,8 @@ struct RawStopTime {
     arrival: Option<i32>,
     departure: Option<i32>,
     dist: Option<f64>,
+    no_pickup: bool,
+    no_drop_off: bool,
 }
 
 struct Tables {
@@ -265,6 +272,8 @@ struct TripTimes {
     arrivals: Vec<i32>,
     departures: Vec<i32>,
     dists: Option<Vec<f64>>,
+    no_pickup: Vec<u32>,
+    no_drop_off: Vec<u32>,
 }
 
 fn read_tables(source: &Source) -> Result<Tables, LoadError> {
@@ -344,8 +353,10 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
             ("stop_id", true),
             ("stop_sequence", true),
             ("shape_dist_traveled", false),
+            ("pickup_type", false),
+            ("drop_off_type", false),
         ],
-        |_, [trip_id, arrival, departure, stop_id, sequence, dist]| {
+        |_, [trip_id, arrival, departure, stop_id, sequence, dist, pickup, drop_off]| {
             let (Some(&trip), Some(&stop)) = (trip_by_id.get(trip_id), stop_by_id.get(stop_id))
             else {
                 stats.skip("stop_times.txt: unknown trip_id or stop_id");
@@ -363,6 +374,8 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
                 arrival,
                 departure,
                 dist: dist.parse().ok().filter(|d: &f64| d.is_finite()),
+                no_pickup: pickup == "1",
+                no_drop_off: drop_off == "1",
             });
             Ok(())
         },
@@ -703,11 +716,21 @@ fn resolve_trip_times(
     if is_repaired {
         stats.repaired_times += 1;
     }
+    // Nobody boards at the last stop or gets off at the first one: a
+    // restriction there says nothing and must not split patterns.
+    let positions = |range: std::ops::Range<usize>, is_restricted: fn(&RawStopTime) -> bool| {
+        range
+            .filter(|&i| is_restricted(&raw[i]))
+            .map(|i| i as u32)
+            .collect()
+    };
     Ok(TripTimes {
         stops: raw.iter().map(|st| st.stop).collect(),
         arrivals,
         departures,
         dists,
+        no_pickup: positions(0..last, |st| st.no_pickup),
+        no_drop_off: positions(1..last + 1, |st| st.no_drop_off),
     })
 }
 
@@ -819,11 +842,11 @@ fn build_feed(
     let (trip_meta, times): (Vec<RawTrip>, Vec<TripTimes>) = kept.into_iter().unzip();
     let id_rank: Vec<u32> = (0..trip_meta.len() as u32).collect();
 
-    // Group by (route, exact stop sequence).
-    let mut groups: HashMap<(u32, &[u32]), Vec<u32>> = HashMap::new();
+    // Group by (route, exact stop sequence, restrictions).
+    let mut groups: HashMap<(u32, [&[u32]; 3]), Vec<u32>> = HashMap::new();
     for (i, (trip, t)) in trip_meta.iter().zip(&times).enumerate() {
         groups
-            .entry((trip.route, t.stops.as_slice()))
+            .entry((trip.route, [&t.stops, &t.no_pickup, &t.no_drop_off]))
             .or_default()
             .push(i as u32);
     }
@@ -880,6 +903,8 @@ fn build_feed(
                 route: *route,
                 direction_id,
                 stops: times[lane[0] as usize].stops.clone(),
+                no_pickup: times[lane[0] as usize].no_pickup.clone(),
+                no_drop_off: times[lane[0] as usize].no_drop_off.clone(),
                 trips: lane,
                 arrivals,
                 departures,
@@ -1039,6 +1064,8 @@ mod tests {
             arrivals: departures.to_vec(),
             departures: departures.to_vec(),
             dists: None,
+            no_pickup: vec![],
+            no_drop_off: vec![],
         }
     }
 
@@ -1071,6 +1098,8 @@ mod tests {
                 arrival: time,
                 departure: time,
                 dist: None,
+                no_pickup: false,
+                no_drop_off: false,
             })
             .collect();
         let mut stats = LoadStats::default();
