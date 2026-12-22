@@ -19,6 +19,7 @@ async fn main() -> std::io::Result<()> {
             .join(","),
         osm_path = %config.osm_path.display(),
         registration = config.register_token.is_some(),
+        sharing_systems = config.sharing.len(),
         "starting core"
     );
 

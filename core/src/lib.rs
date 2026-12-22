@@ -15,6 +15,7 @@ pub mod planner;
 pub mod raptor;
 pub mod registry;
 pub mod serve;
+pub mod sharing;
 pub mod stops;
 pub mod street;
 pub mod walk;
@@ -42,6 +43,7 @@ pub use config::{
 pub use error::ApiError;
 pub use planner::Planner;
 pub use registry::Registry;
+pub use sharing::Sharing;
 
 pub const SERVICE_NAME: &str = "core";
 
@@ -63,10 +65,17 @@ struct Shared {
     /// `None`: the admin endpoints do not exist (404).
     token: Option<RegisterToken>,
     graph_timeout: Duration,
+    /// Shared vehicles; without systems when `TM_SHARING_FILE` is not set.
+    sharing: Sharing,
 }
 
 impl AppState {
-    fn new(registry: Registry, token: Option<RegisterToken>, graph_timeout: Duration) -> AppState {
+    fn new(
+        registry: Registry,
+        token: Option<RegisterToken>,
+        graph_timeout: Duration,
+        sharing: Sharing,
+    ) -> AppState {
         AppState {
             inner: Arc::new(Shared {
                 planner: RwLock::new(None),
@@ -74,13 +83,15 @@ impl AppState {
                 wake: Notify::new(),
                 token,
                 graph_timeout,
+                sharing,
             }),
         }
     }
 
     /// No planner and no registration; nothing will make it ready.
     pub fn loading() -> AppState {
-        AppState::new(Registry::default(), None, Params::default().graph_timeout)
+        let graph_timeout = Params::default().graph_timeout;
+        AppState::new(Registry::default(), None, graph_timeout, Sharing::default())
     }
 
     /// Serves `planner`, without registration (tests and tools).
@@ -92,13 +103,24 @@ impl AppState {
 
     /// Loading state of a core started from `config`: the registry with the
     /// static graphs, the admin endpoints when `TM_REGISTER_TOKEN` is set.
-    /// [`start`] adds the rebuild worker that makes it ready.
+    /// [`start`] adds the rebuild worker that makes it ready, and the shared
+    /// vehicles.
     pub fn for_config(config: &Config) -> AppState {
+        AppState::with_sharing(config, Sharing::default())
+    }
+
+    fn with_sharing(config: &Config, sharing: Sharing) -> AppState {
         AppState::new(
             Registry::new(&config.graphs),
             config.register_token.clone(),
             config.params.graph_timeout,
+            sharing,
         )
+    }
+
+    /// The shared vehicles; they do not depend on the planner.
+    pub fn sharing(&self) -> &Sharing {
+        &self.inner.sharing
     }
 
     /// Whether the `/admin/graphs` endpoints exist.
@@ -159,9 +181,11 @@ impl AppState {
 /// Starts a core from `config`: its state (loading) and the rebuild worker
 /// that loads the street network and the static graphs, serves the first
 /// planner and rebuilds it on every registry change
-/// ([`registry::run_worker`]). The task ends only on a startup error.
+/// ([`registry::run_worker`]). The task ends only on a startup error. The
+/// sharing systems are polled by tasks of their own ([`sharing::start`]).
 pub fn start(config: Config) -> (AppState, tokio::task::JoinHandle<Result<(), String>>) {
-    let state = AppState::for_config(&config);
+    let sharing = sharing::start(config.sharing.clone(), config.sharing_polling);
+    let state = AppState::with_sharing(&config, sharing);
     let worker = tokio::spawn(registry::run_worker(state.clone(), config));
     (state, worker)
 }

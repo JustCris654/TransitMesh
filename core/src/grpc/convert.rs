@@ -141,7 +141,7 @@ pub fn time(t: DateTime<FixedOffset>) -> String {
     t.to_rfc3339_opts(SecondsFormat::AutoSi, true)
 }
 
-fn bounding_box([min_lon, min_lat, max_lon, max_lat]: Bbox) -> v1::BoundingBox {
+pub fn bounding_box([min_lon, min_lat, max_lon, max_lat]: Bbox) -> v1::BoundingBox {
     v1::BoundingBox {
         min_lon,
         min_lat,

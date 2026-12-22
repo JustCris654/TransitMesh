@@ -105,6 +105,10 @@ A graph that fails or times out (5 s) is dropped from that search with a `warnin
 - Graph order (static graphs in configuration order, then registered graphs in first-registration order) defines `GraphIdx`, the order of `/info` `feeds`, and the plan timezone (the first graph's).
 - `/admin/graphs` exists only when `TM_REGISTER_TOKEN` is set; without it the routes answer 404 like any unknown path. A `tm-graph` started with `--register-url` registers itself, repeats the request as a heartbeat and sends `DELETE` on SIGINT or SIGTERM (`graph/src/register.rs`). The registry lives only in memory.
 
+### Shared vehicles (`core/src/sharing/`)
+
+With `TM_SHARING_FILE` the core polls public GBFS systems, one task per system, and keeps their state in `Arc<sharing::Snapshot>`, apart from the planner generations. A request clones that `Arc` once, as it does with the planner. `core/README.md` describes the interface and the rules.
+
 ### Time model
 
 Times between core and graphs are `ServiceTime` (`i32` seconds) on the GTFS service-day clock of a reference date `D`. The graph folds the trips of `D-1` and `D+1` into the same response (shifted by -86 400 s and +86 400 s), so times can be negative or above 86 400 and the core has no midnight logic. This is also why `split_overtaking` (`graph/src/feed.rs`) checks the FIFO property under the same shifts. The public core API uses RFC 3339 timestamps with offset.

@@ -414,6 +414,7 @@ cd web && npm run generate
 | `tm-core` | `TM_MAX_TRANSFERS` | `5` (`0..=10`) | Maximum number of transfers (RAPTOR rounds = value + 1) |
 | `tm-core` | `TM_CROSS_TRANSFER_M` | `1000` (`0..=2000`) | Maximum walk transfer distance between different graphs (m) |
 | `tm-core` | `TM_OPTIONAL_GRAPH_WAIT_S` | `30` (`0..=3600`) | Maximum startup wait for optional static graphs (s) |
+| `tm-core` | `TM_SHARING_FILE` | disabled | Catalog of the GBFS systems to read (shared bicycles, scooters, mopeds and cars), e.g. `feeds/sharing.json` |
 | `tm-graph` | `TM_GRAPH_ADDR` / `--addr` / `--port` | `0.0.0.0:8081` | Listen address/port |
 | `tm-graph` | `TM_GTFS_PATH` / `--gtfs` | — | Path to the GTFS zip or directory |
 | `tm-graph` | `TM_FEED_ID` / `--feed-id` | — | Unique graph identifier |

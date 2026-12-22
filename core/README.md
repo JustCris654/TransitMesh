@@ -26,7 +26,8 @@ Env: `TM_CORE_ADDR` (`0.0.0.0:8080`), `TM_GRAPH_URL` (`http://127.0.0.1:8081`),
 answered `/v1/feed`, `/v1/stops` and `/v1/routes` (retried every 2 s).
 `TM_REGISTER_TOKEN` (unset; an empty value counts as unset) turns on graph
 registration (below); with it the static list may be empty (`TM_GRAPHS=` or
-a file with `"graphs": []`) or all optional.
+a file with `"graphs": []`) or all optional. `TM_SHARING_FILE` (unset) names the
+catalog of the sharing systems to read (below).
 
 Without the real graph, `cargo run -p tm-core --bin tm-mock-graph` serves a
 fake graph on `127.0.0.1:8081` (`TM_MOCK_GRAPH_ADDR`). It serves the fixture
@@ -40,7 +41,7 @@ stops by default, or the stops of a `GET /v1/stops`-shaped JSON file given in
 | `osm` | PBF reading (parallel blob decoding, a batch of blobs at a time) and the walkability filter. |
 | `street` | Walk graph, "Walk network" below: junctions, edges with their shape, CSR adjacency, components, grid index, snapping to the nearest edge (prefers components of at least 200 OSM nodes). |
 | `walk` | Bounded Dijkstra (one-to-many) and A* with geometry. |
-| `config` | Env parsing: `GraphSpec` list (`TM_GRAPH_URL`, `TM_GRAPHS`, `TM_GRAPHS_FILE`), `TM_REGISTER_TOKEN` and `Params`. |
+| `config` | Env parsing: `GraphSpec` list (`TM_GRAPH_URL`, `TM_GRAPHS`, `TM_GRAPHS_FILE`), `TM_REGISTER_TOKEN`, `TM_SHARING_FILE` and `Params`. |
 | `stops` | Global `StopIdx` over `(graph, stop_id)`, stop linking, transfers (1 km same graph, 1 km across graphs), access/egress walks (request `max_access_m`, default 1 km). |
 | `graphs` | `RegionalGraph` (client, feed, routes, tz, calendar cache), graph adjacency, per-plan graph selection. |
 | `graph_client` | Graph API client labelled with its graph id; each call adds to a `CallStats` (per graph and total, mergeable across parallel tasks). Asks for rkyv and falls back to JSON (contract 1.3); `get` and `post` work for any endpoint whose types implement `WireType`. |
@@ -49,9 +50,48 @@ stops by default, or the stops of a `GET /v1/stops`-shaped JSON file given in
 | `plan`, `planner` | Departure parsing, service clock, journey selection, itinerary assembly, the `/plan` flow, graph snapshots, `Planner::build` over the shared street network. |
 | `serve` | The server: HTTP/1.1 and h2c on one port, the limit of requests per connection, the end of silent connections, graceful shutdown. |
 | `registry` | Graph registry keyed by `feed_id` (static and registered entries, states, stored snapshots, `graphs_version`) and the single rebuild worker that builds and swaps every planner generation. |
-| `grpc` | gRPC and gRPC-web on the HTTP port: `mod` (services, reflection), `planner` (`PlannerService`), `mobility` (`MobilityService`), `convert` (contract types to proto messages). |
+| `grpc` | gRPC and gRPC-web on the HTTP port: `mod` (services, reflection), `planner` (`PlannerService`), `mobility` (`MobilityService`), `sharing` (`SharingService`), `convert` (contract types to proto messages). |
+| `sharing` | Shared vehicles, "Shared vehicles" below: `mod` (the state and its spatial index), `gbfs` (documents of GBFS 1.1, 2.x and 3.0), `zones` (geofencing), `poll` (one task per system). |
 | `docs` | Documentation page of the gRPC API at `GET /` (`docs/index.html`, no build step), the descriptor set it is built from at run time and the `.proto` files, under `/docs/`. |
 | `admin` | `/admin/graphs` handlers: bearer token check (constant-time), the synchronous checks of `POST`, `GET`, `DELETE`. |
+
+## Shared vehicles
+
+`sharing::start` runs one task per system of `TM_SHARING_FILE`. It reads the
+discovery document, then every document at its `ttl`: never below 30 s for the
+vehicles and the station status, never below 5 minutes for the others. The zones
+are also read again when one of them starts or ends, with the same minimum. After
+each poll it parses and builds the `System` on a blocking thread and swaps it
+into the current `Snapshot` (`Arc`). Only that system is rebuilt, and nothing
+depends on the planner generations.
+
+A failed document keeps its last content and is read again after 30 s. Vehicles
+and station status are dropped after ten minutes without a successful read
+(three times their `ttl`, if longer). `System::updated_at` is the time of the last
+read, or the feed's `last_updated` when that is older; old data is shown with its
+age, not dropped. A change of health is logged once. Entries
+that cannot be read are left out one by one, except zones: they are used all or
+not at all.
+
+`AppState::sharing().snapshot()` gives the state to a request, which keeps that
+one `Arc`. `System::vehicles_in` and `stations_in` take an `Area` (box or
+circle) and a set of `Modes`, and return indices in `System::vehicles` and
+`stations`; an index is valid only in its snapshot. Every vehicle listed there
+can be picked up now; one that is reserved, disabled or in a zone where no ride
+starts is left out. `ReturnRule` says where a rental can end. When the operator
+does not, a vehicle found on the street can be left anywhere and one found at a
+station goes back to a station. `Station::takes_back` combines the free docks,
+also those per type. A station that reports 0 free docks without declaring a
+capacity has an unknown number of them. `Zones::rules_at(point,
+vehicle type)` says whether a ride may start, end (outside a station) or pass at
+a point. Of overlapping zones the first wins; outside all of them the global
+rules of GBFS 3.0 apply, else no restriction. One exception, on purpose: when a
+system has a zone where every ride is allowed, that is taken as the area it
+serves, and rides cannot end outside the zones, even if the global rules allow it.
+Such a zone forbids nothing, so it has no other use, and Cooltra in Turin
+publishes one together with global rules that allow everything: read literally, a
+moped could be left in any town. The `Arc<Zones>` stays the same until the operator changes the zones,
+so a value computed from it can be cached by pointer.
 
 ## Walk network
 
