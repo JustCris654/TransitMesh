@@ -230,7 +230,10 @@ unit tests for the entry transitions. `raptor` has
 unit tests on hand-made patterns; `tests/plan_transit.rs` covers `/plan`
 with transit (single ride, transfer with a walk, no service day,
 after-midnight trip, per-request `search_window_s` and `max_access_m`,
-origin = destination, 502 on graph failures). The A* vs Dijkstra
+origin = destination, 502 on graph failures). `tests/plan_oracle.rs` compares
+`/plan` with a brute-force reference search on random networks: the earliest
+arrivals are there and every itinerary is feasible. Its ignored tests are the
+known gaps of the search (`-- --ignored` shows them). The A* vs Dijkstra
 check on the real extract is opt-in:
 `cargo test --release -p tm-core --test real_extract -- --ignored --nocapture`,
 and so is the interregional end-to-end test above.
