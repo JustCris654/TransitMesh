@@ -92,11 +92,11 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
   trip rows are cut with two binary searches (first departure `<= to`,
   running max of last arrival `>= from`), then filtered by active service.
 - `src/geometry.rs`: cuts the shape by `shape_dist_traveled` when the trip's
-  stop times and the shape both have it and it leads near the stop (in some
-  feeds the two are in different units), else projects the stops onto the
-  shape in order (earliest pass within 50 m of the closest). A stop more than
-  500 m from the shape, or no shape, gives straight lines and
-  `from_shape: false`.
+  stop times and the shape both have it and it leads within 500 m of every stop
+  of the trip (in some feeds the two are in different units), else projects the
+  stops onto the shape in order (earliest pass within 50 m of the closest). A
+  ride with a stop more than 500 m from the shape, or no shape, gives straight
+  lines and `from_shape: false`.
 - `pattern_id` is `{route_id}:{n}`, numbered per route in a deterministic
   order (direction, first departure, `trip_id`).
 
