@@ -1,11 +1,13 @@
 //! Graph service HTTP API (`graph/`), consumed only by the core.
 
 use chrono::NaiveDate;
+use rkyv::Archive;
 use serde::{Deserialize, Serialize};
 
 use crate::common::{
     Bbox, Geometry, Mode, PatternId, RouteId, ServiceId, ServiceTime, StopId, TripId,
 };
+use crate::wire::DateAsDays;
 
 /// Max `stop_ids` per `POST /v1/patterns-by-stops`.
 pub const MAX_STOP_IDS_PER_REQUEST: usize = 10_000;
@@ -18,6 +20,7 @@ pub const MAX_WINDOW_SECONDS: ServiceTime = 36 * 3600;
 
 /// `GET /v1/feed`
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct FeedInfo {
     /// Short slug chosen by the graph operator, e.g. `"actv-aut"`.
     pub feed_id: String,
@@ -30,7 +33,9 @@ pub struct FeedInfo {
     /// Bbox of all stops served by at least one trip.
     pub bbox: Bbox,
     /// First and last date with any active service (inclusive).
+    #[rkyv(with = DateAsDays)]
     pub valid_from: NaiveDate,
+    #[rkyv(with = DateAsDays)]
     pub valid_to: NaiveDate,
     /// Changes whenever the loaded GTFS changes; pattern ids are only stable
     /// within one `feed_version`.
@@ -40,6 +45,7 @@ pub struct FeedInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct Licence {
     pub name: String,
     pub url: String,
@@ -48,6 +54,7 @@ pub struct Licence {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct FeedCounts {
     pub stops: u32,
     pub routes: u32,
@@ -63,6 +70,7 @@ pub struct StopsQuery {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct StopsResponse {
     pub stops: Vec<Stop>,
 }
@@ -70,6 +78,7 @@ pub struct StopsResponse {
 /// A boarding location (GTFS `location_type` 0 or empty). Stations,
 /// entrances and other location types are never returned.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct Stop {
     pub stop_id: StopId,
     pub name: String,
@@ -81,11 +90,13 @@ pub struct Stop {
 
 /// `GET /v1/routes`
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct RoutesResponse {
     pub routes: Vec<Route>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct Route {
     pub route_id: RouteId,
     pub agency_id: Option<String>,
@@ -114,13 +125,16 @@ pub struct CalendarQuery {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct CalendarResponse {
     pub days: Vec<ServiceDay>,
 }
 
 /// Service-day resolution of `calendar.txt` + `calendar_dates.txt` for one date.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct ServiceDay {
+    #[rkyv(with = DateAsDays)]
     pub date: NaiveDate,
     /// `valid_from <= date <= valid_to`.
     pub in_feed_range: bool,
@@ -132,10 +146,12 @@ pub struct ServiceDay {
 
 /// `POST /v1/patterns-by-stops`: everything one RAPTOR round needs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct PatternsByStopsRequest {
     pub stop_ids: Vec<StopId>,
     /// Reference service date; all times in the request and response are
     /// relative to it.
+    #[rkyv(with = DateAsDays)]
     pub date: NaiveDate,
     /// Inclusive window `[from_time, to_time]` on the reference date.
     pub from_time: ServiceTime,
@@ -146,7 +162,9 @@ pub struct PatternsByStopsRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct PatternsByStopsResponse {
+    #[rkyv(with = DateAsDays)]
     pub date: NaiveDate,
     pub feed_version: String,
     pub patterns: Vec<Pattern>,
@@ -159,6 +177,7 @@ pub struct PatternsByStopsResponse {
 /// A RAPTOR route: trips sharing one exact stop sequence, with no trip
 /// overtaking another (departures are non-decreasing at every stop index).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct Pattern {
     pub pattern_id: PatternId,
     pub route_id: RouteId,
@@ -169,9 +188,11 @@ pub struct Pattern {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct PatternTrip {
     pub trip_id: TripId,
     /// The trip's own GTFS service date (may be the reference date ± 1).
+    #[rkyv(with = DateAsDays)]
     pub service_date: NaiveDate,
     pub headsign: Option<String>,
     /// Same length as the pattern's `stop_ids`, relative to the reference date.
@@ -181,11 +202,13 @@ pub struct PatternTrip {
 
 /// `POST /v1/trip-segments`: geometry for the transit legs of final itineraries.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct TripSegmentsRequest {
     pub segments: Vec<TripSegmentRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct TripSegmentRef {
     pub trip_id: TripId,
     /// 0-based indices into the trip's stop sequence (= its pattern's
@@ -195,12 +218,14 @@ pub struct TripSegmentRef {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct TripSegmentsResponse {
     /// Same order and length as the request.
     pub segments: Vec<TripSegment>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct TripSegment {
     pub trip_id: TripId,
     pub from_index: u32,
