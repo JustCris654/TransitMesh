@@ -37,8 +37,8 @@ stops by default, or the stops of a `GET /v1/stops`-shaped JSON file given in
 
 | Module | What |
 | --- | --- |
-| `osm` | PBF reading (parallel blob decoding) and the walkability filter. |
-| `street` | Walk graph: every way node is a vertex, CSR adjacency, components, grid index, snapping to the nearest edge (prefers components of at least 200 nodes). |
+| `osm` | PBF reading (parallel blob decoding, a batch of blobs at a time) and the walkability filter. |
+| `street` | Walk graph, "Walk network" below: junctions, edges with their shape, CSR adjacency, components, grid index, snapping to the nearest edge (prefers components of at least 200 OSM nodes). |
 | `walk` | Bounded Dijkstra (one-to-many) and A* with geometry. |
 | `config` | Env parsing: `GraphSpec` list (`TM_GRAPH_URL`, `TM_GRAPHS`, `TM_GRAPHS_FILE`), `TM_REGISTER_TOKEN` and `Params`. |
 | `stops` | Global `StopIdx` over `(graph, stop_id)`, stop linking, transfers (1 km same graph, 1 km across graphs), access/egress walks (request `max_access_m`, default 1 km). |
@@ -49,6 +49,36 @@ stops by default, or the stops of a `GET /v1/stops`-shaped JSON file given in
 | `plan`, `planner` | Departure parsing, service clock, journey selection, itinerary assembly, the `/plan` flow, graph snapshots, `Planner::build` over the shared street network. |
 | `registry` | Graph registry keyed by `feed_id` (static and registered entries, states, stored snapshots, `graphs_version`) and the single rebuild worker that builds and swaps every planner generation. |
 | `admin` | `/admin/graphs` handlers: bearer token check (constant-time), the synchronous checks of `POST`, `GET`, `DELETE`. |
+
+## Walk network
+
+The vertices are the OSM nodes where a way ends or turns back, or that are used
+twice; the nodes in between are the shape of an edge, stored as varint
+differences (about 4 bytes per node). Vertices are numbered along a Z-order
+curve, so neighbours are close in memory. Lengths are whole millimetres: a walk is
+exactly as long in one direction as in the other. Two points on the same edge
+are joined along it or around through its ends, whichever is shorter.
+
+A search keeps its labels in a hash table per thread that grows with the
+vertices it reaches, so its memory does not depend on the size of the network.
+The offsets are `u32`; `build` stops with a message if an extract needs more
+than 2^32 way references or bytes of shapes.
+
+The extract must be sorted by type and id, as the Geofabrik extracts and the
+outputs of osmium and osmconvert are (`osmium sort` does it otherwise): way
+references are resolved while the file is read.
+
+North-east Italy (160 MB PBF, 15.7 M nodes, 26 125 linked stops), Apple M4 Max
+with 14 cores, `examples/street_bench.rs`:
+
+| Step | Result |
+| --- | ---: |
+| Load | 0.7 s, 470 MB of heap at the peak |
+| Graph | 2.29 M vertices, 2.93 M edges, 211 MB |
+| Stop linking, 313 008 transfers | 60 ms |
+| Snap | p50 2 us, p95 6 us |
+| Access stops within 1 km / 5 km | p50 7 us / 0.1 ms, p95 0.1 ms / 1.1 ms |
+| Direct walk, 5 to 10 km / 15 to 19 km apart | p50 0.2 ms / 0.2 ms, p95 0.8 ms / 1.2 ms |
 
 ## Startup and planner generations
 

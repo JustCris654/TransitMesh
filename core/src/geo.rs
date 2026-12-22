@@ -64,9 +64,13 @@ pub struct SegmentProjection {
     pub distance_m: f64,
 }
 
-/// Projects `p` onto segment `a`-`b` in a local planar frame centred on `p`.
-pub fn project_on_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> SegmentProjection {
-    let proj = LocalProjection::new(p[1]);
+/// Projects `p` onto segment `a`-`b` in `proj`, the local planar frame of `p`.
+pub fn project_on_segment(
+    proj: &LocalProjection,
+    p: [f64; 2],
+    a: [f64; 2],
+    b: [f64; 2],
+) -> SegmentProjection {
     let (ax, ay) = proj.xy(p, a);
     let (bx, by) = proj.xy(p, b);
     let (dx, dy) = (bx - ax, by - ay);
@@ -101,10 +105,11 @@ mod tests {
     fn projects_inside_and_clamps_outside() {
         let a = [12.0, 45.0];
         let b = [12.001, 45.0];
-        let mid = project_on_segment([12.0005, 45.0005], a, b);
+        let proj = LocalProjection::new(45.0);
+        let mid = project_on_segment(&proj, [12.0005, 45.0005], a, b);
         assert!((mid.t - 0.5).abs() < 1e-6);
         assert!((mid.distance_m - 55.6).abs() < 0.5, "{}", mid.distance_m);
-        let before = project_on_segment([11.999, 45.0], a, b);
+        let before = project_on_segment(&proj, [11.999, 45.0], a, b);
         assert_eq!(before.t, 0.0);
         assert_eq!(before.point, a);
     }

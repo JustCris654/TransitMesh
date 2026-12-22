@@ -2,11 +2,11 @@
 //! egress, transfers) and point-to-point A* with geometry.
 
 use std::cell::RefCell;
-use std::cmp::Ordering;
+use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use crate::geo::{line_length_m, LocalProjection};
-use crate::street::{Snap, StreetGraph};
+use crate::street::{degrees, to_mm, Snap, StreetGraph};
 
 const NO_PRED: u32 = u32::MAX;
 /// Keeps the A* heuristic admissible despite the planar approximation.
@@ -26,57 +26,47 @@ pub fn walk_duration_s(distance_m: f64, speed_mps: f64) -> u32 {
     (distance_m / speed_mps).round() as u32
 }
 
-/// The two edge endpoints reachable from a snap, with their distance from the
-/// query point (off-network stretch plus the part of the edge walked).
-pub fn snap_endpoints(graph: &StreetGraph, snap: &Snap) -> [(u32, f64); 2] {
+/// The two ends of the snapped edge (`a`, then `b`) with the walk to them from
+/// the query point: the off-network stretch plus the part of the edge walked.
+pub fn snap_endpoints(graph: &StreetGraph, snap: &Snap) -> [(u32, u32); 2] {
     let edge = graph.edge(snap.edge);
-    let len = edge.length_m as f64;
+    let off_mm = to_mm(snap.distance_m);
     [
-        (edge.a, snap.distance_m + snap.t * len),
-        (edge.b, snap.distance_m + (1.0 - snap.t) * len),
+        (edge.a, off_mm + snap.along_mm),
+        (edge.b, off_mm + edge.length_mm - snap.along_mm),
     ]
 }
 
-/// Distance between two snaps on the same edge, walking along it directly.
-pub fn same_edge_distance(graph: &StreetGraph, from: &Snap, to: &Snap) -> Option<f64> {
-    if from.edge != to.edge {
-        return None;
-    }
-    let len = graph.edge(from.edge).length_m as f64;
-    Some(from.distance_m + (from.t - to.t).abs() * len + to.distance_m)
+/// Walk between two snaps on the same edge, along that edge only.
+pub fn same_edge_distance(from: &Snap, to: &Snap) -> Option<u32> {
+    (from.edge == to.edge).then(|| {
+        to_mm(from.distance_m) + from.along_mm.abs_diff(to.along_mm) + to_mm(to.distance_m)
+    })
 }
 
-/// Dijkstra from `sources` (`(node, initial_cost_m)`), settling every node
-/// with cost `<= max_distance_m` and calling `visit(node, cost_m)` once per
-/// settled node, in increasing cost order.
+/// Dijkstra from the ends of the edge `from` is on, settling every vertex
+/// within `max_mm` and calling `visit(vertex, distance_mm)` once per settled
+/// vertex, in increasing distance order.
 pub fn bounded_dijkstra(
     graph: &StreetGraph,
-    sources: &[(u32, f64)],
-    max_distance_m: f64,
-    mut visit: impl FnMut(u32, f64),
+    from: &Snap,
+    max_mm: u32,
+    mut visit: impl FnMut(u32, u32),
 ) {
-    with_space(graph, |space| {
-        let mut heap = BinaryHeap::new();
-        for &(node, cost) in sources {
-            if cost <= max_distance_m && space.relax(node, cost as f32, NO_PRED) {
-                heap.push(Entry {
-                    key: cost as f32,
-                    node,
-                });
+    with_search(|search| {
+        for (node, cost) in snap_endpoints(graph, from) {
+            if cost <= max_mm {
+                search.reach(node, cost, NO_PRED, 0);
             }
         }
-        while let Some(Entry { key, node }) = heap.pop() {
-            if key > space.dist[node as usize] {
+        while let Some((cost, node)) = search.pop() {
+            if cost > search.labels.get(node).dist {
                 continue;
             }
-            visit(node, key as f64);
-            for (next, len) in graph.neighbours(node) {
-                let cost = key + len;
-                if cost as f64 <= max_distance_m && space.relax(next, cost, node) {
-                    heap.push(Entry {
-                        key: cost,
-                        node: next,
-                    });
+            visit(node, cost);
+            for &(next, length) in graph.neighbours(node) {
+                if cost + length <= max_mm {
+                    search.reach(next, cost + length, node, 0);
                 }
             }
         }
@@ -91,161 +81,224 @@ pub fn shortest_path(
     to: &Snap,
     max_distance_m: f64,
 ) -> Option<WalkPath> {
-    if let Some(direct) = same_edge_distance(graph, from, to) {
-        if direct > max_distance_m {
-            return None;
-        }
-        return Some(path_from_points(vec![
-            from.query, from.point, to.point, to.query,
-        ]));
-    }
-    let targets = snap_endpoints(graph, to);
     let starts = snap_endpoints(graph, from);
+    let targets = snap_endpoints(graph, to);
     if graph.component_of(starts[0].0) != graph.component_of(targets[0].0) {
         return None;
     }
-
     let proj = LocalProjection::new(to.point[1]);
     let heuristic = |n: u32| {
         let (x, y) = proj.xy(to.point, graph.coord(n));
-        ((x * x + y * y).sqrt() * HEURISTIC_SCALE) as f32
+        ((x * x + y * y).sqrt() * HEURISTIC_SCALE * 1000.0) as u32
     };
 
-    with_space(graph, |space| {
-        let mut heap = BinaryHeap::new();
-        for &(node, cost) in &starts {
-            if space.relax(node, cost as f32, NO_PRED) {
-                heap.push(Entry {
-                    key: cost as f32 + heuristic(node),
-                    node,
-                });
-            }
+    with_search(|search| {
+        for (node, cost) in starts {
+            search.reach(node, cost, NO_PRED, heuristic(node));
         }
-        let mut best: Option<(f64, u32)> = None;
-        while let Some(Entry { key, node }) = heap.pop() {
-            if best.is_some_and(|(b, _)| key as f64 >= b) || key as f64 > max_distance_m {
+        // Shortest walk so far, and the end of the target's edge it comes
+        // through (`None`: along the edge that holds both points).
+        let mut best = same_edge_distance(from, to).map_or((u32::MAX, None), |d| (d, None));
+        while let Some((key, node)) = search.pop() {
+            if key >= best.0 || key > to_mm(max_distance_m) {
                 break;
             }
-            let g = space.dist[node as usize];
-            if key > g + heuristic(node) {
+            let dist = search.labels.get(node).dist;
+            if key > dist + heuristic(node) {
                 continue;
             }
-            for &(target, extra) in &targets {
-                let total = g as f64 + extra;
-                if target == node && best.is_none_or(|(b, _)| total < b) {
-                    best = Some((total, node));
+            for (end, &(target, rest)) in targets.iter().enumerate() {
+                if target == node && dist + rest < best.0 {
+                    best = (dist + rest, Some(end));
                 }
             }
-            for (next, len) in graph.neighbours(node) {
-                let cost = g + len;
-                if space.relax(next, cost, node) {
-                    heap.push(Entry {
-                        key: cost + heuristic(next),
-                        node: next,
-                    });
+            for &(next, length) in graph.neighbours(node) {
+                search.reach(next, dist + length, node, heuristic(next));
+            }
+        }
+        if best.0 > to_mm(max_distance_m) {
+            return None;
+        }
+        let mut geometry = vec![from.query, from.point];
+        match best.1 {
+            None => between(graph, from, to, &mut geometry),
+            Some(end) => {
+                let mut nodes = vec![targets[end].0];
+                loop {
+                    let label = search.labels.get(nodes[nodes.len() - 1]);
+                    if label.pred == NO_PRED {
+                        break;
+                    }
+                    nodes.push(label.pred);
                 }
+                nodes.reverse();
+                let start = starts.map(|(node, cost)| (node != nodes[0], cost));
+                let leaves_by_b = start[1] < start[0];
+                to_end(graph, from, leaves_by_b, &mut geometry);
+                for step in nodes.windows(2) {
+                    let [u, v] = [step[0], step[1]];
+                    let length = search.labels.get(v).dist - search.labels.get(u).dist;
+                    let edge = graph
+                        .edge_between(u, v, length)
+                        .expect("the search follows edges");
+                    let first = geometry.len();
+                    geometry.extend(graph.edge_points(edge).map(degrees));
+                    if u > v {
+                        geometry[first..].reverse();
+                    }
+                }
+                let first = geometry.len();
+                to_end(graph, to, end == 1, &mut geometry);
+                geometry[first..].reverse();
             }
         }
-        let (total, end) = best.filter(|(total, _)| *total <= max_distance_m)?;
-        let mut nodes = vec![end];
-        while let Some(&last) = nodes.last() {
-            let pred = space.pred[last as usize];
-            if pred == NO_PRED {
-                break;
-            }
-            nodes.push(pred);
+        geometry.extend([to.point, to.query]);
+        geometry.dedup();
+        if geometry.len() == 1 {
+            geometry.push(geometry[0]);
         }
-        nodes.reverse();
-        let mut points = Vec::with_capacity(nodes.len() + 4);
-        points.extend([from.query, from.point]);
-        points.extend(nodes.iter().map(|&n| graph.coord(n)));
-        points.extend([to.point, to.query]);
-        let path = path_from_points(points);
-        debug_assert!((path.distance_m - total).abs() < 1.0 + total * 0.01);
-        Some(path)
+        let distance_m = line_length_m(&geometry);
+        debug_assert!((distance_m - best.0 as f64 / 1000.0).abs() < 1.0 + distance_m * 0.001);
+        Some(WalkPath {
+            distance_m,
+            geometry,
+        })
     })
 }
 
-fn path_from_points(mut geometry: Vec<[f64; 2]>) -> WalkPath {
-    geometry.dedup();
-    if geometry.len() == 1 {
-        geometry.push(geometry[0]);
-    }
-    WalkPath {
-        distance_m: line_length_m(&geometry),
-        geometry,
+/// Appends the points of `snap`'s edge from the snapped point to the edge's
+/// end `b`, or `a`.
+fn to_end(graph: &StreetGraph, snap: &Snap, to_b: bool, geometry: &mut Vec<[f64; 2]>) {
+    let points = graph.edge_points(snap.edge).map(degrees);
+    let before = snap.segment as usize + 1;
+    if to_b {
+        geometry.extend(points.skip(before));
+    } else {
+        let first = geometry.len();
+        geometry.extend(points.take(before));
+        geometry[first..].reverse();
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Entry {
-    key: f32,
+/// Appends the points between two snaps on the same edge.
+fn between(graph: &StreetGraph, from: &Snap, to: &Snap, geometry: &mut Vec<[f64; 2]>) {
+    let (low, high) = (from.segment.min(to.segment), from.segment.max(to.segment));
+    let points = graph.edge_points(from.edge).map(degrees);
+    let first = geometry.len();
+    geometry.extend(points.skip(low as usize + 1).take((high - low) as usize));
+    if from.segment > to.segment {
+        geometry[first..].reverse();
+    }
+}
+
+/// Best known way to a vertex in the search with the same `stamp`.
+#[derive(Debug, Clone, Copy, Default)]
+struct Label {
+    stamp: u32,
     node: u32,
+    dist: u32,
+    pred: u32,
 }
 
-impl Eq for Entry {}
+/// Open-addressing table of the vertices reached by a search: its size
+/// depends on the search, not on the street network, and starting over only
+/// takes a new `stamp`.
+struct Labels {
+    /// A power of two, at most half full.
+    slots: Vec<Label>,
+    stamp: u32,
+    len: usize,
+}
 
-impl Ord for Entry {
-    fn cmp(&self, other: &Self) -> Ordering {
-        other
-            .key
-            .total_cmp(&self.key)
-            .then_with(|| other.node.cmp(&self.node))
+impl Labels {
+    /// Slot of `node`: its label, or the free slot it would take.
+    fn slot(&self, node: u32) -> usize {
+        let mask = self.slots.len() - 1;
+        let mut i = (node.wrapping_mul(0x9E37_79B9) as usize >> 7) & mask;
+        while self.slots[i].stamp == self.stamp && self.slots[i].node != node {
+            i = (i + 1) & mask;
+        }
+        i
     }
-}
 
-impl PartialOrd for Entry {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
+    /// Label of a vertex already reached.
+    fn get(&self, node: u32) -> Label {
+        self.slots[self.slot(node)]
     }
-}
 
-/// Per-thread Dijkstra labels, reset lazily via the `touched` list so a
-/// search costs O(nodes visited), not O(graph size).
-#[derive(Default)]
-struct SearchSpace {
-    dist: Vec<f32>,
-    pred: Vec<u32>,
-    touched: Vec<u32>,
-}
-
-impl SearchSpace {
-    fn relax(&mut self, node: u32, cost: f32, pred: u32) -> bool {
-        let slot = &mut self.dist[node as usize];
-        if cost >= *slot {
+    /// Records a way to `node` if it is shorter than the known one.
+    fn relax(&mut self, node: u32, dist: u32, pred: u32) -> bool {
+        let slot = self.slot(node);
+        let is_new = self.slots[slot].stamp != self.stamp;
+        if !is_new && self.slots[slot].dist <= dist {
             return false;
         }
-        if slot.is_infinite() {
-            self.touched.push(node);
+        self.slots[slot] = Label {
+            stamp: self.stamp,
+            node,
+            dist,
+            pred,
+        };
+        self.len += is_new as usize;
+        if self.len * 2 > self.slots.len() {
+            self.grow();
         }
-        *slot = cost;
-        self.pred[node as usize] = pred;
         true
     }
 
-    fn reset(&mut self) {
-        for &n in &self.touched {
-            self.dist[n as usize] = f32::INFINITY;
-            self.pred[n as usize] = NO_PRED;
+    fn grow(&mut self) {
+        let bigger = vec![Label::default(); self.slots.len() * 2];
+        let old = std::mem::replace(&mut self.slots, bigger);
+        for label in old.into_iter().filter(|l| l.stamp == self.stamp) {
+            let slot = self.slot(label.node);
+            self.slots[slot] = label;
         }
-        self.touched.clear();
+    }
+
+    fn clear(&mut self) {
+        self.len = 0;
+        self.stamp = self.stamp.wrapping_add(1);
+        if self.stamp == 0 {
+            self.slots.fill(Label::default());
+            self.stamp = 1;
+        }
     }
 }
 
-thread_local! {
-    static SPACE: RefCell<SearchSpace> = RefCell::new(SearchSpace::default());
+/// Labels and queue of a search, kept per thread and reused.
+struct Search {
+    labels: Labels,
+    /// `key << 32 | vertex`, lowest first.
+    queue: BinaryHeap<Reverse<u64>>,
 }
 
-fn with_space<T>(graph: &StreetGraph, f: impl FnOnce(&mut SearchSpace) -> T) -> T {
-    SPACE.with(|cell| {
-        let mut space = cell.borrow_mut();
-        let n = graph.node_count();
-        if space.dist.len() < n {
-            space.dist.resize(n, f32::INFINITY);
-            space.pred.resize(n, NO_PRED);
+impl Search {
+    /// Queues `node` at `dist + heuristic` if this way to it is the shortest.
+    fn reach(&mut self, node: u32, dist: u32, pred: u32, heuristic: u32) {
+        if self.labels.relax(node, dist, pred) {
+            let key = u64::from(dist + heuristic);
+            self.queue.push(Reverse(key << 32 | u64::from(node)));
         }
-        let out = f(&mut space);
-        space.reset();
-        out
+    }
+
+    fn pop(&mut self) -> Option<(u32, u32)> {
+        self.queue
+            .pop()
+            .map(|Reverse(e)| ((e >> 32) as u32, e as u32))
+    }
+}
+
+fn with_search<T>(f: impl FnOnce(&mut Search) -> T) -> T {
+    thread_local! {
+        static SEARCH: RefCell<Search> = RefCell::new(Search {
+            labels: Labels { slots: vec![Label::default(); 1024], stamp: 0, len: 0 },
+            queue: BinaryHeap::new(),
+        });
+    }
+    SEARCH.with(|cell| {
+        let mut search = cell.borrow_mut();
+        search.labels.clear();
+        search.queue.clear();
+        f(&mut search)
     })
 }
