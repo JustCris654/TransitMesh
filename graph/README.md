@@ -60,8 +60,13 @@ reachable from the core. See [graph registration](../docs/graph-registration.md)
 `GET /health`, `GET /v1/feed`, `GET /v1/stops[?bbox=]`, `GET /v1/routes`,
 `GET /v1/calendar?from=[&to=]`, `POST /v1/patterns-by-stops`,
 `POST /v1/trip-segments`. Every error, including unknown paths and wrong
-methods (404 `not_found`), has the contract's JSON error body. POST bodies
-are parsed as JSON whatever the `Content-Type`.
+methods (404 `not_found`), has the contract's JSON error body.
+
+Bodies are JSON by default. A client with the same rkyv schema can ask for
+binary answers and send binary requests (contract 1.3): the `WireFormat` and
+`WireBody` extractors and the `WireResponse` answer of `tm_contract::http` do
+the negotiation for every handler in `src/api.rs`. A POST body is parsed as
+JSON unless its `Content-Type` is `application/x-rkyv`.
 
 ## How it works
 

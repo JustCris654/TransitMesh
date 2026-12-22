@@ -8,9 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+axum.workspace = true
 chrono.workspace = true
 rkyv.workspace = true
 serde.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true

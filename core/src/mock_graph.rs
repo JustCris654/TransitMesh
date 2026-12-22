@@ -9,11 +9,11 @@
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::http::{header, HeaderValue};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -24,6 +24,7 @@ use tm_contract::graph::{
     StopsQuery, StopsResponse, TripSegment, TripSegmentsRequest, TripSegmentsResponse,
     MAX_CALENDAR_DAYS, MAX_SEGMENTS_PER_REQUEST, MAX_STOP_IDS_PER_REQUEST, MAX_WINDOW_SECONDS,
 };
+use tm_contract::http::{WireBody, WireFormat, WireResponse, SCHEMA_HEADER};
 use tm_contract::{parse_bbox, ErrorBody, ErrorCode, Geometry, Health, HealthStatus, Mode};
 
 /// What the fake graph serves.
@@ -80,6 +81,18 @@ impl MockGraphData {
     }
 }
 
+/// Which version of the wire format (contract 1.3) the fake graph plays.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum MockWire {
+    /// rkyv and JSON, like a graph of this version.
+    #[default]
+    Current,
+    /// rkyv of another schema and JSON.
+    OtherSchema,
+    /// JSON whatever the headers say, like a graph from before rkyv.
+    JsonOnly,
+}
+
 /// A running fake graph.
 #[derive(Debug)]
 pub struct MockGraph {
@@ -88,6 +101,7 @@ pub struct MockGraph {
     pub calls: Arc<AtomicU32>,
     /// While set, every request is answered 503 (a graph that went down).
     pub down: Arc<AtomicBool>,
+    wire: Arc<Mutex<MockWire>>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -104,6 +118,11 @@ impl MockGraph {
     pub fn set_down(&self, down: bool) {
         self.down.store(down, Ordering::SeqCst);
     }
+
+    /// Simulates a restart in another version.
+    pub fn set_wire(&self, wire: MockWire) {
+        *self.wire.lock().expect("wire lock") = wire;
+    }
 }
 
 impl Drop for MockGraph {
@@ -117,32 +136,33 @@ struct MockState {
     data: Arc<MockGraphData>,
     calls: Arc<AtomicU32>,
     down: Arc<AtomicBool>,
+    wire: Arc<Mutex<MockWire>>,
 }
 
 /// Serves `data` on `bind` (use `127.0.0.1:0` for a free port).
 pub async fn spawn(data: MockGraphData, bind: &str) -> std::io::Result<MockGraph> {
     let listener = tokio::net::TcpListener::bind(bind).await?;
     let addr = listener.local_addr()?;
-    let calls = Arc::new(AtomicU32::new(0));
-    let down = Arc::new(AtomicBool::new(false));
-    let app = router(data, calls.clone(), down.clone());
+    let state = MockState {
+        data: Arc::new(data),
+        calls: Arc::default(),
+        down: Arc::default(),
+        wire: Arc::default(),
+    };
+    let app = router(state.clone());
     let task = tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
     Ok(MockGraph {
         addr,
-        calls,
-        down,
+        calls: state.calls,
+        down: state.down,
+        wire: state.wire,
         task,
     })
 }
 
-pub fn router(data: MockGraphData, calls: Arc<AtomicU32>, down: Arc<AtomicBool>) -> Router {
-    let state = MockState {
-        data: Arc::new(data),
-        calls,
-        down,
-    };
+fn router(state: MockState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/v1/feed", get(feed))
@@ -154,14 +174,14 @@ pub fn router(data: MockGraphData, calls: Arc<AtomicU32>, down: Arc<AtomicBool>)
         .fallback(|| async { error(ErrorCode::NotFound, "no such endpoint") })
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
-            count_calls,
+            before_each,
         ))
         .with_state(state)
 }
 
-async fn count_calls(
+async fn before_each(
     State(state): State<MockState>,
-    request: axum::extract::Request,
+    mut request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
     state.calls.fetch_add(1, Ordering::SeqCst);
@@ -185,13 +205,23 @@ async fn count_calls(
     {
         return error(ErrorCode::Internal, "injected failure");
     }
+    let wire = *state.wire.lock().expect("wire lock");
+    let headers = request.headers_mut();
+    match wire {
+        MockWire::Current => {}
+        MockWire::OtherSchema => {
+            headers.insert(SCHEMA_HEADER, HeaderValue::from_static("other"));
+        }
+        MockWire::JsonOnly => {
+            headers.remove(header::ACCEPT);
+            headers.remove(header::CONTENT_TYPE);
+        }
+    }
     next.run(request).await
 }
 
 fn error(code: ErrorCode, message: impl Into<String>) -> Response {
-    let status =
-        StatusCode::from_u16(code.http_status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-    (status, Json(ErrorBody::new(code, message))).into_response()
+    ErrorBody::new(code, message).into_response()
 }
 
 async fn health() -> Json<Health> {
@@ -202,11 +232,15 @@ async fn health() -> Json<Health> {
     })
 }
 
-async fn feed(State(s): State<MockState>) -> Json<FeedInfo> {
-    Json(s.data.feed.clone())
+async fn feed(State(s): State<MockState>, format: WireFormat) -> WireResponse<FeedInfo> {
+    WireResponse(format, s.data.feed.clone())
 }
 
-async fn stops(State(s): State<MockState>, Query(q): Query<StopsQuery>) -> Response {
+async fn stops(
+    State(s): State<MockState>,
+    format: WireFormat,
+    Query(q): Query<StopsQuery>,
+) -> Response {
     let bbox = match q.bbox.as_deref().map(parse_bbox).transpose() {
         Ok(b) => b,
         Err(e) => return error(ErrorCode::InvalidRequest, e),
@@ -222,16 +256,19 @@ async fn stops(State(s): State<MockState>, Query(q): Query<StopsQuery>) -> Respo
         })
         .cloned()
         .collect();
-    Json(StopsResponse { stops }).into_response()
+    WireResponse(format, StopsResponse { stops }).into_response()
 }
 
-async fn routes(State(s): State<MockState>) -> Json<RoutesResponse> {
-    Json(RoutesResponse {
-        routes: s.data.routes.clone(),
-    })
+async fn routes(State(s): State<MockState>, format: WireFormat) -> WireResponse<RoutesResponse> {
+    let routes = s.data.routes.clone();
+    WireResponse(format, RoutesResponse { routes })
 }
 
-async fn calendar(State(s): State<MockState>, Query(q): Query<CalendarQuery>) -> Response {
+async fn calendar(
+    State(s): State<MockState>,
+    format: WireFormat,
+    Query(q): Query<CalendarQuery>,
+) -> Response {
     let to = q.to.unwrap_or(q.from);
     let span = (to - q.from).num_days();
     if !(0..=MAX_CALENDAR_DAYS).contains(&span) {
@@ -256,12 +293,13 @@ async fn calendar(State(s): State<MockState>, Query(q): Query<CalendarQuery>) ->
             }
         })
         .collect();
-    Json(CalendarResponse { days }).into_response()
+    WireResponse(format, CalendarResponse { days }).into_response()
 }
 
 async fn patterns_by_stops(
     State(s): State<MockState>,
-    Json(req): Json<PatternsByStopsRequest>,
+    format: WireFormat,
+    WireBody(req): WireBody<PatternsByStopsRequest>,
 ) -> Response {
     if req.stop_ids.is_empty() {
         return error(ErrorCode::InvalidRequest, "stop_ids must not be empty");
@@ -312,14 +350,14 @@ async fn patterns_by_stops(
         .filter(|id| !data.stops.iter().any(|st| &st.stop_id == *id))
         .cloned()
         .collect();
-    Json(PatternsByStopsResponse {
+    let found = PatternsByStopsResponse {
         date: req.date,
         feed_version: data.feed.feed_version.clone(),
         patterns,
         routes,
         unknown_stop_ids,
-    })
-    .into_response()
+    };
+    WireResponse(format, found).into_response()
 }
 
 fn trip_overlaps(trip: &PatternTrip, from: i32, to: i32) -> bool {
@@ -331,7 +369,8 @@ fn trip_overlaps(trip: &PatternTrip, from: i32, to: i32) -> bool {
 
 async fn trip_segments(
     State(s): State<MockState>,
-    Json(req): Json<TripSegmentsRequest>,
+    format: WireFormat,
+    WireBody(req): WireBody<TripSegmentsRequest>,
 ) -> Response {
     if req.segments.len() > MAX_SEGMENTS_PER_REQUEST {
         return error(ErrorCode::PayloadTooLarge, "too many segments");
@@ -371,7 +410,7 @@ async fn trip_segments(
             from_shape: false,
         });
     }
-    Json(TripSegmentsResponse { segments: out }).into_response()
+    WireResponse(format, TripSegmentsResponse { segments: out }).into_response()
 }
 
 /// Builds a [`MockGraphData`] around `stops`, with the ACTV feed metadata of

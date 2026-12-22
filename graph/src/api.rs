@@ -6,9 +6,7 @@ use std::{
 };
 
 use axum::{
-    body::Bytes,
-    extract::{rejection::BytesRejection, rejection::QueryRejection, Query, Request, State},
-    http::StatusCode,
+    extract::{rejection::QueryRejection, Query, Request, State},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -16,12 +14,12 @@ use axum::{
 };
 use tm_contract::{
     graph::{
-        CalendarQuery, CalendarResponse, FeedInfo, PatternsByStopsResponse, RoutesResponse,
-        StopsQuery, StopsResponse, TripSegmentsResponse,
+        CalendarQuery, CalendarResponse, FeedInfo, PatternsByStopsRequest, PatternsByStopsResponse,
+        RoutesResponse, StopsQuery, StopsResponse, TripSegmentsRequest, TripSegmentsResponse,
     },
+    http::{WireBody, WireFormat, WireResponse},
     parse_bbox, ErrorBody, ErrorCode, Health, HealthStatus,
 };
-use serde::de::DeserializeOwned;
 
 use crate::{
     feed::Feed,
@@ -61,13 +59,22 @@ impl AppState {
 
 impl IntoResponse for QueryError {
     fn into_response(self) -> Response {
-        let status = StatusCode::from_u16(self.code.http_status())
-            .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-        (status, Json(ErrorBody::new(self.code, self.message))).into_response()
+        ErrorBody::new(self.code, self.message).into_response()
     }
 }
 
-type ApiResult<T> = Result<Json<T>, QueryError>;
+/// A request body that could not be read.
+impl From<ErrorBody> for QueryError {
+    fn from(body: ErrorBody) -> QueryError {
+        QueryError {
+            code: body.error.code,
+            message: body.error.message,
+        }
+    }
+}
+
+/// JSON or rkyv, as the client asked (contract 1.3); errors are always JSON.
+type ApiResult<T> = Result<WireResponse<T>, QueryError>;
 
 /// Builds the HTTP router.
 pub fn app(state: AppState) -> Router {
@@ -111,12 +118,13 @@ async fn health(State(state): State<AppState>) -> Json<Health> {
     })
 }
 
-async fn feed_info(State(state): State<AppState>) -> ApiResult<FeedInfo> {
-    Ok(Json(state.feed()?.info.clone()))
+async fn feed_info(State(state): State<AppState>, format: WireFormat) -> ApiResult<FeedInfo> {
+    Ok(WireResponse(format, state.feed()?.info.clone()))
 }
 
 async fn stops(
     State(state): State<AppState>,
+    format: WireFormat,
     query: Result<Query<StopsQuery>, QueryRejection>,
 ) -> ApiResult<StopsResponse> {
     let feed = state.feed()?;
@@ -127,58 +135,43 @@ async fn stops(
         .map(parse_bbox)
         .transpose()
         .map_err(invalid_request)?;
-    Ok(Json(StopsResponse {
-        stops: query::stops_in_bbox(feed, bbox),
-    }))
+    let stops = query::stops_in_bbox(feed, bbox);
+    Ok(WireResponse(format, StopsResponse { stops }))
 }
 
-async fn routes(State(state): State<AppState>) -> ApiResult<RoutesResponse> {
-    Ok(Json(RoutesResponse {
-        routes: state.feed()?.routes.clone(),
-    }))
+async fn routes(State(state): State<AppState>, format: WireFormat) -> ApiResult<RoutesResponse> {
+    let routes = state.feed()?.routes.clone();
+    Ok(WireResponse(format, RoutesResponse { routes }))
 }
 
 async fn calendar(
     State(state): State<AppState>,
+    format: WireFormat,
     query: Result<Query<CalendarQuery>, QueryRejection>,
 ) -> ApiResult<CalendarResponse> {
     let feed = state.feed()?;
     let Query(query) = query.map_err(|e| invalid_request(e.body_text()))?;
-    query::calendar_days(feed, query.from, query.to).map(Json)
+    query::calendar_days(feed, query.from, query.to).map(|days| WireResponse(format, days))
 }
 
 async fn patterns_by_stops(
     State(state): State<AppState>,
-    body: Result<Bytes, BytesRejection>,
+    format: WireFormat,
+    body: Result<WireBody<PatternsByStopsRequest>, ErrorBody>,
 ) -> ApiResult<PatternsByStopsResponse> {
     let feed = state.feed()?;
-    let request = parse_json(body)?;
-    query::patterns_by_stops(feed, &request).map(Json)
+    let WireBody(request) = body?;
+    query::patterns_by_stops(feed, &request).map(|found| WireResponse(format, found))
 }
 
 async fn trip_segments(
     State(state): State<AppState>,
-    body: Result<Bytes, BytesRejection>,
+    format: WireFormat,
+    body: Result<WireBody<TripSegmentsRequest>, ErrorBody>,
 ) -> ApiResult<TripSegmentsResponse> {
     let feed = state.feed()?;
-    let request = parse_json(body)?;
-    query::trip_segments(feed, &request).map(Json)
-}
-
-/// Decodes a JSON body regardless of `Content-Type`; oversized bodies are 413.
-fn parse_json<T: DeserializeOwned>(body: Result<Bytes, BytesRejection>) -> Result<T, QueryError> {
-    let bytes = body.map_err(|e| {
-        let code = if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
-            ErrorCode::PayloadTooLarge
-        } else {
-            ErrorCode::InvalidRequest
-        };
-        QueryError {
-            code,
-            message: e.body_text(),
-        }
-    })?;
-    serde_json::from_slice(&bytes).map_err(|e| invalid_request(format!("invalid JSON body: {e}")))
+    let WireBody(request) = body?;
+    query::trip_segments(feed, &request).map(|found| WireResponse(format, found))
 }
 
 async fn not_found() -> QueryError {
