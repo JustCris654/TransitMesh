@@ -10,23 +10,29 @@ default-run = "tm-core"
 
 [dependencies]
 tm-contract.workspace = true
+tm-proto.workspace = true
 axum.workspace = true
 chrono.workspace = true
 chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
-hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "server-auto", "server-graceful", "service", "tokio"] }
 osmpbf = "0.3"
 rayon = "1"
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["time", "sync"] }
+tokio-io-timeout = "1.2"
+tonic = { workspace = true, features = ["gzip"] }
+tonic-reflection.workspace = true
+tonic-web.workspace = true
+tower.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+prost.workspace = true
 # Only for the ignored real-data tests (tests/interregional_real.rs), which run
 # the graph services in process, and the `ingest` example; the core itself
 # never reads GTFS.
 tm-graph = { path = "../graph" }
-tower.workspace = true

@@ -47,7 +47,9 @@ stops by default, or the stops of a `GET /v1/stops`-shaped JSON file given in
 | `raptor` | `PatternStore` (patterns fetched for one search, from all graphs, partitioned per graph per round) and the round-driven RAPTOR `Search`. The store keeps the graphs' rkyv answers and reads trips in place through `StoredPattern`; only stop ids are resolved when an answer is added. |
 | `mock_graph` | Fake graph server over in-memory data, for tests and `tm-mock-graph`. `set_wire` makes it play a graph of another version. |
 | `plan`, `planner` | Departure parsing, service clock, journey selection, itinerary assembly, the `/plan` flow, graph snapshots, `Planner::build` over the shared street network. |
+| `serve` | The server: HTTP/1.1 and h2c on one port, the limit of requests per connection, the end of silent connections, graceful shutdown. |
 | `registry` | Graph registry keyed by `feed_id` (static and registered entries, states, stored snapshots, `graphs_version`) and the single rebuild worker that builds and swaps every planner generation. |
+| `grpc` | gRPC and gRPC-web on the HTTP port: `mod` (services, reflection), `planner` (`PlannerService`), `convert` (contract types to proto messages). |
 | `admin` | `/admin/graphs` handlers: bearer token check (constant-time), the synchronous checks of `POST`, `GET`, `DELETE`. |
 
 ## Walk network
@@ -285,7 +287,8 @@ after-midnight trip, per-request `search_window_s` and `max_access_m`,
 origin = destination, 502 on graph failures). `tests/plan_oracle.rs` compares
 `/plan` with a brute-force reference search on random networks: the earliest
 arrivals are there and every itinerary is feasible. Its ignored tests are the
-known gaps of the search (`-- --ignored` shows them). The A* vs Dijkstra
+known gaps of the search (`-- --ignored` shows them). `tests/grpc_api.rs` calls the gRPC
+API on a real socket, natively and as gRPC-web. The A* vs Dijkstra
 check on the real extract is opt-in:
 `cargo test --release -p tm-core --test real_extract -- --ignored --nocapture`,
 and so is the interregional end-to-end test above. `examples/street_bench.rs`

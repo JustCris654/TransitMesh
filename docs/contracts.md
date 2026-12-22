@@ -454,6 +454,8 @@ Consumed by the web app.
 | GET | `/admin/graphs` | The core's graph registry (3.5). |
 | DELETE | `/admin/graphs/{feed_id}` | Remove a registered graph (3.5). |
 
+The same port serves the gRPC API (3.6).
+
 ### 3.1 `GET /health`
 
 As 2.1, with `"service": "core"`. With registration on and an empty static
@@ -897,6 +899,59 @@ The graph registers only once its feed is loaded, retries network errors and
 errors and retries them at the heartbeat period (it never exits because of
 registration), repeats the `POST` every period, and on SIGINT or SIGTERM
 sends `DELETE /admin/graphs/{feed_id}` to every core (best effort, 2 s).
+
+### 3.6 gRPC API
+
+The core serves the package `transitmesh.v1` on the port of its HTTP API. The
+messages and their rules are in [`proto/transitmesh/v1/`](../proto/transitmesh/v1/),
+which is normative for this API:
+
+- [`planner.proto`](../proto/transitmesh/v1/planner.proto): `PlannerService`.
+  `Plan` and `GetInfo` have the validation and the semantics of `POST /plan`
+  (3.3) and `GET /info` (3.2).
+- [`mobility.proto`](../proto/transitmesh/v1/mobility.proto): `MobilityService`,
+  the timetable data of the feeds.
+- [`common.proto`](../proto/transitmesh/v1/common.proto): shared messages.
+
+What differs from the JSON API: a graph id is always called `feed_id`, leg
+geometry is an encoded polyline (precision 5), and a leg `route` also has its
+`route_type`.
+
+| Client | Protocol |
+| --- | --- |
+| Native | gRPC over HTTP/2 without TLS, with prior knowledge (h2c). Messages can be gzip-compressed. |
+| Browser | gRPC-web over HTTP/1.1 or HTTP/2, from any origin (CORS). |
+
+A request is a gRPC call when its `content-type` starts with
+`application/grpc`. An unknown service or method answers `UNIMPLEMENTED`.
+Server reflection (`grpc.reflection.v1`) is on.
+
+One HTTP/2 connection carries at most 16 requests at a time
+(`SETTINGS_MAX_CONCURRENT_STREAMS`); gRPC clients queue the others, and a client
+that needs more in parallel opens more connections. The core closes a connection
+when for 120 seconds the client accepts no bytes while the core writes, does not
+answer an HTTP/2 PING, or does not complete the headers of its next request over
+HTTP/1.1. An HTTP/2 client that answers PINGs but does not read keeps its
+connection, and at most 16 answers in the memory of the core. Both limits hold
+for the JSON API too.
+
+A call that is not finished within its `grpc-timeout` is stopped and answers
+`DEADLINE_EXCEEDED`.
+
+Errors carry the `message` of the JSON API, and its `code` (1.1) in the
+`tm-error-code` metadata:
+
+| gRPC status | `tm-error-code` |
+| --- | --- |
+| `INVALID_ARGUMENT` | `invalid_request` |
+| `NOT_FOUND` | `not_found` |
+| `FAILED_PRECONDITION` | `outside_coverage`, `date_out_of_range` |
+| `RESOURCE_EXHAUSTED` | `payload_too_large` |
+| `UNAVAILABLE` | `not_ready`, `graph_unavailable` |
+| `INTERNAL` | `internal` |
+
+An error of the gRPC layer itself, such as `UNIMPLEMENTED` or a message that
+cannot be decoded, has no `tm-error-code`.
 
 ## 4. How the core uses the graph (non-normative)
 

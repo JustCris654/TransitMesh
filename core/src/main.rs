@@ -1,3 +1,4 @@
+use tm_core::serve::serve;
 use tm_core::{app, start, Config};
 use tracing_subscriber::EnvFilter;
 
@@ -34,9 +35,9 @@ async fn main() -> std::io::Result<()> {
     });
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
-    axum::serve(listener, app(state))
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await
+    serve(listener, app(state), async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+    .await;
+    Ok(())
 }

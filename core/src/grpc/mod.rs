@@ -1,0 +1,77 @@
+//! gRPC API (`proto/transitmesh/v1/`, `docs/contracts.md` 3.6), served on the
+//! port of the HTTP API: native gRPC over HTTP/2 and gRPC-web for browsers.
+
+mod convert;
+mod planner;
+
+use std::time::Duration;
+
+use axum::extract::Request;
+use axum::http::header;
+use axum::middleware::{from_fn, Next};
+use axum::response::Response;
+use axum::Router;
+use tm_proto::v1::planner_service_server::PlannerServiceServer;
+use tonic::codec::CompressionEncoding::Gzip;
+use tonic::service::Routes;
+use tonic::Status;
+use tonic_web::GrpcWebLayer;
+
+use crate::AppState;
+
+/// Every gRPC service. A path that is not one of their methods answers
+/// `UNIMPLEMENTED`.
+pub fn router(state: AppState) -> Router {
+    let reflection = tonic_reflection::server::Builder::configure()
+        .register_encoded_file_descriptor_set(tm_proto::FILE_DESCRIPTOR_SET)
+        .build_v1()
+        .expect("the descriptor set is built with the crate");
+    // A new service of the API is one more `add_service` here.
+    Routes::new(reflection)
+        .add_service(
+            PlannerServiceServer::new(planner::Planner(state))
+                .accept_compressed(Gzip)
+                .send_compressed(Gzip),
+        )
+        .into_axum_router()
+        .layer(from_fn(deadline))
+        .layer(GrpcWebLayer::new())
+}
+
+/// Stops a call when the time in its `grpc-timeout` header is over. Only the
+/// transport of tonic does this by itself.
+async fn deadline(request: Request, next: Next) -> Response {
+    let header = request.headers().get("grpc-timeout");
+    let timeout = header.and_then(|v| parse_timeout(v.to_str().ok()?));
+    let call = next.run(request);
+    match timeout {
+        None => call.await,
+        Some(timeout) => tokio::time::timeout(timeout, call)
+            .await
+            .unwrap_or_else(|_| Status::deadline_exceeded("grpc-timeout is over").into_http()),
+    }
+}
+
+/// At most 8 digits and a unit, such as `500m` for half a second.
+fn parse_timeout(raw: &str) -> Option<Duration> {
+    let (value, unit) = raw.split_at_checked(raw.len().checked_sub(1)?)?;
+    let value = u64::from(value.parse::<u32>().ok()?);
+    Some(match unit {
+        "H" => Duration::from_secs(value * 3600),
+        "M" => Duration::from_secs(value * 60),
+        "S" => Duration::from_secs(value),
+        "m" => Duration::from_millis(value),
+        "u" => Duration::from_micros(value),
+        "n" => Duration::from_nanos(value),
+        _ => return None,
+    })
+}
+
+/// Whether this is a gRPC or gRPC-web call (`application/grpc`,
+/// `application/grpc-web+proto`, ...).
+pub fn is_grpc(request: &Request) -> bool {
+    request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|v| v.as_bytes().starts_with(b"application/grpc"))
+}
