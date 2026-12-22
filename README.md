@@ -155,7 +155,7 @@ Even though processes communicate over HTTP, graph calls run **in parallel per g
    - All boarding stops from all active graphs concatenated into one global `StopIdx` (`u32`) space, with ownership `graph_of: Vec<GraphIdx>` (`u16`) and per-graph slices `ranges`.
    - Per-graph reverse map `HashMap<stop_id, StopIdx>` (since GTFS IDs are only unique within a single graph).
    - `snaps: Vec<Option<Snap>>` linking each stop to the nearest street edge within 500 m (stops with no street in range stay unlinked).
-   - `by_node` and `by_edge` indices to look up stops reached during a street Dijkstra search immediately.
+   - `by_node`, `by_edge` and `by_lat` indices to look up the stops reached during a street Dijkstra search, on the same edge or off the streets nearby.
    - Precomputed walk transfer lists `transfers: Vec<Vec<StopWalk>>` (destination stop, distance in metres, duration in seconds), sorted by ascending distance (default radius 1 000 m intra-graph and 1 000 m inter-graph).
 3. **Graph metadata and clients (`Vec<RegionalGraph>`)**:
    - `FeedInfo` (validity, bbox, `feed_version`, licence/attribution, counts), the graph's `Route` map, timezone `Tz`, and HTTP `GraphClient` (5 s timeout).
@@ -228,8 +228,8 @@ All communication between `tm-core` and `tm-graph` uses HTTP/1.1 (`docs/contract
 ### 1. Building and indexing the walk network (`StreetGraph`)
 
 - **OSM pedestrian filter (`core/src/osm.rs`):** decodes PBF blobs in parallel and keeps `way` elements with walkable `highway` tags (excludes `motorway`, `motorway_link`, `construction`, `proposed`, `planned`, `abandoned`, `disused`, `razed`, `raceway`, `bus_guideway`, `escape`, `via_ferrata`, `no`, and any road with `motorroad=yes`; respects `foot=*` precedence over `access=*` and `motorroad`). All walkable ways are treated as bidirectional.
-- **Compact representation (`core/src/street.rs`):** the vertices are the nodes where a way ends or that are used twice; the nodes in between are kept as the shape of an edge, so geometries stay exact. Edges are stored in a **CSR** adjacency structure with Haversine weights in whole millimetres, so a walk has the same length in both directions.
-- **Connected components and snapping:** an iterative DFS labels connected components and records their sizes. `snap(point, radius)` uses a uniform CSR grid ($0.002^\circ \times 0.003^\circ$) and projects the point onto the edges of the cells within the radius, nearest cells first, **preferring components with at least 200 nodes** (`MIN_MAJOR_COMPONENT_NODES`, counting OSM nodes): enclosed courtyards or isolated platforms are only used when no main street lies within range.
+- **Compact representation (`core/src/street.rs`):** the vertices are the nodes where a way ends or turns back, or that are used twice; the nodes in between are kept as the shape of an edge, so geometries stay exact. Edges are stored in a **CSR** adjacency structure with Haversine weights in whole millimetres, so a walk has the same length in both directions.
+- **Connected components and snapping:** an iterative DFS labels connected components and records their sizes. `snap(point, radius)` uses a uniform CSR grid ($0.002^\circ \times 0.003^\circ$) and projects the point onto the edges of the cells within the radius, nearest cells first, **preferring components with at least 200 nodes** (`MIN_MAJOR_COMPONENT_NODES`, counting OSM nodes): enclosed courtyards or isolated platforms are only used when no main street lies within range. Two points closer to each other than one of them is to its street are joined by a straight line (stops on a platform between the tracks).
 
 ### 2. Walk routing: bounded Dijkstra and A\*
 

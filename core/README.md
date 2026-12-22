@@ -57,7 +57,10 @@ twice; the nodes in between are the shape of an edge, stored as varint
 differences (about 4 bytes per node). Vertices are numbered along a Z-order
 curve, so neighbours are close in memory. Lengths are whole millimetres: a walk is
 exactly as long in one direction as in the other. Two points on the same edge
-are joined along it or around through its ends, whichever is shorter.
+are joined along it or around through its ends, whichever is shorter. Two
+points closer to each other than one of them is to its street are joined by a
+straight line, as a snap is to its street: stops on a platform between the
+tracks may well snap to streets on opposite sides of the railway.
 
 A search keeps its labels in a hash table per thread that grows with the
 vertices it reaches, so its memory does not depend on the size of the network.

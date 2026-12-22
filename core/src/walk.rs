@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use crate::geo::{line_length_m, LocalProjection};
+use crate::geo::{haversine_m, line_length_m, LocalProjection};
 use crate::street::{degrees, to_mm, Snap, StreetGraph};
 
 const NO_PRED: u32 = u32::MAX;
@@ -45,6 +45,14 @@ pub fn same_edge_distance(from: &Snap, to: &Snap) -> Option<u32> {
     })
 }
 
+/// Straight walk between two points that are closer to each other than one of
+/// them is to its street, such as two stops on a platform between the tracks:
+/// a snap walks straight over that distance too.
+pub fn off_street_distance(from: &Snap, to: &Snap) -> Option<u32> {
+    let straight_m = haversine_m(from.query, to.query);
+    (straight_m <= from.distance_m.max(to.distance_m)).then(|| to_mm(straight_m))
+}
+
 /// Dijkstra from the ends of the edge `from` is on, settling every vertex
 /// within `max_mm` and calling `visit(vertex, distance_mm)` once per settled
 /// vertex, in increasing distance order.
@@ -82,6 +90,13 @@ pub fn shortest_path(
     to: &Snap,
     max_distance_m: f64,
 ) -> Option<WalkPath> {
+    if off_street_distance(from, to).is_some_and(|mm| mm <= to_mm(max_distance_m)) {
+        let geometry = vec![from.query, to.query];
+        return Some(WalkPath {
+            distance_m: line_length_m(&geometry),
+            geometry,
+        });
+    }
     let starts = snap_endpoints(graph, from);
     let targets = snap_endpoints(graph, to);
     if graph.component_of(starts[0].0) != graph.component_of(targets[0].0) {
