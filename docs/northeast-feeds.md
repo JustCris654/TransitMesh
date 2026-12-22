@@ -129,7 +129,10 @@ so any cut needs at least that margin around every stop.
 Two options were built and measured with the release `tm-core`
 (`TM_OSM_PATH` set to the file, one tiny graph, `tper-mx`, so the core can
 reach `ok`; ready = process start to `/health` `ok`; RSS from
-`/proc/<pid>/status`):
+`/proc/<pid>/status`). The table compares the two options only: it dates from
+before the network was contracted to its junctions, which cut time and memory
+by three quarters. [core/README.md](../core/README.md#walk-network) has the
+current numbers.
 
 | option | build | file | nodes / ways | street graph | ready | peak RSS (VmHWM) | RSS after load |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -138,7 +141,7 @@ reach `ok`; ready = process start to `/health` `ok`; RSS from
 | (b) stop cells | `feeds.py cells` (0.02 deg cells within 2 km of each of 26 225 boarding stops: 8 733 cells, 690 rectangles, about 30 000 km2), `osmium extract -p --strategy complete_ways --set-bounds` + `tags-filter`, 18 s | 92 MB | 8.83 M / 1.09 M | 8.47 M nodes, largest component 7.10 M, 4.1 s | 4.1 s | 1.13 GB | 0.98 GB |
 
 **Choice: (a), the whole extract.** It stays well under the 3 to 4 GB budget
-for the core, loads in under 8 s, needs no rebuild when feeds change, and is
+for the core, loads in seconds, needs no rebuild when feeds change, and is
 one connected network: with (b) the largest component holds only 84 % of the
 nodes, because roads leaving a cell are cut and towns between stop clusters
 are missing, so an origin outside the cells cannot walk anywhere. (b) remains
@@ -146,11 +149,10 @@ available as `REGION_WALK=cells` (`CELL_DEG`, `CELL_MARGIN_M`) for smaller
 machines.
 
 Full stack check with (a): all ten graphs plus the core (`TM_GRAPHS` with the
-ten feeds) on the dev box: core ready 7.5 s after start, 2.33 GB RSS (street
-graph plus stop linking and transfers for about 26 000 stops), graphs 811 MB,
-so about 3.1 GB in total. Sample plans worked across regions (Bologna airport
-to Bolzano: Marconi Express then Frecciarossa; Venezia to Trento: ACTV bus
-then rail).
+ten feeds) on the dev box: sample plans worked across regions (Bologna airport to
+Bolzano: Marconi Express then Frecciarossa; Venezia to Trento: ACTV bus then
+rail). See [Docker Compose](#docker-compose-milestone-3) for the memory of the
+whole stack.
 
 ## Docker Compose (milestone 3)
 
@@ -175,8 +177,8 @@ fails when it is stale.
 - `scripts/dev.sh` starts the same feeds without Docker (`FEEDS`,
   `TM_SINGLE=1`).
 
-Memory: about 3.5 to 4 GB free for everything (3.1 GB measured for the 10
-open graphs plus core, see [Street network](#street-network)).
+Memory: about 2.5 GB free for everything (1.7 GB for the 10 open graphs plus
+core).
 
 ## Notes for the next milestones
 

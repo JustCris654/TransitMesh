@@ -78,10 +78,15 @@ with 14 cores, `examples/street_bench.rs`:
 | --- | ---: |
 | Load | 0.7 s, 470 MB of heap at the peak |
 | Graph | 2.29 M vertices, 2.93 M edges, 211 MB |
-| Stop linking, 313 008 transfers | 60 ms |
-| Snap | p50 2 us, p95 6 us |
-| Access stops within 1 km / 5 km | p50 7 us / 0.1 ms, p95 0.1 ms / 1.1 ms |
-| Direct walk, 5 to 10 km / 15 to 19 km apart | p50 0.2 ms / 0.2 ms, p95 0.8 ms / 1.2 ms |
+| Stop linking, 313 014 transfers | 65 ms |
+| Snap | p50 2 us, p95 5 us |
+| Access stops within 1 km / 5 km | p50 8 us / 0.1 ms, p95 0.1 ms / 1.1 ms |
+| Direct walk, 5 to 10 km / 15 to 19 km apart | p50 0.2 ms / 0.2 ms, p95 0.8 ms / 1.3 ms |
+
+The whole of Italy (651 MB PBF, 67.6 M nodes) loads in 3.0 s into 9.45 M
+vertices and 924 MB. The resident memory of the process is higher than the
+heap where the allocator keeps the freed load buffers, as on macOS: 0.9 GB for
+north-east Italy and 3.4 GB for the whole of Italy.
 
 ## Startup and planner generations
 
