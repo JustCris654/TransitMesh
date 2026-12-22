@@ -2,6 +2,7 @@
 
 pub mod admin;
 pub mod config;
+mod docs;
 pub mod error;
 pub mod geo;
 pub mod graph_client;
@@ -173,7 +174,8 @@ pub fn app(state: AppState) -> Router {
         .route("/health", get(health))
         .route("/info", get(info))
         .route("/stops", get(stops))
-        .route("/plan", post(plan));
+        .route("/plan", post(plan))
+        .merge(docs::routes());
     if state.registration_enabled() {
         router = router
             .route(
