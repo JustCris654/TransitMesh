@@ -3,8 +3,8 @@ import type { Bbox, MapStop } from '../api/contract.ts'
 import { getNetworkColor, getOperatorName, type CoverageEntry } from './networks.ts'
 
 /**
- * The network stops layer of the map (`GET /stops`): every stop of the loaded
- * graphs, fetched by viewport and drawn as WebGL circles. Pure helpers only;
+ * The network stops layer of the map (`ListStopsInBbox`): every stop of the
+ * loaded graphs, fetched by viewport and drawn as WebGL circles. Pure helpers only;
  * the MapLibre side is in `components/network-stops-layer.ts`.
  */
 
@@ -32,17 +32,6 @@ export function padBbox({ bbox, ratio = STOPS_BBOX_PADDING }: { bbox: Bbox; rati
 /** `true` when `inner` lies inside `outer` (bounds included). */
 export function containsBbox({ outer, inner }: { outer: Bbox; inner: Bbox }) {
   return inner[0] >= outer[0] && inner[1] >= outer[1] && inner[2] <= outer[2] && inner[3] <= outer[3]
-}
-
-/** `min_lon,min_lat,max_lon,max_lat` with 6 decimals (about 10 cm), as the core's `bbox` parameter. */
-export function formatBboxParam(bbox: Bbox) {
-  return bbox.map((value) => String(Number(value.toFixed(6)))).join(',')
-}
-
-/** Query string of `GET /stops`: `bbox=12.24,45.49,12.25,45.5`, plus `&graph_id=...` when given. */
-export function toStopsQuery({ bbox, graphId }: { bbox: Bbox; graphId?: string }) {
-  const query = `bbox=${formatBboxParam(bbox)}`
-  return graphId ? `${query}&graph_id=${encodeURIComponent(graphId)}` : query
 }
 
 /** Stop colour per graph: the legend's (`CoverageEntry.color`). */

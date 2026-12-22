@@ -16,7 +16,7 @@
 ## Architecture
 
 ```
-web (Vite, :5173) --/plan--> core (:8080) --patterns-by-stops--> graph (:8081)
+web (Vite, :5173) --Plan---> core (:8080) --patterns-by-stops--> graph (:8081)
                               street map + RAPTOR                GTFS only
 ```
 

@@ -1,14 +1,13 @@
 # TransitMesh MVP: API contracts
 
 This is the normative contract between the three MVP components. The Rust
-types in `contract/` (crate `tm-contract`) mirror it field for field, and the
-TypeScript types in `web/src/api/contract.ts` mirror the core API. Every JSON
+types in `contract/` (crate `tm-contract`) mirror it field for field. Every JSON
 example below is checked against the Rust types by
 `contract/tests/doc_examples.rs`, so a change here without a matching type
 change fails `cargo test`.
 
 ```
-web (React + MapLibre) --POST /plan--> core (Rust/Axum) -----HTTP----> graph (Rust/Axum)
+web (React + MapLibre) ---gRPC-web---> core (Rust/Axum) -----HTTP----> graph (Rust/Axum)
                                        owns OSM street map,            loads ONE GTFS feed,
                                        stop linking, access/egress,    answers transit data
                                        walking transfers, RAPTOR       questions only
@@ -72,7 +71,7 @@ Every non-2xx response from either service has this body:
 | --- | --- | --- |
 | graph (`tm-graph`) | `0.0.0.0:8081` | `TM_GRAPH_ADDR`, `TM_GTFS_PATH` (default `data/gtfs/actv_aut.zip`), `TM_FEED_ID` (default `actv-aut`; also selects built-in name and licence for `actv-aut`, `mom-treviso`, `trenitalia-veneto`), `TM_FEED_NAME`, `TM_FEED_LICENCE_NAME`, `TM_FEED_LICENCE_URL`, `TM_FEED_ATTRIBUTION`; registration (3.5): `TM_REGISTER_URL`, `TM_ADVERTISE_URL`, `TM_REGISTER_INTERVAL_S`, `TM_REGISTER_TOKEN` |
 | core (`tm-core`) | `0.0.0.0:8080` | `TM_CORE_ADDR`, `TM_GRAPH_URL` (default `http://127.0.0.1:8081`), `TM_OSM_PATH` (default `data/osm/actv-walk.osm.pbf`); M4a: `TM_GRAPHS`, `TM_GRAPHS_FILE`, `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` (below); registration (3.5): `TM_REGISTER_TOKEN` |
-| web (Vite dev) | `localhost:5173` | `TM_CORE_URL` (default `http://127.0.0.1:8080`); the dev server proxies `/plan`, `/info`, `/health` to the core. |
+| web (Vite dev) | `localhost:5173` | `TM_CORE_URL` (default `http://127.0.0.1:8080`); the dev server proxies the gRPC-web calls to the core. |
 
 Several graphs (M4a). `TM_GRAPHS` is a comma-separated list of `id=url`;
 `id?=url` marks an optional graph. `id` must equal the graph's `feed_id`
@@ -621,7 +620,7 @@ of a station or entrance: 404.
 
 ## 3. Core API (`core/`)
 
-Consumed by the web app.
+The JSON API of the core. The web app uses the gRPC API (3.6).
 
 | Method | Path | Purpose |
 | --- | --- | --- |

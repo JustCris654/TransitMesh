@@ -18,9 +18,9 @@ export interface PlannerFormProps {
   isSearching: boolean
   /** Ready-made searches inside the plannable area. */
   sampleTrips: SampleTrip[]
-  /** The regional graphs of `/info`, to say which has no timetable on the chosen date. */
+  /** The regional graphs of `GetInfo`, to say which has no timetable on the chosen date. */
   feeds: FeedSummary[]
-  /** Dates the core accepts, from `/info`; `null` while unknown. */
+  /** Dates the core accepts, from `GetInfo`; `null` while unknown. */
   validity: Validity | null
   /** Warn under the time input when its date has no timetable. */
   showValidityWarning: boolean

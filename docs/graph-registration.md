@@ -134,10 +134,9 @@ by default and an existing deployment does not grow an open admin surface.
 Requests must send `Authorization: Bearer <token>`; a missing or wrong
 token answers 401 `unauthorized`. The comparison is constant-time.
 
-The global CORS layer allows only the `content-type` request header, so a
-browser cannot send the `Authorization` header cross-origin. The Vite dev
-server proxies only `/plan`, `/info`, `/stops` and `/health`, never
-`/admin`.
+The global CORS layer does not allow the `Authorization` request header, so a
+browser cannot send it cross-origin. The Vite dev server proxies only the
+gRPC-web calls, never `/admin`.
 
 ### `POST /admin/graphs`
 
@@ -331,9 +330,9 @@ extract and a core restart.
 
 ## Web
 
-Attribution is a licence obligation. `useInfo` fetches `/info` once, so a
+Attribution is a licence obligation. `useInfo` calls `GetInfo` once, so a
 feed registered later would be used in itineraries without its credit
-line. Change: the web refetches `/info` when a `/plan` or `/stops` response
+line. Change: the web calls `GetInfo` again when a plan or a stop list
 contains a `feed_id` that is not in its current `feeds`, and shows the
 result only after the refetch (or with a generic credit while it runs).
 No contract change is needed for this. A removed graph leaves its credit
@@ -422,7 +421,7 @@ is not needed at this size.
 - Graph: `register.rs` against a fake core (axum router recording calls):
   first call only after the feed is loaded, backoff on 503, heartbeat
   period, `DELETE` on shutdown, advertise URL default.
-- Web: unknown `feed_id` in a plan triggers an `/info` refetch (vitest,
+- Web: unknown `feed_id` in a plan triggers a `GetInfo` refetch (vitest,
   mock client).
 - Real data, ignored: `interregional_real` variant that starts the core with
   `actv-aut` only and registers MOM and Trenitalia, then runs the same
@@ -432,7 +431,7 @@ is not needed at this size.
 
 1. Core: shared street, swappable planner, registry, rebuild worker, the
    three admin endpoints, token. Graph: registration task, heartbeat,
-   SIGTERM handling, deregistration. Contract and docs. Web: `/info`
+   SIGTERM handling, deregistration. Contract and docs. Web: `GetInfo`
    refetch on unknown feed.
 2. Same path for existing cases: background re-attach of static optional
    graphs (retry every 30 s instead of giving up at

@@ -1,7 +1,7 @@
 export interface ApiConfig {
   /** Core base URL without trailing slash; `''` means same origin (Vite dev proxy). */
   baseUrl: string
-  /** Serve `/plan` and `/info` from the built-in fixture instead of the core. */
+  /** Answer every call from the built-in fixture instead of the core. */
   isMockEnabled: boolean
   /** Simulated latency of mocked calls, ms. */
   mockLatencyMs: number
@@ -28,8 +28,4 @@ export function readApiConfig(env: ApiEnv): ApiConfig {
 /** `1`, `true`, `yes`, `on` (any case) are true; everything else is false. */
 export function parseBooleanFlag(value: string | undefined) {
   return ['1', 'true', 'yes', 'on'].includes((value ?? '').trim().toLowerCase())
-}
-
-export function buildUrl({ baseUrl, path }: { baseUrl: string; path: string }) {
-  return `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`
 }

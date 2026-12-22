@@ -97,8 +97,8 @@ export function getNetworkChange({ legs, index }: { legs: Leg[]; index: number }
   if (!leg || !previous || !isTransitLeg(previous)) return null
   const next = isTransitLeg(leg) ? leg : legs[index + 1]
   if (!next || !isTransitLeg(next)) return null
-  const fromFeedId = previous.feed_id ?? null
-  const toFeedId = next.feed_id ?? null
+  const fromFeedId = previous.feed_id
+  const toFeedId = next.feed_id
   if (!fromFeedId || !toFeedId || fromFeedId === toFeedId) return null
   return {
     fromFeedId,

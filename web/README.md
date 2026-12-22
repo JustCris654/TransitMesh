@@ -1,9 +1,9 @@
 # TransitMesh web
 
 React + TypeScript (Vite) planner for the Venezia / Padova / Treviso area: a
-full-screen MapLibre map on OSM raster tiles that calls the core's `GET /info`
-and `POST /plan` (`docs/contracts.md` section 3, types in
-`src/api/contract.ts`).
+full-screen MapLibre map on OSM raster tiles. It calls the core with gRPC-web
+(binary format, `proto/transitmesh/v1/`): `PlannerService.GetInfo`,
+`PlannerService.Plan` and `MobilityService.ListStopsInBbox`.
 
 By default the app talks to the real core (`tm-core`), which plans across the
 regional graphs (`tm-graph`, one per GTFS feed: `actv-aut`, `mom-treviso`,
@@ -16,16 +16,17 @@ TM_SINGLE=1 scripts/dev.sh   # the single-graph MVP stack (ACTV only)
 ```
 
 or, with the services already running, `cd web && npm ci && npm run dev`
-(http://localhost:5173, proxies `/plan`, `/info`, `/health` to :8080).
-The UI follows `/info`: with one graph it is the Mestre/Venezia planner, with
+(http://localhost:5173, proxies the gRPC-web calls to :8080).
+The UI follows `GetInfo`: with one graph it is the Mestre/Venezia planner, with
 several it opens on the whole region and shows the networks.
 
 Other scripts:
 
 ```bash
-npm test        # vitest: helpers, networks, API client/parsing and errors, mock contract invariants
+npm test        # vitest: helpers, networks, API client and errors, mock contract invariants
 npm run lint    # oxlint
 npm run build   # tsc -b && vite build
+npm run generate   # src/api/gen/ from ../proto, see "API client"
 VITE_TM_MOCK=true npm run dev   # offline: no Rust services, see "Mock"
 ```
 
@@ -36,7 +37,7 @@ VITE_TM_MOCK=true npm run dev   # offline: no Rust services, see "Mock"
    Milano → Brindisi, Trento → Napoli, Campione d'Italia → Firenze, Genova →
    Napoli, ...) that set origin, destination, date and time, search window and
    access walk at once, then "Cerca". Only trips with both ends inside the
-   `/info` bbox show; a Veneto-only stack or the mock gets Mestre → Treviso
+   `GetInfo` bbox show; a Veneto-only stack or the mock gets Mestre → Treviso
    instead. Pins can be dragged; a third click starts a new pair. A right click (a long press on touch
    screens) opens a small menu at that point, "Parti da qui" / "Arriva qui",
    which sets exactly that slot and leaves the other one as it is (on a
@@ -44,7 +45,7 @@ VITE_TM_MOCK=true npm run dev   # offline: no Rust services, see "Mock"
 2. Departure is "Adesso" (the core's clock) or a date and time in the feed
    time zone; below it, "Finestra di ricerca" sets `search_window_s` (3, 6 or
    12 hours, default 3 h) and "A piedi da e verso le fermate" sets
-   `max_access_m` (500 m to 5 km, default 1 km). "Cerca" sends `POST /plan`
+   `max_access_m` (500 m to 5 km, default 1 km). "Cerca" sends `Plan`
    with `max_itineraries: 5` (the contract's maximum) and both values, so 3 to
    5 itineraries come back when they exist.
 3. Each card shows departure and arrival, total time, changes (and how many
@@ -60,32 +61,49 @@ VITE_TM_MOCK=true npm run dev   # offline: no Rust services, see "Mock"
    stops, operator, intermediate stops, waits, changes of stop and the
    "Cambio rete A → B" box with the transfer's walking distance and time.
 5. Under the results: the core's `timing` (total ms, graph ms, graph calls)
-   and, with several graphs, calls and ms per graph. `/plan` `warnings` (a
+   and, with several graphs, calls and ms per graph. The plan's `warnings` (a
    network without a timetable on that date, or not answering) show above
    the results.
 
-Networks on the map: the coverage of each graph (`feeds[].bbox` of `/info`)
+Networks on the map: the coverage of each graph (`feeds[].bbox` of `GetInfo`)
 is a light dashed rectangle in the operator colour; the legend (top right,
 top left on phones) names them with their modes and has the "Aree delle reti"
 switch. With several graphs the map opens on the union of the coverages.
 
 Attribution: the map control and the panel footer credit every source in
-use, built from the `/info` feeds (`src/lib/networks.ts`): "Dati: ACTV S.p.A.
+use, built from the `GetInfo` feeds (`src/lib/networks.ts`): "Dati: ACTV S.p.A.
 / Comune di Venezia (CC BY), MOM Mobilità di Marca (CC BY 4.0), Trenitalia
 via deryclem/trenitalia-gtfs (CC BY 4.0), © OpenStreetMap contributors". If a
-`/plan` or `/stops` response mentions a `feed_id` not yet in `/info` (for
-example a graph registered after startup), the app refetches `/info` once and
+plan or a stop list mentions a `feed_id` not yet in `GetInfo` (for example a
+graph registered after startup), the app calls `GetInfo` again once and
 updates credits, legend and timetable validity.
 
-Dates: `/plan` only refuses a date outside every feed; inside that span a
+Dates: `Plan` only refuses a date outside every feed; inside that span a
 feed without a timetable is left out, and the form says which ("Per questa
 data mancano gli orari di MOM").
 
 Errors are shown in Italian with a hint and, where a retry can help, a
 "Riprova" button; the raw server message stays under "Dettagli tecnici".
-`date_out_of_range` names the dates that have a timetable (from `/info`),
-`outside_coverage` says which end is off the street network. While `/info`
+`date_out_of_range` names the dates that have a timetable (from `GetInfo`),
+`outside_coverage` says which end is off the street network. While `GetInfo`
 does not answer (core still starting) the app retries it every 5 s.
+
+## API client
+
+`src/api/client.ts` is the only module that knows the wire format. It converts
+the messages generated in `src/api/gen/` to the types of `src/api/contract.ts`
+(enums to strings, unset fields to `null`, encoded polylines to GeoJSON), and
+follows `next_page_token` to read all stops of the visible area.
+
+A failed call becomes an `ApiError`. Its code is the `tm-error-code` trailer of
+the core. Without that trailer it is `network` when the core cannot be reached
+(no connection, or HTTP 429 or 502 to 504 from a proxy), `internal` for another
+HTTP 5xx, `not_found` when nothing serves the call at that address, else
+`bad_response`.
+
+`src/api/gen/` is committed, because `Dockerfile.web` copies only `web/`. After
+a change in `proto/`, run `npm run generate` (`buf.gen.yaml`) and commit the
+result.
 
 ## Configuration
 
@@ -94,12 +112,12 @@ line, e.g. `VITE_TM_MOCK=true npm run dev`):
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `VITE_TM_MOCK` | `false` | `true`: answer `/plan` and `/info` from the fixture in `src/api/mock/` instead of the core. |
+| `VITE_TM_MOCK` | `false` | `true`: answer every call from the fixture in `src/api/mock/` instead of the core. |
 | `VITE_TM_CORE_BASE_URL` | empty | Core base URL. Empty = same origin, i.e. the dev proxy below. The core sends CORS headers, so a full URL such as `http://127.0.0.1:8080` also works (e.g. for `vite preview` or a static build). |
 | `VITE_TM_MOCK_LATENCY_MS` | `450` | Simulated latency of mocked calls. |
 | `VITE_TM_TILE_URL` | OSM standard tiles | Raster tile URL template. |
 | `VITE_TM_REGION` | `Nord-est` | Region name in the panel subtitle when there are more than three networks (`docker-compose.italy.yml` sets `Italia`). |
-| `TM_CORE_URL` | `http://127.0.0.1:8080` | Dev-server proxy target for `/plan`, `/info`, `/health` (read by `vite.config.ts`). |
+| `TM_CORE_URL` | `http://127.0.0.1:8080` | Dev-server proxy target for the gRPC-web calls (read by `vite.config.ts`). |
 
 ## Mock
 
@@ -110,7 +128,7 @@ ACTV (bus 2, bus 7, tram T1 and T2, real Mestre coordinates; T1 stops and
 running times from the contract examples), two Trenitalia regional lines
 (Venezia S. Lucia - Mestre - Padova, Mestre - Treviso) and MOM line 1 in
 Treviso, with the real feeds' stop ids, names and coordinates, and the
-three-graph `/info` of the real stack. `mock-core.ts` plans over it for any
+three-graph `GetInfo` of the real stack. `mock-core.ts` plans over it for any
 origin/destination with the contract's rules: contiguous legs, delayed first
 walk, `transfers`, `feed_id` / `agency_name`, per-graph `timing`, a walk-only
 option up to 2 km, a `graph_out_of_range` warning, and the
@@ -125,7 +143,7 @@ separate chunk that is never fetched when `VITE_TM_MOCK` is off.
 
 | Path | What |
 | --- | --- |
-| `src/api/` | Contract types, config, client (errors → `ApiError`), Italian error texts, mock. |
+| `src/api/` | App types, config, gRPC-web client (errors → `ApiError`), generated messages, Italian error texts, mock. |
 | `src/lib/` | Pure helpers: time zones, formatting, legs/colours/network changes, networks (operators, coverage, credits), geometry, map features, endpoints, search options, feed validity. |
 | `src/hooks/` | `useInfo` (retried until the core answers, refetched on unknown `feed_id`), `usePlan` (abortable request state). |
 | `src/components/` | Map, coverage legend, planner form, itinerary list/detail, leg chips. |
