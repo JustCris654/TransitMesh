@@ -17,12 +17,14 @@
 //! transfers (precomputed by the core, at most one between two trips) are
 //! relaxed after each round's route scan.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use chrono::NaiveDate;
 use tm_contract::graph::{
-    PatternTrip, PatternsByStopsRequest, PatternsByStopsResponse, Route, MAX_STOP_IDS_PER_REQUEST,
+    ArchivedPattern, PatternsByStopsRequest, PatternsByStopsResponse, Route,
+    MAX_STOP_IDS_PER_REQUEST,
 };
+use tm_contract::wire::{decode, ValidatedArchive};
 use tm_contract::ServiceTime;
 
 use crate::stops::{GraphIdx, LinkedStops, StopIdx, StopWalk};
@@ -40,20 +42,70 @@ pub struct RaptorParams {
     pub min_transfer_s: ServiceTime,
 }
 
-/// A pattern held by a [`PatternStore`], with its stops resolved to indices
-/// and its trips sorted by departure.
-#[derive(Debug, Clone)]
-pub struct StoredPattern {
-    /// Graph the pattern came from; `pattern_id`, `route_id` and the trip
-    /// ids are only unique within it.
+/// A pattern held by a [`PatternStore`], read in place from the graph's
+/// answer. Trips are sorted by departure and named by their position; times
+/// are on the store's (plan) clock.
+#[derive(Clone, Copy)]
+pub struct StoredPattern<'a> {
+    /// Graph the pattern came from; the route and trip ids are only unique
+    /// within it.
     pub graph: GraphIdx,
-    pub pattern_id: String,
-    pub route_id: String,
     /// Same length and order as the graph's `stop_ids`; [`StopIdx::MAX`]
     /// for ids the core does not know.
-    pub stops: Vec<StopIdx>,
-    /// Times on the store's (plan) clock.
-    pub trips: Vec<PatternTrip>,
+    pub stops: &'a [StopIdx],
+    archived: &'a ArchivedPattern,
+    offset: ServiceTime,
+}
+
+impl<'a> StoredPattern<'a> {
+    pub fn route_id(&self) -> &'a str {
+        &self.archived.route_id
+    }
+
+    pub fn trip_id(&self, trip: usize) -> &'a str {
+        &self.archived.trips[trip].trip_id
+    }
+
+    pub fn headsign(&self, trip: usize) -> Option<&'a str> {
+        self.archived.trips[trip].headsign.as_deref()
+    }
+
+    #[inline]
+    pub fn trip_count(&self) -> usize {
+        self.archived.trips.len()
+    }
+
+    /// Arrival of `trip` at stop position `pos`.
+    #[inline]
+    pub fn arrival(&self, trip: usize, pos: usize) -> ServiceTime {
+        self.archived.trips[trip].arrivals[pos].to_native() + self.offset
+    }
+
+    /// Departure of `trip` from stop position `pos`.
+    #[inline]
+    pub fn departure(&self, trip: usize, pos: usize) -> ServiceTime {
+        self.archived.trips[trip].departures[pos].to_native() + self.offset
+    }
+
+    /// The first trip that leaves stop position `pos` at `time` or later.
+    #[inline]
+    pub fn first_trip_from(&self, pos: usize, time: ServiceTime) -> Option<usize> {
+        let time = time - self.offset;
+        let trips = &self.archived.trips;
+        let first = trips.partition_point(|t| t.departures[pos].to_native() < time);
+        (first < self.trip_count()).then_some(first)
+    }
+}
+
+/// Where a [`StoredPattern`] is.
+#[derive(Debug)]
+struct PatternSlot {
+    graph: GraphIdx,
+    /// Position in [`PatternStore::batches`].
+    batch: u32,
+    /// Position in the batch's `patterns`.
+    index: u32,
+    stops: Vec<StopIdx>,
 }
 
 /// Patterns fetched so far for one search (one reference date and window),
@@ -64,10 +116,9 @@ pub struct PatternStore {
     pub date: NaiveDate,
     pub from_time: ServiceTime,
     pub to_time: ServiceTime,
-    /// `feed_version` of each graph's first response.
-    pub feed_versions: Vec<Option<String>>,
-    pub patterns: Vec<StoredPattern>,
-    pub routes: HashMap<(GraphIdx, String), Route>,
+    /// The graphs' answers, as they arrived.
+    batches: Vec<ValidatedArchive<PatternsByStopsResponse>>,
+    patterns: Vec<PatternSlot>,
     /// `(pattern, position)` for every visit of a pattern to a stop.
     by_stop: Vec<Vec<(u32, u32)>>,
     /// Stops whose patterns have all been fetched (or will never be).
@@ -94,9 +145,8 @@ impl PatternStore {
             date,
             from_time,
             to_time,
-            feed_versions: vec![None; graphs],
+            batches: Vec::new(),
             patterns: Vec::new(),
-            routes: HashMap::new(),
             by_stop: vec![Vec::new(); stop_count],
             fetched: vec![false; stop_count],
             known: vec![HashSet::new(); graphs],
@@ -180,27 +230,21 @@ impl PatternStore {
         }
     }
 
-    /// Adds graph `g`'s round response for `requested` stops.
+    /// Adds graph `g`'s round response for `requested` stops. Refuses it,
+    /// adding nothing, when its trips are not as the contract (2.6) says.
     pub fn add(
         &mut self,
         linked: &LinkedStops,
         g: GraphIdx,
         requested: &[StopIdx],
-        response: PatternsByStopsResponse,
-    ) {
+        response: ValidatedArchive<PatternsByStopsResponse>,
+    ) -> Result<(), String> {
+        for pattern in response.patterns.iter() {
+            check_trips(pattern)?;
+        }
         self.mark_fetched(requested);
-        let gi = g as usize;
-        if self.feed_versions[gi].is_none() {
-            self.feed_versions[gi] = Some(response.feed_version);
-        }
-        for route in response.routes {
-            self.routes
-                .entry((g, route.route_id.clone()))
-                .or_insert(route);
-        }
-        let offset = self.offsets[gi];
-        for pattern in response.patterns {
-            if !self.known[gi].insert(pattern.pattern_id.clone()) {
+        for (index, pattern) in response.patterns.iter().enumerate() {
+            if !self.known[g as usize].insert(pattern.pattern_id.to_string()) {
                 continue;
             }
             let p = self.patterns.len() as u32;
@@ -214,42 +258,60 @@ impl PatternStore {
                     self.by_stop[s as usize].push((p, pos as u32));
                 }
             }
-            let mut trips: Vec<PatternTrip> = pattern
-                .trips
-                .into_iter()
-                .filter(|t| t.departures.len() == stops.len() && t.arrivals.len() == stops.len())
-                .collect();
-            if offset != 0 {
-                for t in &mut trips {
-                    t.arrivals.iter_mut().for_each(|x| *x += offset);
-                    t.departures.iter_mut().for_each(|x| *x += offset);
-                }
-            }
-            trips.sort_by(|a, b| {
-                a.departures[0]
-                    .cmp(&b.departures[0])
-                    .then_with(|| a.trip_id.cmp(&b.trip_id))
-            });
-            self.patterns.push(StoredPattern {
+            self.patterns.push(PatternSlot {
                 graph: g,
-                pattern_id: pattern.pattern_id,
-                route_id: pattern.route_id,
+                batch: self.batches.len() as u32,
+                index: index as u32,
                 stops,
-                trips,
             });
+        }
+        self.batches.push(response);
+        Ok(())
+    }
+
+    #[inline]
+    pub fn pattern(&self, p: u32) -> StoredPattern<'_> {
+        let slot = &self.patterns[p as usize];
+        StoredPattern {
+            graph: slot.graph,
+            stops: &slot.stops,
+            archived: &self.batches[slot.batch as usize].patterns[slot.index as usize],
+            offset: self.offsets[slot.graph as usize],
         }
     }
 
-    pub fn pattern(&self, p: u32) -> &StoredPattern {
-        &self.patterns[p as usize]
-    }
-
-    pub fn route(&self, p: &StoredPattern) -> Option<&Route> {
-        self.routes.get(&(p.graph, p.route_id.clone()))
+    /// The route of pattern `p`, which came in the same answer.
+    pub fn route(&self, p: u32) -> Option<Route> {
+        let batch = &self.batches[self.patterns[p as usize].batch as usize];
+        let id = self.pattern(p).route_id();
+        let route = batch.routes.iter().find(|r| r.route_id == *id)?;
+        decode(route).ok()
     }
 
     pub fn pattern_count(&self) -> usize {
         self.patterns.len()
+    }
+}
+
+/// The search indexes trips by stop position and looks them up by departure,
+/// so every trip needs a time per stop and the trips their order.
+fn check_trips(pattern: &ArchivedPattern) -> Result<(), String> {
+    let stops = pattern.stop_ids.len();
+    let complete = stops > 0
+        && pattern
+            .trips
+            .iter()
+            .all(|t| t.arrivals.len() == stops && t.departures.len() == stops);
+    let sorted = || {
+        pattern.trips.windows(2).all(|w| {
+            let key = |i: usize| (w[i].departures[0].to_native(), w[i].trip_id.as_str());
+            key(0) <= key(1)
+        })
+    };
+    if complete && sorted() {
+        Ok(())
+    } else {
+        Err(format!("bad trips in pattern {}", pattern.pattern_id))
     }
 }
 
@@ -372,7 +434,7 @@ impl Journey {
             .filter_map(|l| match *l {
                 JourneyLeg::Ride { pattern, trip, .. } => {
                     let p = store.pattern(pattern);
-                    Some(format!("{}/{}", p.graph, p.trips[trip as usize].trip_id))
+                    Some(format!("{}/{}", p.graph, p.trip_id(trip as usize)))
                 }
                 _ => None,
             })
@@ -500,7 +562,7 @@ impl<'a> Search<'a> {
                 }
                 let su = s as usize;
                 if let Some((trip, board_pos, from)) = current {
-                    let arrival = pattern.trips[trip].arrivals[pos];
+                    let arrival = pattern.arrival(trip, pos);
                     if arrival < self.best_ride[su] && arrival < self.target_best {
                         self.best_ride[su] = arrival;
                         self.best[su] = self.best[su].min(arrival);
@@ -521,19 +583,16 @@ impl<'a> Search<'a> {
                 let Some(ready) = self.ready[su] else {
                     continue;
                 };
-                let can_board = current
-                    .is_none_or(|(trip, _, _)| ready.time <= pattern.trips[trip].departures[pos]);
+                let can_board =
+                    current.is_none_or(|(trip, _, _)| ready.time <= pattern.departure(trip, pos));
                 if !can_board {
                     continue;
                 }
-                let first = pattern
-                    .trips
-                    .partition_point(|t| t.departures[pos] < ready.time);
-                if first >= pattern.trips.len() {
+                let Some(first) = pattern.first_trip_from(pos, ready.time) else {
                     continue;
-                }
+                };
                 let better = current.is_none_or(|(trip, _, _)| {
-                    pattern.trips[first].departures[pos] < pattern.trips[trip].departures[pos]
+                    pattern.departure(first, pos) < pattern.departure(trip, pos)
                 });
                 if better {
                     current = Some((first, pos, (ready.round, ready.via)));
@@ -653,7 +712,7 @@ impl<'a> Search<'a> {
                         alight_pos: ride.alight_pos,
                     });
                     first_board =
-                        Some(pattern.trips[ride.trip as usize].departures[ride.board_pos as usize]);
+                        Some(pattern.departure(ride.trip as usize, ride.board_pos as usize));
                     s = pattern.stops[ride.board_pos as usize];
                     (k, via) = (ride.boarded_from.0 as usize, ride.boarded_from.1);
                 }
@@ -695,7 +754,7 @@ impl<'a> Search<'a> {
 mod tests {
     use super::*;
     use crate::stops::LinkParams;
-    use tm_contract::graph::{Pattern, Stop};
+    use tm_contract::graph::{Pattern, PatternTrip, Stop};
 
     fn stop(id: &str, lat: f64) -> Stop {
         Stop {
@@ -767,18 +826,7 @@ mod tests {
     fn store(linked: &LinkedStops, patterns: Vec<Pattern>) -> PatternStore {
         let mut store = PatternStore::new(linked, "2026-11-30".parse().unwrap(), 0, 99_999);
         let all: Vec<StopIdx> = (0..linked.stops.len() as StopIdx).collect();
-        store.add(
-            linked,
-            0,
-            &all,
-            PatternsByStopsResponse {
-                date: store.date,
-                feed_version: "test".into(),
-                patterns,
-                routes: vec![],
-                unknown_stop_ids: vec![],
-            },
-        );
+        store.add(linked, 0, &all, response(patterns)).unwrap();
         store
     }
 
@@ -935,14 +983,15 @@ mod tests {
         linked
     }
 
-    fn response(patterns: Vec<Pattern>) -> PatternsByStopsResponse {
-        PatternsByStopsResponse {
+    fn response(patterns: Vec<Pattern>) -> ValidatedArchive<PatternsByStopsResponse> {
+        ValidatedArchive::from_value(&PatternsByStopsResponse {
             date: "2026-11-30".parse().unwrap(),
             feed_version: "test".into(),
             patterns,
             routes: vec![],
             unknown_stop_ids: vec![],
-        }
+        })
+        .unwrap()
     }
 
     #[test]
@@ -972,12 +1021,8 @@ mod tests {
                 } else {
                     vec![trip("g1-early", &[1250, 1400]), trip("g1", &[1400, 1600])]
                 };
-                store.add(
-                    &linked,
-                    g,
-                    &stops,
-                    response(vec![pattern("L:0", &["A", "B"], trips)]),
-                );
+                let answer = response(vec![pattern("L:0", &["A", "B"], trips)]);
+                store.add(&linked, g, &stops, answer).unwrap();
             }
             search.scan_round(&store);
         }
@@ -1009,18 +1054,32 @@ mod tests {
             (request.from_time, request.to_time),
             (900 - 3600, 9_000 - 3600)
         );
-        store.add(
-            &linked,
-            1,
-            &[2],
-            response(vec![pattern(
-                "L:0",
-                &["A", "B"],
-                vec![trip("t", &[0, 100])],
-            )]),
-        );
-        assert_eq!(store.pattern(0).trips[0].departures, [3600, 3700]);
+        let trips = vec![trip("t", &[0, 100]), trip("u", &[60, 160])];
+        let answer = response(vec![pattern("L:0", &["A", "B"], trips)]);
+        store.add(&linked, 1, &[2], answer).unwrap();
+        let p = store.pattern(0);
+        assert_eq!((p.departure(0, 0), p.arrival(0, 1)), (3600, 3700));
+        assert_eq!(p.first_trip_from(1, 3700), Some(0));
+        assert_eq!(p.first_trip_from(1, 3701), Some(1));
+        assert_eq!(p.first_trip_from(1, 3761), None);
         store.deactivate(0);
         assert_eq!(store.unfetched(&linked, &[0, 1, 2, 3]), [3]);
+    }
+
+    #[test]
+    fn answers_with_bad_trips_are_refused_whole() {
+        let linked = linked();
+        let mut store = PatternStore::new(&linked, "2026-11-30".parse().unwrap(), 0, 99_999);
+        let good = pattern("X:0", &["A", "B"], vec![trip("x1", &[1000, 1200])]);
+        for trips in [
+            vec![trip("late", &[2000, 2100]), trip("early", &[1000, 1100])],
+            vec![trip("short", &[1000])],
+        ] {
+            let answer = response(vec![good.clone(), pattern("Y:0", &["A", "B"], trips)]);
+            let error = store.add(&linked, 0, &[0], answer).unwrap_err();
+            assert!(error.contains("Y:0"), "{error}");
+        }
+        assert_eq!(store.pattern_count(), 0);
+        assert_eq!(store.unfetched(&linked, &[0]), [0]);
     }
 }

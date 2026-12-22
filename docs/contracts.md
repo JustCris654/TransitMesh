@@ -321,8 +321,10 @@ dates are distinct entries (`service_date` tells them apart). Trip selection is
 per pattern, not per requested stop, so a pattern fetched in round 1 is valid
 for every later round of the same search. Patterns with no selected trips are
 omitted. Each pattern lists its full stop sequence; `arrivals` and
-`departures` have the same length as `stop_ids`. GTFS `pickup_type` /
-`drop_off_type` are ignored in the MVP. `routes` holds every route referenced by
+`departures` have the same length as `stop_ids`, and trips are sorted by
+`departures[0]`, then `trip_id`. The core refuses an answer that breaks either
+rule, as it does a failed call. GTFS `pickup_type` / `drop_off_type` are
+ignored in the MVP. `routes` holds every route referenced by
 the returned patterns, once each.
 
 <!-- example: graph.patterns_by_stops.request -->

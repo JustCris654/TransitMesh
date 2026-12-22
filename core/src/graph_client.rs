@@ -146,6 +146,19 @@ impl Reply {
                 .map_err(|e| e.to_string()),
         }
     }
+
+    /// For answers that are read in place; a JSON one is archived here, so
+    /// that the caller has a single form to read.
+    fn into_archive<T: WireType>(self) -> Result<ValidatedArchive<T>, String> {
+        match self.format {
+            WireFormat::Json => {
+                let value: T = serde_json::from_slice(&self.body).map_err(|e| e.to_string())?;
+                ValidatedArchive::from_value(&value)
+            }
+            WireFormat::Rkyv => ValidatedArchive::new(self.body),
+        }
+        .map_err(|e| e.to_string())
+    }
 }
 
 impl fmt::Debug for GraphClient {
@@ -227,8 +240,10 @@ impl GraphClient {
         &self,
         request: &PatternsByStopsRequest,
         stats: &mut CallStats,
-    ) -> Result<PatternsByStopsResponse, GraphError> {
-        self.post("/v1/patterns-by-stops", request, stats).await
+    ) -> Result<ValidatedArchive<PatternsByStopsResponse>, GraphError> {
+        let path = "/v1/patterns-by-stops";
+        let reply = self.send(Method::POST, path, Some(request), stats).await?;
+        reply.into_archive().map_err(|e| self.bad_body(path, e))
     }
 
     pub async fn trip_segments(
@@ -268,7 +283,8 @@ impl GraphClient {
         }
     }
 
-    fn bad_body(&self, path: &str, error: impl fmt::Display) -> GraphError {
+    /// The error for a 200 answer to `path` that breaks the contract.
+    pub fn bad_body(&self, path: &str, error: impl fmt::Display) -> GraphError {
         self.error(path, format!("invalid response body: {error}"))
     }
 

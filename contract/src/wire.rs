@@ -57,6 +57,11 @@ pub fn encode<T: WireType>(value: &T) -> Result<AlignedVec, ArchiveError> {
     rkyv::to_bytes(value)
 }
 
+/// The value of an archive, or of a part of one.
+pub fn decode<T: WireType>(archived: &T::Archived) -> Result<T, ArchiveError> {
+    rkyv::deserialize(archived)
+}
+
 /// An rkyv archive of `T` that passed validation once and is never changed
 /// again. Dereferences to the archived value, without decoding anything.
 pub struct ValidatedArchive<T> {
@@ -80,7 +85,7 @@ impl<T: WireType> ValidatedArchive<T> {
     }
 
     pub fn to_value(&self) -> Result<T, ArchiveError> {
-        rkyv::deserialize(&**self)
+        decode(&**self)
     }
 
     pub fn as_bytes(&self) -> &[u8] {
