@@ -584,13 +584,14 @@ async fn trip_segments_cut_shapes_between_stops() {
             {"trip_id": "R1_0805_SLOW", "from_index": 0, "to_index": 1},
             {"trip_id": "R1_0805_SLOW", "from_index": 1, "to_index": 2},
             {"trip_id": "R1_BACK_0830", "from_index": 0, "to_index": 2},
-            {"trip_id": "T1_SA_1000", "from_index": 0, "to_index": 1}
+            {"trip_id": "T1_SA_1000", "from_index": 0, "to_index": 1},
+            {"trip_id": "X9_0800", "from_index": 1, "to_index": 2}
         ]}),
     )
     .await;
     assert_eq!(status, 200, "{body}");
     let response: TripSegmentsResponse = serde_json::from_value(body.clone()).unwrap();
-    assert_eq!(response.segments.len(), 5);
+    assert_eq!(response.segments.len(), 6);
     let (a, mid1, b, mid2, c) = (
         [12.2316, 45.4826],
         [12.235, 45.486],
@@ -623,6 +624,11 @@ async fn trip_segments_cut_shapes_between_stops() {
     );
     assert_eq!(body["segments"][3]["from_shape"], false);
     assert_eq!(body["segments"][4]["from_shape"], false);
+    assert_eq!(
+        body["segments"][5]["geometry"]["coordinates"],
+        json!([b, mid2, c]),
+        "distances in another unit than the shape's are not used"
+    );
 
     let (status, body) = post(&app, "/v1/trip-segments", json!({"segments": []})).await;
     assert_eq!((status.as_u16(), body), (200, json!({"segments": []})));

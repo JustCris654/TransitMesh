@@ -32,22 +32,23 @@ pub fn segment_geometry(
     if shape.points.len() < 2 {
         return straight();
     }
-    let positions = match (&trip.stop_dists, &shape.dists) {
-        (Some(stop_dists), Some(_)) => Some(
-            stop_dists[from..=to]
-                .iter()
-                .map(|&d| position_at_distance(shape, d))
-                .collect::<Vec<_>>(),
-        ),
-        _ => project_stops(&shape.points, &stops).map(|p| p[from..=to].to_vec()),
+    let by_distance = || {
+        let dists = trip.stop_dists.as_ref().filter(|_| shape.dists.is_some())?;
+        // Stop times and shapes in different units put the cut far from the stop.
+        let position = |stop: usize| {
+            let position = position_at_distance(shape, dists[stop]);
+            let is_near = metres(point_at(shape, position), stops[stop]) <= MAX_STOP_OFFSET_M;
+            is_near.then_some(position)
+        };
+        Some((position(from)?, position(to)?))
     };
-    let Some(positions) = positions else {
+    let by_projection = || project_stops(&shape.points, &stops).map(|p| (p[from], p[to]));
+    let Some((start, end)) = by_distance()
+        .or_else(by_projection)
+        .filter(|(start, end)| start <= end)
+    else {
         return straight();
     };
-    let (start, end) = (positions[0], positions[positions.len() - 1]);
-    if end < start {
-        return straight();
-    }
     let mut coordinates = vec![stops[from]];
     let first_inner = start.floor() as usize + 1;
     let last_inner = (end.ceil() as usize)
@@ -93,6 +94,23 @@ fn position_at_distance(shape: &Shape, dist: f64) -> f64 {
         0.0
     };
     segment as f64 + fraction
+}
+
+/// `[lon, lat]` of a position on the shape.
+fn point_at(shape: &Shape, position: f64) -> [f64; 2] {
+    let segment = (position as usize).min(shape.points.len() - 2);
+    let (a, b) = (shape.points[segment], shape.points[segment + 1]);
+    let fraction = position - segment as f64;
+    [
+        a[0] + fraction * (b[0] - a[0]),
+        a[1] + fraction * (b[1] - a[1]),
+    ]
+}
+
+fn metres(a: [f64; 2], b: [f64; 2]) -> f64 {
+    let dx = (a[0] - b[0]) * METRES_PER_DEGREE_LON_AT_EQUATOR * a[1].to_radians().cos();
+    let dy = (a[1] - b[1]) * METRES_PER_DEGREE_LAT;
+    dx.hypot(dy)
 }
 
 /// Projects every stop, in order, onto the shape without going backwards.
