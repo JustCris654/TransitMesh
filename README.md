@@ -233,7 +233,7 @@ All communication between `tm-core` and `tm-graph` uses HTTP/1.1 (`docs/contract
 
 ### 2. Walk routing: bounded Dijkstra and A\*
 
-Both algorithms (`core/src/walk.rs`) work in millimetres (duration converted at a fixed walking speed of `1.3 m/s`, rounded to the nearest second) over a **`thread_local!`** hash table of labels that grows with the vertices a search reaches, so both its time and its memory depend on the search rather than on the size of the whole street network.
+Both algorithms (`core/src/walk.rs`) work in millimetres (duration converted at a fixed walking speed of `1.3 m/s`, rounded up to a whole second) over a **`thread_local!`** hash table of labels that grows with the vertices a search reaches, so both its time and its memory depend on the search rather than on the size of the whole street network.
 
 - **Bounded Dijkstra (one-to-many):**
   - Uses a binary priority queue and stops once past the distance limit.

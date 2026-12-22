@@ -69,7 +69,7 @@ fn computes_symmetric_transfers_within_radius() {
         t.windows(2).all(|w| w[0].distance_m <= w[1].distance_m),
         "nearest first"
     );
-    assert_eq!(t[0].duration_s, (t[0].distance_m / 1.3).round() as u32);
+    assert_eq!(t[0].duration_s, (t[0].distance_m / 1.3).ceil() as u32);
 }
 
 #[test]

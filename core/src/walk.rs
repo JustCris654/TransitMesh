@@ -21,9 +21,10 @@ pub struct WalkPath {
     pub geometry: Vec<[f64; 2]>,
 }
 
-/// Walking time for `distance_m` at `speed_mps`, rounded to whole seconds.
+/// Walking time for `distance_m` at `speed_mps` in whole seconds, rounded up so
+/// that a journey with several walks never asks for a higher speed.
 pub fn walk_duration_s(distance_m: f64, speed_mps: f64) -> u32 {
-    (distance_m / speed_mps).round() as u32
+    (f64::from(to_mm(distance_m)) / (speed_mps * 1000.0)).ceil() as u32
 }
 
 /// The two ends of the snapped edge (`a`, then `b`) with the walk to them from

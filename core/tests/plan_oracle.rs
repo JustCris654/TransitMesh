@@ -105,7 +105,7 @@ fn street_distances() -> Vec<Vec<f64>> {
 }
 
 fn walk_s(distance_m: f64) -> i64 {
-    (distance_m / WALK_MPS).round() as i64
+    (distance_m / WALK_MPS).ceil() as i64
 }
 
 // ---------- networks ----------
