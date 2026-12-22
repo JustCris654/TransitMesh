@@ -4,11 +4,17 @@ mod common;
 
 use std::io::Write;
 
+use axum::{body::Body, http::Request, Router};
 use chrono::NaiveDate;
 use common::*;
-use tm_contract::graph::{PatternsByStopsResponse, TripSegmentsResponse};
+use tm_contract::graph::{
+    CalendarResponse, FeedInfo, PatternsByStopsRequest, PatternsByStopsResponse, RoutesResponse,
+    StopsResponse, TripSegmentsRequest, TripSegmentsResponse,
+};
+use tm_contract::wire::{encode, AlignedVec, ValidatedArchive, WireType, RKYV_SCHEMA};
 use tm_graph::{app, AppState, Feed, FeedMeta};
 use serde_json::{json, Value};
+use tower::ServiceExt;
 
 fn date(raw: &str) -> NaiveDate {
     raw.parse().unwrap()
@@ -632,6 +638,110 @@ async fn trip_segments_reject_bad_requests() {
     )
     .await;
     assert_eq!(status, 200);
+}
+
+/// Content type and body of the 200 answer to a request with these headers.
+async fn negotiated(
+    app: &Router,
+    uri: &str,
+    headers: &[(&str, &str)],
+    body: Option<Vec<u8>>,
+) -> (String, Vec<u8>) {
+    let mut request = match body {
+        Some(_) => Request::post(uri),
+        None => Request::get(uri),
+    };
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let request = request.body(Body::from(body.unwrap_or_default())).unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), 200, "{uri}");
+    let content_type = response.headers()["content-type"].to_str().unwrap().into();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX);
+    (content_type, bytes.await.unwrap().to_vec())
+}
+
+/// The same question in every negotiation of contract 1.3: JSON unless the
+/// client asks for rkyv of our schema, and the same value either way.
+async fn assert_negotiates<B, T>(app: &Router, uri: &str, body: Option<B>)
+where
+    B: WireType,
+    T: WireType + PartialEq + std::fmt::Debug,
+{
+    let rkyv = "application/x-rkyv";
+    let json_body = body.as_ref().map(|b| serde_json::to_vec(b).unwrap());
+    let (content_type, plain) = negotiated(app, uri, &[], json_body.clone()).await;
+    assert_eq!(content_type, "application/json", "{uri}");
+    let expected: T = serde_json::from_slice(&plain).unwrap();
+    for headers in [
+        &[("accept", "application/json")][..],
+        &[("accept", "*/*"), ("x-tm-rkyv-schema", RKYV_SCHEMA)],
+        &[("accept", rkyv)],
+        &[("accept", rkyv), ("x-tm-rkyv-schema", "other")],
+    ] {
+        let answer = negotiated(app, uri, headers, json_body.clone()).await;
+        assert_eq!(answer, (content_type.clone(), plain.clone()), "{headers:?}");
+    }
+    let binary = [
+        ("accept", "application/x-rkyv, application/json;q=0.9"),
+        ("x-tm-rkyv-schema", RKYV_SCHEMA),
+        ("content-type", rkyv),
+    ];
+    let rkyv_body = body.as_ref().map(|b| encode(b).unwrap().to_vec());
+    for (headers, body) in [(&binary[..2], json_body), (&binary[..], rkyv_body)] {
+        let (content_type, bytes) = negotiated(app, uri, headers, body).await;
+        assert_eq!(content_type, rkyv, "{uri}");
+        let mut aligned = AlignedVec::new();
+        aligned.extend_from_slice(&bytes);
+        let archive = ValidatedArchive::<T>::new(aligned).unwrap();
+        assert_eq!(archive.to_value().unwrap(), expected, "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn every_endpoint_negotiates_rkyv() {
+    let app = fixture_app();
+    assert_negotiates::<(), FeedInfo>(&app, "/v1/feed", None).await;
+    assert_negotiates::<(), StopsResponse>(&app, "/v1/stops", None).await;
+    assert_negotiates::<(), RoutesResponse>(&app, "/v1/routes", None).await;
+    let calendar = "/v1/calendar?from=2026-11-30&to=2026-12-25";
+    assert_negotiates::<(), CalendarResponse>(&app, calendar, None).await;
+    let request = PatternsByStopsRequest {
+        stop_ids: vec!["A".into(), "D".into(), "NOPE".into()],
+        date: date("2026-12-05"),
+        from_time: hm(-1, 0),
+        to_time: hm(12, 0),
+        exclude_pattern_ids: vec!["R1:2".into()],
+    };
+    assert_negotiates::<_, PatternsByStopsResponse>(&app, "/v1/patterns-by-stops", Some(request))
+        .await;
+    let segments: TripSegmentsRequest = serde_json::from_value(json!({"segments": [
+        {"trip_id": "R1_0800", "from_index": 0, "to_index": 2},
+    ]}))
+    .unwrap();
+    assert_negotiates::<_, TripSegmentsResponse>(&app, "/v1/trip-segments", Some(segments)).await;
+}
+
+#[tokio::test]
+async fn bad_rkyv_bodies_are_json_errors() {
+    let app = fixture_app();
+    let too_large = vec![0; 2 * 1024 * 1024 + 1];
+    for (schema, body, status, code) in [
+        (RKYV_SCHEMA, vec![], 400, "invalid_request"),
+        (RKYV_SCHEMA, b"{}".to_vec(), 400, "invalid_request"),
+        ("other", vec![0; 64], 400, "invalid_request"),
+        (RKYV_SCHEMA, too_large, 413, "payload_too_large"),
+    ] {
+        let request = Request::post("/v1/patterns-by-stops")
+            .header("accept", "application/x-rkyv")
+            .header("content-type", "application/x-rkyv")
+            .header("x-tm-rkyv-schema", schema)
+            .body(Body::from(body))
+            .unwrap();
+        let (got, body) = send(&app, request).await;
+        assert_eq!((got.as_u16(), error_code(&body)), (status, code));
+    }
 }
 
 #[tokio::test]

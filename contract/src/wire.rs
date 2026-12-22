@@ -1,5 +1,5 @@
-//! The binary form of the graph API: the same types as the JSON bodies, as
-//! rkyv archives that are read in place.
+//! The binary form of the graph API (`docs/contracts.md` 1.3): the same types
+//! as the JSON bodies, as rkyv archives that are read in place.
 
 use std::fmt;
 use std::marker::PhantomData;
@@ -25,7 +25,7 @@ pub type AlignedVec = rkyv::util::AlignedVec<16>;
 /// `tests/doc_examples.rs` checks it against the archives of every graph API
 /// example and prints the new value when a layout changes. A new variant at
 /// the end of an enum does not show there: change the value by hand.
-pub const RKYV_SCHEMA: &str = "3fa779f3";
+pub const RKYV_SCHEMA: &str = "583b9675";
 
 /// A body of the graph API: both JSON and rkyv can carry it. Built from
 /// numbers, strings, `Option`, `Vec`, structs and enums only (no maps, sets or
@@ -52,6 +52,11 @@ impl<T> WireType for T where
 {
 }
 
+/// The archive of `value`.
+pub fn encode<T: WireType>(value: &T) -> Result<AlignedVec, ArchiveError> {
+    rkyv::to_bytes(value)
+}
+
 /// An rkyv archive of `T` that passed validation once and is never changed
 /// again. Dereferences to the archived value, without decoding anything.
 pub struct ValidatedArchive<T> {
@@ -71,7 +76,7 @@ impl<T: WireType> ValidatedArchive<T> {
     }
 
     pub fn from_value(value: &T) -> Result<Self, ArchiveError> {
-        ValidatedArchive::new(rkyv::to_bytes(value)?)
+        ValidatedArchive::new(encode(value)?)
     }
 
     pub fn to_value(&self) -> Result<T, ArchiveError> {

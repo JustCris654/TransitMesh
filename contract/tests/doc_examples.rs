@@ -5,8 +5,8 @@
 
 use std::fmt::Debug;
 
-use tm_contract::wire::{AlignedVec, ValidatedArchive, WireType, RKYV_SCHEMA};
-use tm_contract::{admin, graph, plan, ErrorBody, Health};
+use tm_contract::wire::{encode, AlignedVec, ValidatedArchive, WireType, RKYV_SCHEMA};
+use tm_contract::{admin, graph, plan, ErrorBody, Health, Mode};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 
@@ -164,6 +164,9 @@ fn doc_examples_match_types() {
             other => panic!("unknown example name {other}; add it to this test"),
         }
     }
+    // The examples do not have every mode.
+    let modes = vec![Mode::Walk, Mode::Bus, Mode::Tram, Mode::Rail, Mode::Ferry];
+    layout.extend_from_slice(&encode(&modes).unwrap());
     assert_eq!(
         fingerprint(&layout),
         RKYV_SCHEMA,
