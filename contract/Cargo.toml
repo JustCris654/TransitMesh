@@ -1,6 +1,6 @@
 [package]
 name = "tm-contract"
-description = "Shared serde types for the TransitMesh graph and core HTTP APIs (see docs/contracts.md)"
+description = "Shared wire types for the TransitMesh graph and core HTTP APIs (see docs/contracts.md)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 chrono.workspace = true
+rkyv.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

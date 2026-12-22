@@ -1,7 +1,11 @@
 //! Every `<!-- example: NAME -->` JSON block in docs/contracts.md must
 //! deserialize into its Rust type and serialize back to the same JSON value,
-//! so docs and types cannot drift apart.
+//! so docs and types cannot drift apart. The graph API examples also go
+//! through their rkyv archives, whose bytes pin `RKYV_SCHEMA`.
 
+use std::fmt::Debug;
+
+use tm_contract::wire::{AlignedVec, ValidatedArchive, WireType, RKYV_SCHEMA};
 use tm_contract::{admin, graph, plan, ErrorBody, Health};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
@@ -66,8 +70,47 @@ fn assert_round_trip<T: DeserializeOwned + Serialize>(name: &str, json: &str) {
     );
 }
 
+/// [`assert_round_trip`], then through the archive of the same value. Adds the
+/// archived bytes to `layout` and damages them in every way that one wrong
+/// byte or a short read can: that must give an error or some other value.
+fn assert_wire_round_trip<T>(name: &str, json: &str, layout: &mut Vec<u8>)
+where
+    T: WireType + PartialEq + Debug,
+{
+    assert_round_trip::<T>(name, json);
+    let value: T = serde_json::from_str(json).unwrap();
+    let archive = ValidatedArchive::from_value(&value).unwrap();
+    assert_eq!(archive.to_value().unwrap(), value, "{name}");
+
+    let bytes = archive.as_bytes();
+    layout.extend_from_slice(bytes);
+    let read = |damaged: &[u8]| {
+        let mut aligned = AlignedVec::new();
+        aligned.extend_from_slice(damaged);
+        ValidatedArchive::<T>::new(aligned).and_then(|a| a.to_value())
+    };
+    assert!(read(&[]).is_err(), "{name}: empty body");
+    for i in 0..bytes.len() {
+        let _ = read(&bytes[..i]);
+        for flip in [0x01, 0x80, 0xff] {
+            let mut damaged = bytes.to_vec();
+            damaged[i] ^= flip;
+            let _ = read(&damaged);
+        }
+    }
+}
+
+/// 32-bit FNV-1a.
+fn fingerprint(bytes: &[u8]) -> String {
+    let hash = bytes.iter().fold(0x811c_9dc5_u32, |hash, byte| {
+        (hash ^ u32::from(*byte)).wrapping_mul(0x0100_0193)
+    });
+    format!("{hash:08x}")
+}
+
 #[test]
 fn doc_examples_match_types() {
+    let mut layout = Vec::new();
     let examples = extract_examples(CONTRACT_DOC);
     let names: Vec<&str> = examples.iter().map(|(n, _)| n.as_str()).collect();
     for expected in EXPECTED_EXAMPLES {
@@ -79,21 +122,29 @@ fn doc_examples_match_types() {
                 assert_round_trip::<ErrorBody>(name, json)
             }
             "common.health" => assert_round_trip::<Health>(name, json),
-            "graph.feed.response" => assert_round_trip::<graph::FeedInfo>(name, json),
-            "graph.stops.response" => assert_round_trip::<graph::StopsResponse>(name, json),
-            "graph.routes.response" => assert_round_trip::<graph::RoutesResponse>(name, json),
-            "graph.calendar.response" => assert_round_trip::<graph::CalendarResponse>(name, json),
+            "graph.feed.response" => {
+                assert_wire_round_trip::<graph::FeedInfo>(name, json, &mut layout)
+            }
+            "graph.stops.response" => {
+                assert_wire_round_trip::<graph::StopsResponse>(name, json, &mut layout)
+            }
+            "graph.routes.response" => {
+                assert_wire_round_trip::<graph::RoutesResponse>(name, json, &mut layout)
+            }
+            "graph.calendar.response" => {
+                assert_wire_round_trip::<graph::CalendarResponse>(name, json, &mut layout)
+            }
             "graph.patterns_by_stops.request" => {
-                assert_round_trip::<graph::PatternsByStopsRequest>(name, json)
+                assert_wire_round_trip::<graph::PatternsByStopsRequest>(name, json, &mut layout)
             }
             "graph.patterns_by_stops.response" => {
-                assert_round_trip::<graph::PatternsByStopsResponse>(name, json)
+                assert_wire_round_trip::<graph::PatternsByStopsResponse>(name, json, &mut layout)
             }
             "graph.trip_segments.request" => {
-                assert_round_trip::<graph::TripSegmentsRequest>(name, json)
+                assert_wire_round_trip::<graph::TripSegmentsRequest>(name, json, &mut layout)
             }
             "graph.trip_segments.response" => {
-                assert_round_trip::<graph::TripSegmentsResponse>(name, json)
+                assert_wire_round_trip::<graph::TripSegmentsResponse>(name, json, &mut layout)
             }
             "core.info.response" => assert_round_trip::<plan::InfoResponse>(name, json),
             "core.stops.response" => assert_round_trip::<plan::StopsResponse>(name, json),
@@ -113,6 +164,11 @@ fn doc_examples_match_types() {
             other => panic!("unknown example name {other}; add it to this test"),
         }
     }
+    assert_eq!(
+        fingerprint(&layout),
+        RKYV_SCHEMA,
+        "the archives of the graph API examples changed: set RKYV_SCHEMA to the left value"
+    );
 }
 
 #[test]

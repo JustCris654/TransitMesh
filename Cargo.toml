@@ -13,6 +13,12 @@ publish = false
 tm-contract = { path = "contract" }
 axum = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+# The features fix the archived layout, so they are set only here.
+# 0.8.15 is the last release that builds with Rust 1.83 (later ones need
+# hashbrown 0.17, Rust 1.85). RUSTSEC-2026-0122, -0233 and -0234, fixed after it,
+# concern hash tables, B-trees, shared pointers and panicking drops: keep those
+# out of the graph API types until this version can be raised.
+rkyv = { version = "=0.8.15", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
