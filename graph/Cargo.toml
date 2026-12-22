@@ -1,6 +1,6 @@
 [package]
 name = "tm-graph"
-description = "TransitMesh regional graph: loads one GTFS feed and answers transit data queries"
+description = "TransitMesh regional graph: loads one GTFS or NeTEx feed and answers transit data queries"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,6 +20,8 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 csv = "1"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+quick-xml = { version = "0.41", features = ["encoding"] }
 sha2 = "0.10"
 zip = { version = "4.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
