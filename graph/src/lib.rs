@@ -33,7 +33,7 @@ pub fn memory_kb() -> Option<(u64, u64)> {
 }
 
 /// Loading frees about as much heap as the feed keeps (CSV rows, raw stop
-/// times, the zip); glibc keeps it mapped unless asked to return it.
+/// times); glibc keeps it mapped unless asked to return it.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub fn release_freed_memory() {
     extern "C" {
