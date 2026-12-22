@@ -38,7 +38,7 @@ const INF: ServiceTime = ServiceTime::MAX;
 pub struct RaptorParams {
     /// Rounds = max trips per journey = max transfers + 1.
     pub max_rounds: usize,
-    /// Extra time to change vehicles at the same stop.
+    /// Time to change vehicles, on top of the walk between the two stops.
     pub min_transfer_s: ServiceTime,
 }
 
@@ -668,7 +668,8 @@ impl<'a> Search<'a> {
         }
         for &s in &walk_marked {
             if let Some(walk) = walks[s as usize] {
-                if self.offer_ready(s, walk.arrival, k, Via::Walk) && !queued[s as usize] {
+                let ready = walk.arrival + self.params.min_transfer_s;
+                if self.offer_ready(s, ready, k, Via::Walk) && !queued[s as usize] {
                     queued[s as usize] = true;
                     marked.push(s);
                 }
@@ -898,7 +899,7 @@ mod tests {
         );
         let fast = &journeys[1];
         assert_eq!(fast.rides(), 2);
-        // f1 reaches C at 1300, walk 100 s -> D at 1400 > l1 (1350): take l2.
+        // f1 reaches C at 1300, walk 100 s -> D at 1400, 60 s to change: take l2.
         assert_eq!(fast.arrival, 1720);
         assert!(matches!(
             fast.legs[2],
@@ -1053,8 +1054,8 @@ mod tests {
         let journeys = search.journeys(&store);
         let j = journeys.last().unwrap();
         assert_eq!(j.graphs(&store), [0, 1]);
-        // B (graph 0) at 1200 + 100 s walk -> A (graph 1) at 1300: g1-early
-        // (1250) is missed, g1 (1400) is taken.
+        // B (graph 0) at 1200 + 100 s walk + 60 s -> A (graph 1) at 1360:
+        // g1-early (1250) is missed, g1 (1400) is taken.
         assert_eq!(j.arrival, 1620);
         assert_eq!(j.key(&store), ["0/g0", "1/g1"]);
     }

@@ -323,7 +323,7 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    (request field, 30 min to 12 h, default 3 h), and every pattern
    already held in `exclude_pattern_ids`; a round whose stops are all known
    makes no call. Then routes are scanned and walking transfers (precomputed
-   at startup, 1 km) relaxed. Same-stop changes need 60 s. Walk arrivals
+   at startup, 1 km) relaxed. A change takes 60 s plus the walk. Walk arrivals
    never prune rides, since the destination is only reached after a ride.
 5. The Pareto set (arrival x transfers) of that search, then reruns from
    just after the last option found over the patterns already fetched (no
