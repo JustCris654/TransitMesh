@@ -14,7 +14,8 @@ impl PlannerService for Planner {
     async fn plan(&self, request: Request<PlanRequest>) -> Result<Response<PlanResponse>, Status> {
         let request = convert::plan_request(request.into_inner())?;
         let planner = self.0.planner()?;
-        let plan = planner.clone().plan(request, chrono::Utc::now()).await?;
+        let (now, fleets) = (chrono::Utc::now(), self.0.fleets());
+        let plan = planner.clone().plan(request, now, fleets).await?;
         Ok(Response::new(convert::plan_response(plan, &planner)))
     }
 

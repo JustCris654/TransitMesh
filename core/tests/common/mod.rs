@@ -7,6 +7,11 @@
 //! streets, columns footways. Extra ways: a motorway 1-16 and a `foot=no`
 //! primary 4-13 (both excluded), a private `foot=yes` service diagonal 6-11
 //! (included), a building (excluded) and a separate footway 301-302.
+//!
+//! `fixtures/town.osm.pbf` is generated from `fixtures/town.osm` in the same way.
+//! Its streets are 500 m apart: 3 rows (south to north) and 11 columns (west to
+//! east), node `1 + 11 r + c` at lat `45.490 + 0.0045 r`, lon `12.240 + 0.0064 c`.
+//! One more street, nodes 101 to 103, is 18 km east of the others.
 
 #![allow(dead_code)]
 

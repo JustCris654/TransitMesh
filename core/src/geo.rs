@@ -1,5 +1,7 @@
 //! Small WGS84 helpers. Points are `[lon, lat]` in degrees, matching GeoJSON.
 
+use tm_contract::Bbox;
+
 pub const EARTH_RADIUS_M: f64 = 6_371_008.8;
 
 /// Great-circle distance in metres.
@@ -19,6 +21,24 @@ pub fn round_e7(deg: f64) -> f64 {
 /// Length of a polyline in metres.
 pub fn line_length_m(points: &[[f64; 2]]) -> f64 {
     points.windows(2).map(|w| haversine_m(w[0], w[1])).sum()
+}
+
+/// The box around two boxes.
+pub fn union(a: Bbox, b: Bbox) -> Bbox {
+    [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
+}
+
+/// Whether `[lon, lat]` is in the box, bounds included.
+pub fn contains([min_lon, min_lat, max_lon, max_lat]: Bbox, [lon, lat]: [f64; 2]) -> bool {
+    (min_lon..=max_lon).contains(&lon) && (min_lat..=max_lat).contains(&lat)
+}
+
+/// The box with this much more on every side.
+pub fn grown([min_lon, min_lat, max_lon, max_lat]: Bbox, metres: f64) -> Bbox {
+    let scale = LocalProjection::new((min_lat + max_lat) / 2.0);
+    let dlon = metres / scale.metres_per_deg_lon();
+    let dlat = metres / scale.metres_per_deg_lat();
+    [min_lon - dlon, min_lat - dlat, max_lon + dlon, max_lat + dlat]
 }
 
 /// Equirectangular projection around a reference latitude: cheap and accurate

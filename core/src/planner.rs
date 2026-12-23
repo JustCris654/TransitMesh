@@ -22,6 +22,7 @@ use tm_contract::{Bbox, ErrorCode, Mode, ServiceTime};
 
 use crate::config::{Config, GraphSpec, Params};
 use crate::error::ApiError;
+use crate::fleets::{Fleets, Rental, When};
 use crate::geo::haversine_m;
 use crate::graph_client::{CallStats, GraphClient, GraphError};
 use crate::graphs::{adjacency, graphs_in_corridor, select_graphs, CalendarCache, RegionalGraph};
@@ -32,6 +33,7 @@ use crate::plan::{
     ServiceClock, MIN_GAIN_PER_CHANGE_S,
 };
 use crate::raptor::{Journey, JourneyLeg, PatternStore, Search, StoredPattern};
+use crate::sharing::{Modes, RentalMode};
 use crate::stops::{GraphIdx, LinkParams, LinkedStops, StopIdx, StopWalk};
 use crate::stop_search::StopSearch;
 use crate::street::{Snap, StreetGraph};
@@ -93,6 +95,17 @@ struct Prepared {
     access: Vec<StopWalk>,
     egress: Vec<StopWalk>,
     walk: Option<WalkPath>,
+    sharing: Option<Sharing>,
+    /// The trips on shared vehicles from door to door.
+    rentals: Vec<Rental>,
+}
+
+/// The shared vehicles of a plan.
+#[derive(Clone)]
+struct Sharing {
+    fleets: Arc<Fleets>,
+    modes: Modes,
+    when: When,
 }
 
 /// The times of a plan, on the clock of the searches that find its options:
@@ -127,6 +140,17 @@ struct PlanGraphs {
     /// First failure, answered as 502 when no graph of the plan is left.
     first_error: Option<GraphError>,
     wall: Duration,
+}
+
+/// The modes of a request.
+fn sharing_modes(requested: &[Mode]) -> Result<Modes, ApiError> {
+    let known = |&mode: &Mode| {
+        RentalMode::of(mode).ok_or_else(|| {
+            let message = format!("sharing_modes must be of shared vehicles, got {mode:?}");
+            ApiError::invalid_request(message)
+        })
+    };
+    requested.iter().map(known).collect()
 }
 
 impl PlanGraphs {
@@ -604,12 +628,14 @@ impl Planner {
         self: Arc<Self>,
         request: PlanRequest,
         now: DateTime<Utc>,
+        fleets: Arc<Fleets>,
     ) -> Result<PlanResponse, ApiError> {
         let started = Instant::now();
         let mut stats = CallStats::default();
         let cap = request.itinerary_cap().map_err(ApiError::invalid_request)? as usize;
         request.search_window().map_err(ApiError::invalid_request)?;
         request.access_limit().map_err(ApiError::invalid_request)?;
+        let modes = sharing_modes(&request.sharing_modes)?;
         // Absent fields keep the server defaults (`Params`, which start from
         // the contract defaults).
         let window_s = request
@@ -627,9 +653,12 @@ impl Planner {
         check_feed_date(&departure, self.graphs.iter().map(|g| &g.feed))?;
         let (clock, requested) = ServiceClock::of(&departure);
         let arrive_by = request.arrive_by;
+        let when = When { now, requested: clock.at(requested), arrive_by };
+        let sharing = (!modes.is_empty()).then_some(Sharing { fleets, modes, when });
 
         let planner = self.clone();
-        let prepared = tokio::task::spawn_blocking(move || planner.prepare(from, to, access_m))
+        let prepare = move || planner.prepare(from, to, access_m, sharing);
+        let prepared = tokio::task::spawn_blocking(prepare)
             .await
             .map_err(|e| ApiError::internal(e.to_string()))??;
         tracing::debug!(
@@ -765,12 +794,13 @@ impl Planner {
     }
 
     /// Snaps the request points, finds access/egress stops within
-    /// `max_access_m` and the direct walk.
+    /// `max_access_m`, the direct walk and what shared vehicles can do.
     fn prepare(
         &self,
         from: [f64; 2],
         to: [f64; 2],
         max_access_m: f64,
+        sharing: Option<Sharing>,
     ) -> Result<Prepared, ApiError> {
         let origin = self.snap_request_point(from, "origin")?;
         let destination = self.snap_request_point(to, "destination")?;
@@ -789,12 +819,21 @@ impl Planner {
             access.retain(|a| a.distance_m < w.distance_m);
             egress.retain(|e| e.distance_m < w.distance_m);
         }
+        let rentals = sharing.as_ref().map_or(Vec::new(), |s| {
+            let walk_ms = walk
+                .as_ref()
+                .map(|w| 1000 * walk_duration_s(w.distance_m, self.params.walk_speed_mps));
+            let ends = [&origin, &destination];
+            s.fleets.direct(&self.street, ends, s.modes, &s.when, walk_ms)
+        });
         Ok(Prepared {
             origin,
             destination,
             access,
             egress,
             walk,
+            sharing,
+            rentals,
         })
     }
 
@@ -1269,6 +1308,12 @@ impl Planner {
                     None => tracing::warn!(?journey, "could not assemble journey"),
                 }
             }
+        }
+        if let Some(Sharing { when, .. }) = &prepared.sharing {
+            itineraries.extend(prepared.rentals.iter().filter_map(|rental| {
+                let start = when.start(rental.ms());
+                itinerary(rental.legs(origin.clone(), destination.clone(), start))
+            }));
         }
         if request.arrive_by {
             itineraries.sort_by_key(|it| (Reverse(it.departure), it.transfers, it.arrival));

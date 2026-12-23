@@ -139,6 +139,10 @@ impl Places {
         self.snaps[place as usize].as_ref()
     }
 
+    pub fn snaps(&self) -> impl Iterator<Item = &Snap> {
+        self.snaps.iter().flatten()
+    }
+
     fn at_vertex(&self, v: u32) -> &[u32] {
         if self.vertices.contains(v) {
             &self.by_vertex[&v]
