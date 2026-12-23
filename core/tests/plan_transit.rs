@@ -137,7 +137,8 @@ async fn single_ride() {
         .iter()
         .any(|i| i.legs[1].trip_id.as_deref() == Some("T03")));
 
-    // calendar + two rounds (S3 is too far to be an access stop) + segments.
+    // calendar + two rounds (the stops of the later departures are asked for
+    // with those of the second one) + segments.
     assert_eq!(plan1.timing.graph_calls, 4);
     assert_eq!(mock.call_count() - before, 4);
 

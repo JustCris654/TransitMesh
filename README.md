@@ -137,7 +137,7 @@ Even though processes communicate over HTTP, graph calls run **in parallel per g
 | **Search by name** (`stop_search.rs`) | Groups the stops of all graphs into the stations and stops a traveller sees, by name and distance, and finds them by the starts of their words (`MobilityService.SearchStops`). Built with the planner: 2.6 MB for the 26 000 linked stops of the north-east. |
 | **Graph adjacency and selection** (`graphs.rs`) | Building the adjacency graph between regional graphs; for each `/plan`, dynamically selecting `endpoint` and `bridge` graphs inside the elliptical corridor. |
 | **Walk routing** (`walk.rs`) | Access/egress stop search (bounded Dijkstra), direct walk calculation, and walk geometry reconstruction for final itineraries (A\*). |
-| **RAPTOR engine** (`raptor.rs`) | Round-based search over a `PatternStore` populated lazily from the graphs, Pareto front extraction on `(arrival, transfers)`, and local reruns for later departures. |
+| **RAPTOR engine** (`raptor.rs`) | Round-based search, forward or backward in time, over a `PatternStore` populated lazily from the graphs; Pareto front on `(arrival, transfers)`, each option with its latest departure. |
 | **`/plan` orchestration** (`planner.rs`, `plan.rs`) | Request validation, `ServiceClock` and timezone handling, parallel HTTP calls to graphs, itinerary filtering/deduplication, and assembly of contiguous `Leg` entries. |
 | **Registry and hot reload** (`registry.rs`, `admin.rs`) | `/admin/graphs` API, graph state machine, coalescing (500 ms), asynchronous rebuilds, and atomic swap of `Planner` generations. |
 | **Client API** (`lib.rs`) | `GET /health`, `GET /info`, `GET /stops` (served directly from core RAM without calling graphs), and `POST /plan`. |
@@ -166,7 +166,7 @@ Even though processes communicate over HTTP, graph calls run **in parallel per g
 5. **Registry state (`Registry`)**:
    - Static and dynamically registered graph entries (`source`, `state`, `url`, `feed_version`, `registered_at`, `last_seen`, `error`), latest fetched snapshots, and the `graphs_version` counter.
 6. **Per-request ephemeral state (`PatternStore`)** (allocated for a single `POST /plan` and dropped once the response is sent):
-   - The `rkyv` answers fetched round by round from the graphs, whose patterns and trips are read in place, the `StopIdx` of every pattern stop, local `by_stop` index, per-stop `fetched` flags, and per-graph `known` sets of already downloaded `pattern_id` values.
+   - The `rkyv` answers fetched round by round from the graphs, whose patterns and trips are read in place, the `StopIdx` of every pattern stop with the list of the visits to each stop, per-stop `fetched` flags, and per graph the `pattern_id` values already `held`.
 
 ---
 
@@ -217,11 +217,11 @@ All communication between `tm-core` and `tm-graph` uses HTTP/1.1 (`docs/contract
 | **Core startup / hot reload (snapshot)** | `GET /v1/stops` | — (optional `?bbox=...`) | All boarding stops sorted by `stop_id` | Once per generation / graph update |
 | **Core startup / hot reload (snapshot)** | `GET /v1/routes` | — | All routes with `mode`, names, colours and `agency_name` | Once per generation / graph update |
 | **Registration verification** | `GET /v1/feed` | — | Confirms reachability and matching `feed_id` / `feed_version` (and checks conflicts on the old URL) | Synchronous on `POST /admin/graphs` |
-| **Service check for `/plan`** | `GET /v1/calendar` | `from=D-1&to=D` (or `D+1` if the window crosses midnight; max 31 days) | For each date: `in_feed_range`, active `service_ids`, `trip_count` | Once per `(graph, date)`, then served from the core's `CalendarCache` |
+| **Service check for `/plan`** | `GET /v1/calendar` | `from=D-1&to=D` (or `D+1` if the search can go on after midnight; max 31 days) | For each date: `in_feed_range`, active `service_ids`, `trip_count` | Once per `(graph, date)`, then served from the core's `CalendarCache` |
 | **RAPTOR search (round $k$)** | `POST /v1/patterns-by-stops` | `stop_ids` (only newly marked stops in that graph not yet queried, max 10 000), `date`, `[from_time, to_time]` (max 36 h), `exclude_pattern_ids` (patterns the core already holds) | Every non-excluded pattern that can be boarded at one or more of those stops, with **all** active trips on `D-1`, `D`, `D+1` intersecting the window (times already shifted onto `D`'s clock), plus referenced `routes` and `unknown_stop_ids` | 1 call per graph per round that reaches new stops (typically 2–5 rounds) |
 | **Final itinerary assembly** | `POST /v1/trip-segments` | List of `(trip_id, from_index, to_index)` only for trips actually used in the selected itineraries (batches of max 200) | Segment `stop_ids` sequence and GeoJSON `LineString` geometry clipped from the GTFS shape (`from_shape: true/false`) | 1 call per graph appearing in the final itineraries |
 
-> **Why call counts stay low:** in `POST /v1/patterns-by-stops`, trip selection depends on the **pattern** and the time window, not on the individual queried stop. A pattern fetched in round 1 is therefore complete for all subsequent rounds and for all later-departure reruns. With `exclude_pattern_ids` and per-stop `fetched` tracking, the core never downloads the same pattern twice or queries the same stop twice during a `/plan` request.
+> **Why call counts stay low:** in `POST /v1/patterns-by-stops`, trip selection depends on the **pattern** and the time window, not on the individual queried stop. A pattern fetched in round 1 is therefore complete for all subsequent rounds and for the searches of later departures. With `exclude_pattern_ids` and per-stop `fetched` tracking, the core never downloads the same pattern twice or queries the same stop twice during a `/plan` request, except to add the hours that are missing when the window grows.
 
 ---
 
@@ -243,7 +243,7 @@ Both algorithms (`core/src/walk.rs`) work in millimetres (duration converted at 
   - Used on every `/plan` to find **access** stops from the origin and **egress** stops to the destination within `max_access_m` (default `1 000 m`, configurable per request from `100` to `5 000 m`). Because the walk network is symmetric, the same routine handles both access and egress.
 - **A\* (one-to-one with geometry):**
   - Uses local planar distance to the target scaled by `0.99` as its heuristic (keeping it admissible relative to geodesic distance) and exits immediately in $O(1)$ if origin and destination lie in different connected components.
-  - Used to compute the **direct walk** (up to `20 km`) and to reconstruct GeoJSON geometries for the walking legs of the final itineraries.
+  - Used to compute the **direct walk** (up to `5 km`) and to reconstruct GeoJSON geometries for the walking legs of the final itineraries.
 
 ### 3. Non-overtaking FIFO patterns and `patterns-by-stops` queries
 
@@ -270,20 +270,26 @@ When many graphs are active, the core avoids querying networks irrelevant to the
 The search engine (`core/src/raptor.rs`) implements **RAPTOR** (*Round-bAsed Public Transit Optimized Router*, Delling, Pajor, Werneck) adapted to a distributed data source:
 
 - **Initial pruning:** before starting transit search, access and egress stops whose walk alone already exceeds the direct walk are discarded. If `min_access + min_egress >= direct_walk`, transit search is skipped altogether.
-- **Round 0:** initialises `WalkLabel` entries for each access stop (`arrival = t0 + access_duration`, `ready = arrival`) and marks them.
+- **Round 0:** each access stop is ready for boarding at `t0 + access_duration` and gets marked.
 - **Rounds $k = 1 \dots M + 1$** (where $M$ is `TM_MAX_TRANSFERS`, default `5` transfers $\Rightarrow$ `6` rounds, configurable in `0..=10`):
-  1. **Parallel lazy fetch:** collects marked stops that have not been queried yet, partitions them by graph, and sends one `POST /v1/patterns-by-stops` in parallel per graph with the window `[t0, t0 + search_window_s]` (default `3 h`, configurable per request `30 min .. 12 h`) and already known patterns in `exclude_pattern_ids`.
-  2. **Pattern scan:** collects into a `BTreeMap` every pattern touching a marked stop, starting from its earliest marked position. Along the pattern:
-     - *Alighting:* if the current trip improves `best_ride[s]` and beats `target_best` (target pruning), updates `rides[k][s]`.
+  1. **Parallel lazy fetch:** collects marked stops that have not been queried yet, partitions them by graph, and sends one `POST /v1/patterns-by-stops` in parallel per graph with the hours of timetable the search covers (see *Timetable window* below) and already known patterns in `exclude_pattern_ids`.
+  2. **Pattern scan:** scans every pattern touching a marked stop once, from its earliest marked position, unless its last trip is gone or its first one leaves after the best arrival. Along the pattern:
+     - *Alighting:* if the current trip improves `ride[s]` and is not later than the best arrival at the destination (target pruning), updates it.
      - *Boarding:* if `ready[s]` allows catching an earlier trip, uses **binary search** to find the first trip departing at $\ge \text{ready}[s]$.
-  3. **Transfer relaxation:** from stops improved by a transit ride, relaxes precomputed walk transfers (`transfers[s]`) to update `walks[k][t]` (at most one walk transfer between two rides). `best_ride` and `best` labels are kept separate: a walk never prunes an arriving ride, preventing valid solutions from being hidden near the destination.
-  4. **Target evaluation and marking:** updates `target_best` via `rides[k][s] + egress[s]` and marks stops whose `ready` time improved (applying `min_transfer_s = 60 s` for transfers at the same stop).
-- **Pareto front:** because each round only enters the result set when it strictly improves `target_best`, the reconstructed solutions form the exact Pareto front on `(arrival, number of transfers)`.
+  3. **Transfer relaxation:** from stops improved by a transit ride, relaxes precomputed walk transfers (`transfers[s]`) to update `ready[t]` (at most one walk transfer between two rides). `ride` and `ready` are kept separate: a walk never prunes an arriving ride, preventing valid solutions from being hidden near the destination.
+  4. **Target evaluation and marking:** updates the best arrival via `ride[s] + egress[s]` and marks stops whose `ready` time improved (a change of vehicle takes `min_transfer_s = 60 s` on top of the walk).
+- **Pareto front:** because each round only enters the result set when it strictly improves the best arrival, the solutions form the exact Pareto front on `(arrival, number of transfers)`.
+- **Backward search:** for each of these solutions the same rounds run once more from the destination, backward in time from its arrival and with no more rides than it has. This gives the **latest departure** for that arrival, so nobody waits on the way for a vehicle that a later departure catches too. Where the same vehicle can be left or boarded at several stops, the change with the least walking is taken. The backward search is a forward one with time negated and patterns read from their end, and it only follows stops that the forward search reached in time. It therefore scans little and needs no pattern that is not loaded.
+
+- **Timetable window:** a search starts with the trips of the next `1.5 h` plus the time of the trip at `30 km/h`. An arrival after the end of the loaded timetable is not certain to be the best: a vehicle that leaves later may still be faster. Then, or when nothing is found, the core asks for the missing hours of every stop it already asked for (one parallel call per graph) and searches again. A connection of any length is thus found with its real best arrival.
+
+- **Arrive by:** with `arrive_by` the two directions change places. The rounds that ask the graphs run back from the destination at the requested arrival (with `alighting` in the calls, for the patterns that can be left at a stop) and give the latest departure per number of transfers; a forward search from each gives its earliest arrival. All rules below hold with time reversed.
 
 ### 6. Later departures, itinerary selection and geometries
 
-- **Later departures at zero network cost:** to fill slots up to `max_itineraries` (`3..=5`, default `3`), the core reruns RAPTOR starting from `best_departure + 1 s` using **only the patterns already loaded in `PatternStore`** (no further calls to the graphs), deduplicating by `(graph, trip_id)` sequence.
-- **Selection and wait trimming:** discards solutions that walk at least as far as the direct walk; includes the direct walk if it is $\le 2\text{ km}$ or arrives no later than the first transit option; shifts the start of the initial access walk later to eliminate unnecessary waiting at the boarding stop.
+- **Later departures:** to fill slots up to `max_itineraries` (`3..=5`, default `3`), the core repeats the pair of searches from 2 minutes after the latest departure of the fastest option (what leaves closer to it is hardly another choice, often the same vehicle in two feeds). Patterns stay in the `PatternStore`, so only stops that no search reached before are asked for. The first search goes on **20 minutes** past its best arrival (`NEXT_STOPS_S`), so most of these stops are part of its own calls. No option of a later pair can be worse than an earlier one in every respect, nor the other way round.
+- **Selection:** next to an itinerary with no more changes, every other one saves time: the later departure and the earlier arrival add up to at least **2 minutes per extra change** (`MIN_GAIN_PER_CHANGE_S`), or it is left out. Solutions that walk at least as far as the direct walk are left out too. An option with fewer changes than the fastest one arrives at most **30 minutes later per change** it spares (`MAX_DELAY_PER_CHANGE_S`). The direct walk is included if it is $\le 2\text{ km}$ or arrives no later than the first transit option; over `5 km` it is not an option.
+- **Search window and next departure:** itineraries leave within `search_window_s` (default `3 h`, per request `30 min .. 12 h`) of the requested time, and arrive whenever they do. When nothing leaves in it and there is no direct walk either, the answer is the next departure, up to `24 h` later.
 - **Graph-side geometry clipping (`graph/src/geometry.rs`):** for each selected leg, slices the GTFS `Shape` using `shape_dist_traveled` when available on both the trip and the shape and when it leads within `500 m` of every stop of the trip (some feeds use different units in the two files); otherwise projects stops in order along the polyline, picking the first pass within `50 m` of the closest point (handling loops and out-and-back routes properly). Beyond `500 m` of deviation, or when no shape is present, it falls back to a straight-line polyline between stops (`from_shape: false`).
 
 ---

@@ -307,37 +307,50 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
 
 1. Snap origin and destination, walk (Dijkstra) to the access and egress
    stops within `max_access_m` (request field, 100 to 5 000 m, default
-   1 km), and the direct walk (A*). Access/egress stops whose
+   1 km), and the direct walk (A*, at most 5 km). Access/egress stops whose
    walk alone is as long as the direct walk are dropped: such journeys are
    never offered.
 2. Transit is skipped when no stop is near enough, or when the nearest
    access plus nearest egress walk is already as long as the direct walk
    (e.g. origin = destination).
-3. `GET /v1/calendar?from=D-1&to=D` (or `D+1` when the search window passes
+3. `GET /v1/calendar?from=D-1&to=D` (or `D+1` when the search can go on after
    midnight), cached per date: no service on any of those days, no search.
    The graph itself folds the trips of `D-1` and `D+1` into the reference
    date `D`, so after-midnight trips need nothing more.
 4. RAPTOR from the departure `t`, at most 6 rounds (5 transfers). Round `k`
    makes one `POST /v1/patterns-by-stops` with the stops marked in round
-   `k-1` that were never requested, window `[t, t + search_window_s]`
-   (request field, 30 min to 12 h, default 3 h), and every pattern
-   already held in `exclude_pattern_ids`; a round whose stops are all known
-   makes no call. Then routes are scanned and walking transfers (precomputed
-   at startup, 1 km) relaxed. Same-stop changes need 60 s. Walk arrivals
+   `k-1` that were never requested and every pattern already held in
+   `exclude_pattern_ids`; a round whose stops are all known makes no call. The
+   window of the calls is 1.5 h plus the time of the trip at 30 km/h. An option
+   that arrives after it could be beaten by a vehicle not loaded yet: then, or
+   when nothing is found, one call per graph gets the missing hours for the
+   stops asked so far and the search runs again. Then routes are scanned and walking transfers (precomputed
+   at startup, 1 km) relaxed. A change takes 60 s plus the walk. Walk arrivals
    never prune rides, since the destination is only reached after a ride.
-5. The Pareto set (arrival x transfers) of that search, then reruns from
-   just after the last option found over the patterns already fetched (no
-   more graph calls) give later departures, skipping trip sets already
-   found. Up to `max_itineraries` are kept: fastest, fewest transfers, the
-   rest of the Pareto set, the direct walk (when at most 2 km or first to
-   arrive), later departures. Journeys walking at least as far as the
-   direct walk are dropped.
+5. For each option of that search (Pareto set of arrival x transfers) a
+   backward RAPTOR from its arrival gives its latest departure, over the
+   patterns already held and only through stops that the forward search
+   reached in time. The pair of searches then runs again from 2 minutes after
+   the departure of the fastest option, for one later option each time, until
+   `max_itineraries` are found; these ask the graphs only for stops not seen
+   before, which are few because the first search goes on 20 minutes past its
+   best arrival. An option has to save 2 minutes, by later departure plus earlier
+   arrival, for every transfer it has more than another one, and arrives at
+   most 30 minutes per transfer it spares after the fastest. All leave within
+   `search_window_s` (request field, 30 min to 12 h, default 3 h); if none does
+   and there is no direct walk, the next departures within 24 h are the answer.
+   The direct walk
+   takes a place when it is at most 2 km or first to arrive. Journeys walking
+   at least as far as the direct walk are dropped.
+   With `arrive_by` steps 4 and 5 run in a mirror: back from the destination
+   at the requested arrival, then forward from each departure found.
 6. One `POST /v1/trip-segments` for the rides of the kept itineraries,
    A* for the walk legs (timed with the search's walk durations, so legs
-   stay contiguous). The first walk is delayed to avoid waiting at the stop.
+   stay contiguous).
 
-So `graph_calls` = rounds that met new stops + 1, plus 1 for the first
-plan of a date (per graph, with several graphs). Each plan logs one info line:
+So `graph_calls` = rounds that met new stops + 1, plus 1 every time the window
+of the timetable grows and 1 for the first plan of a date (per graph, with
+several graphs). Each plan logs one info line:
 `plan total_ms=.. graph_ms=.. graph_calls=.. rounds=.. itineraries=.. calls=calendar=0.5 patterns-by-stops=1.4 ...`
 (per-call milliseconds; `RUST_LOG=tm_core=debug` adds search details).
 Graph errors and timeouts answer 502 `graph_unavailable`.
@@ -432,9 +445,11 @@ unit tests on hand-made patterns; `tests/plan_transit.rs` covers `/plan`
 with transit (single ride, transfer with a walk, no service day,
 after-midnight trip, per-request `search_window_s` and `max_access_m`,
 origin = destination, 502 on graph failures). `tests/plan_oracle.rs` compares
-`/plan` with a brute-force reference search on random networks: the earliest
-arrivals are there and every itinerary is feasible. Its ignored tests are the
-known gaps of the search (`-- --ignored` shows them). `tests/grpc_api.rs` calls the gRPC
+`/plan` with a brute-force reference search on random networks: every
+itinerary can be travelled, the earliest arrivals are there with their latest
+departure, no journey beats a returned one, and every change is worth it; the
+same with `arrive_by`, seen in a mirror.
+`tests/grpc_api.rs` calls the gRPC
 API on a real socket, natively and as gRPC-web; `tests/grpc_mobility.rs` walks the
 mobility lists over three real graph services with small feeds.
 `tests/rental_trips.rs` checks the searches for shared vehicles in hand-made

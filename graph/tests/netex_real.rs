@@ -70,6 +70,7 @@ fn answers_as_the_gtfs_of_the_same_operator() {
                 from_time: 0,
                 to_time: 26 * 3600,
                 exclude_pattern_ids: Vec::new(),
+                alighting: false,
             };
             let [netex, gtfs] = [&netex, &gtfs].map(|feed| {
                 let mut answer = query::patterns_by_stops(feed, &request).unwrap();

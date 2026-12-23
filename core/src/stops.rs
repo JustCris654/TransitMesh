@@ -8,6 +8,7 @@
 //! routing with their own distance limit.
 
 use std::collections::{BTreeMap, HashMap};
+use std::hash::{BuildHasherDefault, Hasher};
 
 use tm_contract::graph::Stop;
 use tm_contract::StopId;
@@ -42,6 +43,27 @@ pub struct LinkParams {
     pub walk_speed_mps: f64,
 }
 
+/// Hashes stop ids in a fraction of the time of the default hasher, once per
+/// stop of every pattern of a plan. The ids come from the feeds, so nobody can
+/// choose them to collide.
+#[derive(Debug, Clone, Default)]
+struct IdHasher(u64);
+
+impl Hasher for IdHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for part in bytes.chunks(8) {
+            let mut word = [0; 8];
+            word[..part.len()].copy_from_slice(part);
+            let mixed = u128::from(self.0 ^ u64::from_le_bytes(word)) * 0x9e37_79b9_7f4a_7c15;
+            self.0 = mixed as u64 ^ (mixed >> 64) as u64;
+        }
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
 /// Stops from the graph service, snapped to the street network.
 #[derive(Debug)]
 pub struct LinkedStops {
@@ -55,7 +77,7 @@ pub struct LinkedStops {
     /// Walking transfers from each stop to other stops, nearest first.
     pub transfers: Vec<Vec<StopWalk>>,
     /// Per graph: `stop_id` -> global index.
-    index: Vec<HashMap<StopId, StopIdx>>,
+    index: Vec<HashMap<StopId, StopIdx, BuildHasherDefault<IdHasher>>>,
     /// Stops on the edges of a vertex, with the walk between the two in mm.
     by_node: HashMap<u32, Vec<(StopIdx, u32)>>,
     by_edge: HashMap<u32, Vec<StopIdx>>,
@@ -98,7 +120,7 @@ impl LinkedStops {
             by_edge.entry(snap.edge).or_default().push(i as StopIdx);
         }
         let off_street = OffStreet::new(&snaps);
-        let mut index: Vec<HashMap<StopId, StopIdx>> = vec![HashMap::new(); ranges.len()];
+        let mut index = vec![HashMap::default(); ranges.len()];
         for (i, s) in stops.iter().enumerate() {
             index[graph_of[i] as usize].insert(s.stop_id.clone(), i as StopIdx);
         }
