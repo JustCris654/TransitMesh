@@ -46,7 +46,7 @@ import {
   type Vehicle,
 } from './state.ts'
 import { applyTrip, applyUpdate, getAlightM, getAlongAt, getBoardM, getTimeAt, takeAlternative, toTrack, type Track } from './track.ts'
-import { describeJoined, describeTurn, getNextTurns } from './turns.ts'
+import { describeFirstTurns, describeJoined, describeTurn, getNextTurns } from './turns.ts'
 
 /**
  * The guidance during a journey: a state and an event give the next state and
@@ -767,7 +767,7 @@ function advanceOff(s: GuidanceState, say: Say) {
   if (distanceM <= set.OFF_HERE_M || (isOnLine(s) && (s.alongM ?? 0) >= alightM - set.OFF_HERE_M)) {
     s.since.at_alight ??= s.nowMs
     // After a stretch without a signal the stop can be well behind.
-    if (distanceM <= set.HERE_MAX_M) say('off_here', getTripKey(s, s.legIndex), TEXTS.off_here({ stop: to.name }))
+    if (distanceM <= set.HERE_MAX_M) say('off_here', getTripKey(s, s.legIndex), TEXTS.off_here({ stop: to.name, turns: describeFirstTurns(s) }))
   }
   // Beside the line after the time of the arrival: got off while there was no signal.
   if (!isOnLine(s) && !isFast(s) && s.nowMs >= getAlightMs(s, s.legIndex)) s.since.at_alight ??= s.nowMs
