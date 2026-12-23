@@ -644,6 +644,8 @@ export type StopDepartures = Message<"transitmesh.v1.StopDepartures"> & {
    * timetable, are one when one of them ends where the other calls too. Listed is
    * the one that real time says something about, then the one with more stops
    * ahead, then one with a `headsign`, then the first by `feed_id` and `trip_id`.
+   * A canceled one takes only the place of trains of other feeds that have no
+   * real-time data.
    *
    * @generated from field: repeated transitmesh.v1.StopDeparture departures = 2;
    */

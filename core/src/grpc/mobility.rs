@@ -667,10 +667,21 @@ fn list_trains_once(planner: &Planner, stops: &[v1::StopRef], answers: &mut [Ans
         let mut calls = b.dated.onward_stop_ids.iter().filter_map(|id| point(b.graph, id));
         end.is_some_and(|end| calls.any(|call| is_same_station(end, call)))
     };
+    // A feed can cancel one version of a train and run another. A second feed says
+    // that the train runs only with a prediction, not with its timetable.
+    let only_one_runs = |a: &Listed, b: &Listed| {
+        let states = [a, b].map(|l| l.dated.departure.realtime_state);
+        let canceled = states.map(|state| state == RealtimeState::Canceled);
+        canceled[0] != canceled[1]
+            && (a.graph.idx == b.graph.idx || states.contains(&RealtimeState::Updated))
+    };
     let is_same = |a: &Listed, b: &Listed| {
         // A stop can be twice in the request.
         let run = |l: &Listed| (l.graph.idx, l.dated.departure.trip_id.clone());
-        a.call.agrees_with(&b.call) && run(a) != run(b) && (ends_on(a, b) || ends_on(b, a))
+        a.call.agrees_with(&b.call)
+            && run(a) != run(b)
+            && (ends_on(a, b) || ends_on(b, a))
+            && !only_one_runs(a, b)
     };
     let mut copies: HashSet<[usize; 3]> = HashSet::new();
     for trains in by_number.values().filter(|trains| trains.len() > 1) {
