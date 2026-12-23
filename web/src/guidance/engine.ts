@@ -763,8 +763,11 @@ function correct(s: GuidanceState, tap: Tap, say: Say) {
   if (tap === 'search') return searchJourney(s, null, Infinity)
   if (tap === 'got_off') {
     const fix = getFix(s)
-    const isElsewhere = s.lost?.reason === 'passed' || (s.phase === 'ride' && fix !== null && hasSignal(s) && haversineMetres(fix, getLeg(s).to) > set.LEFT_EARLY_STOP_M)
+    const isBefore = s.phase === 'ride' || (s.phase === 'off' && s.since.at_alight === undefined)
+    const isElsewhere = s.lost?.reason === 'passed' || (isBefore && fix !== null && hasSignal(s) && haversineMetres(fix, getLeg(s).to) > set.LEFT_EARLY_STOP_M)
     if (!isElsewhere) return getOff(s, say)
+    // Tapped by mistake on the alert, the ride goes on once the vehicle does.
+    if (isBefore) enter(s, 'ride')
     lose(s, 'early', null)
     return searchJourney(s, null, Infinity)
   }
