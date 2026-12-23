@@ -273,7 +273,7 @@ The search engine (`core/src/raptor.rs`) implements **RAPTOR** (*Round-bAsed Pub
 - **Round 0:** each access stop is ready for boarding at `t0 + access_duration` and gets marked.
 - **Rounds $k = 1 \dots M + 1$** (where $M$ is `TM_MAX_TRANSFERS`, default `5` transfers $\Rightarrow$ `6` rounds, configurable in `0..=10`):
   1. **Parallel lazy fetch:** collects marked stops that have not been queried yet, partitions them by graph, and sends one `POST /v1/patterns-by-stops` in parallel per graph with the hours of timetable the search covers (see *Timetable window* below) and already known patterns in `exclude_pattern_ids`.
-  2. **Pattern scan:** scans every pattern touching a marked stop once, from its earliest marked position. Along the pattern:
+  2. **Pattern scan:** scans every pattern touching a marked stop once, from its earliest marked position, unless its last trip is gone or its first one leaves after the best arrival. Along the pattern:
      - *Alighting:* if the current trip improves `ride[s]` and is not later than the best arrival at the destination (target pruning), updates it.
      - *Boarding:* if `ready[s]` allows catching an earlier trip, uses **binary search** to find the first trip departing at $\ge \text{ready}[s]$.
   3. **Transfer relaxation:** from stops improved by a transit ride, relaxes precomputed walk transfers (`transfers[s]`) to update `ready[t]` (at most one walk transfer between two rides). `ride` and `ready` are kept separate: a walk never prunes an arriving ride, preventing valid solutions from being hidden near the destination.
