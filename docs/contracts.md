@@ -72,7 +72,7 @@ Every non-2xx response from either service has this body:
 | Service | Default bind | Env vars |
 | --- | --- | --- |
 | graph (`tm-graph`) | `0.0.0.0:8081` | `TM_GRAPH_ADDR`, `TM_FEED_PATH` (default `TM_GTFS_PATH`, else `data/gtfs/actv_aut.zip`), `TM_FEED_ID` (default `actv-aut`; also selects built-in name and licence for `actv-aut`, `mom-treviso`, `trenitalia-veneto`), `TM_FEED_NAME`, `TM_FEED_LICENCE_NAME`, `TM_FEED_LICENCE_URL`, `TM_FEED_ATTRIBUTION`; real time (2.11): `TM_REALTIME`, `TM_REALTIME_INTERVAL_S`; registration (3.5): `TM_REGISTER_URL`, `TM_ADVERTISE_URL`, `TM_REGISTER_INTERVAL_S`, `TM_REGISTER_TOKEN` |
-| core (`tm-core`) | `0.0.0.0:8080` | `TM_CORE_ADDR`, `TM_GRAPH_URL` (default `http://127.0.0.1:8081`), `TM_OSM_PATH` (default `data/osm/actv-walk.osm.pbf`); M4a: `TM_GRAPHS`, `TM_GRAPHS_FILE`, `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` (below); registration (3.5): `TM_REGISTER_TOKEN`; shared vehicles (below): `TM_SHARING_FILE` |
+| core (`tm-core`) | `0.0.0.0:8080` | `TM_CORE_ADDR`, `TM_GRAPH_URL` (default `http://127.0.0.1:8081`), `TM_OSM_PATH` (default `data/osm/actv-walk.osm.pbf`), `TM_BOUNDARIES_PATH` (below); M4a: `TM_GRAPHS`, `TM_GRAPHS_FILE`, `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` (below); registration (3.5): `TM_REGISTER_TOKEN`; shared vehicles (below): `TM_SHARING_FILE` |
 | web (Vite dev) | `localhost:5173` | `TM_CORE_URL` (default `http://127.0.0.1:8080`); the dev server proxies the gRPC-web calls to the core. |
 
 Several graphs (M4a). `TM_GRAPHS` is a comma-separated list of `id=url`;
@@ -89,6 +89,13 @@ and every graph registers itself (3.5). Example:
 TM_OSM_PATH=data/osm/region-walk.osm.pbf
 TM_GRAPHS=actv-aut=http://127.0.0.1:8081,mom-treviso=http://127.0.0.1:8082,trenitalia-veneto=http://127.0.0.1:8083
 ```
+
+Towns. `TM_BOUNDARIES_PATH` names a `.osm.pbf` file with the Italian
+municipalities, which `scripts/fetch-data.sh` makes: the relations of
+OpenStreetMap with `admin_level=8` and a `ref:ISTAT`, and their ways, with the
+coordinates on the ways. It is read once at startup. When it is not set, or the
+file cannot be read, the core says so in its log and places have no `locality`
+(3.6).
 
 Shared vehicles. `TM_SHARING_FILE` names a JSON file with the public GBFS
 systems the core reads (3.6); not set, it reads none. The file is a catalog:
@@ -1578,6 +1585,16 @@ in any feed:
 
 Names are compared without case, accents, the order of the words, the marks of a
 station and a platform code at the end (`C4`, `"B"`).
+
+`locality` is the municipality (*comune*) that holds the main stop, with its name
+in Italian. It is not set abroad, for a stop whose position is in the sea, in a
+municipality that the OSM extract cuts at its edge, and when the core has no
+boundaries (1.2). `SearchStops` finds a place by the words of its name and of its
+town, the latter also in the other language of the place (`Bozen`). A word that is
+only in the town counts less: `rovereto` gives the station of Rovereto and the
+other places with that name, and only then the rest of the town. A whole name with
+the town counts as a whole name, so `duomo milano` gives the `Duomo` of Milan
+first.
 
 A place has no id, because its stops can change with the feeds. The first of its
 `stops` is the main one, which gives the position; `GetPlaces` finds the place of

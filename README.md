@@ -423,6 +423,7 @@ cd web && npm run generate
 | --- | --- | --- | --- |
 | `tm-core` | `TM_CORE_ADDR` | `0.0.0.0:8080` | Listen address of the HTTP and gRPC APIs |
 | `tm-core` | `TM_OSM_PATH` | `data/osm/...` | `.osm.pbf` file for the street network |
+| `tm-core` | `TM_BOUNDARIES_PATH` | disabled | `.osm.pbf` file with the Italian municipalities, for the town of every place, e.g. `data/osm/boundaries.osm.pbf` |
 | `tm-core` | `TM_GRAPHS` / `TM_GRAPHS_FILE` / `TM_GRAPH_URL` | `http://127.0.0.1:8081` | Static graph list (`id=url`, optional `id?=url`) |
 | `tm-core` | `TM_REGISTER_TOKEN` | disabled | Enables `/admin/graphs` (Bearer token) and allows an empty static list |
 | `tm-core` | `TM_MAX_TRANSFERS` | `10` (`0..=10`) | Maximum number of transfers (RAPTOR rounds = value + 1) |
