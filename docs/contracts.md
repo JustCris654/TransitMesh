@@ -1661,6 +1661,27 @@ entry for each feed that is missing, and for each feed whose timetable does not
 cover the day of `from`. Such a feed is still asked: the last night goes on into
 the next day.
 
+**A train is listed once** in `ListDepartures`, also when several feeds have it, or
+one feed has it in several versions. Two departures are one train when all of this
+is true:
+
+- both have a `trip_short_name` (so they are trains, and none is an added trip),
+  and it is the same;
+- they leave within 2 minutes of each other by the timetable, whatever their
+  service dates and delays;
+- their stops are at most 1 km apart;
+- one of them ends where the other calls later, also at most 1 km apart. So a
+  feed that ends at a border has the same train, but the parts of a train that
+  splits on the way are both listed, each with its own destination.
+
+The one that tells more is listed, at its own stop: first the one that real time
+says something about (`REALTIME_STATE_UPDATED` or `_CANCELED`), then the one with
+more stops ahead, then one with a `headsign`, then the first by `feed_id` and
+`trip_id`. The other is left out, and its route if no departure has it any more;
+its alerts stay. Only the stops and the window of the request are compared, and
+`max_per_line` counts before: a train left out still counts for the line it has in
+its feed.
+
 Lists of shared vehicles work in the same way by `system_id`: an unknown one is
 `INVALID_ARGUMENT`, and so is a mode that is not of a shared vehicle. Without a
 `bbox` they cover every place. The data is live, so a vehicle that is rented or
