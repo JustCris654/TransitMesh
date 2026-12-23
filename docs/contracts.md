@@ -795,8 +795,8 @@ source, or while no source answers, every endpoint answers from it alone.
 
 The alerts in force now, sorted by `alert_id`. No parameters.
 
-- `header`, `description`: Italian or English first, when the source has more
-  languages.
+- `header`, `description`, `url`: Italian or English first, when the source has
+  more languages.
 - `effect`: `no_service`, `reduced_service`, `significant_delays`, `detour`,
   `additional_service`, `modified_service`, `stop_moved` or `other`.
 - `starts_at`, `ends_at`: unix times of the current period; `null`: no known

@@ -329,19 +329,24 @@ impl Index {
     /// `None`: about nothing of this feed, as far as its journeys are known.
     pub(super) fn alert(&self, feed: &Feed, situation: &Value) -> Option<Alert> {
         let texts = "PublishingActions/PublishingAction/PassengerInformationAction/TextualContent";
+        let text_at = |path: &str| {
+            in_best_language(&all(situation, path), |text| Some(text)).and_then(|t| text_of(t))
+        };
         let written = |plain: &str, action: &str| {
-            in_best_language(&all(situation, plain))
-                .or_else(|| in_best_language(&all(situation, &format!("{texts}/{action}"))))
+            text_at(plain).or_else(|| text_at(&format!("{texts}/{action}")))
         };
         let description = written("Description", "DescriptionContent/DescriptionText");
         let header = written("Summary", "SummaryContent/SummaryText");
-        let url = text(situation, "InfoLinks/InfoLink/Uri")
-            .or_else(|| text(situation, &format!("{texts}/InfoLink/Uri")));
+        // There can be one for each language, and some without a link in their `Uri`.
+        let mut links = all(situation, "InfoLinks/InfoLink");
+        links.extend(all(situation, &format!("{texts}/InfoLink")));
+        let with_link = |info| Some((get(info, "Label"), link(&text(info, "Uri")?)?));
+        let links: Vec<_> = links.into_iter().filter_map(with_link).collect();
         Some(Alert {
             alert_id: text(situation, "SituationNumber")?,
             header: header.or_else(|| description.clone())?,
             description: description.unwrap_or_default(),
-            url: url.and_then(|url| link(&url)),
+            url: in_best_language(&links, |(label, _)| *label).map(|(_, url)| url.clone()),
             effect: effect(situation),
             active: self.validity(situation),
             targets: self.targets(feed, situation)?,
@@ -509,17 +514,15 @@ fn added_calls(feed: &Feed, calls: &[Call]) -> Option<Vec<CallUpdate>> {
     (calls.len() >= 2).then_some(calls)
 }
 
-/// Italian, else English, else what comes first.
-fn in_best_language(texts: &[&Value]) -> Option<String> {
-    let is_in = |text: &Value, code: &str| {
-        let lang = text.get("@xml:lang").and_then(Value::as_str);
+/// Italian, else English, else what comes first. `text` is the one that tells the
+/// language of an item.
+fn in_best_language<'a, T>(items: &[T], text: impl Fn(&T) -> Option<&'a Value>) -> Option<&T> {
+    let is_in = |item: &T, code: &str| {
+        let lang = text(item).and_then(|t| t.get("@xml:lang")).and_then(Value::as_str);
         lang.is_some_and(|l| l.to_lowercase().starts_with(code))
     };
-    let of = |code| texts.iter().find(|t| is_in(t, code));
-    of("it")
-        .or_else(|| of("en"))
-        .or(texts.first())
-        .and_then(|t| text_of(t))
+    let of = |code| items.iter().find(|item| is_in(item, code));
+    of("it").or_else(|| of("en")).or(items.first())
 }
 
 /// From the condition of the first consequence, else from the severity.
