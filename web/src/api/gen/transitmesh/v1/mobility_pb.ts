@@ -1153,7 +1153,10 @@ export const ListRouteTripsResponseSchema: GenMessage<ListRouteTripsResponse> = 
  * the other fields unchanged, until it comes back empty.
  *
  * Errors use the gRPC status codes. The `tm-error-code` trailer holds the
- * error code of the TransitMesh contract (for example `not_found`).
+ * error code of the TransitMesh contract (for example `not_found`). A `feed_id`
+ * that the core does not have is NOT_FOUND in `GetStop`, `GetTrip` and
+ * `ListRouteTrips`, as an unknown stop, trip or route is, and INVALID_ARGUMENT where
+ * it only filters a list.
  *
  * @generated from service transitmesh.v1.MobilityService
  */

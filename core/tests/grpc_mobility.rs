@@ -361,7 +361,7 @@ async fn bad_requests_and_graph_failures_are_errors() {
     for (feed, id, date, expected) in [
         ("a-bus", "nope", "", &not_found),
         ("a-bus", "T3", DAY, &not_found),
-        ("nope", "T1", "", &invalid),
+        ("nope", "T1", "", &not_found),
         ("", "T1", "", &invalid),
         ("a-bus", &long_id, "", &invalid),
     ] {
@@ -372,9 +372,18 @@ async fn bad_requests_and_graph_failures_are_errors() {
         };
         assert_eq!(code(client.get_trip(request).await), *expected, "{feed} {id} {date}");
     }
-    for (id, expected) in [("nope", &not_found), (&long_id, &invalid)] {
+    let unknown_feed = ListRouteTripsRequest {
+        feed_id: "nope".into(),
+        ..route_trips("R1", None, "")
+    };
+    assert_eq!(code(client.list_route_trips(unknown_feed).await), not_found);
+    for (feed, id, expected) in [
+        ("a-bus", "nope", &not_found),
+        ("nope", "S1", &not_found),
+        ("a-bus", &long_id, &invalid),
+    ] {
         let request = GetStopRequest {
-            feed_id: "a-bus".into(),
+            feed_id: feed.into(),
             stop_id: id.into(),
             date: String::new(),
         };
