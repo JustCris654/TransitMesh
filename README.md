@@ -179,9 +179,9 @@ Each `tm-graph` instance is a standalone process serving **exactly one GTFS data
 2. **Parallel GTFS loading and sanitisation** (`gtfs.rs`, `feed.rs`):
    - Computes `feed_version` (first 6 bytes / 12 hex characters of the SHA-256 hash of the file or directory).
    - Streams CSV files (tolerant of BOMs and whitespace), loading `shapes.txt` in parallel on a second thread.
-   - Resolves stop times for each trip: sorts by `stop_sequence`, discards invalid trips (< 2 stops, duplicate sequences, or endpoints without times), interpolates missing intermediate times (proportional to `shape_dist_traveled` or stop index), and repairs non-monotonic times.
-3. **FIFO pattern construction** (`feed.rs`): groups trips by `(route_id, stop sequence)` and splits them into non-overtaking lanes (see the [`split_overtaking` algorithm](#3-non-overtaking-fifo-patterns-and-patterns-by-stops-queries)).
-4. **Calendar resolution** (`calendar.rs`): combines weekly rules from `calendar.txt` with exceptions (additions and removals) from `calendar_dates.txt` (both optional) and computes `valid_from..=valid_to` over services that have at least one trip.
+   - Resolves stop times for each trip: sorts by `stop_sequence`, discards invalid trips (< 2 stops, duplicate sequences, endpoints without times, or times that go back by more than 5 minutes), interpolates missing intermediate times (proportional to `shape_dist_traveled` or stop index), and repairs times that go back by less.
+3. **FIFO pattern construction** (`feed.rs`): groups trips by `(route_id, stop sequence, boarding and alighting restrictions)` and splits them into non-overtaking lanes (see the [`split_overtaking` algorithm](#3-non-overtaking-fifo-patterns-and-patterns-by-stops-queries)).
+4. **Calendar resolution** (`calendar.rs`): combines weekly rules from `calendar.txt` with exceptions (additions and removals) from `calendar_dates.txt` (both optional) and computes `valid_from..=valid_to` over services that have at least one trip, ignoring dates before `feed_start_date`.
 5. **Read-only query execution** (`query.rs`, `geometry.rs`): answers HTTP requests from the core for metadata, stops, routes, calendar, patterns by stops in a time window, and geometry clipping.
 6. **Optional self-registration** (`register.rs`): when started with `--register-url` and `TM_REGISTER_TOKEN`, once loading finishes it spawns a task for each configured core to handle initial registration (exponential backoff on network/5xx errors), periodic heartbeats, and `DELETE` on `SIGINT`/`SIGTERM`.
 
@@ -197,10 +197,10 @@ Everything lives in an immutable `Feed` struct shared across HTTP handlers:
 | `stops: Vec<StopRec>` | GTFS stops (coordinates, name, code, `parent_station`) with an `is_boarding` flag (`location_type` empty or `0`) and a sorted `boarding_stops` index. |
 | `routes: Vec<Route>` | Routes with `route_id`, `agency_id`, `agency_name`, names, `route_type`, normalised `mode` (`bus`, `tram`, `rail`, `ferry`), colours. |
 | `trips: Vec<TripRec>` | Per-trip metadata (`trip_id`, references to route/service/shape/pattern and row inside the pattern, `headsign`, `id_rank` for deterministic tie-breaking without string comparisons, `shape_dist_traveled` per stop). |
-| `patterns: Vec<PatternRec>` | Stop sequence (`Vec<u32>`), trips sorted by first departure and `id_rank`, `arrivals` and `departures` matrices in **contiguous row-major layout** (`rows = trips`, `columns = stops`), and a monotonic `max_last_arrival` vector for binary search. |
-| `stop_patterns: Vec<Vec<u32>>` | **Inverted index** mapping each stop $\to$ sorted, deduplicated list of patterns serving it. |
+| `patterns: Vec<PatternRec>` | Stop sequence (`Vec<u32>`), positions where boarding or alighting is forbidden (`no_pickup`, `no_drop_off`), trips sorted by first departure and `id_rank`, `arrivals` and `departures` matrices in **contiguous row-major layout** (`rows = trips`, `columns = stops`), and a monotonic `max_last_arrival` vector for binary search. |
+| `stop_patterns: Vec<Vec<u32>>` | **Inverted index** mapping each stop $\to$ sorted, deduplicated list of patterns serving it. `boarding_patterns` has the same form and lists only the patterns that can be boarded there. |
 | `calendar: Calendar` & `trips_per_service` | Weekly rules per service, `date -> added/removed exceptions` maps, and trip counts per service. |
-| `shapes: Vec<Shape>` | `[lon, lat]` coordinate sequences and their `shape_dist_traveled` values (when complete and non-decreasing). |
+| `shapes: Vec<Shape>` | `[lon, lat]` coordinate sequences in $10^{-7}$ degrees (`i32`) and their `shape_dist_traveled` values (`f32`, when complete and non-decreasing). |
 | Lookup maps | `stop_by_id`, `trip_by_id`, `pattern_by_id` (`HashMap<String, u32>`). |
 
 ---
@@ -216,7 +216,7 @@ All communication between `tm-core` and `tm-graph` uses HTTP/1.1 (`docs/contract
 | **Core startup / hot reload (snapshot)** | `GET /v1/routes` | — | All routes with `mode`, names, colours and `agency_name` | Once per generation / graph update |
 | **Registration verification** | `GET /v1/feed` | — | Confirms reachability and matching `feed_id` / `feed_version` (and checks conflicts on the old URL) | Synchronous on `POST /admin/graphs` |
 | **Service check for `/plan`** | `GET /v1/calendar` | `from=D-1&to=D` (or `D+1` if the window crosses midnight; max 31 days) | For each date: `in_feed_range`, active `service_ids`, `trip_count` | Once per `(graph, date)`, then served from the core's `CalendarCache` |
-| **RAPTOR search (round $k$)** | `POST /v1/patterns-by-stops` | `stop_ids` (only newly marked stops in that graph not yet queried, max 10 000), `date`, `[from_time, to_time]` (max 36 h), `exclude_pattern_ids` (patterns the core already holds) | Every non-excluded pattern serving at least one of those stops, with **all** active trips on `D-1`, `D`, `D+1` intersecting the window (times already shifted onto `D`'s clock), plus referenced `routes` and `unknown_stop_ids` | 1 call per graph per round that reaches new stops (typically 2–5 rounds) |
+| **RAPTOR search (round $k$)** | `POST /v1/patterns-by-stops` | `stop_ids` (only newly marked stops in that graph not yet queried, max 10 000), `date`, `[from_time, to_time]` (max 36 h), `exclude_pattern_ids` (patterns the core already holds) | Every non-excluded pattern that can be boarded at one or more of those stops, with **all** active trips on `D-1`, `D`, `D+1` intersecting the window (times already shifted onto `D`'s clock), plus referenced `routes` and `unknown_stop_ids` | 1 call per graph per round that reaches new stops (typically 2–5 rounds) |
 | **Final itinerary assembly** | `POST /v1/trip-segments` | List of `(trip_id, from_index, to_index)` only for trips actually used in the selected itineraries (batches of max 200) | Segment `stop_ids` sequence and GeoJSON `LineString` geometry clipped from the GTFS shape (`from_shape: true/false`) | 1 call per graph appearing in the final itineraries |
 
 > **Why call counts stay low:** in `POST /v1/patterns-by-stops`, trip selection depends on the **pattern** and the time window, not on the individual queried stop. A pattern fetched in round 1 is therefore complete for all subsequent rounds and for all later-departure reruns. With `exclude_pattern_ids` and per-stop `fetched` tracking, the core never downloads the same pattern twice or queries the same stop twice during a `/plan` request.
@@ -247,10 +247,10 @@ Both algorithms (`core/src/walk.rs`) work in metres (duration converted at a fix
 
 RAPTOR requires trips within each "route" (pattern) to be ordered and satisfy the **FIFO** property (no trip may overtake another along the stop sequence). Because GTFS feeds do not guarantee this (for example, express and local trips sharing the same stop sequence), `tm-graph` implements `split_overtaking` (`graph/src/feed.rs`):
 
-- Trips are grouped by `(route_id, exact stop sequence)`.
+- Trips are grouped by `(route_id, exact stop sequence, boarding and alighting restrictions)`.
 - A **greedy first-fit** algorithm places each trip into the first **lane** where, inserted in departure order, it precedes the next trip and follows the previous one across **all** arrivals and departures, checking consistency under **$-86\thinspace 400$, $0$ and $+86\thinspace 400$ second** shifts as well (because one response combines trips from days `D-1`, `D` and `D+1`). If no lane fits, it opens a new one (`pattern_id = "{route_id}:{n}"`).
 - Each pattern stores times in **row-major** arrays and precomputes the monotonic vector `max_last_arrival[r] = max(last arrivals of rows 0..=r)`.
-- In `POST /v1/patterns-by-stops` (`graph/src/query.rs`), for each candidate pattern found via the `stop_patterns` inverted index and for each day offset $o \in \lbrace -1, 0, +1 \rbrace$, the graph locates the relevant row slice with **two binary searches** (`first_departure <= to` and `max_last_arrival >= from`), then filters to rows whose service is active. Cost per pattern is $O(\log T + k)$, where $k$ is the number of trips in the window.
+- In `POST /v1/patterns-by-stops` (`graph/src/query.rs`), for each candidate pattern found via the `boarding_patterns` inverted index and for each day offset $o \in \lbrace -1, 0, +1 \rbrace$, the graph locates the relevant row slice with **two binary searches** (`first_departure <= to` and `max_last_arrival >= from`), then filters to rows whose service is active. Cost per pattern is $O(\log T + k)$, where $k$ is the number of trips in the window.
 
 ### 4. Per-request dynamic graph selection
 
@@ -282,7 +282,7 @@ The search engine (`core/src/raptor.rs`) implements **RAPTOR** (*Round-bAsed Pub
 
 - **Later departures at zero network cost:** to fill slots up to `max_itineraries` (`3..=5`, default `3`), the core reruns RAPTOR starting from `best_departure + 1 s` using **only the patterns already loaded in `PatternStore`** (no further calls to the graphs), deduplicating by `(graph, trip_id)` sequence.
 - **Selection and wait trimming:** discards solutions that walk at least as far as the direct walk; includes the direct walk if it is $\le 2\text{ km}$ or arrives no later than the first transit option; shifts the start of the initial access walk later to eliminate unnecessary waiting at the boarding stop.
-- **Graph-side geometry clipping (`graph/src/geometry.rs`):** for each selected leg, slices the GTFS `Shape` using `shape_dist_traveled` when available on both the trip and the shape; otherwise projects stops in order along the polyline, picking the first pass within `50 m` of the closest point (handling loops and out-and-back routes properly). Beyond `500 m` of deviation, or when no shape is present, it falls back to a straight-line polyline between stops (`from_shape: false`).
+- **Graph-side geometry clipping (`graph/src/geometry.rs`):** for each selected leg, slices the GTFS `Shape` using `shape_dist_traveled` when available on both the trip and the shape and when it leads within `500 m` of every stop of the trip (some feeds use different units in the two files); otherwise projects stops in order along the polyline, picking the first pass within `50 m` of the closest point (handling loops and out-and-back routes properly). Beyond `500 m` of deviation, or when no shape is present, it falls back to a straight-line polyline between stops (`from_shape: false`).
 
 ---
 
@@ -423,7 +423,7 @@ cd web && npm run build           # tsc -b && vite build
 
 - **Fixed street network at runtime:** the OSM extract is loaded once when the core starts. A hot-registered graph whose stops fall outside the extract is accepted into the registry, but ends up with `0` linked stops.
 - **Public transit and walking only:** no cycling, micromobility, cars, fares, accessibility or real-time data (GTFS-RT).
-- **Simplified transfer model:** walking speed is fixed at `1.3 m/s` and the minimum same-stop transfer time is fixed at `60 s`. `transfers.txt`, `levels.txt`, `pickup_type` and `drop_off_type` are currently ignored.
+- **Simplified transfer model:** walking speed is fixed at `1.3 m/s` and the minimum same-stop transfer time is fixed at `60 s`. `transfers.txt` and `levels.txt` are currently ignored.
 - **Corridor heuristic:** a `bridge` graph that is only useful via a detour longer than $1.5 \cdot d(O,D) + 2\text{ km}$ is not queried.
 - **No persistent pattern cache:** across separate requests, the core only caches `/v1/calendar` per `(graph, date)`.
 

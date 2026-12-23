@@ -51,7 +51,8 @@ impl Mode {
     pub fn from_gtfs_route_type(route_type: i32) -> Mode {
         match route_type {
             0 | 5 | 900..=999 => Mode::Tram,
-            1 | 2 | 12 | 100..=199 | 400..=499 => Mode::Rail,
+            // 7 and 14xx are funiculars: they run on rails.
+            1 | 2 | 7 | 12 | 100..=199 | 400..=499 | 1400..=1499 => Mode::Rail,
             4 | 1000..=1299 => Mode::Ferry,
             _ => Mode::Bus,
         }

@@ -13,4 +13,12 @@ Hand-written feed for `graph/tests`. Every row exists for a test:
 - `R1_0900` has its stop times out of order and no time at B (interpolated to 09:10).
 - `R1_0800` has `shape_dist_traveled` (cut by distance); the other `SH1` trips are projected.
 - `R1_BACK_0830` runs C -> B -> A without a shape (straight-line geometry).
-- `X9_BROKEN` has a single stop time and is dropped at load.
+- Route `X9` runs only on Sun 2026-12-20 (service `XP`), A -> B -> C. `X9_0700` and `X9_0730` cannot
+  be boarded at B and share a pattern: the restrictions of `X9_0700` at its first and last stop mean
+  nothing. `X9_0800` has B on request (types 2 and 3, no restriction) and its `shape_dist_traveled`
+  is in kilometres while `SH1` has metres, so its shape is cut by projection. Its `stop_headsign`
+  changes along the way, so it has no headsign. `X9_0830` cannot be left at B.
+- `X9_0900` reaches C two minutes before it leaves B: C is moved to 09:12. Its headsign is only in
+  `stop_times.txt`.
+- `X9_BROKEN` has a single stop time and `X9_GARBLED` goes back in time by a day: both are dropped at
+  load.

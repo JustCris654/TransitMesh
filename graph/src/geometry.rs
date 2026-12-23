@@ -1,6 +1,6 @@
 //! Cutting GTFS shapes between two stops of a trip.
 
-use crate::feed::{Feed, Shape, TripRec};
+use crate::feed::{Feed, TripRec};
 
 /// A stop projected farther than this from its shape makes the shape unusable.
 const MAX_STOP_OFFSET_M: f64 = 500.0;
@@ -18,7 +18,8 @@ pub fn segment_geometry(
     from: usize,
     to: usize,
 ) -> (Vec<[f64; 2]>, bool) {
-    let stops: Vec<[f64; 2]> = feed.patterns[trip.pattern as usize].stops[..=to]
+    let stops: Vec<[f64; 2]> = feed.patterns[trip.pattern as usize]
+        .stops
         .iter()
         .map(|&s| {
             let stop = &feed.stops[s as usize].stop;
@@ -29,32 +30,41 @@ pub fn segment_geometry(
     let Some(shape) = trip.shape.map(|s| &feed.shapes[s as usize]) else {
         return straight();
     };
-    if shape.points.len() < 2 {
+    let points = shape.points();
+    if points.len() < 2 {
         return straight();
     }
-    let positions = match (&trip.stop_dists, &shape.dists) {
-        (Some(stop_dists), Some(_)) => Some(
-            stop_dists[from..=to]
-                .iter()
-                .map(|&d| position_at_distance(shape, d))
-                .collect::<Vec<_>>(),
-        ),
-        _ => project_stops(&shape.points, &stops).map(|p| p[from..=to].to_vec()),
+    // The cuts by distance that lead near their stop.
+    let cuts: Vec<Option<f64>> = match trip.stop_dists.as_ref().zip(shape.dists.as_ref()) {
+        Some((dists, shape_dists)) => stops
+            .iter()
+            .zip(dists)
+            .map(|(&stop, &dist)| {
+                let position = position_at_distance(shape_dists, dist);
+                let is_near = metres(point_at(&points, position), stop) <= MAX_STOP_OFFSET_M;
+                is_near.then_some(position)
+            })
+            .collect(),
+        None => vec![None; stops.len()],
     };
-    let Some(positions) = positions else {
+    let by_distance = cuts[from].zip(cuts[to]);
+    let by_projection = || project_stops(&points, &stops[..=to]).map(|p| (p[from], p[to]));
+    // One cut far from its stop is enough to distrust the others: the unit may
+    // differ between stop times and shape, which hides near the shape's start.
+    let ends = if cuts.iter().all(Option::is_some) {
+        by_distance
+    } else {
+        by_projection().or(by_distance)
+    };
+    let Some((start, end)) = ends.filter(|(start, end)| start <= end) else {
         return straight();
     };
-    let (start, end) = (positions[0], positions[positions.len() - 1]);
-    if end < start {
-        return straight();
-    }
     let mut coordinates = vec![stops[from]];
     let first_inner = start.floor() as usize + 1;
     let last_inner = (end.ceil() as usize)
         .saturating_sub(1)
-        .min(shape.points.len() - 1);
-    for (j, point) in shape
-        .points
+        .min(points.len() - 1);
+    for (j, point) in points
         .iter()
         .enumerate()
         .take(last_inner + 1)
@@ -78,21 +88,37 @@ fn push_distinct(coordinates: &mut Vec<[f64; 2]>, point: [f64; 2]) {
 }
 
 /// Position on the shape as `segment index + fraction` for a
-/// `shape_dist_traveled` value.
-fn position_at_distance(shape: &Shape, dist: f64) -> f64 {
-    let dists = shape.dists.as_deref().unwrap_or_default();
-    let last_segment = shape.points.len() - 2;
+/// `shape_dist_traveled` value; `dists` has one per shape point.
+fn position_at_distance(dists: &[f32], dist: f32) -> f64 {
+    let last_segment = dists.len() - 2;
     let segment = dists
         .partition_point(|&d| d <= dist)
         .saturating_sub(1)
         .min(last_segment);
     let (d0, d1) = (dists[segment], dists[segment + 1]);
     let fraction = if d1 > d0 {
-        ((dist - d0) / (d1 - d0)).clamp(0.0, 1.0)
+        (f64::from(dist - d0) / f64::from(d1 - d0)).clamp(0.0, 1.0)
     } else {
         0.0
     };
     segment as f64 + fraction
+}
+
+/// `[lon, lat]` of a position on the shape.
+fn point_at(points: &[[f64; 2]], position: f64) -> [f64; 2] {
+    let segment = (position as usize).min(points.len() - 2);
+    let (a, b) = (points[segment], points[segment + 1]);
+    let fraction = position - segment as f64;
+    [
+        a[0] + fraction * (b[0] - a[0]),
+        a[1] + fraction * (b[1] - a[1]),
+    ]
+}
+
+fn metres(a: [f64; 2], b: [f64; 2]) -> f64 {
+    let dx = (a[0] - b[0]) * METRES_PER_DEGREE_LON_AT_EQUATOR * a[1].to_radians().cos();
+    let dy = (a[1] - b[1]) * METRES_PER_DEGREE_LAT;
+    dx.hypot(dy)
 }
 
 /// Projects every stop, in order, onto the shape without going backwards.
@@ -103,24 +129,23 @@ fn project_stops(points: &[[f64; 2]], stops: &[[f64; 2]]) -> Option<Vec<f64>> {
     let points: Vec<[f64; 2]> = points.iter().map(|&p| to_metres(p)).collect();
     let mut previous = 0.0f64;
     let mut positions = Vec::with_capacity(stops.len());
+    let mut candidates: Vec<(f64, f64)> = Vec::with_capacity(points.len());
     for &stop in stops {
         let stop = to_metres(stop);
         let first_segment = (previous.floor() as usize).min(points.len() - 2);
-        let candidates: Vec<(f64, f64)> = (first_segment..points.len() - 1)
-            .map(|segment| {
-                let minimum = (previous - segment as f64).max(0.0);
-                let (fraction, distance) =
-                    project(stop, points[segment], points[segment + 1], minimum);
-                let position = segment as f64 + fraction;
-                (position, distance)
-            })
-            .collect();
+        candidates.clear();
+        candidates.extend((first_segment..points.len() - 1).map(|segment| {
+            let minimum = (previous - segment as f64).max(0.0);
+            let (fraction, distance) =
+                project(stop, points[segment], points[segment + 1], minimum);
+            (segment as f64 + fraction, distance)
+        }));
         let best = candidates.iter().map(|c| c.1).fold(f64::INFINITY, f64::min);
         if best > MAX_STOP_OFFSET_M {
             return None;
         }
-        let (position, _) = candidates
-            .into_iter()
+        let &(position, _) = candidates
+            .iter()
             .find(|c| c.1 <= best + PASS_TOLERANCE_M)?;
         positions.push(position);
         previous = position;

@@ -83,10 +83,14 @@ fn builds_patterns_split_where_trips_overtake() {
             ("R1:1", vec!["A", "B", "C"], vec!["R1_0810_FAST", "R1_LATE"]),
             ("R1:2", vec!["C", "B", "A"], vec!["R1_BACK_0830"]),
             ("T1:0", vec!["D", "E"], vec!["T1_HOL_1000", "T1_SA_1000"]),
+            ("X9:0", vec!["A", "B", "C"], vec!["X9_0700", "X9_0730"]),
+            ("X9:1", vec!["A", "B", "C"], vec!["X9_0800", "X9_0900"]),
+            ("X9:2", vec!["A", "B", "C"], vec!["X9_0830"]),
         ]
     );
-    assert_eq!(feed.stats.stop_sequences, 3);
-    assert_eq!(feed.stats.dropped_trips, 1, "X9_BROKEN has one stop time");
+    assert_eq!(feed.stats.stop_sequences, 6);
+    assert_eq!(feed.stats.dropped_trips, 2, "X9_BROKEN and X9_GARBLED");
+    assert_eq!(feed.stats.repaired_times, 1, "X9_0900");
 
     let r1_0900 = &feed.trips[feed.trip_by_id["R1_0900"] as usize];
     let pattern = &feed.patterns[r1_0900.pattern as usize];
@@ -126,7 +130,7 @@ async fn health_and_feed_metadata() {
     assert_eq!(feed["valid_to"], "2027-01-02");
     assert_eq!(
         feed["counts"],
-        json!({"stops": 6, "routes": 3, "trips": 10, "patterns": 4})
+        json!({"stops": 6, "routes": 3, "trips": 15, "patterns": 7})
     );
     let version = feed["feed_version"].as_str().unwrap();
     assert_eq!(version.len(), 12);
@@ -275,10 +279,20 @@ async fn calendar_resolves_weekdays_and_exceptions() {
 
 #[tokio::test]
 async fn patterns_by_stops_selects_trips_in_window() {
-    let response = patterns(json!({
-        "stop_ids": ["A"], "date": "2026-11-30", "from_time": hm(8, 0), "to_time": hm(8, 30)
-    }))
-    .await;
+    let body = |stop: &str| {
+        json!({
+            "stop_ids": [stop], "date": "2026-11-30", "from_time": hm(8, 0), "to_time": hm(8, 30)
+        })
+    };
+    let at_a = patterns(body("A")).await;
+    let ids: Vec<&str> = at_a
+        .patterns
+        .iter()
+        .map(|p| p.pattern_id.as_str())
+        .collect();
+    assert_eq!(ids, ["R1:0", "R1:1"], "R1:2 ends at A: no use boarding it");
+
+    let response = patterns(body("B")).await;
     assert_eq!(response.date, date("2026-11-30"));
     assert_eq!(response.feed_version.len(), 12);
     assert_eq!(
@@ -310,7 +324,7 @@ async fn window_bounds_are_inclusive_on_trip_span() {
     // R1_0800 spans 08:00-08:20: a window ending at 08:00 or starting at 08:20 touches it.
     for (from, to) in [(hm(7, 0), hm(8, 0)), (hm(8, 20), hm(8, 20))] {
         let response = patterns(json!({
-            "stop_ids": ["C"], "date": "2026-11-30", "from_time": from, "to_time": to
+            "stop_ids": ["B"], "date": "2026-11-30", "from_time": from, "to_time": to
         }))
         .await;
         let ids: Vec<&str> = response.patterns[0]
@@ -447,6 +461,42 @@ async fn holiday_and_saturday_services() {
 }
 
 #[tokio::test]
+async fn boarding_and_alighting_restrictions_split_patterns() {
+    let body = json!({
+        "stop_ids": ["A"], "date": "2026-12-20", "from_time": hm(7, 0), "to_time": hm(9, 0)
+    });
+    let response = patterns(body.clone()).await;
+    let restrictions: Vec<(&str, &[u32], &[u32])> = response
+        .patterns
+        .iter()
+        .map(|p| (p.pattern_id.as_str(), &p.no_pickup[..], &p.no_drop_off[..]))
+        .collect();
+    assert_eq!(
+        restrictions,
+        [
+            ("X9:0", &[1][..], &[][..]),
+            ("X9:1", &[], &[]),
+            ("X9:2", &[], &[1]),
+        ]
+    );
+    let at_b = json!({
+        "stop_ids": ["B"], "date": "2026-12-20", "from_time": hm(7, 0), "to_time": hm(9, 0)
+    });
+    let at_b = patterns(at_b).await;
+    assert_eq!(at_b.patterns.len(), 2, "X9:0 cannot be boarded at B");
+    let headsigns = response.patterns[1].trips.iter().map(|t| &t.headsign);
+    assert!(
+        headsigns.eq(&[None, Some("Bravo - Charlie".to_string())]),
+        "stop_headsign when the trip has none and it stays the same"
+    );
+    let (_, raw) = post(&fixture_app(), "/v1/patterns-by-stops", body).await;
+    assert!(
+        raw["patterns"][1].get("no_pickup").is_none(),
+        "empty lists are left out"
+    );
+}
+
+#[tokio::test]
 async fn exclusions_and_unknown_stops() {
     let response = patterns(json!({
         "stop_ids": ["A", "NOPE", "STA", "F", "NOPE", "B"],
@@ -554,13 +604,14 @@ async fn trip_segments_cut_shapes_between_stops() {
             {"trip_id": "R1_0805_SLOW", "from_index": 0, "to_index": 1},
             {"trip_id": "R1_0805_SLOW", "from_index": 1, "to_index": 2},
             {"trip_id": "R1_BACK_0830", "from_index": 0, "to_index": 2},
-            {"trip_id": "T1_SA_1000", "from_index": 0, "to_index": 1}
+            {"trip_id": "T1_SA_1000", "from_index": 0, "to_index": 1},
+            {"trip_id": "X9_0800", "from_index": 1, "to_index": 2}
         ]}),
     )
     .await;
     assert_eq!(status, 200, "{body}");
     let response: TripSegmentsResponse = serde_json::from_value(body.clone()).unwrap();
-    assert_eq!(response.segments.len(), 5);
+    assert_eq!(response.segments.len(), 6);
     let (a, mid1, b, mid2, c) = (
         [12.2316, 45.4826],
         [12.235, 45.486],
@@ -593,6 +644,11 @@ async fn trip_segments_cut_shapes_between_stops() {
     );
     assert_eq!(body["segments"][3]["from_shape"], false);
     assert_eq!(body["segments"][4]["from_shape"], false);
+    assert_eq!(
+        body["segments"][5]["geometry"]["coordinates"],
+        json!([b, mid2, c]),
+        "distances in another unit than the shape's are not used"
+    );
 
     let (status, body) = post(&app, "/v1/trip-segments", json!({"segments": []})).await;
     assert_eq!((status.as_u16(), body), (200, json!({"segments": []})));
@@ -829,7 +885,12 @@ fn loads_a_feed_with_only_calendar_dates() {
     }
     std::fs::write(
         dir.join("calendar_dates.txt"),
-        "service_id,date,exception_type\nWK,20261130,1\nWK,20261201,1\nSA,20261205,1\n",
+        "service_id,date,exception_type\nWK,20261130,1\nWK,20261201,1\nSA,20261205,1\nHOL,19700101,1\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("feed_info.txt"),
+        "feed_publisher_name,feed_publisher_url,feed_lang,feed_start_date\nP,http://p,it,20261101\n",
     )
     .unwrap();
     let feed = Feed::load(&dir, FeedMeta::preset("mom-treviso"));
@@ -841,7 +902,8 @@ fn loads_a_feed_with_only_calendar_dates() {
             feed.info.valid_from.to_string(),
             feed.info.valid_to.to_string()
         ),
-        ("2026-11-30".into(), "2026-12-05".into())
+        ("2026-11-30".into(), "2026-12-05".into()),
+        "the 1970 placeholder of HOL lies before feed_start_date"
     );
     let days = tm_graph::query::calendar_days(
         &feed,

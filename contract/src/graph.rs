@@ -174,8 +174,9 @@ pub struct PatternsByStopsResponse {
     pub unknown_stop_ids: Vec<StopId>,
 }
 
-/// A RAPTOR route: trips sharing one exact stop sequence, with no trip
-/// overtaking another (departures are non-decreasing at every stop index).
+/// A RAPTOR route: trips sharing one exact stop sequence and the same
+/// boarding and alighting restrictions, with no trip overtaking another
+/// (departures are non-decreasing at every stop index).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct Pattern {
@@ -183,6 +184,13 @@ pub struct Pattern {
     pub route_id: RouteId,
     pub direction_id: Option<u8>,
     pub stop_ids: Vec<StopId>,
+    /// Positions in `stop_ids` where no trip of the pattern can be boarded
+    /// (GTFS `pickup_type` 1), ascending.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub no_pickup: Vec<u32>,
+    /// Positions where no trip can be left (GTFS `drop_off_type` 1), ascending.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub no_drop_off: Vec<u32>,
     /// Sorted by `departures[0]`, then `trip_id`.
     pub trips: Vec<PatternTrip>,
 }
