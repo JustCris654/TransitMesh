@@ -92,7 +92,7 @@ Three kinds of process, with a strict split of responsibilities:
 3. Check `GET /v1/calendar` per graph (cached per date in the core).
 4. RAPTOR rounds. Each round sends one `POST /v1/patterns-by-stops` per graph, in parallel, only for newly marked stops and excluding patterns already held. The patterns live in a per-request `PatternStore`.
 5. A search back from each arrival gives its latest departure, without graph calls. Later departures repeat the pair of searches and ask the graphs only for new stops. When the hours of timetable held are too few, one call per graph adds the missing ones and the search repeats. `arrive_by` runs the same in a mirror.
-6. One `POST /v1/trip-segments` per graph for the geometry of the rides that were kept.
+6. One `POST /v1/trip-segments` per graph for the geometry, the real-time state and the alerts of the rides that were kept.
 
 A graph that fails or times out (5 s) is dropped from that search with a `warnings` entry; the core answers 502 only when no graph is left.
 

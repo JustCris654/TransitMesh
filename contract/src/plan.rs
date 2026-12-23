@@ -1,10 +1,11 @@
 //! Core HTTP API (`core/`), consumed by the frontend.
 
-use chrono::{DateTime, FixedOffset};
+use chrono::{DateTime, FixedOffset, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use crate::common::{Bbox, Geometry, LatLon, Mode, RouteId, StopId, TripId};
 use crate::graph::Licence;
+use crate::realtime::{Alert, RealtimeState};
 
 pub const MIN_ITINERARIES: u8 = 3;
 pub const MAX_ITINERARIES: u8 = 5;
@@ -155,10 +156,25 @@ pub struct Leg {
     pub distance_m: u32,
     pub route: Option<LegRoute>,
     pub trip_id: Option<TripId>,
+    /// Service date of `trip_id`: after midnight it can be the day before
+    /// `departure`.
+    #[serde(default)]
+    pub service_date: Option<NaiveDate>,
     pub headsign: Option<String>,
     /// Stops strictly between `from` and `to`.
     pub intermediate_stops: Vec<StopCall>,
     pub geometry: Geometry,
+    /// Whether `departure` and `arrival` are predicted.
+    #[serde(default)]
+    pub realtime_state: RealtimeState,
+    /// Times of the timetable, only when `realtime_state` is `updated`.
+    #[serde(default)]
+    pub scheduled_departure: Option<DateTime<FixedOffset>>,
+    #[serde(default)]
+    pub scheduled_arrival: Option<DateTime<FixedOffset>>,
+    /// In force during the ride; ids are those of `feed_id`.
+    #[serde(default)]
+    pub alerts: Vec<Alert>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -196,6 +212,9 @@ pub struct StopCall {
     pub lon: f64,
     pub arrival: DateTime<FixedOffset>,
     pub departure: DateTime<FixedOffset>,
+    /// `canceled`: the vehicle does not stop here.
+    #[serde(default)]
+    pub realtime_state: RealtimeState,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

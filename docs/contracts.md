@@ -981,12 +981,21 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
   length.
 - Transit legs: `feed_id` = the graph of the trip (M4a); a walk leg between
   two transit legs of different feeds is an interchange.
+  `service_date` is the one of the trip, `null` for walk legs: after midnight it
+  can be the day before `departure`.
   `route.agency_name` is the operator (from the graph's `Route.agency_name`).
   `mode` is `rail` for GTFS `route_type` 1, 2, 12 and 100 to 199.
   `departure` = trip departure at the boarding stop, `arrival`
   = trip arrival at the alighting stop, `intermediate_stops` = stops strictly
   between them, `geometry` from `/v1/trip-segments`, `distance_m` = geometry
   length.
+- Real time (2.11): the search uses the best known times, so a delayed trip is
+  found at its new time and a canceled one is not. `realtime_state` of a
+  transit leg is `scheduled`, `updated` or `added`; when `updated`,
+  `scheduled_departure` and `scheduled_arrival` are the timetable. An
+  intermediate stop has its own `realtime_state`: `canceled` when the trip passes
+  without stopping. `alerts` are those of 2.7, with the ids of the leg's
+  `feed_id`.
 - `timing.total_ms`: wall time of the whole request; `graph_ms`: summed wall
   time of graph calls made for this request; `graph_calls`: their count (cache
   hits are not counted).
@@ -1025,12 +1034,17 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
           "distance_m": 260,
           "route": null,
           "trip_id": null,
+          "service_date": null,
           "headsign": null,
           "intermediate_stops": [],
           "geometry": {
             "type": "LineString",
             "coordinates": [[12.243, 45.4915], [12.2441, 45.4921], [12.245396, 45.49316]]
-          }
+          },
+          "realtime_state": "scheduled",
+          "scheduled_departure": null,
+          "scheduled_arrival": null,
+          "alerts": []
         },
         {
           "mode": "tram",
@@ -1050,21 +1064,39 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
             "text_color": "#FFFFFF"
           },
           "trip_id": "AUT_ACTV_798_2534",
+          "service_date": "2026-11-30",
           "headsign": "VENEZIA CORSIA C",
           "intermediate_stops": [
-            { "stop_id": "6055", "name": "San Marco Manuzio", "lat": 45.492332, "lon": 12.24823, "arrival": "2026-11-30T06:25:00+01:00", "departure": "2026-11-30T06:25:00+01:00" },
-            { "stop_id": "6057", "name": "San Marco Cattaneo", "lat": 45.490131, "lon": 12.251319, "arrival": "2026-11-30T06:26:00+01:00", "departure": "2026-11-30T06:26:00+01:00" },
-            { "stop_id": "6059", "name": "San Marco Musatti", "lat": 45.487682, "lon": 12.254318, "arrival": "2026-11-30T06:27:00+01:00", "departure": "2026-11-30T06:27:00+01:00" },
-            { "stop_id": "6061", "name": "San Marco Sansovino", "lat": 45.485058, "lon": 12.257099, "arrival": "2026-11-30T06:29:00+01:00", "departure": "2026-11-30T06:29:00+01:00" },
-            { "stop_id": "6063", "name": "San Marco Molmenti", "lat": 45.482845, "lon": 12.259573, "arrival": "2026-11-30T06:30:00+01:00", "departure": "2026-11-30T06:30:00+01:00" },
-            { "stop_id": "6065", "name": "San Marco Boerio", "lat": 45.48098, "lon": 12.261805, "arrival": "2026-11-30T06:31:00+01:00", "departure": "2026-11-30T06:31:00+01:00" },
-            { "stop_id": "6067", "name": "San Marco Forte Marghera", "lat": 45.478283, "lon": 12.265535, "arrival": "2026-11-30T06:32:00+01:00", "departure": "2026-11-30T06:32:00+01:00" },
-            { "stop_id": "6071", "name": "Orlanda San Giuliano", "lat": 45.473347, "lon": 12.268441, "arrival": "2026-11-30T06:34:00+01:00", "departure": "2026-11-30T06:34:00+01:00" }
+            { "stop_id": "6055", "name": "San Marco Manuzio", "lat": 45.492332, "lon": 12.24823, "arrival": "2026-11-30T06:25:00+01:00", "departure": "2026-11-30T06:25:00+01:00", "realtime_state": "updated" },
+            { "stop_id": "6057", "name": "San Marco Cattaneo", "lat": 45.490131, "lon": 12.251319, "arrival": "2026-11-30T06:26:00+01:00", "departure": "2026-11-30T06:26:00+01:00", "realtime_state": "canceled" },
+            { "stop_id": "6059", "name": "San Marco Musatti", "lat": 45.487682, "lon": 12.254318, "arrival": "2026-11-30T06:27:00+01:00", "departure": "2026-11-30T06:27:00+01:00", "realtime_state": "updated" },
+            { "stop_id": "6061", "name": "San Marco Sansovino", "lat": 45.485058, "lon": 12.257099, "arrival": "2026-11-30T06:29:00+01:00", "departure": "2026-11-30T06:29:00+01:00", "realtime_state": "updated" },
+            { "stop_id": "6063", "name": "San Marco Molmenti", "lat": 45.482845, "lon": 12.259573, "arrival": "2026-11-30T06:30:00+01:00", "departure": "2026-11-30T06:30:00+01:00", "realtime_state": "updated" },
+            { "stop_id": "6065", "name": "San Marco Boerio", "lat": 45.48098, "lon": 12.261805, "arrival": "2026-11-30T06:31:00+01:00", "departure": "2026-11-30T06:31:00+01:00", "realtime_state": "updated" },
+            { "stop_id": "6067", "name": "San Marco Forte Marghera", "lat": 45.478283, "lon": 12.265535, "arrival": "2026-11-30T06:32:00+01:00", "departure": "2026-11-30T06:32:00+01:00", "realtime_state": "updated" },
+            { "stop_id": "6071", "name": "Orlanda San Giuliano", "lat": 45.473347, "lon": 12.268441, "arrival": "2026-11-30T06:34:00+01:00", "departure": "2026-11-30T06:34:00+01:00", "realtime_state": "updated" }
           ],
           "geometry": {
             "type": "LineString",
             "coordinates": [[12.245396, 45.49316], [12.24823, 45.492332], [12.257099, 45.485058], [12.265535, 45.478283], [12.268441, 45.473347], [12.31911, 45.437992]]
-          }
+          },
+          "realtime_state": "updated",
+          "scheduled_departure": "2026-11-30T06:23:00+01:00",
+          "scheduled_arrival": "2026-11-30T06:41:00+01:00",
+          "alerts": [
+            {
+              "alert_id": "alert-17",
+              "header": "Fermata San Marco Centro sospesa",
+              "description": "I tram non fermano fino alla fine dei lavori.",
+              "url": null,
+              "effect": "modified_service",
+              "starts_at": 1795993200,
+              "ends_at": null,
+              "targets": [
+                { "agency_name": null, "route_id": "T1_UM", "trip_id": null, "stop_id": null }
+              ]
+            }
+          ]
         },
         {
           "mode": "walk",
@@ -1077,12 +1109,17 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
           "distance_m": 234,
           "route": null,
           "trip_id": null,
+          "service_date": null,
           "headsign": null,
           "intermediate_stops": [],
           "geometry": {
             "type": "LineString",
             "coordinates": [[12.31911, 45.437992], [12.3182, 45.4372], [12.317, 45.4365]]
-          }
+          },
+          "realtime_state": "scheduled",
+          "scheduled_departure": null,
+          "scheduled_arrival": null,
+          "alerts": []
         }
       ]
     }
@@ -1419,7 +1456,8 @@ Per `POST /plan` (departure resolved to local service date `D` and time `t`):
 3. Round k > 1: one more `POST /v1/patterns-by-stops` with the stops marked in
    round k-1 whose patterns are not yet known in this search, passing the
    known ones as `exclude_pattern_ids`. Stop when nothing is marked or after
-   the transfer limit. The searches for later departures do the same.
+   the transfer limit. The searches for later departures do the same. Every
+   call after the first answer of a graph has its `realtime_version` (2.11).
    When the best arrival is after the window, or there is none, one more call
    asks for the following hours of all these stops, without exclusions, and
    the search starts again from round 1.
@@ -1452,7 +1490,6 @@ hits must not be counted in `timing`.
 
 ## 6. Out of scope for the MVP
 
-Realtime (GTFS-RT exists at
-`https://tpl.actv.it/aut/GTFSRT/`), the ACTV ferry feed (`actv_nav.zip`), bike
-sharing, bikes, cars, fares, accessibility, GTFS `transfers.txt`, exact DST
-handling on change days, auth and deployment.
+The ACTV ferry feed (`actv_nav.zip`), bike sharing, bikes, cars, fares,
+accessibility, GTFS `transfers.txt`, exact DST handling on change days, auth and
+deployment.

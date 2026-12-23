@@ -327,6 +327,8 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    stops asked so far and the search runs again. Then routes are scanned and walking transfers (precomputed
    at startup, 1 km) relaxed. A change takes 60 s plus the walk. Walk arrivals
    never prune rides, since the destination is only reached after a ride.
+   Times are the best known ones (contract 2.11); the calls after a graph's
+   first answer name its `realtime_version`, so one plan sees one state.
 5. For each option of that search (Pareto set of arrival x transfers) a
    backward RAPTOR from its arrival gives its latest departure, over the
    patterns already held and only through stops that the forward search
@@ -344,7 +346,8 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    at least as far as the direct walk are dropped.
    With `arrive_by` steps 4 and 5 run in a mirror: back from the destination
    at the requested arrival, then forward from each departure found.
-6. One `POST /v1/trip-segments` for the rides of the kept itineraries,
+6. One `POST /v1/trip-segments` for the rides of the kept itineraries
+   (geometry, real-time state and alerts),
    A* for the walk legs (timed with the search's walk durations, so legs
    stay contiguous).
 
@@ -451,7 +454,8 @@ departure, no journey beats a returned one, and every change is worth it; the
 same with `arrive_by`, seen in a mirror.
 `tests/grpc_api.rs` calls the gRPC
 API on a real socket, natively and as gRPC-web; `tests/grpc_mobility.rs` walks the
-mobility lists over three real graph services with small feeds.
+mobility lists over three real graph services with small feeds;
+`tests/grpc_realtime.rs` plans before and after a delay.
 `tests/rental_trips.rs` checks the searches for shared vehicles in hand-made
 towns (oneways, cycleways, steps, zones, stations) and against an exhaustive
 search in random ones. The A* vs Dijkstra checks on the real extract, on foot
