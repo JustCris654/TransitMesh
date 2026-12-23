@@ -19,6 +19,8 @@
 #        1 = ACTV only).
 #        Graph ports come from the catalog (8081..). In interregional mode the
 #        core's TM_OSM_PATH defaults to data/osm/region-walk.osm.pbf.
+#        TM_SHARING_FILE (feeds/sharing.json): the shared vehicles, read live
+#        from public GBFS feeds. Set it empty to turn them off.
 #        A missing GTFS file stops dev.sh for a required feed and is skipped
 #        (with a warning) for an optional one.
 set -euo pipefail
@@ -30,6 +32,8 @@ graph_port="${GRAPH_PORT:-8081}"
 core_port="${CORE_PORT:-8080}"
 web_port="${WEB_PORT:-5173}"
 single="${TM_SINGLE:-0}"
+
+export TM_SHARING_FILE="${TM_SHARING_FILE-feeds/sharing.json}"
 
 log() { printf '[dev] %s\n' "$*" >&2; }
 die() { log "error: $*"; exit 1; }

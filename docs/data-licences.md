@@ -48,3 +48,41 @@ These are the exact `attribution` strings configured in `feeds/catalog.json` and
 - `tper-mx`: `Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)`
 
 For licences and attributions across all feeds in the full national stack, see [`docs/italy-feeds.md`](italy-feeds.md).
+
+## Shared vehicles (GBFS)
+
+The core reads the systems of [`feeds/sharing.json`](../feeds/sharing.json) live and forwards licence and attribution of each in `SharingService.ListSharingSystems`. No request carries credentials. Checked on 2026-12-23.
+
+| id | operator | area | licence / terms |
+| --- | --- | --- | --- |
+| `nextbike-gorizia` | Nomago d.o.o. | Gorizia | CC0 1.0 (`license_id` in the feed) |
+| `odh-merano` | Comune di Merano | Merano | [CC0 (dataset list of the Open Data Hub)](https://gbfs.api.opendatahub.com/v1/dataset) |
+| `nextbike-bergamo` | nextbike GmbH | Bergamo | CC0 1.0 (`license_id` in the feed) |
+| `cooltra-torino` | Cooltra | Turin | CC0 1.0: the feed names no licence, which [GBFS 3.0](https://github.com/MobilityData/gbfs/blob/v3.0/gbfs.md#system_informationjson) defines as CC0 |
+| `nextbike-senigallia` | TIER Mobility SE Filiale Italiana (nextbike) | Senigallia, Mondolfo | CC0 1.0 (`license_id` in the feed) |
+
+Attribution strings:
+
+- `nextbike-gorizia`: `Dati bike sharing: Nomago Bikes via nextbike (CC0)`
+- `odh-merano`: `Dati bike sharing: Comune di Merano, via Open Data Hub (CC0)`
+- `nextbike-bergamo`: `Dati bike sharing: nextbike Bergamo (CC0)`
+- `cooltra-torino`: `Dati scooter sharing: Cooltra (CC0)`
+- `nextbike-senigallia`: `Dati bike sharing: Fa.Mo.Se via nextbike (CC0)`
+
+### Systems left out
+
+| System | Area | Why |
+| --- | --- | --- |
+| Verona Bike, BikeMi (IGPDecaux) | Verona, Milan | The feeds work without credentials (`https://gbfs.urbansharing.com/bikeverona.it/gbfs.json`, `.../bikemi.com/gbfs.json`) and the operator lists them on an "Open Data" page, but neither the feeds (GBFS 2.3) nor the page name a licence. |
+| RideMovi | Padua, Bologna, Venice, Florence, Milan, Turin, Rome | The discovery document is public, the data asks for credentials (401). |
+| BIT Mobility | Every city tried, among them Venice, Verona, Padua, Vicenza, Treviso, Trento and Bologna | Asks for credentials (401). |
+| Voi | Italy | Asks for credentials (401). |
+| Dott (and TIER) | 36 Italian cities tried | No public feed for Italy (404); it has them for other countries. |
+| Bolzano, Papin (Open Data Hub) | Bolzano, Val Pusteria | CC0, but the feeds listed no station when checked: `https://gbfs.otp.opendatahub.com/bz/2.1/gbfs.json`, `.../papin/2.1/gbfs.json`. |
+| Carsharing Südtirol (Open Data Hub) | Alto Adige | The published address answers 404. |
+| Nova Gorica (nextbike) | Slovenia | Outside Italy. |
+| Bird | Florence, Milan, Rome | [Own licence agreement](https://www.bird.co/wp-content/uploads/2019/03/GBFS-Data-License-Agreement-2018-09-25.pdf), not an open licence; no vehicles in Florence and Milan. |
+| Lime | Bari, Naples | 404, and its own terms. |
+| Cooltra | Milan, Rome | The feeds work but listed no vehicle. |
+| Zeus | Anzio, Augusta, Mazara del Vallo | No licence named (GBFS 2.2). |
+| Amicarnapoli | Naples | 404. |

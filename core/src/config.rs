@@ -420,6 +420,22 @@ mod tests {
     }
 
     #[test]
+    fn sharing_file() {
+        assert!(config(&[], None).unwrap().sharing.is_empty());
+        assert!(config(&[("TM_SHARING_FILE", "")], None).unwrap().sharing.is_empty());
+        // The catalog of the repository, with the fields the core ignores.
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../feeds/sharing.json");
+        let catalog = std::fs::read_to_string(path).unwrap();
+        let systems = config(&[("TM_SHARING_FILE", "f")], Some(&catalog)).unwrap().sharing;
+        assert!(systems.windows(2).all(|s| s[0].id < s[1].id) && !systems.is_empty());
+        for (from, to) in [("nextbike-bergamo", "odh-merano"), ("odh-merano\"", "a b\""), ("https:", "ftp:")] {
+            let bad = catalog.replace(from, to);
+            let error = config(&[("TM_SHARING_FILE", "f")], Some(&bad)).unwrap_err();
+            assert!(error.starts_with("TM_SHARING_FILE f: "), "{error}");
+        }
+    }
+
+    #[test]
     fn rejects_bad_graph_lists() {
         for bad in [
             "",
