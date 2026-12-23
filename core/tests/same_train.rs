@@ -6,9 +6,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use common::{load_feed, serve};
+use tm_core::grpc::{realtime::Realtime, refresh::refresh};
 use tm_core::{Config, GraphSpec, Planner};
 use tm_graph::realtime::{CallUpdate, Prediction, Snapshot, TripChange, TripRef, TripUpdate};
 use tm_proto::v1::mobility_service_client::MobilityServiceClient;
+use tm_proto::v1::planner_service_client::PlannerServiceClient;
 use tm_proto::v1::*;
 use tonic::transport::{Channel, Endpoint};
 
@@ -22,7 +24,7 @@ fn town(row: u32, col: u32) -> [f64; 2] {
 
 /// Trains from A by way of B to C, and to D. `local-rail` ends at B, and its
 /// points are a few metres away. The real-time state is the one of `local-rail`.
-async fn stack() -> (Channel, tm_graph::AppState) {
+async fn stack() -> (Channel, tm_graph::AppState, tm_core::AppState) {
     let stop = |id, [lon, lat]: [f64; 2], shift: f64| (id, lat, lon + shift);
     let stops = |shift| {
         [
@@ -63,8 +65,9 @@ async fn stack() -> (Channel, tm_graph::AppState) {
         GraphSpec::required(Some("local-rail"), &serve(tm_graph::app(local.clone())).await),
     ];
     let planner = Planner::load(&config).await.unwrap();
-    let url = serve(tm_core::app(tm_core::AppState::ready(planner))).await;
-    (Endpoint::from_shared(url).unwrap().connect().await.unwrap(), local)
+    let core = tm_core::AppState::ready(planner);
+    let url = serve(tm_core::app(core.clone())).await;
+    (Endpoint::from_shared(url).unwrap().connect().await.unwrap(), local, core)
 }
 
 /// `L1` as `change` says, `delay_s` late.
@@ -87,7 +90,7 @@ fn set(local: &tm_graph::AppState, change: TripChange, delay_s: i32) {
 
 #[tokio::test]
 async fn departures_have_a_train_once() {
-    let (channel, local) = stack().await;
+    let (channel, local, _) = stack().await;
     let departures = || {
         let stop = |feed_id: &str| StopRef { feed_id: feed_id.into(), stop_id: "A".into() };
         let request = ListDeparturesRequest {
@@ -117,4 +120,55 @@ async fn departures_have_a_train_once() {
         trips[1].sort();
         assert_eq!(trips, [vec!["N3", "N5"], vec!["L1", "L3"]]);
     }
+}
+
+#[tokio::test]
+async fn plans_have_a_train_once() {
+    let (channel, local, core) = stack().await;
+    set(&local, TripChange::Updated, 300);
+    let mut client = PlannerServiceClient::new(channel);
+    let point = |[lon, lat]: [f64; 2]| Some(LatLon { lat, lon });
+    let mut rides = Vec::new();
+    for to in [town(0, 3), town(0, 6)] {
+        let request = PlanRequest {
+            from: point(town(0, 0)),
+            to: point(to),
+            departure: format!("{DAY}T08:00:00"),
+            leg_alternatives: true,
+            max_access_m: Some(300),
+            ..Default::default()
+        };
+        let plan = client.plan(request).await.unwrap().into_inner();
+        let legs = plan.itineraries.into_iter().flat_map(|i| i.legs);
+        rides.push(legs.filter(|l| l.trip_id.is_some()).collect::<Vec<_>>());
+    }
+    let trips = |legs: &[Leg]| -> Vec<String> { legs.iter().map(|l| l.trip_id().into()).collect() };
+    let [to_b, to_c] = &rides[..] else { unreachable!() };
+    // To B two feeds have train 101. The search finds it at 08:11 and at 08:15, and
+    // the train after it still has its place next to the walk.
+    assert_eq!(trips(to_b), ["L1", "L3"]);
+    // To C one feed has two versions of it, and of the next one.
+    assert_eq!(to_c[0].trip_short_name(), "101");
+    let others: Vec<_> = to_c[0].alternatives.iter().map(|a| a.trip_id.as_str()).collect();
+    assert_eq!(others, ["N5"]);
+
+    let ride = ItineraryRide {
+        feed_id: "national-rail".into(),
+        trip_id: "N1".into(),
+        service_date: DAY.into(),
+        from_index: 0,
+        to_index: 2,
+        ..Default::default()
+    };
+    let request = RefreshItineraryRequest {
+        rides: vec![ride],
+        ready_at: format!("{DAY}T08:00:00"),
+        alternatives: true,
+        ..Default::default()
+    };
+    let now = format!("{DAY}T07:00:00Z").parse().unwrap();
+    let planner = core.current_planner().unwrap();
+    let refreshed = refresh(&planner, &Realtime::new(core), request, now).await.unwrap();
+    let others: Vec<_> = refreshed.rides[0].alternatives.iter().map(|a| &*a.trip_id).collect();
+    assert_eq!(others, ["N5"]);
 }
