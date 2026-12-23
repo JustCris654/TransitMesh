@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import type { Bbox, MapStop } from '../api/contract.ts'
+import type { MapStop } from '../api/contract.ts'
 import { MOCK_INFO } from '../api/mock/mock-network.ts'
 import {
   FALLBACK_STOP_COLOR,
   STOPS_MIN_ZOOM,
   containsBbox,
-  formatBboxParam,
   getStopColors,
   getStopOperator,
   getVisibleStopFeeds,
@@ -14,7 +13,6 @@ import {
   toMapStop,
   toNetworkStopFeatures,
   toStopFeedFilter,
-  toStopsQuery,
   toggleHiddenFeed,
 } from './network-stops.ts'
 import { getCoverageEntries } from './networks.ts'
@@ -33,15 +31,6 @@ describe('zoom', () => {
 })
 
 describe('bbox', () => {
-  const view: Bbox = [12.24, 45.49, 12.25, 45.5]
-
-  it('formats the core bbox parameter and the /stops query', () => {
-    expect(formatBboxParam(view)).toBe('12.24,45.49,12.25,45.5')
-    expect(formatBboxParam([12.2400004, 45.4899996, 12.25, 45.5])).toBe('12.24,45.49,12.25,45.5')
-    expect(toStopsQuery({ bbox: view })).toBe('bbox=12.24,45.49,12.25,45.5')
-    expect(toStopsQuery({ bbox: view, graphId: 'actv aut' })).toBe('bbox=12.24,45.49,12.25,45.5&graph_id=actv%20aut')
-  })
-
   it('pads the view and knows when a view is already covered', () => {
     const padded = padBbox({ bbox: [12, 45, 13, 46], ratio: 0.25 })
     expect(padded).toEqual([11.75, 44.75, 13.25, 46.25])

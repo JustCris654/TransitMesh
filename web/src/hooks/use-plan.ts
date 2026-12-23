@@ -8,7 +8,7 @@ export type PlanState =
   | { status: 'success'; request: PlanRequest; response: PlanResponse }
   | { status: 'error'; request: PlanRequest; error: unknown }
 
-/** `POST /plan` state; a new search or reset aborts the one in flight. */
+/** `Plan` state; a new search or reset aborts the one in flight. */
 export function usePlan({ onSuccess }: { onSuccess?: (response: PlanResponse) => void } = {}) {
   const [state, setState] = useState<PlanState>({ status: 'idle' })
   const controllerRef = useRef<AbortController | null>(null)
@@ -31,7 +31,7 @@ export function usePlan({ onSuccess }: { onSuccess?: (response: PlanResponse) =>
       }
     } catch (error) {
       if (isAbortError(error) || controller.signal.aborted) return
-      console.error('POST /plan failed', error)
+      console.error('Plan failed', error)
       setState({ status: 'error', request, error })
     }
   }, [])

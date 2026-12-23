@@ -9,7 +9,7 @@ export interface Validity {
 const DATE_PREFIX = /^\d{4}-\d{2}-\d{2}/
 
 /**
- * Dates the core accepts: with several graphs `/plan` only refuses a date
+ * Dates the core accepts: with several graphs `Plan` only refuses a date
  * outside every feed (`date_out_of_range`), so this is the span from the
  * earliest `valid_from` to the latest `valid_to`. `null` without feeds.
  * A feed without a timetable on a date inside the span is only left out of
@@ -46,32 +46,17 @@ export function isDateInValidity({ dateTime, validity }: { dateTime: string; val
   return date >= validity.from && date <= validity.to
 }
 
-/**
- * Unique `feed_id` values present in a `/plan` response (legs and their
- * `from` / `to` places), in encounter order. Reads fields defensively for
- * cores older than M4a.
- */
-export function collectPlanFeedIds(response: Pick<PlanResponse, 'itineraries'> | null | undefined): string[] {
-  const ids = new Set<string>()
-  for (const itinerary of response?.itineraries ?? []) {
-    for (const leg of itinerary?.legs ?? []) {
-      addFeedId(ids, leg?.feed_id ?? null)
-      addFeedId(ids, leg?.from?.feed_id ?? null)
-      addFeedId(ids, leg?.to?.feed_id ?? null)
-    }
-  }
-  return [...ids]
+/** Unique `feed_id` values of a plan (legs and their `from` / `to` places), in encounter order. */
+export function collectPlanFeedIds({ itineraries }: Pick<PlanResponse, 'itineraries'>): string[] {
+  const legs = itineraries.flatMap((itinerary) => itinerary.legs)
+  return collectFeedIds(legs.flatMap((leg) => [leg.feed_id, leg.from.feed_id, leg.to.feed_id]))
 }
 
-/** Unique `feed_id` values present in a `/stops` response, in encounter order. */
-export function collectStopsFeedIds(response: Pick<StopsResponse, 'stops'> | null | undefined): string[] {
-  const ids = new Set<string>()
-  for (const stop of response?.stops ?? []) {
-    addFeedId(ids, stop?.feed_id ?? null)
-  }
-  return [...ids]
+/** Unique `feed_id` values of a stop list, in encounter order. */
+export function collectStopsFeedIds({ stops }: StopsResponse): string[] {
+  return collectFeedIds(stops.map((stop) => stop.feed_id))
 }
 
-function addFeedId(target: Set<string>, feedId: string | null | undefined) {
-  if (typeof feedId === 'string' && feedId.length > 0) target.add(feedId)
+function collectFeedIds(feedIds: (string | null)[]) {
+  return [...new Set(feedIds.filter((feedId) => feedId !== null))]
 }

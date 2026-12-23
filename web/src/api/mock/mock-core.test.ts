@@ -100,10 +100,10 @@ describe('buildMockPlan', () => {
   })
 
   it('reproduces the contract error codes', () => {
-    expect(() => plan({ from: { lat: 44.9, lon: 12.6 } })).toThrow(expect.objectContaining({ code: 'outside_coverage', status: 422 }))
-    expect(() => plan({ departure: '2028-01-01T08:00:00' })).toThrow(expect.objectContaining({ code: 'date_out_of_range', status: 422 }))
-    expect(() => plan({ departure: 'soon' })).toThrow(expect.objectContaining({ code: 'invalid_request', status: 400 }))
-    expect(() => plan({ max_itineraries: 9 })).toThrow(expect.objectContaining({ code: 'invalid_request', status: 400 }))
+    expect(() => plan({ from: { lat: 44.9, lon: 12.6 } })).toThrow(expect.objectContaining({ code: 'outside_coverage' }))
+    expect(() => plan({ departure: '2028-01-01T08:00:00' })).toThrow(expect.objectContaining({ code: 'date_out_of_range' }))
+    expect(() => plan({ departure: 'soon' })).toThrow(expect.objectContaining({ code: 'invalid_request' }))
+    expect(() => plan({ max_itineraries: 9 })).toThrow(expect.objectContaining({ code: 'invalid_request' }))
   })
 
   it('validates search_window_s and max_access_m against the contract bounds', () => {
@@ -120,12 +120,12 @@ describe('buildMockPlan', () => {
 
     for (const bad of [0, 1799, 43201, 3600.5, Number.NaN]) {
       expect(() => plan({ search_window_s: bad })).toThrow(
-        expect.objectContaining({ code: 'invalid_request', status: 400, message: 'search_window_s must be between 1800 and 43200' }),
+        expect.objectContaining({ code: 'invalid_request', message: 'search_window_s must be between 1800 and 43200' }),
       )
     }
     for (const bad of [0, 99, 5001, 1000.5, Number.NaN]) {
       expect(() => plan({ max_access_m: bad })).toThrow(
-        expect.objectContaining({ code: 'invalid_request', status: 400, message: 'max_access_m must be between 100 and 5000' }),
+        expect.objectContaining({ code: 'invalid_request', message: 'max_access_m must be between 100 and 5000' }),
       )
     }
   })
@@ -146,7 +146,7 @@ describe('buildMockPlan, interregional', () => {
   const chain = (itinerary: Itinerary) =>
     itinerary.legs.filter((leg) => leg.mode !== 'walk').map((leg) => `${leg.mode}:${leg.feed_id}`).join(' > ')
 
-  it('describes the three graphs in /info, with coverage and credits', () => {
+  it('describes the three graphs in GetInfo, with coverage and credits', () => {
     const info = buildMockInfo()
     expect(info.feeds.map((feed) => feed.feed_id)).toEqual(['actv-aut', 'mom-treviso', 'trenitalia-veneto'])
     expect(info.feeds.find((feed) => feed.feed_id === 'trenitalia-veneto')?.modes).toContain('rail')

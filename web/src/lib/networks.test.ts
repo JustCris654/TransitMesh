@@ -104,9 +104,9 @@ describe('coverage', () => {
     expect(ring[2]).toEqual([12.384969, 45.661823])
   })
 
-  it('copes with graphs without coverage, unknown graphs and a pre-M4a core', () => {
-    const bare = { feed_id: 'atv-verona', name: 'ATV Verona', valid_from: '2026-01-01', valid_to: '2026-12-31', licence: feeds[0].licence }
-    const entries = getCoverageEntries([{ ...feeds[0], bbox: null }, bare as FeedSummary])
+  it('copes with unknown graphs and graphs without coverage', () => {
+    const unknown = { ...feeds[0], feed_id: 'atv-verona', name: 'ATV Verona', bbox: null, stop_count: 0, modes: [] }
+    const entries = getCoverageEntries([{ ...feeds[0], bbox: null }, unknown])
     expect(entries.map(({ operator, modes, stopCount, bbox }) => [operator, modes, stopCount, bbox])).toEqual([
       ['ACTV', 'bus, tram', 2230, null],
       ['ATV Verona', '', 0, null],
@@ -131,7 +131,7 @@ describe('attribution', () => {
     )
   })
 
-  it('credits only the feeds in use, and OpenStreetMap alone before /info answers', () => {
+  it('credits only the feeds in use, and OpenStreetMap alone before GetInfo answers', () => {
     expect(formatAttribution({ feeds: [feeds[0]] })).toBe('Dati: ACTV S.p.A. / Comune di Venezia (CC BY), © OpenStreetMap contributors')
     expect(formatAttribution(null)).toBe('© OpenStreetMap contributors')
     expect(formatDataCredits([])).toBe('')

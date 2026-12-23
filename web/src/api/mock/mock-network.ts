@@ -262,7 +262,7 @@ export const MOCK_TEMPLATES: MockTemplate[] = [
   },
 ]
 
-/** `/info` of the real three-graph stack (`scripts/dev.sh`), 2026-11-28. */
+/** `GetInfo` of the real three-graph stack (`scripts/dev.sh`), 2026-11-28. */
 export const MOCK_INFO: InfoResponse = {
   bbox: [11.494333, 44.986422, 12.897796, 46.220498],
   timezone: MOCK_TIME_ZONE,

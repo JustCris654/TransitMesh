@@ -23,7 +23,7 @@ const KNOWN_NETWORKS: Record<string, KnownNetwork> = {
 
 /**
  * Short legend names of the other catalog feeds; a feed missing here falls
- * back to its `/info` name, see {@link shortenFeedName}.
+ * back to its `GetInfo` name, see {@link shortenFeedName}.
  */
 const FEED_LABELS: Record<string, string> = {
   'actv-nav': 'ACTV navigazione',
@@ -58,7 +58,7 @@ const MODE_NAMES: Record<Mode, string> = {
 /**
  * Short operator name of a graph: `ACTV`, `MOM`, `Trenitalia` for the known
  * feeds, else the GTFS agency name without its company suffix, else the feed
- * id. `null` when neither is known (walk legs, a core older than M4a).
+ * id. `null` when neither is known (walk legs).
  */
 export function getOperatorName({ feedId, agencyName = null }: { feedId: string | null | undefined; agencyName?: string | null }) {
   const known = feedId ? KNOWN_NETWORKS[feedId] : undefined
@@ -113,7 +113,7 @@ export interface CoverageEntry {
   bbox: Bbox | null
 }
 
-/** One legend row per graph of `/info`, in configuration order. */
+/** One legend row per graph of `GetInfo`, in configuration order. */
 export function getCoverageEntries(feeds: FeedSummary[] | undefined): CoverageEntry[] {
   let extra = 0
   return (feeds ?? []).map((feed) => ({
@@ -121,9 +121,9 @@ export function getCoverageEntries(feeds: FeedSummary[] | undefined): CoverageEn
     operator: getFeedLabel(feed),
     name: feed.name,
     color: getNetworkColor(feed.feed_id) ?? EXTRA_COLORS[extra++ % EXTRA_COLORS.length],
-    modes: (feed.modes ?? []).map((mode) => MODE_NAMES[mode] ?? mode).join(', '),
-    stopCount: feed.stop_count ?? 0,
-    bbox: isBbox(feed.bbox) ? feed.bbox : null,
+    modes: feed.modes.map((mode) => MODE_NAMES[mode]).join(', '),
+    stopCount: feed.stop_count,
+    bbox: feed.bbox,
   }))
 }
 
@@ -212,7 +212,7 @@ export function formatOperatorList(operators: string[]) {
   return `${operators.slice(0, -1).join(', ')} e ${operators[operators.length - 1]}`
 }
 
-/** Italian text for a non-fatal `/plan` warning. */
+/** Italian text for a non-fatal `Plan` warning. */
 export function describeWarning(warning: PlanWarning) {
   const operator = getOperatorName({ feedId: warning.graph_id })
   if (warning.code === 'graph_out_of_range')
@@ -224,6 +224,3 @@ export function describeWarning(warning: PlanWarning) {
   return warning.message
 }
 
-function isBbox(value: unknown): value is Bbox {
-  return Array.isArray(value) && value.length === 4 && value.every((n) => typeof n === 'number' && Number.isFinite(n))
-}

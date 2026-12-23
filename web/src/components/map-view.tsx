@@ -48,7 +48,7 @@ export interface MapViewProps {
   onUsePoint: (options: { role: EndpointRole; point: LatLon }) => void
   /** Whether the zoom is close enough for the stops layer (zoom 14+). */
   onStopsZoomChange?: (isZoomedIn: boolean) => void
-  /** Called with the `feed_id`s of each `/stops` response so `/info` can refresh on a new graph. */
+  /** Called with the `feed_id`s of each `ListStopsInBbox` response so `GetInfo` can refresh on a new graph. */
   onStopsFeedIds?: (feedIds: string[]) => void
   onEndpointDrag: (options: { role: EndpointRole; point: LatLon }) => void
 }

@@ -19,7 +19,7 @@ import type { CoverageEntry } from '../lib/networks.ts'
 import { createEndpointActions } from './endpoint-actions.ts'
 
 /**
- * The stops of every loaded graph (`GET /stops`), as one GeoJSON source and
+ * The stops of every loaded graph (`ListStopsInBbox`), as one GeoJSON source and
  * one WebGL circle layer: no DOM marker per stop. Fetched by viewport from
  * zoom 14, coloured as the legend; a click opens a popup that fills the form.
  */
@@ -147,7 +147,7 @@ export function useNetworkStops({
   /** Networks whose stops are drawn; `[]` switches the layer (and its requests) off. */
   visibleFeedIds: string[]
   onZoomVisibilityChange?: (isZoomedIn: boolean) => void
-  /** Called with the `feed_id`s of each `/stops` response so `/info` can refresh on a new graph. */
+  /** Called with the `feed_id`s of each `ListStopsInBbox` response so `GetInfo` can refresh on a new graph. */
   onStopsFeedIds?: (feedIds: string[]) => void
 }) {
   const stopsRef = useRef<MapStop[]>([])
@@ -162,7 +162,7 @@ export function useNetworkStops({
     onStopsFeedIdsRef.current = onStopsFeedIds
   })
 
-  // Legend colours arrive with `/info`: repaint the stops already loaded.
+  // Legend colours arrive with `GetInfo`: repaint the stops already loaded.
   useEffect(() => {
     coverageRef.current = coverage
     const map = mapRef.current
@@ -210,7 +210,7 @@ export function useNetworkStops({
         .fetchStops({ bbox, signal: request.signal })
         .then((response) => {
           if (request.signal.aborted) return
-          const stops = response.stops ?? []
+          const stops = response.stops
           hasLoggedFailure = false
           stopsRef.current = stops
           loadedBboxRef.current = bbox
@@ -220,7 +220,7 @@ export function useNetworkStops({
         .catch((reason: unknown) => {
           if (isAbortError(reason) || request.signal.aborted) return
           // The stops stay as they were; the next move asks again.
-          if (!hasLoggedFailure) console.error('GET /stops failed', reason)
+          if (!hasLoggedFailure) console.error('ListStopsInBbox failed', reason)
           hasLoggedFailure = true
         })
     }

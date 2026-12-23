@@ -126,7 +126,7 @@ export const LOCAL_SAMPLE_TRIPS: SampleTrip[] = [
 ]
 
 /**
- * The trips with both endpoints inside the plannable area (`/info` bbox), else
+ * The trips with both endpoints inside the plannable area (`GetInfo` bbox), else
  * the local ones that fit; all of `SAMPLE_TRIPS` while the area is unknown.
  */
 export function getAvailableTrips(bbox: Bbox | null | undefined): SampleTrip[] {
