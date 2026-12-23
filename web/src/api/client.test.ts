@@ -142,6 +142,7 @@ describe('fetchPlan', () => {
                     distanceM: 28428,
                     route: { routeId: 'r', agencyName: 'TRENITALIA', shortName: '0083_RV', color: '#112233' },
                     tripId: 't',
+                    serviceDate: '2026-12-01',
                     realtimeState: RealtimeState.UPDATED,
                     scheduledDeparture: '2026-12-01T08:19:00+01:00',
                     scheduledArrival: '2026-12-01T08:34:00+01:00',
@@ -238,6 +239,7 @@ describe('fetchPlan', () => {
               distance_m: 81,
               route: null,
               trip_id: null,
+              service_date: null,
               headsign: null,
               intermediate_stops: [],
               geometry: { type: 'LineString', coordinates: [] },
@@ -258,6 +260,7 @@ describe('fetchPlan', () => {
               distance_m: 28428,
               route: { route_id: 'r', agency_name: 'TRENITALIA', short_name: '0083_RV', long_name: null, color: '#112233', text_color: null },
               trip_id: 't',
+              service_date: '2026-12-01',
               headsign: null,
               intermediate_stops: [{ stop_id: '830002583', name: 'DOLO', lat: 45.45, lon: 12.08, departure: times.departure, arrival: times.arrival, is_skipped: true }],
               geometry: { type: 'LineString', coordinates: [[-120.2, 38.5], [-120.95, 40.7], [-126.453, 43.252]] },
@@ -287,6 +290,7 @@ describe('fetchPlan', () => {
                   arrival: '2026-12-01T09:05:00+01:00',
                   route: { route_id: 'r2', agency_name: null, short_name: 'R', long_name: null, color: null, text_color: null },
                   trip_id: 't2',
+                  service_date: null,
                   headsign: 'PADOVA',
                   keeps_connections: false,
                 },
@@ -302,6 +306,7 @@ describe('fetchPlan', () => {
               distance_m: 1200,
               route: null,
               trip_id: null,
+              service_date: null,
               headsign: null,
               intermediate_stops: [],
               geometry: { type: 'LineString', coordinates: [] },
@@ -528,6 +533,41 @@ describe('fetchStopTimetable', () => {
   })
 })
 
+describe('fetchTrip', () => {
+  it('gives every stop with its best known times and its state', async () => {
+    const at = (time: string) => `2026-12-09T${time}:00+01:00`
+    const stop = (stopId: string) => ({ stopId, name: stopId, lat: 45.4, lon: 12.2 })
+    const client = createTestClient(({ service }) => {
+      service(MobilityService, {
+        getTrip: ({ tripId }) => ({
+          trip: { tripId, headsign: 'VENEZIA', shortName: '3632' },
+          realtimeState: RealtimeState.UPDATED,
+          geometry: { points: '_p~iF~ps|U_ulLnnqC' },
+          stopTimes: [
+            { stop: stop('a'), arrival: at('08:00'), departure: at('08:01') },
+            { stop: stop('b'), arrival: at('08:07'), departure: at('08:07'), realtimeState: RealtimeState.UPDATED },
+            { stop: stop('c'), arrival: at('08:09'), departure: at('08:09'), realtimeState: RealtimeState.CANCELED },
+          ],
+        }),
+      })
+    })
+    expect(await client.fetchTrip({ feedId: 'f', tripId: 't', date: '2026-12-09' })).toEqual({
+      feed_id: 'f',
+      trip_id: 't',
+      service_date: '2026-12-09',
+      headsign: 'VENEZIA',
+      short_name: '3632',
+      realtime_state: 'updated',
+      geometry: { type: 'LineString', coordinates: [[-120.2, 38.5], [-120.95, 40.7]] },
+      stops: [
+        { stop_id: 'a', name: 'a', lat: 45.4, lon: 12.2, arrival: at('08:00'), departure: at('08:01'), is_skipped: false, realtime_state: null },
+        { stop_id: 'b', name: 'b', lat: 45.4, lon: 12.2, arrival: at('08:07'), departure: at('08:07'), is_skipped: false, realtime_state: 'updated' },
+        { stop_id: 'c', name: 'c', lat: 45.4, lon: 12.2, arrival: at('08:09'), departure: at('08:09'), is_skipped: true, realtime_state: 'canceled' },
+      ],
+    })
+  })
+})
+
 describe('live layers of the map', () => {
   const bbox: Bbox = [12.2, 45.4, 12.3, 45.5]
 
@@ -554,18 +594,21 @@ describe('live layers of the map', () => {
   })
 
   it('converts the live positions and the routes they name', async () => {
+    const vehicle = { feedId: 'actv-aut', vehicleId: '7', lat: 45.4, lon: 12.2, bearing: 0, routeId: '2', measuredAt: '2026-12-09T08:00:00+01:00' }
     const client = createTestClient(({ service }) => {
       service(RealtimeService, {
-        listVehiclePositions: ({ bbox: box }) => ({
-          vehicles: [{ feedId: 'actv-aut', vehicleId: '7', lat: box?.minLat, lon: box?.minLon, bearing: 0, routeId: '2', measuredAt: '2026-12-09T08:00:00+01:00' }],
-        }),
+        // Only an area or only a route.
+        listVehiclePositions: ({ bbox: box, routeId }) => ({ vehicles: box ? [vehicle] : [{ ...vehicle, vehicleId: '8', routeId, tripId: 't', serviceDate: '2026-12-09' }] }),
       })
       service(MobilityService, {
         listRoutes: ({ feedId }) => ({ routes: [{ feedId, routeId: '2', shortName: '2', mode: Mode.BUS, agencyName: 'ACTV' }] }),
       })
     })
     expect(await client.fetchVehiclePositions({ bbox })).toEqual([
-      { feed_id: 'actv-aut', vehicle_id: '7', label: null, lat: 45.4, lon: 12.2, bearing: 0, route_id: '2', measured_at: '2026-12-09T08:00:00+01:00' },
+      { feed_id: 'actv-aut', vehicle_id: '7', label: null, lat: 45.4, lon: 12.2, bearing: 0, route_id: '2', trip_id: null, service_date: null, measured_at: '2026-12-09T08:00:00+01:00' },
+    ])
+    expect(await client.fetchVehiclePositions({ feedId: 'actv-aut', routeId: '4L' })).toMatchObject([
+      { vehicle_id: '8', route_id: '4L', trip_id: 't', service_date: '2026-12-09' },
     ])
     expect(await client.fetchRoutes({ feedId: 'actv-aut' })).toMatchObject([{ feed_id: 'actv-aut', route_id: '2', short_name: '2', mode: 'bus' }])
   })
