@@ -78,8 +78,9 @@ export const MISSED_AFTER_S = 180
 export const MISSED_FROM_M = 100
 /** From the point of a station to the far end of its platforms: who waits there is at the station. */
 export const PLATFORM_M = 300
-/** A train that stands no longer than this between two rides can be the same one. */
+/** Two rides in a row on trains of the same number are one train when it stands no longer than this between them. Two feeds place a station up to so far apart. */
 export const STAY_ON_S = 600
+export const SAME_STATION_M = 1000
 export const ARRIVED_M = 25
 /** So many times as much way still to go as there is distance is a way round something. */
 export const WALK_ROUND = 2.5
