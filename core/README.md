@@ -21,7 +21,7 @@ Env: `TM_CORE_ADDR` (`0.0.0.0:8080`), `TM_GRAPH_URL` (`http://127.0.0.1:8081`),
 `TM_GRAPHS=actv-aut=http://127.0.0.1:8081,mom-treviso=http://127.0.0.1:8082,trenitalia-veneto=http://127.0.0.1:8083`
 (`id?=url` for an optional graph) or `TM_GRAPHS_FILE` (JSON), with
 `TM_OSM_PATH=data/osm/region-walk.osm.pbf`; also `TM_CROSS_TRANSFER_M` (1000),
-`TM_MAX_TRANSFERS` (5), `TM_OPTIONAL_GRAPH_WAIT_S` (30). `/health` reports
+`TM_MAX_TRANSFERS` (10), `TM_OPTIONAL_GRAPH_WAIT_S` (30). `/health` reports
 `loading` until the OSM graph is built, stops are linked and the graph has
 answered `/v1/feed`, `/v1/stops` and `/v1/routes` (retried every 2 s).
 `TM_REGISTER_TOKEN` (unset; an empty value counts as unset) turns on graph
@@ -365,7 +365,7 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    midnight), cached per date: no service on any of those days, no search.
    The graph itself folds the trips of `D-1` and `D+1` into the reference
    date `D`, so after-midnight trips need nothing more.
-4. RAPTOR from the departure `t`, at most 6 rounds (5 transfers, fewer with
+4. RAPTOR from the departure `t`, at most 11 rounds (10 transfers, fewer with
    `max_transfers`). Round `k`
    makes one `POST /v1/patterns-by-stops` with the stops marked in round
    `k-1` that were never requested and every pattern already held in

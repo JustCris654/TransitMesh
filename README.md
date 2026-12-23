@@ -274,7 +274,7 @@ The search engine (`core/src/raptor.rs`) implements **RAPTOR** (*Round-bAsed Pub
 
 - **Initial pruning:** before starting transit search, access and egress stops whose walk alone already exceeds the direct walk are discarded. If `min_access + min_egress >= direct_walk`, transit search is skipped altogether.
 - **Round 0:** each access stop is ready for boarding at `t0 + access_duration` and gets marked.
-- **Rounds $k = 1 \dots M + 1$** (where $M$ is `TM_MAX_TRANSFERS`, default `5` transfers $\Rightarrow$ `6` rounds, configurable in `0..=10`):
+- **Rounds $k = 1 \dots M + 1$** (where $M$ is `TM_MAX_TRANSFERS`, default `10` transfers $\Rightarrow$ `11` rounds, configurable in `0..=10`):
   1. **Parallel lazy fetch:** collects marked stops that have not been queried yet, partitions them by graph, and sends one `POST /v1/patterns-by-stops` in parallel per graph with the hours of timetable the search covers (see *Timetable window* below) and already known patterns in `exclude_pattern_ids`.
   2. **Pattern scan:** scans every pattern touching a marked stop once, from its earliest marked position, unless its last trip is gone or its first one leaves after the best arrival. Along the pattern:
      - *Alighting:* if the current trip improves `ride[s]` and is not later than the best arrival at the destination (target pruning), updates it.
@@ -424,7 +424,7 @@ cd web && npm run generate
 | `tm-core` | `TM_OSM_PATH` | `data/osm/...` | `.osm.pbf` file for the street network |
 | `tm-core` | `TM_GRAPHS` / `TM_GRAPHS_FILE` / `TM_GRAPH_URL` | `http://127.0.0.1:8081` | Static graph list (`id=url`, optional `id?=url`) |
 | `tm-core` | `TM_REGISTER_TOKEN` | disabled | Enables `/admin/graphs` (Bearer token) and allows an empty static list |
-| `tm-core` | `TM_MAX_TRANSFERS` | `5` (`0..=10`) | Maximum number of transfers (RAPTOR rounds = value + 1) |
+| `tm-core` | `TM_MAX_TRANSFERS` | `10` (`0..=10`) | Maximum number of transfers (RAPTOR rounds = value + 1) |
 | `tm-core` | `TM_CROSS_TRANSFER_M` | `1000` (`0..=2000`) | Maximum walk transfer distance between different graphs (m) |
 | `tm-core` | `TM_OPTIONAL_GRAPH_WAIT_S` | `30` (`0..=3600`) | Maximum startup wait for optional static graphs (s) |
 | `tm-core` | `TM_SHARING_FILE` | disabled | Catalog of the GBFS systems to read (shared bicycles, scooters, mopeds and cars), e.g. `feeds/sharing.json` |

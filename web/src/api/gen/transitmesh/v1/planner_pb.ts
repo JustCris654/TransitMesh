@@ -82,7 +82,7 @@ export type PlanRequest = Message<"transitmesh.v1.PlanRequest"> & {
 
   /**
    * Most changes of vehicle, 0 for direct journeys only. The limit of the
-   * server (default 5) holds next to it.
+   * server (default 10) holds next to it.
    *
    * @generated from field: optional uint32 max_transfers = 9;
    */
