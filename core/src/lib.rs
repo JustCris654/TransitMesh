@@ -22,10 +22,12 @@ pub mod rental;
 pub mod ride;
 pub mod serve;
 pub mod sharing;
+mod sidewalks;
 pub mod stop_search;
 pub mod stops;
 pub mod street;
 pub mod walk;
+pub mod way;
 
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::Duration;

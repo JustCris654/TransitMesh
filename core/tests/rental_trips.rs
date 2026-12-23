@@ -10,6 +10,7 @@ use tm_core::osm::{way_access, RawOsm};
 use tm_core::rental::{Fleet, Limits, Returns, Spots};
 use tm_core::ride::{Motion, Paces, Places, VertexSet};
 use tm_core::street::{Snap, StreetGraph};
+use tm_core::way::Way;
 
 const WALK_MPS: f64 = 1.3;
 /// Metres per unit of the points below: 1e-5 degrees, a bit more north than east.
@@ -44,7 +45,7 @@ fn town(ways: &[&str]) -> StreetGraph {
                 })
             })
             .collect();
-        raw.push_way(access, refs);
+        raw.push_way(access, Way::default(), refs);
     }
     StreetGraph::build(raw)
 }

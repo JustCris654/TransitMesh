@@ -6,6 +6,7 @@ use tm_core::geo::{haversine_m, line_length_m};
 use tm_core::osm::{RawOsm, MISSING};
 use tm_core::street::StreetGraph;
 use tm_core::walk::{bounded_dijkstra, shortest_path, walk_duration_s};
+use tm_core::way::Way;
 
 const LAT_STEP_M: f64 = 111.2;
 const LON_STEP_M: f64 = 109.1;
@@ -139,7 +140,7 @@ fn network(points: &[[i32; 2]], ways: &[&[u32]]) -> StreetGraph {
         ..RawOsm::default()
     };
     for way in ways {
-        raw.push_way(Access::FOOT, way.iter().copied());
+        raw.push_way(Access::FOOT, Way::default(), way.iter().copied());
     }
     StreetGraph::build(raw)
 }
