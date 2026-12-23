@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["contract", "core", "graph"]
+members = ["contract", "core", "graph", "proto"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,8 +11,10 @@ publish = false
 
 [workspace.dependencies]
 tm-contract = { path = "contract" }
+tm-proto = { path = "proto" }
 axum = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+prost = "0.14"
 # The features fix the archived layout, so they are set only here.
 # 0.8.15 is the last release that builds with Rust 1.83 (later ones need
 # hashbrown 0.17, Rust 1.85). RUSTSEC-2026-0122, -0233 and -0234, fixed after it,
@@ -22,6 +24,10 @@ rkyv = { version = "=0.8.15", default-features = false, features = ["std", "byte
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
+tonic = "0.14"
+tonic-prost = "0.14"
+tonic-reflection = "0.14"
+tonic-web = "0.14"
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
