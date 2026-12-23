@@ -24,7 +24,7 @@ use crate::config::{Config, GraphSpec, Params};
 use crate::error::ApiError;
 use crate::geo::haversine_m;
 use crate::graph_client::{CallStats, GraphClient, GraphError};
-use crate::graphs::{adjacency, corridor_counts, select_graphs, CalendarCache, RegionalGraph};
+use crate::graphs::{adjacency, graphs_in_corridor, select_graphs, CalendarCache, RegionalGraph};
 use crate::osm::read_pbf;
 use crate::plan::{
     check_feed_date, check_point, destination_place, is_worth_offering, itinerary, origin_place,
@@ -72,6 +72,8 @@ pub struct Planner {
     pub graphs: Vec<RegionalGraph>,
     /// Optional static graphs that did not answer before the startup deadline.
     pub unavailable: Vec<String>,
+    /// Per graph: the box of its linked stops.
+    coverage: Vec<Option<Bbox>>,
     /// Graphs linked by at least one interchange walk.
     pub adjacency: Vec<BTreeSet<GraphIdx>>,
     /// Plan timezone: the first graph's.
@@ -459,6 +461,9 @@ impl Planner {
             ms = started.elapsed().as_millis(),
             "stop search built"
         );
+        let coverage = (0..stops.graph_count() as GraphIdx)
+            .map(|g| stops.coverage_bbox(g))
+            .collect();
         let tz = regional[0].tz;
         Ok(Planner {
             street,
@@ -466,6 +471,7 @@ impl Planner {
             search,
             graphs: regional,
             unavailable,
+            coverage,
             adjacency,
             tz,
             params,
@@ -540,7 +546,7 @@ impl Planner {
                     valid_from: g.feed.valid_from,
                     valid_to: g.feed.valid_to,
                     licence: g.feed.licence.clone(),
-                    bbox: self.stops.coverage_bbox(g.idx),
+                    bbox: self.coverage[g.idx as usize],
                     stop_count: self.stops.linked_in(g.idx).count() as u32,
                     modes: modes.into_iter().collect(),
                     connected_feeds: self.adjacency[g.idx as usize]
@@ -815,8 +821,9 @@ impl Planner {
             .chain(&p.egress)
             .map(|w| self.stops.graph(w.stop))
             .collect();
-        let corridor = corridor_counts(
+        let corridor = graphs_in_corridor(
             &self.stops,
+            &self.coverage,
             from,
             to,
             self.params.corridor_detour,
