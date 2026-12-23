@@ -25,7 +25,7 @@ docker compose -f docker-compose.italy.yml up --build   # 44 graphs :8081-:8156,
   `data/`. The compose file mounts `./data/italy` as `/app/data`.
 - Memory: ~2.7 GB across the 44 open graphs (see [Measured](#measured-2026-12-02)),
   plus the core: 3.4 GB with the walk network alone, not measured with the
-  graphs linked ([core/README.md](../core/README.md#walk-network)). Disk: ~4 GB in `data/italy/`
+  graphs linked ([core/README.md](../core/README.md#street-network)). Disk: ~4 GB in `data/italy/`
   (2.6 GB extract, 0.8 GB walk network, open feeds including the raw Swiss
   feed).
 - Geofabrik (the catalog's `extract.url`) was slow on the check day (about

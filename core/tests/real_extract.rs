@@ -1,14 +1,20 @@
-//! Checks on the real OSM extract (`scripts/fetch-data.sh`). Ignored by
-//! default; run with `cargo test --release -p tm-core --test real_extract -- --ignored --nocapture`.
+//! Checks on a real OSM extract, `TM_OSM_PATH` or the one that
+//! `scripts/fetch-data.sh` makes. Ignored by default; run with
+//! `cargo test --release -p tm-core --test real_extract -- --ignored --nocapture`.
 
 use std::path::PathBuf;
 use std::time::Instant;
 
+use tm_core::access::Profile;
 use tm_core::planner::load_street_graph;
+use tm_core::ride::{Anchor, Motion, Paces, Places, Router, Travel, VertexSet};
 use tm_core::walk::{bounded_dijkstra, same_edge_distance, shortest_path, snap_endpoints};
 
 fn extract_path() -> Option<PathBuf> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/osm/actv-walk.osm.pbf");
+    let path = std::env::var_os("TM_OSM_PATH").map_or_else(
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/osm/actv-walk.osm.pbf"),
+        PathBuf::from,
+    );
     path.exists().then_some(path)
 }
 
@@ -75,4 +81,76 @@ fn astar_matches_dijkstra_on_real_extract() {
         astar_total / (snaps.len() as u32 / 2)
     );
     assert!(compared > 20);
+}
+
+/// Rides from several vehicles to several ends, with and without a walk after
+/// them, on every profile.
+#[test]
+#[ignore = "needs data/osm/actv-walk.osm.pbf"]
+fn fastest_rides_match_dijkstra_on_real_extract() {
+    let Some(path) = extract_path() else {
+        eprintln!("skipping: no extract");
+        return;
+    };
+    let g = load_street_graph(&path).unwrap();
+    const HOUR_MS: u32 = 3_600_000;
+    for profile in Profile::ALL {
+        let paces = Paces::new(profile, 1.3);
+        for travel in [Travel::Walk, Travel::Ride, Travel::RideThenWalk] {
+            let router = Router {
+                graph: &g,
+                paces: &paces,
+                travel,
+                no_ride: &VertexSet::EMPTY,
+                no_return: &VertexSet::EMPTY,
+            };
+            let snap = |p: &[f64; 2], is_ride: bool| {
+                if is_ride {
+                    g.snap_ride(*p, profile, 500.0)
+                } else {
+                    g.snap(*p, 500.0)
+                }
+            };
+            let (mut found, mut none, mut ridden_m, mut ms) = (0, 0, 0.0, 0);
+            for group in sample_points(700).chunks_exact(7) {
+                let anchors = |points: &[[f64; 2]], is_ride: bool| -> Vec<Anchor> {
+                    let snaps = points.iter().filter_map(|p| snap(p, is_ride));
+                    snaps
+                        .zip([0, 90_000, 30_000])
+                        .map(|(snap, ms)| Anchor { snap, ms })
+                        .collect()
+                };
+                let starts = anchors(&group[..3], travel != Travel::Walk);
+                let ends = anchors(&group[4..], travel == Travel::Ride);
+                if starts.is_empty() || ends.is_empty() {
+                    continue;
+                }
+                let places = Places::new(&g, ends.iter().map(|e| Some(e.snap)).collect());
+                let reached = router.reach(&starts, &places, HOUR_MS);
+                let best = reached
+                    .iter()
+                    .map(|&(place, ms)| ms + ends[place as usize].ms)
+                    .filter(|&ms| ms <= HOUR_MS)
+                    .min();
+                let path = router.path(&starts, &ends, HOUR_MS);
+                assert_eq!(path.as_ref().map(|p| p.ms), best, "{profile:?} {travel:?}");
+                let Some(path) = path else {
+                    none += 1;
+                    continue;
+                };
+                let on_the_way: u32 = path.parts.iter().map(|p| p.ms).sum();
+                assert_eq!(path.ms, starts[path.from].ms + on_the_way + ends[path.to].ms);
+                found += 1;
+                for part in path.parts.iter().filter(|p| p.motion == Motion::Ride) {
+                    ridden_m += part.distance_m;
+                    ms += part.ms;
+                }
+            }
+            eprintln!(
+                "{profile:?}, {travel:?}: {found} ways agree, {none} without, rides at {:.1} km/h",
+                ridden_m * 3600.0 / f64::from(ms.max(1))
+            );
+            assert!(found > 20);
+        }
+    }
 }

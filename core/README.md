@@ -1,6 +1,6 @@
 # tm-core
 
-TransitMesh core (Axum, port 8080): OSM walk network, stop linking,
+TransitMesh core (Axum, port 8080): OSM street network, stop linking,
 access/egress and transfer walks, `POST /plan`. API: `docs/contracts.md`
 section 3. All transit data comes from the graph services over HTTP: one
 graph (MVP) or several regional graphs planned as one network
@@ -38,9 +38,12 @@ stops by default, or the stops of a `GET /v1/stops`-shaped JSON file given in
 
 | Module | What |
 | --- | --- |
-| `osm` | PBF reading (parallel blob decoding, a batch of blobs at a time) and the walkability filter. |
-| `street` | Walk graph, "Walk network" below: junctions, edges with their shape, CSR adjacency, components, grid index, snapping to the nearest edge (prefers components of at least 200 OSM nodes). |
+| `osm` | PBF reading (parallel blob decoding, a batch of blobs at a time) and the rules that turn the tags of a way into its `Access`. |
+| `access` | `Access`, who may use a street and how fast in 10 bits, and the `Profile`s of vehicles. |
+| `street` | Street graph, "Street network" below: junctions, edges with their shape and `Access`, CSR adjacency, components, grid index, snapping to the nearest edge on foot or for a vehicle (prefers large components). |
 | `walk` | Bounded Dijkstra (one-to-many) and A* with geometry. |
+| `ride` | Searches by time on foot, on a vehicle, or on a vehicle that is left to walk on: `Router` (from several places at once, forward or backward, A* with geometry), `Places` to be found, `VertexSet` for zones. |
+| `rental` | Journeys on shared vehicles, "Shared vehicles" below: `Fleet` with `trip`, `access` and `egress`. |
 | `config` | Env parsing: `GraphSpec` list (`TM_GRAPH_URL`, `TM_GRAPHS`, `TM_GRAPHS_FILE`), `TM_REGISTER_TOKEN`, `TM_SHARING_FILE` and `Params`. |
 | `stops` | Global `StopIdx` over `(graph, stop_id)`, stop linking, transfers (1 km same graph, 1 km across graphs), access/egress walks (request `max_access_m`, default 1 km). |
 | `graphs` | `RegionalGraph` (client, feed, routes, tz, calendar cache), graph adjacency, per-plan graph selection. |
@@ -93,17 +96,19 @@ publishes one together with global rules that allow everything: read literally, 
 moped could be left in any town. The `Arc<Zones>` stays the same until the operator changes the zones,
 so a value computed from it can be cached by pointer.
 
-## Walk network
+## Street network
 
-The vertices are the OSM nodes where a way ends or turns back, or that are used
-twice; the nodes in between are the shape of an edge, stored as varint
-differences (about 4 bytes per node). Vertices are numbered along a Z-order
-curve, so neighbours are close in memory. Lengths are whole millimetres: a walk is
-exactly as long in one direction as in the other. Two points on the same edge
-are joined along it or around through its ends, whichever is shorter. Two
-points closer to each other than one of them is to its street are joined by a
-straight line, as a snap is to its street: stops on a platform between the
-tracks may well snap to streets on opposite sides of the railway.
+One graph serves walking, bicycles, kick scooters, mopeds and cars: it keeps
+every way that one of them may use. The vertices are the OSM nodes where a way
+ends or turns back, or that are used twice; the nodes in between are the shape
+of an edge, stored as varint differences (about 4 bytes per node). Vertices are
+numbered along a Z-order curve, so neighbours are close in memory. Lengths are
+whole millimetres: a walk is exactly as long in one direction as in the other.
+Two points on the same edge are joined along it or around through its ends,
+whichever is shorter. Two points closer to each other than one of them is to
+its street are joined by a straight line, as a snap is to its street: stops on
+a platform between the tracks may well snap to streets on opposite sides of the
+railway.
 
 A search keeps its labels in a hash table per thread that grows with the
 vertices it reaches, so its memory does not depend on the size of the network.
@@ -114,22 +119,123 @@ The extract must be sorted by type and id, as the Geofabrik extracts and the
 outputs of osmium and osmconvert are (`osmium sort` does it otherwise): way
 references are resolved while the file is read.
 
+### Vehicles
+
+`osm::way_access` reads the tags of a way into an `Access`: walkable or not,
+what a bicycle can do (nothing, be pushed, ride slowly, ride), one of 15 kinds
+of road for motor traffic and the directions open to vehicles. That is 10 bits,
+kept in the same `u32` as the length of the edge, so a search reads both at
+once and the network has no table per profile. Lengths over 2 km are multiples
+of 64 mm.
+
+| Profile | Where | Speed |
+| --- | --- | --- |
+| Bicycle | Roads except motorways, motorroads and trunk roads; cycleways, tracks and paths; footways and pedestrian streets with a `bicycle` tag that allows it. Against a oneway with `oneway:bicycle=no`, `cycleway=opposite*` or a contraflow lane | 15 km/h; 10 km/h on pedestrian streets, on unpaved ways and on roads with a limit of 70 km/h or more without a cycle lane |
+| Kick scooter | As the bicycle, only where the limit is at most 50 km/h, never on pedestrian streets, unpaved ways or against a oneway | 15 km/h |
+| Moped | Roads open to cars, without motorways, motorroads and trunk roads with `moped=no` | that of a car, at most 40 km/h |
+| Car | Roads by class; `motorcar`, `motor_vehicle`, `vehicle` and `access` in this order. Never on pedestrian streets, cycleways, tracks | 35 km/h with a limit of 50, 58 with 70, 115 on a motorway, 30 on its ramps with a limit of up to 50, lower on residential and service roads (`access::ROADS`) |
+
+Speeds are means over a trip in town, lights and crossings included. Bicycles
+and kick scooters are pushed at walking speed wherever one may walk and not
+ride, except on steps and trunk roads. Private roads are closed to all; streets
+for local traffic (`destination`, `customers`) cost a car 10 km/h, so that
+through traffic keeps off them. Where a primary or secondary road has no limit,
+`lit` or a `sidewalk` make it a road in town, else it counts as one with
+70 km/h.
+
+A bollard, a block or a gate closed by its access tags stops cars and mopeds:
+the road is cut there into two vertices at the same place, joined by a link of
+no length for everybody else.
+
+What the network does not know:
+
+- hills: OSM has no elevation, a climb costs as much as a flat street;
+- turn restrictions: they are relations, and the extracts are filtered to ways
+  (`osmium tags-filter w/highway` in `scripts/fetch-data.sh`). A search would
+  also need labels per edge instead of per vertex. A car or a moped may
+  therefore be sent through a forbidden turn; bicycles are often exempt;
+- limited traffic zones without tags on their streets, closures at certain
+  hours (`motor_vehicle:conditional` and the like), parking, traffic.
+
+`StreetGraph::snap_ride` finds the street where a ride starts or ends: never a
+motorway, and one from which the rest of the network can be reached and left
+again, if there is one in range. For this every vertex knows the large strongly
+connected parts of the bicycle and of the car network it is in (2 bytes).
+
+### Journeys on shared vehicles
+
+A journey on a shared vehicle is a walk, a ride and a walk. `rental::Fleet`
+holds the vehicles that can take the place of one another (same system, same
+profile, same rules), linked to the streets when their data changes. It answers
+three questions, each with all vehicles at once instead of one search each:
+
+- `trip`: the fastest journey from one place to another, with its geometry;
+- `access`: the time from a place to every stop in range;
+- `egress`: the time from every stop in range to a place (it searches backward).
+
+The first walk finds the vehicles near the origin. They are the starts of one
+search, each with the time already spent. A vehicle that may be left anywhere
+gives a search over two states per vertex, riding and on foot after the ride:
+the rider can get off at every junction, and a way on foot is only followed
+where it gets somewhere earlier than the ride. With stations the ride goes from
+all of those near the origin to all of those near the destination.
+`Returns::Anywhere { except }` and `Fleet::no_ride` take the zones of the
+operator as sets of vertices; a border between two junctions is not seen.
+`Limits::max_walk_ms` holds for the walk to a vehicle or a station and for the
+one from a station; a vehicle left on the street is left where that is fastest.
+
+`trip` is A* by time with the top speed of the profile and gives exactly the
+time that `access` and `egress` give for the same places and limits, so the
+path of a journey can be looked up after the search over the timetable. Its
+parts say how each stretch is travelled: `Walk`, `Push` or `Ride`.
+
+```rust
+let stops = Places::new(&graph, linked.snaps.clone()); // once per generation
+let bicycles = Fleet {
+    paces: Paces::new(Profile::Bicycle, 1.3),
+    pick_ups: Spots::new(&graph, Profile::Bicycle, &positions),
+    returns: Returns::Anywhere { except: no_parking }, // or At(Spots::new(..))
+    no_ride,
+};
+let to_stops = bicycles.access(&graph, &origin, &stops, &limits); // (stop, ms)
+let direct = bicycles.trip(&graph, &origin, &destination, &limits);
+```
+
+### Size and speed
+
 North-east Italy (160 MB PBF, 15.7 M nodes, 26 125 linked stops), Apple M4 Max
-with 14 cores, `examples/street_bench.rs`:
+with 14 cores, `examples/street_bench.rs`, best of 9 runs on a machine in use:
 
 | Step | Result |
 | --- | ---: |
-| Load | 0.7 s, 470 MB of heap at the peak |
-| Graph | 2.29 M vertices, 2.93 M edges, 211 MB |
+| Load | 0.8 s, 438 MB of heap at the peak |
+| Graph | 2.32 M vertices, 2.97 M edges, 218 MB |
 | Stop linking, 313 014 transfers | 65 ms |
-| Snap | p50 2 us, p95 5 us |
+| Snap | p50 2 us, p95 6 us |
 | Access stops within 1 km / 5 km | p50 8 us / 0.1 ms, p95 0.1 ms / 1.1 ms |
 | Direct walk, 5 to 10 km / 15 to 19 km apart | p50 0.2 ms / 0.2 ms, p95 0.8 ms / 1.3 ms |
 
-The whole of Italy (651 MB PBF, 67.6 M nodes) loads in 3.0 s into 9.45 M
-vertices and 924 MB. The resident memory of the process is higher than the
-heap where the allocator keeps the freed load buffers, as on macOS: 0.9 GB for
-north-east Italy and 3.4 GB for the whole of Italy.
+Shared vehicles in four towns (Bologna, Padova, Verona, Mestre), 1000 free
+vehicles or 100 stations in each, p50 / p95 in milliseconds, medians of 9 runs
+on a busy machine. Trips are 5 km long; access and egress reach every stop
+within 15 minutes:
+
+| Search | Bicycle | Kick scooter | Moped | Car |
+| --- | ---: | ---: | ---: | ---: |
+| Trip, left anywhere | 0.8 / 1.8 | 0.9 / 2.7 | 0.9 / 1.7 | 1.7 / 3.1 |
+| Access, left anywhere | 0.4 / 1.1 | 0.3 / 1.1 | 2.0 / 3.8 | 2.3 / 4.5 |
+| Egress, left anywhere | 1.0 / 2.7 | 1.0 / 3.3 | 3.3 / 5.9 | 3.5 / 6.0 |
+| Trip, stations | 0.8 / 1.7 | 0.9 / 1.9 | 0.5 / 1.0 | 0.9 / 1.9 |
+| Access, stations | 0.1 / 1.1 | 0.1 / 1.1 | 0.2 / 1.8 | 0.2 / 1.8 |
+| Egress, stations | 0.1 / 1.1 | 0.1 / 1.1 | 0.2 / 1.8 | 0.2 / 1.8 |
+
+Linking the vehicles of a fleet to the streets takes about 5 ms per 1000.
+
+The whole of Italy (651 MB PBF, 67.6 M nodes) takes 9.58 M vertices and 956 MB,
+with 3.0 GB of heap at the peak of the load. The load took 3.7 to 10.7 s in four
+runs on the same busy machine. The resident memory of the process is higher than
+the heap where the allocator keeps the freed load buffers, as on macOS: 1.0 GB
+for north-east Italy and 4.0 GB for the whole of Italy.
 
 ## Startup and planner generations
 
@@ -330,12 +436,16 @@ origin = destination, 502 on graph failures). `tests/plan_oracle.rs` compares
 arrivals are there and every itinerary is feasible. Its ignored tests are the
 known gaps of the search (`-- --ignored` shows them). `tests/grpc_api.rs` calls the gRPC
 API on a real socket, natively and as gRPC-web; `tests/grpc_mobility.rs` walks the
-mobility lists over three real graph services with small feeds. The A* vs Dijkstra
-check on the real extract is opt-in:
-`cargo test --release -p tm-core --test real_extract -- --ignored --nocapture`,
-and so is the interregional end-to-end test above. `examples/street_bench.rs`
-times the walk network alone, in process: load, stop linking, snaps, access
-searches and direct walks, with the heap they use. It takes an extract and the
+mobility lists over three real graph services with small feeds.
+`tests/rental_trips.rs` checks the searches for shared vehicles in hand-made
+towns (oneways, cycleways, steps, zones, stations) and against an exhaustive
+search in random ones. The A* vs Dijkstra checks on the real extract, on foot
+and with every vehicle, are opt-in:
+`cargo test --release -p tm-core --test real_extract -- --ignored --nocapture`
+(`TM_OSM_PATH` names another extract), and so is the interregional end-to-end
+test above. `examples/street_bench.rs` times the street network alone, in
+process: load, stop linking, snaps, access searches, direct walks and journeys
+on shared vehicles, with the heap they use. It takes an extract and the
 `GET /v1/stops` answers of the graphs:
 
 ```bash

@@ -131,7 +131,7 @@ Two options were built and measured with the release `tm-core`
 reach `ok`; ready = process start to `/health` `ok`; RSS from
 `/proc/<pid>/status`). The table compares the two options only: it dates from
 before the network was contracted to its junctions, which cut time and memory
-by three quarters. [core/README.md](../core/README.md#walk-network) has the
+by three quarters. [core/README.md](../core/README.md#street-network) has the
 current numbers.
 
 | option | build | file | nodes / ways | street graph | ready | peak RSS (VmHWM) | RSS after load |
