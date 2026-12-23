@@ -15,11 +15,12 @@ use tm_contract::graph::{
     MAX_SEGMENTS_PER_REQUEST,
 };
 use tm_contract::plan::{
-    self, FeedSummary, GraphPlanStatus, GraphRole, GraphTiming, InfoResponse, Itinerary, Leg, MapStop,
-    Place, PlanRequest, PlanResponse, PlanWarning, Timing, WarningCode,
+    self, FeedSummary, GraphPlanStatus, GraphRole, GraphTiming, InfoResponse, Itinerary, Leg,
+    LegAlternative, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, Timing, WarningCode,
 };
 use tm_contract::{Bbox, ErrorCode, Mode, ServiceTime};
 
+use crate::alternatives::Alternatives;
 use crate::config::{Config, GraphSpec, Params};
 use crate::error::ApiError;
 use crate::fleets::{saves_time, Fed, Feeder, Feeders, Fleets, Rental, When};
@@ -28,11 +29,11 @@ use crate::graph_client::{CallStats, GraphClient, GraphError};
 use crate::graphs::{adjacency, graphs_in_corridor, select_graphs, CalendarCache, RegionalGraph};
 use crate::osm::read_pbf;
 use crate::plan::{
-    check_feed_date, check_point, destination_place, is_worth_offering, itinerary, origin_place,
-    resolve_departure, stop_place, timed_walk_leg, transit_leg, DirectWalk, Selection,
-    ServiceClock, MIN_GAIN_PER_CHANGE_S,
+    check_feed_date, check_point, destination_place, is_worth_offering, itinerary, leg_route,
+    origin_place, resolve_departure, stop_place, timed_walk_leg, transit_leg, DirectWalk,
+    Selection, ServiceClock, MIN_GAIN_PER_CHANGE_S,
 };
-use crate::raptor::{Journey, JourneyLeg, PatternStore, Search, StoredPattern};
+use crate::raptor::{Journey, JourneyLeg, PatternStore, Ride, Search, StoredPattern};
 use crate::ride::Places;
 use crate::sharing::{Modes, RentalMode};
 use crate::stops::{GraphIdx, LinkParams, LinkedStops, StopIdx, StopWalk};
@@ -1571,6 +1572,19 @@ impl Planner {
             }
         }
         if let Some(store) = store {
+            let bounds = match request.arrive_by {
+                false => [requested, ServiceTime::MAX / 2],
+                true => [ServiceTime::MIN / 2, requested],
+            };
+            let alternatives = request.leg_alternatives.then_some(Alternatives {
+                linked: &self.stops,
+                store,
+                change_s: self.params.min_transfer_s as ServiceTime,
+                walk_mps: request.walk_speed_mps,
+                access: &prepared.access,
+                egress: &prepared.egress,
+                bounds,
+            });
             let walked = selection.journeys.iter().map(|j| (j, &[None, None]));
             for (journey, ends) in walked.chain(fed.iter().map(|f| (&f.journey, &f.ends))) {
                 let legs = self.journey_legs(
@@ -1582,6 +1596,7 @@ impl Planner {
                     &origin,
                     &destination,
                     segments,
+                    alternatives.as_ref(),
                 );
                 match legs.and_then(itinerary) {
                     Some(it) => itineraries.push(it),
@@ -1614,10 +1629,11 @@ impl Planner {
         origin: &Place,
         destination: &Place,
         segments: &HashMap<(GraphIdx, TripSegmentRef), TripSegment>,
+        alternatives: Option<&Alternatives>,
     ) -> Option<Vec<Leg>> {
         let mut legs: Vec<Leg> = Vec::with_capacity(journey.legs.len());
         let mut time = clock.at(journey.departure);
-        for leg in &journey.legs {
+        for (i, leg) in journey.legs.iter().enumerate() {
             let built = match *leg {
                 JourneyLeg::Access { to, .. } if access.is_some() => {
                     let rental = access.as_ref()?;
@@ -1672,7 +1688,7 @@ impl Planner {
                         .collect();
                     let r = segment_ref(&p, trip, board_pos, alight_pos);
                     let segment = segments.get(&(p.graph, r)).cloned();
-                    transit_leg(
+                    let mut leg = transit_leg(
                         self.graph_id(p.graph),
                         clock,
                         store.route(pattern),
@@ -1683,13 +1699,44 @@ impl Planner {
                         alight_pos as usize,
                         segment,
                         self.graphs[p.graph as usize].tz,
-                    )?
+                    )?;
+                    let others = alternatives.map(|a| a.of(journey, i));
+                    leg.alternatives = others
+                        .into_iter()
+                        .flatten()
+                        .map(|(ride, fits)| self.leg_alternative(store, clock, ride, fits))
+                        .collect();
+                    leg
                 }
             };
             time = built.arrival;
             legs.push(built);
         }
         Some(legs)
+    }
+
+    fn leg_alternative(
+        &self,
+        store: &PatternStore,
+        clock: &ServiceClock,
+        ride: Ride,
+        keeps_connections: bool,
+    ) -> LegAlternative {
+        let (p, trip) = (store.pattern(ride.pattern), ride.trip as usize);
+        let route = store.route(ride.pattern);
+        LegAlternative {
+            mode: route.as_ref().map_or(Mode::Bus, |r| r.mode),
+            feed_id: self.graph_id(p.graph).to_string(),
+            from: self.stop_place(p.stops[ride.board_pos as usize]),
+            to: self.stop_place(p.stops[ride.alight_pos as usize]),
+            departure: clock.at(ride.departure),
+            arrival: clock.at(ride.arrival),
+            route: leg_route(&p, route),
+            trip_id: p.trip_id(trip).to_string(),
+            service_date: p.service_date(trip),
+            headsign: p.headsign(trip).map(str::to_string),
+            keeps_connections,
+        }
     }
 
     fn stop_place(&self, s: StopIdx) -> Place {

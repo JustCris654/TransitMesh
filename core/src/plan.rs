@@ -214,6 +214,7 @@ pub fn street_leg(
         scheduled_arrival: None,
         alerts: Vec::new(),
         rental: None,
+        alternatives: Vec::new(),
     }
 }
 
@@ -276,14 +277,7 @@ pub fn transit_leg(
         arrival,
         duration_s: (arrival - departure).num_seconds().max(0) as u32,
         distance_m: line_length_m(coordinates).round() as u32,
-        route: Some(LegRoute {
-            route_id: pattern.route_id().to_string(),
-            agency_name: route.as_ref().and_then(|r| r.agency_name.clone()),
-            short_name: route.as_ref().and_then(|r| r.short_name.clone()),
-            long_name: route.as_ref().and_then(|r| r.long_name.clone()),
-            color: route.as_ref().and_then(|r| r.color.clone()),
-            text_color: route.and_then(|r| r.text_color),
-        }),
+        route: Some(leg_route(&pattern, route)),
         trip_id: Some(pattern.trip_id(trip).to_string()),
         service_date,
         headsign: pattern.headsign(trip).map(str::to_string),
@@ -294,7 +288,24 @@ pub fn transit_leg(
         scheduled_arrival,
         alerts: alerts.unwrap_or_default(),
         rental: None,
+        alternatives: Vec::new(),
     })
+}
+
+/// `route` is what the graph says of the route of `pattern`.
+pub fn leg_route(pattern: &StoredPattern, route: Option<Route>) -> LegRoute {
+    let (agency_name, short_name, long_name, color, text_color) = route.map_or_else(
+        Default::default,
+        |r| (r.agency_name, r.short_name, r.long_name, r.color, r.text_color),
+    );
+    LegRoute {
+        route_id: pattern.route_id().to_string(),
+        agency_name,
+        short_name,
+        long_name,
+        color,
+        text_color,
+    }
 }
 
 /// The direct walk, for choosing itineraries.

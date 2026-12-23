@@ -926,6 +926,7 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
 | `max_transfers` | int | Optional. Most changes of vehicle, 0 for direct journeys only. The limit of the core (default 5) holds next to it. |
 | `avoid_modes` | array | Optional, default `[]`. Public transport not to use: `bus`, `tram`, `rail`, `ferry`, else 400 `invalid_request`. |
 | `walk_speed_mps` | number | Optional, `0.5..=2.0`, default 1.3, else 400 `invalid_request`. Every walk takes longer or shorter; the limits of a walk are distances and stay the same. The walks to and from a shared vehicle keep the default. |
+| `leg_alternatives` | bool | Optional, default false. True: every transit leg lists its `alternatives`. |
 
 <!-- example: core.plan.request -->
 ```json
@@ -1005,6 +1006,18 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
   intermediate stop has its own `realtime_state`: `canceled` when the trip passes
   without stopping. `alerts` are those of 2.7, with the ids of the leg's
   `feed_id`.
+- With `leg_alternatives` a transit leg has `alternatives`, left out when there
+  are none: other departures of any line between its two stops, or other stops
+  of the same stations (`parent_station`), by `departure`. Those with
+  `keeps_connections: true` fit between the legs around it, changes included;
+  before the first leg the limit is the requested time, after the last one it is
+  the requested arrival with `arrive_by`. At most 3 of them are listed, the
+  nearest to the leg's own departure; for the last transit leg, only those that no
+  other one beats at both ends. The best departure after the leg's own is always
+  there, with `keeps_connections: false` when it is too late for the rest of the
+  itinerary: it tells what a missed connection costs. All of them are trips that
+  the search has looked at, at their best known times and without canceled ones,
+  so a leg near the end of these can have no later departure.
 - Shared vehicles: a ride has the `mode` of the vehicle, the fields of a walk leg
   and `rental`, which walk and transit legs do not have. `rental` tells what to
   take: `system_id`, `system_name`, `mode`, `vehicle_id` (`null` when it is taken
@@ -1135,6 +1148,28 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
               "targets": [
                 { "agency_name": null, "route_id": "T1_UM", "trip_id": null, "stop_id": null }
               ]
+            }
+          ],
+          "alternatives": [
+            {
+              "mode": "tram",
+              "feed_id": "actv-aut",
+              "from": { "name": "MESTRE CENTRO A1", "lat": 45.49316, "lon": 12.245396, "stop_id": "6027", "feed_id": "actv-aut" },
+              "to": { "name": "VENEZIA CORSIA C", "lat": 45.437992, "lon": 12.31911, "stop_id": "6084", "feed_id": "actv-aut" },
+              "departure": "2026-11-30T06:33:00+01:00",
+              "arrival": "2026-11-30T06:53:00+01:00",
+              "route": {
+                "route_id": "T1_UM",
+                "agency_name": "ACTVs.p.a",
+                "short_name": "T1",
+                "long_name": "Monte Celo Favaro - VENEZIA CORSIA C",
+                "color": "#E31E24",
+                "text_color": "#FFFFFF"
+              },
+              "trip_id": "AUT_ACTV_798_2604",
+              "service_date": "2026-11-30",
+              "headsign": "VENEZIA CORSIA C",
+              "keeps_connections": true
             }
           ]
         },
