@@ -61,7 +61,7 @@ export function App() {
     },
     [refreshIfUnknown],
   )
-  const { state: planState, search, reset } = usePlan({ onSuccess: handlePlanSuccess })
+  const { state: planState, search, searchMore, reset } = usePlan({ onSuccess: handlePlanSuccess })
   const [endpoints, setEndpoints] = useState<EndpointPair>({ origin: null, destination: null })
   const resultsRef = useRef<HTMLElement>(null)
   const [isDepartureNow, setIsDepartureNow] = useState(true)
@@ -318,6 +318,7 @@ export function App() {
             onSelect={setSelectedKey}
             onBack={() => setSelectedKey(null)}
             onRetry={handleRetry}
+          onMore={(direction) => void searchMore({ current: planState, direction, timeZone })}
           />
         </section>
         {isCompactAttribution ? (

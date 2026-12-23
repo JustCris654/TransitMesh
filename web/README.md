@@ -68,6 +68,11 @@ VITE_TM_MOCK=true npm run dev   # offline: no Rust services, see "Mock"
    `+4 min`, `in orario`, `2 min in anticipo`, `corsa aggiunta`;
    the times are then the predicted ones. `⚠ 2 avvisi` counts the service
    alerts of the journey.
+   "Prima" and "Dopo" under the cards add itineraries on either side: the same
+   request with `arrive_by` one second before the first arrival, or with a
+   departure one second after the last one (`src/lib/more-itineraries.ts`).
+   A journey that leaves before that last departure and did not fit in the
+   five itineraries stays out of the list.
 4. Clicking a card fits the map to the whole itinerary, draws its legs (walks
    dashed, rail in purple with white sleepers, other lines in their GTFS
    colour or the operator's, stops as circles with names on hover, a "⇄"
