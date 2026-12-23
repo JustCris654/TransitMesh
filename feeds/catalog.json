@@ -118,7 +118,8 @@
         "cable car"
       ],
       "licence_name": "CC BY 4.0",
-      "licence_url": "https://www.trentinotrasporti.it/it/opendata-it",
+      "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+      "licence_page": "https://www.trentinotrasporti.it/it/opendata-it",
       "usage": "open",
       "attribution": "Dati trasporto pubblico: Trentino trasporti S.p.A. (CC BY 4.0)",
       "feed_name": "Trentino trasporti urbano (Trento, Rovereto)",
@@ -139,7 +140,8 @@
         "rail"
       ],
       "licence_name": "CC BY 4.0",
-      "licence_url": "https://www.trentinotrasporti.it/it/opendata-it",
+      "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+      "licence_page": "https://www.trentinotrasporti.it/it/opendata-it",
       "usage": "open",
       "attribution": "Dati trasporto pubblico: Trentino trasporti S.p.A. (CC BY 4.0)",
       "feed_name": "Trentino trasporti extraurbano (bus + Trento-Male railway)",
@@ -164,7 +166,8 @@
         "funicular"
       ],
       "licence_name": "CC0 1.0",
-      "licence_url": "https://gtfs.api.opendatahub.com/v1/dataset",
+      "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "licence_page": "https://gtfs.api.opendatahub.com/v1/dataset",
       "usage": "open",
       "attribution": "Dati trasporto pubblico: STA - Strutture Trasporto Alto Adige, via Open Data Hub (CC0)",
       "feed_name": "Alto Adige / Suedtirol public transport (STA)",
@@ -187,7 +190,8 @@
         "bus"
       ],
       "licence_name": "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)",
-      "licence_url": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
+      "licence_url": "https://creativecommons.org/licenses/by/3.0/it/",
+      "licence_page": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
       "usage": "open",
       "attribution": "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)",
       "feed_name": "TPER Bologna (bus)",
@@ -215,7 +219,8 @@
         "bus"
       ],
       "licence_name": "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)",
-      "licence_url": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
+      "licence_url": "https://creativecommons.org/licenses/by/3.0/it/",
+      "licence_page": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
       "usage": "open",
       "attribution": "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)",
       "feed_name": "TPER Ferrara (bus)",
@@ -248,7 +253,8 @@
         "monorail"
       ],
       "licence_name": "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)",
-      "licence_url": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
+      "licence_url": "https://creativecommons.org/licenses/by/3.0/it/",
+      "licence_page": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
       "usage": "open",
       "attribution": "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)",
       "feed_name": "Marconi Express (Bologna airport people mover)",

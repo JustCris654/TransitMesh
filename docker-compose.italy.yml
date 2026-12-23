@@ -114,7 +114,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/tt_urbano.zip"
       TM_FEED_NAME: "Trentino trasporti urbano (Trento, Rovereto)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://www.trentinotrasporti.it/it/opendata-it"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: Trentino trasporti S.p.A. (CC BY 4.0)"
     ports:
       - "8085:8085"
@@ -133,7 +133,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/tt_extraurbano.zip"
       TM_FEED_NAME: "Trentino trasporti extraurbano (bus + Trento-Male railway)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://www.trentinotrasporti.it/it/opendata-it"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: Trentino trasporti S.p.A. (CC BY 4.0)"
     ports:
       - "8086:8086"
@@ -152,7 +152,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/sta.zip"
       TM_FEED_NAME: "Alto Adige / Suedtirol public transport (STA)"
       TM_FEED_LICENCE_NAME: "CC0 1.0"
-      TM_FEED_LICENCE_URL: "https://gtfs.api.opendatahub.com/v1/dataset"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/publicdomain/zero/1.0/"
       TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: STA - Strutture Trasporto Alto Adige, via Open Data Hub (CC0)"
     ports:
       - "8087:8087"
@@ -171,7 +171,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/tper_bologna.zip"
       TM_FEED_NAME: "TPER Bologna (bus)"
       TM_FEED_LICENCE_NAME: "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)"
-      TM_FEED_LICENCE_URL: "https://solweb.tper.it/web/tools/open-data/open-data.aspx"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/3.0/it/"
       TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)"
     ports:
       - "8088:8088"
@@ -190,7 +190,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/tper_ferrara.zip"
       TM_FEED_NAME: "TPER Ferrara (bus)"
       TM_FEED_LICENCE_NAME: "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)"
-      TM_FEED_LICENCE_URL: "https://solweb.tper.it/web/tools/open-data/open-data.aspx"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/3.0/it/"
       TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)"
     ports:
       - "8089:8089"
@@ -209,7 +209,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/tper_mx.zip"
       TM_FEED_NAME: "Marconi Express (Bologna airport people mover)"
       TM_FEED_LICENCE_NAME: "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)"
-      TM_FEED_LICENCE_URL: "https://solweb.tper.it/web/tools/open-data/open-data.aspx"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/3.0/it/"
       TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)"
     ports:
       - "8090:8090"
@@ -228,7 +228,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/italo.zip"
       TM_FEED_NAME: "Italo (high-speed rail)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://github.com/deryclem/italo-gtfs"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: Italo - Nuovo Trasporto Viaggiatori S.p.A. via NAP/CCISS, GTFS by deryclem/italo-gtfs (CC BY 4.0)"
     ports:
       - "8101:8101"
@@ -247,7 +247,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/trenord.zip"
       TM_FEED_NAME: "Trenord (Lombardy rail)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://www.dati.lombardia.it/"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: Regione Lombardia, Orario Ferroviario Regionale (Trenord) (CC BY 4.0)"
     ports:
       - "8104:8104"
@@ -266,7 +266,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/atm_milano.zip"
       TM_FEED_NAME: "ATM Milano"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://dati.comune.milano.it/dataset/ds929-orari-del-trasporto-pubblico-locale-nel-comune-di-milano-in-formato-gtfs"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: Comune di Milano / ATM S.p.A. (CC BY 4.0)"
     ports:
       - "8105:8105"
@@ -285,7 +285,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/airpullman.zip"
       TM_FEED_NAME: "Airpullman (Monza Brianza)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://www.agenziatpl.it/open-data/gtfs"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: Agenzia TPL bacino Milano, Monza e Brianza, Lodi e Pavia / Airpullman S.p.A. (CC BY 4.0)"
     ports:
       - "8106:8106"
@@ -304,7 +304,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/movibus.zip"
       TM_FEED_NAME: "Movibus (Milano nord-ovest)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://www.agenziatpl.it/open-data/gtfs"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: Agenzia TPL bacino Milano, Monza e Brianza, Lodi e Pavia / Movibus S.r.l. (CC BY 4.0)"
     ports:
       - "8107:8107"
@@ -323,7 +323,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/net_nordest.zip"
       TM_FEED_NAME: "NET Nord Est Trasporti (Milano)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://www.agenziatpl.it/open-data/gtfs"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: Agenzia TPL bacino Milano, Monza e Brianza, Lodi e Pavia / NET Nord Est Trasporti (CC BY 4.0)"
     ports:
       - "8108:8108"
@@ -342,7 +342,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/stav.zip"
       TM_FEED_NAME: "STAV (Milano - Pavia)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://www.agenziatpl.it/open-data/gtfs"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: Agenzia TPL bacino Milano, Monza e Brianza, Lodi e Pavia / STAV S.p.A. (CC BY 4.0)"
     ports:
       - "8109:8109"
@@ -361,7 +361,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/piemonte_amc.zip"
       TM_FEED_NAME: "AMC Casale Monferrato (Regione Piemonte)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://www.dati.piemonte.it/"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: Regione Piemonte, AMP, CSI Piemonte, 5T (CC BY 4.0)"
     ports:
       - "8110:8110"
@@ -380,7 +380,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/amt_genova.zip"
       TM_FEED_NAME: "AMT Genova"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://dati.comune.genova.it/"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: AMT Genova S.p.A. / Comune di Genova (CC BY 4.0)"
     ports:
       - "8111:8111"
@@ -475,7 +475,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/roma.zip"
       TM_FEED_NAME: "Roma (ATAC, Roma TPL)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://dati.comune.roma.it/catalog/dataset/a7dadb4a-66ae-4eff-8ded-a102064702ba"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: Roma Servizi per la Mobilita / Roma Capitale (CC BY 4.0)"
       TM_REALTIME: "gtfs-rt=https://romamobilita.it/sites/default/files/rome_rtgtfs_trip_updates_feed.pb,gtfs-rt=https://romamobilita.it/sites/default/files/rome_rtgtfs_vehicle_positions_feed.pb"
     ports:
@@ -495,7 +495,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/calabria.zip"
       TM_FEED_NAME: "Calabria (regional buses)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://dati.regione.calabria.it/opendata/dataset/07d67f06-f0ee-4749-9668-1974fc83fab6"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: Regione Calabria (CC BY 4.0)"
     ports:
       - "8117:8117"
@@ -514,7 +514,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/amtab.zip"
       TM_FEED_NAME: "AMTAB Bari"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://opendata.comune.bari.it/dataset/1692384a-748f-47f6-b372-42cca9eaeba0"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: AMTAB S.p.A. / Comune di Bari (CC BY 4.0)"
     ports:
       - "8118:8118"
@@ -533,7 +533,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/stp_brindisi_extra.zip"
       TM_FEED_NAME: "STP Brindisi extraurbano"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://www.stpbrindisi.it/index.php/linee-e-orari/open-data"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: STP Brindisi S.p.A. (CC BY 4.0)"
     ports:
       - "8119:8119"
@@ -552,7 +552,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/stp_brindisi_urbano.zip"
       TM_FEED_NAME: "STP Brindisi urbano"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://www.stpbrindisi.it/index.php/linee-e-orari/open-data"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: STP Brindisi S.p.A. (CC BY 4.0)"
     ports:
       - "8120:8120"
@@ -571,7 +571,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/stp_francavilla.zip"
       TM_FEED_NAME: "STP Francavilla Fontana"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://www.stpbrindisi.it/index.php/linee-e-orari/open-data"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: STP Brindisi S.p.A. (CC BY 4.0)"
     ports:
       - "8121:8121"
@@ -590,7 +590,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/stp_ostuni.zip"
       TM_FEED_NAME: "STP Ostuni"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://www.stpbrindisi.it/index.php/linee-e-orari/open-data"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: STP Brindisi S.p.A. (CC BY 4.0)"
     ports:
       - "8122:8122"
@@ -609,7 +609,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/sgm_lecce.zip"
       TM_FEED_NAME: "SGM Lecce"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://www.dati.gov.it/"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: SGM S.p.A. / Regione Puglia (CC BY 4.0)"
     ports:
       - "8123:8123"
@@ -628,7 +628,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/cerignola.zip"
       TM_FEED_NAME: "Cerignola urbano"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://github.com/Comune-di-Cerignola/trasporti-gtfs"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: Comune di Cerignola (CC BY 4.0)"
     ports:
       - "8124:8124"
@@ -647,7 +647,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/atm_messina.zip"
       TM_FEED_NAME: "ATM Messina"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://dati.comune.messina.it/"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: ATM S.p.A. Messina / Comune di Messina (CC BY 4.0)"
     ports:
       - "8125:8125"
@@ -666,7 +666,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/arst.zip"
       TM_FEED_NAME: "ARST Sardegna"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://www.sardegnamobilita.it/open-data"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: ARST S.p.A. / Regione Sardegna (CC BY 4.0)"
     ports:
       - "8126:8126"
@@ -685,7 +685,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/ctm_cagliari.zip"
       TM_FEED_NAME: "CTM Cagliari"
       TM_FEED_LICENCE_NAME: "CC BY 3.0"
-      TM_FEED_LICENCE_URL: "https://www.ctmcagliari.it/opendata/"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/3.0/"
       TM_FEED_ATTRIBUTION: "Dati: CTM S.p.A. Cagliari (CC BY 3.0)"
     ports:
       - "8127:8127"
@@ -704,7 +704,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/aspo_olbia.zip"
       TM_FEED_NAME: "ASPO Olbia"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://www.sardegnamobilita.it/open-data"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: ASPO S.p.A. / Regione Sardegna (CC BY 4.0)"
     ports:
       - "8128:8128"
@@ -723,7 +723,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/atp_nuoro.zip"
       TM_FEED_NAME: "ATP Nuoro"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://www.sardegnamobilita.it/open-data"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: ATP Nuoro / Regione Sardegna (CC BY 4.0)"
     ports:
       - "8129:8129"
@@ -742,7 +742,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/atp_sassari.zip"
       TM_FEED_NAME: "ATP Sassari"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://www.sardegnamobilita.it/open-data"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: ATP Sassari / Regione Sardegna (CC BY 4.0)"
     ports:
       - "8130:8130"
@@ -761,7 +761,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/sardegna_mare.zip"
       TM_FEED_NAME: "Sardegna traghetti isole minori"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://www.sardegnamobilita.it/open-data"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: Regione Sardegna (CC BY 4.0)"
     ports:
       - "8131:8131"
@@ -780,7 +780,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/sardegna_privati.zip"
       TM_FEED_NAME: "Sardegna autolinee private"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
-      TM_FEED_LICENCE_URL: "https://www.sardegnamobilita.it/open-data"
+      TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
       TM_FEED_ATTRIBUTION: "Dati: Regione Sardegna (CC BY 4.0)"
     ports:
       - "8132:8132"
@@ -799,7 +799,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/amts_catania.zip"
       TM_FEED_NAME: "AMTS Catania"
       TM_FEED_LICENCE_NAME: "IODL 2.0"
-      TM_FEED_LICENCE_URL: "https://www.amts.ct.it/open-data"
+      TM_FEED_LICENCE_URL: "https://www.dati.gov.it/iodl/2.0/"
       TM_FEED_ATTRIBUTION: "Dati: AMTS Catania S.p.A. (IODL 2.0)"
     ports:
       - "8141:8141"
@@ -818,7 +818,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/blablacar_bus.zip"
       TM_FEED_NAME: "BlaBlaCar Bus (Italy)"
       TM_FEED_LICENCE_NAME: "ODbL"
-      TM_FEED_LICENCE_URL: "https://www.data.gouv.fr/datasets/blablacar-bus-horaires-theoriques-et-temps-reel-du-reseau-europeen"
+      TM_FEED_LICENCE_URL: "https://opendatacommons.org/licenses/odbl/1-0/"
       TM_FEED_ATTRIBUTION: "Dati: BlaBlaCar Bus via data.gouv.fr (ODbL)"
     ports:
       - "8154:8154"
@@ -837,7 +837,7 @@ services:
       TM_GTFS_PATH: "data/gtfs/trenitalia_france.zip"
       TM_FEED_NAME: "Trenitalia France (Italian section)"
       TM_FEED_LICENCE_NAME: "Licence Ouverte 2.0"
-      TM_FEED_LICENCE_URL: "https://www.data.gouv.fr/datasets/horaires-des-trains-trenitalia-france"
+      TM_FEED_LICENCE_URL: "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"
       TM_FEED_ATTRIBUTION: "Dati: Trenitalia France via data.gouv.fr (Licence Ouverte 2.0)"
     ports:
       - "8155:8155"
