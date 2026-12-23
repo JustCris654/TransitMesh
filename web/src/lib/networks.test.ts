@@ -3,17 +3,14 @@ import type { FeedSummary } from '../api/contract.ts'
 import { MOCK_INFO } from '../api/mock/mock-network.ts'
 import {
   describeWarning,
-  formatAttribution,
-  formatDataCredits,
   formatNetworksSubtitle,
   formatOperatorList,
   getCoverageEntries,
-  getDataCredits,
+  getCredits,
   getFeedLabel,
   getNetworkColor,
   getOperatorName,
   getRegionBbox,
-  isCompactCredits,
   shortenFeedName,
   tidyAgencyName,
   toCoverageFeatures,
@@ -124,29 +121,19 @@ describe('coverage', () => {
   })
 })
 
-describe('attribution', () => {
-  it('credits every data source of the three-graph stack', () => {
-    expect(formatAttribution(MOCK_INFO)).toBe(
-      'Dati: ACTV S.p.A. / Comune di Venezia (CC BY), MOM Mobilità di Marca (CC BY 4.0), Trenitalia via deryclem/trenitalia-gtfs (CC BY 4.0), © OpenStreetMap contributors',
-    )
+describe('credits', () => {
+  it('credits every source once with its licence, and OpenStreetMap last', () => {
+    const credits = getCredits(NORTHEAST_FEEDS)
+    expect(credits[0]).toEqual({ text: 'ACTV S.p.A. / Comune di Venezia (CC BY)', url: feeds[0].licence.url })
+    expect(credits.map(({ text }) => text)).toContain('Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)')
+    expect(new Set(credits.map(({ text }) => text)).size).toBe(credits.length)
+    expect(credits[credits.length - 1].text).toBe('© OpenStreetMap contributors')
+    expect(getCredits(undefined)).toHaveLength(1)
   })
 
-  it('credits only the feeds in use, and OpenStreetMap alone before GetInfo answers', () => {
-    expect(formatAttribution({ feeds: [feeds[0]] })).toBe('Dati: ACTV S.p.A. / Comune di Venezia (CC BY), © OpenStreetMap contributors')
-    expect(formatAttribution(null)).toBe('© OpenStreetMap contributors')
-    expect(formatDataCredits([])).toBe('')
-  })
-
-  it('folds the credits away only for long lists, keeping every feed attribution', () => {
-    expect(isCompactCredits(feeds)).toBe(false)
-    expect(isCompactCredits(undefined)).toBe(false)
-    expect(isCompactCredits(NORTHEAST_FEEDS)).toBe(true)
-    expect(getDataCredits(NORTHEAST_FEEDS)).toContain('Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)')
-  })
-
-  it('falls back to the licence attribution of an unknown feed', () => {
-    const unknown = { ...feeds[0], feed_id: 'atv-verona', licence: { ...feeds[0].licence, attribution: 'ATV Verona (CC BY 4.0)' } }
-    expect(formatDataCredits([feeds[1], unknown])).toBe('Dati: MOM Mobilità di Marca (CC BY 4.0), ATV Verona (CC BY 4.0)')
+  it('links only to web pages', () => {
+    const odd = { ...feeds[0], feed_id: 'atv-verona', licence: { ...feeds[0].licence, attribution: 'ATV Verona (CC BY 4.0)', url: 'javascript:alert(1)' } }
+    expect(getCredits([odd])[0]).toEqual({ text: 'ATV Verona (CC BY 4.0)', url: null })
   })
 })
 

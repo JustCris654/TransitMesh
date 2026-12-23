@@ -1,5 +1,4 @@
 import {
-  AttributionControl,
   LngLatBounds,
   MapLibreMap,
   Marker,
@@ -37,10 +36,6 @@ export interface MapViewProps {
   itinerary: Itinerary | null
   /** Of the feeds: the departures of a stop are those of its day. */
   timeZone: string
-  /** Data credits (`Dati: ACTV ..., MOM ...`); OpenStreetMap is credited by the tile source. */
-  dataCredits: string
-  /** Start the map's credits folded (the `i` button), for long credit lists. */
-  isCompactAttribution?: boolean
   /** The regional graphs, drawn as light coverage outlines. */
   coverage: CoverageEntry[]
   isCoverageVisible: boolean
@@ -91,8 +86,6 @@ export function MapView({
   destination,
   itinerary,
   timeZone,
-  dataCredits,
-  isCompactAttribution = false,
   coverage,
   isCoverageVisible,
   regionBbox,
@@ -134,7 +127,8 @@ export function MapView({
       style: OSM_STYLE,
       bounds: TEST_AREA_BBOX,
       fitBoundsOptions: { padding: getFitPadding() },
-      attributionControl: false,
+      // Always in sight, as the owner of the tiles wants. The credits of the timetables are in the panel.
+      attributionControl: { compact: false },
       maxZoom: 19,
       locale: { 'Popup.Close': 'Chiudi' },
     })
@@ -236,22 +230,6 @@ export function MapView({
       setIsStyleReady(false)
     }
   }, [])
-
-  useEffect(() => {
-    const map = mapRef.current
-    if (!map) return
-    const control = new AttributionControl({
-      compact: isCompactAttribution || window.innerWidth < 640,
-      customAttribution: dataCredits || undefined,
-    })
-    map.addControl(control, 'bottom-right')
-    // MapLibre opens a compact control until the first drag; long credits start folded.
-    if (isCompactAttribution) control._updateCompactMinimize()
-    return () => {
-      // On unmount the map effect's cleanup has already removed the map and its controls.
-      if (mapRef.current === map) map.removeControl(control)
-    }
-  }, [dataCredits, isCompactAttribution])
 
   useEffect(() => {
     const map = mapRef.current
