@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Itinerary, LatLon, PlanRequest, TripDetail, VehiclePosition } from '../api/contract.ts'
 import { haversineMetres, toLonLat } from '../lib/geo.ts'
 import { getDepartureTime, getLiveStatus } from '../lib/realtime.ts'
-import { formatRfc3339 } from '../lib/time.ts'
+import { formatAtStop, formatRfc3339 } from '../lib/time.ts'
 import { step } from './engine.ts'
 import changeFixture from './fixtures/mestre-rialto-4l-boat.json'
 import busFixture from './fixtures/mestre-venezia-4l.json'
@@ -13,7 +13,7 @@ import { replay } from './replay.ts'
 import { play, predict, toWalk, Traveller, type Journey, type Played, type PlayOptions } from './simulation.ts'
 import { getAlightMs, getNeeds, hasSignal, type GuidanceEvent, type GuidanceState } from './state.ts'
 import { applyTrip, toTrack } from './track.ts'
-import { describe as describeScreen, listNotes } from './view.ts'
+import { describe as describeScreen, listNotes, listRideStops } from './view.ts'
 
 // Real answers of the core for 23 December 2026.
 /** Mestre centre to Piazzale Roma: 447 m on foot, 4L at 16:58, 7 stops, arrival at 17:11, 106 m on foot. */
@@ -91,6 +91,20 @@ describe('a whole journey', () => {
     expect(show('16:56:00')).toBe('Fermata Corso del Popolo Mestrina | Aspetta | tra 2 min | Passa alle 16:58 | Dopo: 17:08, 17:18, 17:28')
     expect(show('17:02:00')).toBe('A bordo del bus 4L | Scendi a VENEZIA | tra 5 fermate | Arrivo alla fermata alle 17:11')
     expect(show('17:12:00')).toBe('A bordo del bus 4L | Scendi alla prossima | VENEZIA | Poi cammina 106 m.')
+  })
+
+  it('shows each time on the clock of its stop', () => {
+    // As if the bus ended in London.
+    const there = (time: string) => formatAtStop({ epochMs: Date.parse(time), stopTime: 'Z' })
+    const [first, ride, last] = bus.itinerary.legs
+    const legs = [first, { ...ride, arrival: there(ride.arrival) }, { ...last, departure: there(last.departure), arrival: there(last.arrival) }]
+    const itinerary = { ...bus.itinerary, arrival: there(bus.itinerary.arrival), legs }
+    const ready = step(null, { type: 'start', atMs: at('16:49:00'), itinerary, request: bus.request, timeZone: 'Europe/Rome', isResumed: false }).state
+    expect(describeScreen(ready)).toMatchObject({ context: 'Arrivo alle 16:12', details: [expect.stringContaining('passa alle 16:58')] })
+    const aboard = step(ready, { type: 'tap', atMs: at('17:00:00'), tap: 'boarded' }).state
+    expect(describeScreen(aboard).details).toEqual(['Arrivo alla fermata alle 16:11'])
+    const times = listRideStops(aboard).stops.map(({ time }) => time)
+    expect([times[0], times.at(-1)]).toEqual(['17:00', '16:11'])
   })
 
   it('changes from the bus to a boat, which is little faster than a walker', () => {

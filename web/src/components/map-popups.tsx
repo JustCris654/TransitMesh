@@ -6,6 +6,7 @@ import { getStopOperator } from '../lib/network-stops.ts'
 import { getOperatorName } from '../lib/networks.ts'
 import { getLiveStatus, type LiveTime } from '../lib/realtime.ts'
 import { describeRental, getSharedModeLabel } from '../lib/sharing.ts'
+import { formatAtStop } from '../lib/time.ts'
 import { AlertList } from './alert-list.tsx'
 import { EndpointActions } from './endpoint-actions.tsx'
 import { LineChip } from './leg-chips.tsx'
@@ -110,7 +111,7 @@ function DepartureRow({ departure: { route, feed_id: feedId, headsign, departure
     <li>
       <span className="departures__time">
         <LiveClock time={time} />
-        {getDayOffset({ from: now, to: departure }) > 0 && <small>{formatWeekdayDate(departure)}</small>}
+        {getDayOffset({ from: formatAtStop({ epochMs: Date.parse(now), stopTime: departure }), to: departure }) > 0 && <small>{formatWeekdayDate(departure)}</small>}
       </span>
       <span className="departures__line">
         <LineChip mode={line.mode} label={getLineLabel(line)} colors={resolveLineColors(line)} />

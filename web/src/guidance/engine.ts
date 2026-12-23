@@ -12,6 +12,7 @@ import {
   getAlightMs,
   getArrivalMs,
   getBesideLimit,
+  getDepartureClock,
   getDepartureMs,
   getFix,
   getGoal,
@@ -26,7 +27,6 @@ import {
   isOnLine,
   isRideUnknown,
   nameVehicle,
-  toClock,
   type Fix,
   type GuidanceEvent,
   type GuidanceState,
@@ -267,7 +267,7 @@ function advanceReady(s: GuidanceState, say: Say) {
   if (holds(s, 'started', getLeg(s).mode === 'walk' && (hasMoved || hasProgress), set.STARTED_S)) return enter(s, 'walk')
   if (checkMissed(s, index, say)) return
   if (s.nowMs >= getLeaveMs(s))
-    say('leave_now', getTimeKey(s, index), TEXTS.leave_now({ vehicle: nameVehicle(s, index), time: toClock(s, getDepartureMs(s, index)) }))
+    say('leave_now', getTimeKey(s, index), TEXTS.leave_now({ vehicle: nameVehicle(s, index), time: getDepartureClock(s, index) }))
 }
 
 function advanceWalk(s: GuidanceState, say: Say) {
@@ -383,7 +383,7 @@ function followRide(s: GuidanceState, index: number, say: Say) {
   if (s.toldDepartureMs === null || s.itinerary.legs[index].realtime_state === null) s.toldDepartureMs = departureMs
   if (Math.abs(departureMs - s.toldDepartureMs) < set.DELAY_S * 1000) return
   s.toldDepartureMs = departureMs
-  say('delay', null, TEXTS.delay({ vehicle: nameVehicle(s, index), time: toClock(s, departureMs) }))
+  say('delay', null, TEXTS.delay({ vehicle: nameVehicle(s, index), time: getDepartureClock(s, index) }))
 }
 
 /** On foot: too far to be at the stop in time, or the vehicle has gone. */
@@ -421,7 +421,7 @@ function replaceRide(s: GuidanceState, index: number, reason: (typeof GIVEN_UP)[
       getLineLabel(other) === getLineLabel(leg) &&
       Date.parse(other.departure) > Math.max(readyMs, getDepartureMs(s, index)),
   )
-  const replaced = { vehicle: nameVehicle(s, index), time: toClock(s, getDepartureMs(s, index)), next: next ? formatClock(next.departure) : null }
+  const replaced = { vehicle: nameVehicle(s, index), time: getDepartureClock(s, index), next: next ? formatClock(next.departure) : null }
   // Once for a ride, also when it was taken back for a moment.
   if (!isToldGivenUp(s, index)) say(reason, getTripKey(s, index), TEXTS[reason](replaced))
   if (!next) return lose(s, 'missed', null)
