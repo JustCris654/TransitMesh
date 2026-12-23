@@ -11,6 +11,12 @@ export function haversineMetres(a: LatLon, b: LatLon) {
   return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)))
 }
 
+/** Degrees clockwise from north, exact enough within a town. */
+export function getBearing(from: LatLon, to: LatLon) {
+  const east = (to.lon - from.lon) * Math.cos((from.lat * Math.PI) / 180)
+  return ((Math.atan2(east, to.lat - from.lat) * 180) / Math.PI + 360) % 360
+}
+
 /** Length in metres of GeoJSON `[lon, lat]` coordinates. */
 export function lineLengthMetres(coordinates: [number, number][]) {
   let total = 0

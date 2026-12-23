@@ -1,6 +1,6 @@
 import type { Direction, LatLon } from '../api/contract.ts'
 import { formatAge, formatClock, formatDistance, formatDuration, formatStopCount } from '../lib/format.ts'
-import { haversineMetres } from '../lib/geo.ts'
+import { getBearing, haversineMetres } from '../lib/geo.ts'
 import { isTransitLeg } from '../lib/legs.ts'
 import * as set from './settings.ts'
 import {
@@ -22,6 +22,7 @@ import {
   isOnLine,
   isQuiet,
   isRideUnknown,
+  isTurningBack,
   nameVehicle,
   toClock,
   type GuidanceState,
@@ -135,6 +136,7 @@ function describeWay(s: GuidanceState, { goal, place, distance, context, details
   const turns = isOnLine(s) ? getNextTurns(s) : []
   const [turn] = turns
   const quiet = isQuiet(s) ? ['Ti seguo in silenzio.'] : []
+  if (isTurningBack(s)) return { context: context ?? 'A piedi', title: 'Torna indietro', details: [`${place} a ${distance}`, ...details, ...quiet] }
   if (!turn || turn.step.maneuver === 'arrive') {
     return { context: context ?? 'A piedi', title: goal, figure: distance, details: [...(turn ? describeArrival(s, turn.step) : []), ...details, ...quiet] }
   }
@@ -318,11 +320,6 @@ export function getMark(s: GuidanceState): Mark | null {
   const from = s.trail.find(({ atMs }) => fix.atMs - atMs <= COURSE_WINDOW_MS)
   const isMoving = from !== undefined && haversineMetres(from, fix) >= Math.max(COURSE_MIN_M, fix.accuracyM / 2)
   return { lat: place.lat, lon: place.lon, accuracyM: fix.accuracyM, course: isMoving ? getBearing(from, fix) : null, isOld: !hasSignal(s) }
-}
-
-function getBearing(from: LatLon, to: LatLon) {
-  const eastM = (to.lon - from.lon) * Math.cos((from.lat * Math.PI) / 180)
-  return ((Math.atan2(eastM, to.lat - from.lat) * 180) / Math.PI + 360) % 360
 }
 
 export interface RideStop {

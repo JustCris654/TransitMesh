@@ -1,11 +1,11 @@
 import type { Itinerary, LatLon, Leg, RideUpdate, VehiclePosition } from '../api/contract.ts'
 import { formatClock, formatDistance, formatDuration, formatStopCount } from '../lib/format.ts'
-import { haversineMetres } from '../lib/geo.ts'
+import { getBearing, haversineMetres, toLatLon } from '../lib/geo.ts'
 import { getLineLabel, isTransitLeg } from '../lib/legs.ts'
 import { TRANSIT_MODES } from '../lib/search-options.ts'
 import { formatRfc3339 } from '../lib/time.ts'
 import { TEXTS, type Message, type MessageId } from './messages.ts'
-import { getLength, listPasses, projectOn } from './path.ts'
+import { getLength, getPointAt, listPasses, projectOn } from './path.ts'
 import * as set from './settings.ts'
 import {
   countStopsLeft,
@@ -33,6 +33,7 @@ import {
   isOnLine,
   isQuiet,
   isRideUnknown,
+  isTurningBack,
   nameVehicle,
   toClock,
   type ChangeProblem,
@@ -104,7 +105,7 @@ const ADVANCE: Record<Exclude<Phase, 'done'>, (s: GuidanceState, say: Say) => vo
 }
 
 /** Nothing is known yet of where the traveller is on the leg. */
-const NEW_LEG = { alongM: null, alongMs: 0, furthestM: 0, besideM: Infinity, entry: null, lagMs: 0, waitingAt: null, toldTurn: -1, bestMarginS: -Infinity }
+const NEW_LEG = { alongM: null, alongMs: 0, furthestM: 0, besideM: Infinity, entry: null, lagMs: 0, waitingAt: null, toldTurn: -1, isBehind: false, bestMarginS: -Infinity }
 const NOT_LOST = { lost: null, search: null, proposals: null }
 
 function begin({ atMs, itinerary, request, timeZone, isResumed }: Extract<GuidanceEvent, { type: 'start' }>): GuidanceState {
@@ -321,7 +322,7 @@ function followPath(s: GuidanceState, say: Say) {
 function tellTurn(s: GuidanceState, say: Say) {
   const turns = getNextTurns(s)
   const last = turns[turns.length - 1]
-  if (!last || last.index <= s.toldTurn || !isOnLine(s)) return
+  if (!last || last.index <= s.toldTurn || !isOnLine(s) || isTurningBack(s)) return
   const aheadM = Math.min(set.TURN_MAX_M, Math.max(set.TURN_MIN_M, getPace(s) * set.TURN_S))
   if (turns[0].alongM - (s.alongM ?? 0) > aheadM) return
   s.toldTurn = last.index
@@ -881,10 +882,19 @@ function readPlan(s: GuidanceState, itineraries: Itinerary[], say: Say) {
   const walk = itineraries[0]?.legs[0]
   if (walk?.mode !== 'walk' || getLeg(s).mode !== 'walk') return
   setLeg(s, s.legIndex, { ...walk, to: getLeg(s).to })
-  Object.assign(s, NEW_LEG)
+  Object.assign(s, NEW_LEG, { isBehind: beginsBehind(s) })
   const fix = getFix(s)
   if (fix) follow(s, fix)
-  if (!isQuiet(s)) say('rerouted', null, TEXTS.rerouted())
+  if (!isQuiet(s)) say('rerouted', null, TEXTS.rerouted(s))
+}
+
+/** Whether the first metres of a walk go back where the traveller comes from. */
+function beginsBehind(s: GuidanceState) {
+  const stretch = isWalking(s) ? getStretch(s, set.FOOT_WINDOW_S) : null
+  if (!stretch) return false
+  const { path } = s.tracks[s.legIndex]
+  const degrees = Math.abs(getBearing(stretch.first, stretch.last) - getBearing(toLatLon(path.points[0]), toLatLon(getPointAt({ path, alongM: set.TURN_BACK_M }))))
+  return Math.min(degrees, 360 - degrees) > set.TURN_BACK_DEGREES
 }
 
 /** One of the proposals takes the place of the whole journey. */
