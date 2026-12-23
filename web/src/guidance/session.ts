@@ -119,9 +119,9 @@ export function startSession({ journey, onChange }: { journey: GuidedJourney; on
 
   async function findJourneys(request: PlanRequest) {
     searching = request
+    const fallback = view.state.search?.fallback
     let { value, isUnknown } = await ask((signal) => apiClient.fetchPlan({ request, signal }))
-    // A vehicle that the core does not know: then from its next stop.
-    if (isUnknown && request.on_board) ({ value, isUnknown } = await ask((signal) => apiClient.fetchPlan({ request: { ...request, on_board: undefined }, signal })))
+    if (isUnknown && fallback) ({ value, isUnknown } = await ask((signal) => apiClient.fetchPlan({ request: fallback, signal })))
     if (isOver || searching !== request) return
     searching = null
     if (value === null && !isUnknown) {

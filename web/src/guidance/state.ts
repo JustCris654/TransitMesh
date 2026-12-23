@@ -125,7 +125,8 @@ export interface GuidanceState {
 
   /** `nextM`: where on the line `nextStop` is. */
   lost: { reason: LostReason; nextStop: string | null; nextM: number } | null
-  search: { kind: 'journey' | 'walk'; request: PlanRequest; mustArriveBeforeMs: number } | null
+  /** `fallback`: for a core that does not know the vehicle under way. */
+  search: { kind: 'journey' | 'walk'; request: PlanRequest; fallback?: PlanRequest; mustArriveBeforeMs: number } | null
   proposals: Itinerary[] | null
   /** Without one of the `proposals` the journey cannot go on as planned; else they are only better. */
   isWayNeeded: boolean

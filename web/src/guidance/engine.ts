@@ -1,4 +1,4 @@
-import type { Itinerary, LatLon, Leg, RideUpdate, VehiclePosition } from '../api/contract.ts'
+import type { Itinerary, LatLon, Leg, PlanRequest, RideUpdate, VehiclePosition } from '../api/contract.ts'
 import { formatClock, formatDistance, formatDuration, formatStopCount } from '../lib/format.ts'
 import { getBearing, haversineMetres, toLatLon } from '../lib/geo.ts'
 import { getLineLabel, isTransitLeg } from '../lib/legs.ts'
@@ -871,7 +871,8 @@ function lose(s: GuidanceState, reason: LostReason, next: { name: string; alongM
 
 /**
  * From the vehicle that the traveller is on, else from here and now. For a core
- * that cannot start on a vehicle: from its next stop, when it is there.
+ * that cannot start on a vehicle, or does not know this one: from its next stop,
+ * when it is there.
  */
 function searchJourney(s: GuidanceState, mustArriveBeforeMs: number) {
   const { feed_id, trip_id, service_date } = getLeg(s)
@@ -879,18 +880,19 @@ function searchJourney(s: GuidanceState, mustArriveBeforeMs: number) {
   const next = isOnVehicle ? getNextStop(s) : null
   const canStartOnBoard = s.hasRefresh && next !== null && next.tripIndex !== null && feed_id && trip_id && service_date
   const { lat, lon } = next ?? getFix(s) ?? s.waitingAt ?? getLeg(s).from
-  const atMs = next && !canStartOnBoard ? Math.max(s.nowMs, next.arrivalMs + s.lagMs) : s.nowMs
-  const request = {
+  const toDeparture = (epochMs: number) => formatRfc3339({ epochMs, timeZone: s.timeZone })
+  const request: PlanRequest = {
     ...s.request,
     from: { lat, lon },
-    departure: formatRfc3339({ epochMs: atMs, timeZone: s.timeZone }),
+    departure: toDeparture(next ? Math.max(s.nowMs, next.arrivalMs + s.lagMs) : s.nowMs),
     arrive_by: false,
     sharing_modes: undefined,
     leg_alternatives: true,
     walk_steps: true,
-    on_board: canStartOnBoard ? { feed_id, trip_id, service_date, next_index: next.tripIndex! } : undefined,
   }
-  Object.assign(s, { proposals: null, isWayNeeded: mustArriveBeforeMs === Infinity, search: { kind: 'journey', request, mustArriveBeforeMs } })
+  const onBoard = canStartOnBoard && { ...request, departure: toDeparture(s.nowMs), on_board: { feed_id, trip_id, service_date, next_index: next.tripIndex! } }
+  s.search = { kind: 'journey', request: onBoard || request, fallback: onBoard ? request : undefined, mustArriveBeforeMs }
+  Object.assign(s, { proposals: null, isWayNeeded: mustArriveBeforeMs === Infinity })
 }
 
 /** On another part of the journey, where nobody is lost any more. Another way that was found, or looked for, began before it: it is looked for anew from here. */
