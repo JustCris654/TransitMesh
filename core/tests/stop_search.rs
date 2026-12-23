@@ -281,7 +281,7 @@ async fn finds_places_by_name() {
 }
 
 #[tokio::test]
-async fn places_have_a_town() {
+async fn finds_places_by_town() {
     let client = client_with(&["rail", "bus"], Some(boundaries_path())).await;
     let search = |query: &str| {
         let (mut client, request) = (client.clone(), request(query));
@@ -291,14 +291,33 @@ async fn places_have_a_town() {
             places.iter().map(|p| format!("{} ({})", line(p), town(p))).collect::<Vec<_>>()
         }
     };
+    let via_roma = "Via Roma: vr1 vr2 (Padova)";
     for (query, expected) in [
         // On both sides of a border.
-        ("via roma", &["Via Roma: vr3 (Bolzano)", "Via Roma: vr1 vr2 (Padova)", "Via Padova Incrocio Via Roma: vx ()"][..]),
-        // In an enclave.
-        ("universita", &["P.le Università: un (Padova)"]),
+        ("via roma", &["Via Roma: vr3 (Bolzano)", via_roma, "Via Padova Incrocio Via Roma: vx ()"][..]),
+        // The name of a town is first of all the name of its places. The
+        // university is in an enclave.
+        (
+            "padova",
+            &[
+                "PADOVA: PD ()",
+                "PADOVA S. LAZZARO: PDL ()",
+                "Via Padova Incrocio Via Roma: vx ()",
+                "P.le Università: un (Padova)",
+                via_roma,
+            ],
+        ),
+        // The whole name and the town, before a longer name that holds it all.
+        ("via roma padova", &[via_roma, "Via Padova Incrocio Via Roma: vx ()"]),
+        ("padova rom", &["Via Padova Incrocio Via Roma: vx ()", via_roma]),
+        ("Case Bolzano", &["Case I.N.A.: in1 in2 (Bolzano)"]),
+        ("roma bozen", &["Via Roma: vr3 (Bolzano)"]),
         // In a municipality that the extract cuts, in a province, and abroad.
         ("autostrada", &["Autostrada A1: a1 a2 ()"]),
         ("santa lucia", &["VENEZIA S.LUCIA: SL fe ()", "S. Lucia: sl1 sl2 ()"]),
+        ("cut", &[]),
+        ("abroad", &[]),
+        ("province", &[]),
     ] {
         assert_eq!(search(query).await, expected, "{query:?}");
     }
