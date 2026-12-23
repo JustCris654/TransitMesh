@@ -5,7 +5,7 @@ import { getLineLabel, isTransitLeg } from '../lib/legs.ts'
 import { TRANSIT_MODES } from '../lib/search-options.ts'
 import { formatRfc3339 } from '../lib/time.ts'
 import { TEXTS, type Message, type MessageId } from './messages.ts'
-import { projectOn } from './path.ts'
+import { listPasses, projectOn } from './path.ts'
 import * as set from './settings.ts'
 import {
   countStopsLeft,
@@ -33,6 +33,7 @@ import {
   type Phase,
   type Placement,
   type Tap,
+  type Vehicle,
 } from './state.ts'
 import { applyTrip, getAlightM, getAlongAt, getBoardM, getTimeAt, takeAlternative, toTrack, type Track } from './track.ts'
 
@@ -152,11 +153,10 @@ function follow(s: GuidanceState, fix: Fix) {
   const isRide = isTransitLeg(getLeg(s))
   // Back to the stop on foot: there is no path.
   if (s.phase === 'done' || (isRide && s.phase === 'walk')) return
-  const elapsedS = s.alongM === null ? 0 : (fix.atMs - s.alongMs) / 1000
-  const aheadM = set.FOLLOW_M + (isRide ? set.FOLLOW_VEHICLE_MPS : set.MAX_FOOT_MPS) * elapsedS
-  const fromM = s.alongM ?? (isRide && !isAboard(s) ? getBoardM(track) : null)
-  const window = fromM === null ? {} : { fromM: fromM - set.FOLLOW_M, toM: fromM + aheadM }
-  const { alongM, besideM } = projectOn({ path: track.path, point: fix, ...window })
+  const part = { path: track.path, point: fix, ...getWindow(s, fix.atMs) }
+  const ahead = projectOn({ ...part, fromM: Math.max(part.fromM, s.furthestM - set.FOLLOW_BACK_M) })
+  // Nobody turns back on the way, unless there is nothing ahead.
+  const { alongM, besideM } = ahead.besideM <= getBesideLimit(s) ? ahead : projectOn(part)
   s.besideM = besideM
   if (besideM > getBesideLimit(s)) return
   s.alongM = alongM
@@ -165,6 +165,22 @@ function follow(s: GuidanceState, fix: Fix) {
   s.furthestM = Math.max(s.furthestM, alongM)
   s.entry ??= { atMs: fix.atMs, alongM }
   if (isRide) s.lagMs = fix.atMs - getTimeAt(track, alongM)
+}
+
+/** Where on the line of the current leg to look for the traveller, and where they should be: a line can use a road twice. */
+function getWindow(s: GuidanceState, atMs: number) {
+  const track = s.tracks[s.legIndex]
+  const isRide = isTransitLeg(getLeg(s))
+  if (s.alongM !== null) {
+    const dueM = isRide ? getAlongAt(track, atMs - s.lagMs) : 0
+    const aheadM = set.FOLLOW_M + ((isRide ? set.FOLLOW_VEHICLE_MPS : set.MAX_FOOT_MPS) * (atMs - s.alongMs)) / 1000
+    return { fromM: s.alongM - set.FOLLOW_M, toM: s.alongM + aheadM, nearM: Math.max(dueM, s.furthestM + 10) }
+  }
+  if (!isRide) return { fromM: 0 }
+  const boardM = getBoardM(track)
+  if (s.phase !== 'board' && !isAboard(s)) return { fromM: boardM - set.FOLLOW_M, toM: boardM + set.FOLLOW_M, nearM: boardM }
+  // The first position on the vehicle can come minutes after the departure.
+  return { fromM: boardM - set.FOLLOW_M, toM: getAlightM(track) + set.FOLLOW_M, nearM: getAlongAt(track, atMs) }
 }
 
 /** Speed over the last seconds, straight from there to here; `null` when the positions do not say. */
@@ -321,7 +337,7 @@ function advanceWait(s: GuidanceState, say: Say) {
 }
 
 function hasVehiclePassed(s: GuidanceState, index: number) {
-  return s.vehicle !== null && s.vehicle.alongM > getBoardM(s.tracks[index]) + set.VEHICLE_GONE_M
+  return s.vehicle !== null && s.vehicle.leastM > getBoardM(s.tracks[index]) + set.VEHICLE_GONE_M
 }
 
 /** Canceled, or moved by some minutes. */
@@ -537,11 +553,13 @@ function checkPassed(s: GuidanceState, say: Say) {
   if (!leg || !isTransitLeg(leg) || !fix || s.lost) return false
   const { path, stops, alight, isExact } = s.tracks[index]
   const alightM = stops[alight].alongM
+  // Where the line comes to the stop and leaves it by the same road, the progress so far tells the two apart.
+  const isBefore = s.phase === 'off' && isOnLine(s) && (s.alongM ?? 0) < alightM
   const { alongM, besideM } = projectOn({ path, point: fix, fromM: alightM, toM: alightM + 2000 })
   // Where the line ends at this stop, whoever was there and is still on the vehicle is past it.
   const isLineOver = alight === stops.length - 1
   const isPast = isLineOver ? s.phase === 'off' && s.since.at_alight !== undefined : alongM - alightM >= set.PASSED_M && (!isExact || besideM <= set.BESIDE_LINE_M)
-  if (!holds(s, 'passed', isPast && isFast(s) && haversineMetres(fix, leg.to) >= set.PASSED_M, set.PASSED_S)) return false
+  if (!holds(s, 'passed', isPast && !isBefore && isFast(s) && haversineMetres(fix, leg.to) >= set.PASSED_M, set.PASSED_S)) return false
   const next = stops.slice(alight + 1).find((stop) => !stop.isSkipped && stop.alongM > alongM) ?? null
   if (s.phase === 'walk') enter(s, 'off', index)
   say('passed', getTripKey(s, index), TEXTS.passed({ next: next?.name ?? null }))
@@ -617,12 +635,15 @@ function readRefresh(s: GuidanceState, { trips, vehicles, isFailed }: Extract<Gu
   if (s.vehicle && s.nowMs - s.vehicle.measuredMs > set.MAX_VEHICLE_AGE_S * 1000) s.vehicle = null
 }
 
-/** The vehicle on its line, near where it is due: a line can use a road twice. */
-function toVehicle(track: Track, { lat, lon, measured_at: measuredAt }: VehiclePosition) {
+/** The vehicle on its line, near where it is due; `null` when it is somewhere else. */
+function toVehicle(track: Track, { lat, lon, measured_at: measuredAt }: VehiclePosition): Vehicle | null {
   const measuredMs = Date.parse(measuredAt)
   const fromM = getAlongAt(track, measuredMs - set.VEHICLE_LATE_S * 1000)
   const toM = getAlongAt(track, measuredMs + set.VEHICLE_EARLY_S * 1000) + set.FOLLOW_M
-  return { lat, lon, measuredMs, alongM: projectOn({ path: track.path, point: { lat, lon }, fromM, toM }).alongM }
+  const part = { path: track.path, point: { lat, lon }, fromM, toM }
+  const { alongM, besideM } = projectOn({ ...part, nearM: getAlongAt(track, measuredMs) })
+  if (track.isExact && besideM > set.VEHICLE_BESIDE_M) return null
+  return { lat, lon, measuredMs, alongM, leastM: listPasses(part)[0].alongM }
 }
 
 // The traveller corrects the app.
@@ -704,7 +725,7 @@ function listPlacements(s: GuidanceState) {
       add('ride', index, 0, Date.parse(leg.departure), Date.parse(leg.arrival))
       continue
     }
-    const { alongM, besideM } = projectOn({ path: track.path, point: fix, fromM: getBoardM(track), toM: getAlightM(track) })
+    const { alongM, besideM } = projectOn({ path: track.path, point: fix, fromM: getBoardM(track), toM: getAlightM(track), nearM: getAlongAt(track, s.nowMs) })
     const dueMs = getTimeAt(track, alongM)
     add('ride', index, track.isExact ? besideM : 0, dueMs, dueMs)
   }
