@@ -38,6 +38,14 @@ message PlanRequest {
   // Shared vehicles the journey may use: MODE_BICYCLE, MODE_SCOOTER,
   // MODE_MOPED, MODE_CAR. Empty: public transport and walking only.
   repeated Mode sharing_modes = 8;
+  // Most changes of vehicle, 0 for direct journeys only. The limit of the
+  // server (default 5) holds next to it.
+  optional uint32 max_transfers = 9;
+  // Public transport not to use: MODE_BUS, MODE_TRAM, MODE_RAIL, MODE_FERRY.
+  repeated Mode avoid_modes = 10;
+  // 0.5 to 2.0 metres per second, default 1.3. Walks take longer or shorter,
+  // how far they may go stays the same.
+  optional double walk_speed_mps = 11;
 }
 
 message PlanResponse {

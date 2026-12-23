@@ -34,6 +34,15 @@ pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
         .transpose()?;
     let shared = |&m: &i32| Ok(rental_mode(m, "sharing_modes")?.into());
     let sharing_modes = r.sharing_modes.iter().map(shared).collect::<Result<_, ApiError>>()?;
+    let avoided = |&m: &i32| {
+        let known = Mode::TRANSIT.into_iter().find(|&t| mode(t) as i32 == m);
+        known.ok_or_else(|| {
+            let name = v1::Mode::try_from(m).map_or("an unknown mode", |m| m.as_str_name());
+            let message = format!("avoid_modes must be of public transport, got {name}");
+            ApiError::invalid_request(message)
+        })
+    };
+    let avoid_modes = r.avoid_modes.iter().map(avoided).collect::<Result<_, ApiError>>()?;
     Ok(plan::PlanRequest {
         from: point(r.from, "from")?,
         to: point(r.to, "to")?,
@@ -43,6 +52,9 @@ pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
         search_window_s: r.search_window_s,
         max_access_m: r.max_access_m,
         sharing_modes,
+        max_transfers: r.max_transfers,
+        avoid_modes,
+        walk_speed_mps: r.walk_speed_mps,
     })
 }
 

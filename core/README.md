@@ -365,7 +365,8 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    midnight), cached per date: no service on any of those days, no search.
    The graph itself folds the trips of `D-1` and `D+1` into the reference
    date `D`, so after-midnight trips need nothing more.
-4. RAPTOR from the departure `t`, at most 6 rounds (5 transfers). Round `k`
+4. RAPTOR from the departure `t`, at most 6 rounds (5 transfers, fewer with
+   `max_transfers`). Round `k`
    makes one `POST /v1/patterns-by-stops` with the stops marked in round
    `k-1` that were never requested and every pattern already held in
    `exclude_pattern_ids`; a round whose stops are all known makes no call. The
@@ -373,7 +374,10 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    that arrives after it could be beaten by a vehicle not loaded yet: then, or
    when nothing is found, one call per graph gets the missing hours for the
    stops asked so far and the search runs again. Then routes are scanned and walking transfers (precomputed
-   at startup, 1 km) relaxed. A change takes 60 s plus the walk. Walk arrivals
+   at startup, 1 km) relaxed. A change takes 60 s plus the walk, whose stored
+   duration is computed again from its length for a `walk_speed_mps`. The
+   patterns of `avoid_modes` are left out when an answer is added to the
+   `PatternStore`. Walk arrivals
    never prune rides, since the destination is only reached after a ride.
    Times are the best known ones (contract 2.11); the calls after a graph's
    first answer name its `realtime_version`, so one plan sees one state.
@@ -512,7 +516,8 @@ after-midnight trip, per-request `search_window_s` and `max_access_m`,
 origin = destination, 502 on graph failures). `tests/plan_oracle.rs` compares
 `/plan` with a brute-force reference search on random networks: every
 itinerary can be travelled, the earliest arrivals are there with their latest
-departure, no journey beats a returned one, and every change is worth it; the
+departure, no journey beats a returned one, and every change is worth it, also
+with fewer `max_transfers`, `avoid_modes` or another `walk_speed_mps`; the
 same with `arrive_by`, seen in a mirror.
 `tests/grpc_api.rs` calls the gRPC
 API on a real socket, natively and as gRPC-web; `tests/grpc_mobility.rs` walks the

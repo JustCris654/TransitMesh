@@ -923,6 +923,9 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
 | `search_window_s` | int | Optional, `1800..=43200` (30 min to 12 h), default 10800 (3 h), else 400 `invalid_request`. Itineraries leave in `[departure, departure + search_window_s]` and may arrive after it. With `arrive_by` they arrive in `[departure - search_window_s, departure]`. |
 | `max_access_m` | int | Optional, `100..=5000`, default 1000, else 400 `invalid_request`. Longest walk, along the streets, from the origin to the first stop and from the last stop to the destination (each, not the sum). |
 | `sharing_modes` | array | Optional, default `[]`. Shared vehicles the journey may use: `bicycle`, `scooter` (kick scooter), `moped`, `car`, else 400 `invalid_request`. |
+| `max_transfers` | int | Optional. Most changes of vehicle, 0 for direct journeys only. The limit of the core (default 5) holds next to it. |
+| `avoid_modes` | array | Optional, default `[]`. Public transport not to use: `bus`, `tram`, `rail`, `ferry`, else 400 `invalid_request`. |
+| `walk_speed_mps` | number | Optional, `0.5..=2.0`, default 1.3, else 400 `invalid_request`. Every walk takes longer or shorter; the limits of a walk are distances and stay the same. The walks to and from a shared vehicle keep the default. |
 
 <!-- example: core.plan.request -->
 ```json
@@ -932,7 +935,10 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
   "departure": "2026-11-30T06:15:00+01:00",
   "max_itineraries": 3,
   "search_window_s": 10800,
-  "max_access_m": 1000
+  "max_access_m": 1000,
+  "max_transfers": 2,
+  "avoid_modes": ["ferry"],
+  "walk_speed_mps": 1.0
 }
 ```
 
@@ -1512,11 +1518,11 @@ hits must not be counted in `timing`.
 
 | Setting | Default |
 | --- | --- |
-| Walking speed | 1.3 m/s, durations rounded up to a whole second |
+| Walking speed | 1.3 m/s, per request: `walk_speed_mps` (0.5 to 2 m/s), durations rounded up to a whole second |
 | Max access / egress walk | 1 000 m each, per request: `max_access_m` (100 to 5 000 m) |
 | Max walking transfer | 1 000 m within a graph and between graphs (the latter: `TM_CROSS_TRANSFER_M`) |
 | Time to change vehicles | 60 s, plus the walk when the next one leaves from another stop |
-| Max transfers | 5 (6 RAPTOR rounds), `TM_MAX_TRANSFERS` |
+| Max transfers | 5 (6 RAPTOR rounds), `TM_MAX_TRANSFERS`, fewer per request: `max_transfers` |
 | Time an itinerary saves for each transfer it has more than another | 2 min |
 | Optional graph wait at startup | 30 s |
 | Graph selection corridor | `d(o,s) + d(s,d) <= 1.5 d(o,d) + 2 km` |

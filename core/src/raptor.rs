@@ -19,13 +19,15 @@
 //! looks only at stops which that one reached in time, so it needs no pattern
 //! that is not in the store.
 
+use std::collections::HashSet;
+
 use chrono::NaiveDate;
 use tm_contract::graph::{
     ArchivedPattern, PatternsByStopsRequest, PatternsByStopsResponse, Route,
     MAX_STOP_IDS_PER_REQUEST,
 };
 use tm_contract::wire::{decode, ValidatedArchive};
-use tm_contract::ServiceTime;
+use tm_contract::{Mode, ServiceTime};
 
 use crate::stops::{GraphIdx, LinkedStops, StopIdx, StopWalk};
 
@@ -175,6 +177,8 @@ pub struct PatternStore {
     offsets: Vec<ServiceTime>,
     /// Graphs taking part in the search.
     active: Vec<bool>,
+    /// Patterns of routes of these modes are not taken.
+    pub avoid_modes: Vec<Mode>,
 }
 
 impl PatternStore {
@@ -202,6 +206,7 @@ impl PatternStore {
             realtime_versions: vec![None; graphs],
             offsets: vec![0; graphs],
             active: vec![true; graphs],
+            avoid_modes: Vec::new(),
         }
     }
 
@@ -324,7 +329,22 @@ impl PatternStore {
         let offset = self.offsets[g as usize];
         let mut held = request.exclude_pattern_ids;
         held.append(&mut self.held[g as usize]);
+        let mut avoided: HashSet<String> = HashSet::new();
+        if !self.avoid_modes.is_empty() {
+            let routes = response
+                .routes
+                .iter()
+                .filter_map(|r| decode::<Route>(r).ok());
+            avoided = routes
+                .filter(|r| self.avoid_modes.contains(&r.mode))
+                .map(|r| r.route_id)
+                .collect();
+        }
         for (index, pattern) in response.patterns.iter().enumerate() {
+            if avoided.contains(pattern.route_id.as_str()) {
+                held.push(pattern.pattern_id.to_string());
+                continue;
+            }
             let (Some(first), Some(last)) = (pattern.trips.first(), pattern.trips.last()) else {
                 continue;
             };
@@ -662,6 +682,9 @@ pub struct Search<'a> {
     linked: &'a LinkedStops,
     /// Time to change vehicles, on top of the walk.
     change_s: ServiceTime,
+    /// Walking speed between two stops, `None` for the one of
+    /// [`LinkedStops::transfers`].
+    pub walk_mps: Option<f64>,
     backward: bool,
     /// Walks between stops and the point where the search starts: the access
     /// stops, or the egress stops of a backward search.
@@ -712,6 +735,7 @@ impl<'a> Search<'a> {
         Search {
             linked,
             change_s,
+            walk_mps: None,
             backward,
             start,
             end,
@@ -915,7 +939,7 @@ impl<'a> Search<'a> {
                 self.set_ready(s, ready, state.ride_label);
             }
             for (i, w) in linked.transfers[s as usize].iter().enumerate() {
-                let ready = ready + w.duration_s as ServiceTime;
+                let ready = ready + w.at_speed(self.walk_mps).duration_s as ServiceTime;
                 if ready > self.limit {
                     break; // nearest first
                 }
@@ -965,7 +989,7 @@ impl<'a> Search<'a> {
     /// The `i`-th transfer from the stop of `label`.
     fn transfer(&self, label: u32, i: u32) -> StopWalk {
         let stop = self.labels[label as usize].stop;
-        self.linked.transfers[stop as usize][i as usize]
+        self.linked.transfers[stop as usize][i as usize].at_speed(self.walk_mps)
     }
 
     /// The journey of `found`.
