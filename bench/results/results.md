@@ -1,25 +1,25 @@
 # TransitMesh Benchmark Results
 
-Generated 2026-11-28T08:22:00Z by `bench/` (departure `2026-11-30T08:00:00+01:00`, Node v24.22.1).
+Generated 2026-12-23T09:20:58.133Z by `bench/` (departure `2026-12-16T08:00:00+01:00`, Node v26.13.1).
 
 ## Summary
 
-Benchmark of the full TransitMesh stack (`tm-core` + 3 `tm-graph` services) loading the Veneto walk street extract (`region-walk.osm.pbf`) and three GTFS feeds (`actv_aut.zip`, `mom_treviso.zip`, `trenitalia_veneto.zip`).
-Measured on a single 8-core / 16 GB machine with the benchmark client running on the same host.
+`docker compose up` with the ten feeds of `feeds/catalog.json` (`tm-core`, 10 `tm-graph` services, the web app) and the walkable ways of the whole north-east extract (160 MB).
+Measured on an Apple M4 Max (14 cores, 36 GB; Docker Desktop with all the cores and 31 GB), with the benchmark client on the same machine.
 
-- **Single-client latency (10 OD pairs):** median p50 **17.8 ms**, median p95 **20.5 ms** (p50 ranges from 3.8 ms on the single-feed Lido pair to 24.2 ms on Treviso Centrale to Venezia Santa Lucia).
-- **Concurrent throughput:** **211.8 req/s** at 4 clients (p50 19.5 ms, p95 27.6 ms) and **296.5 req/s** at 16 clients (p50 54.6 ms, p95 80.0 ms), with **0 errors**.
-- **Memory:** ~635 MB total idle RSS after startup across all 4 containers (`tm-core` 522 MB, `actv` 69 MB, `mom` 33 MB, `tren` 12 MB); peak RSS during startup is ~755 MB total. Under sustained concurrent load, `tm-core` RSS settles around ~1.0 GB.
-- **Startup time:** no offline graph build step; all 4 containers parse raw GTFS and OSM inputs in-memory and become ready in **4.3 s** total (~2.5 s for the 3 graph services in parallel, followed by ~1.8 s for `tm-core`).
-- **Itinerary output:** returns 5 itineraries for all 10 OD pairs within the 3 h search window, with effective walking speed matching the configured 1.30 m/s and longest single walk leg of 953 m (within the 1000 m access/egress limit).
+- **Single-client latency (34 OD pairs):** median p50 **4.9 ms**, median p95 **5.6 ms**. Urban pairs take 1.3 to 6.7 ms, the longest interregional ones 12 to 22 ms (Trento to Venezia: p50 21.5 ms).
+- **Concurrent throughput:** **516 req/s** with 4 clients (p50 6.0 ms, p95 21.5 ms) and **929 req/s** with 16 clients (p50 13.2 ms, p95 47.1 ms), with **0 errors**.
+- **Startup time** (core and the three Veneto feeds): ready in **2.1 s**, 1.0 s for the graphs in parallel and then 1.1 s for `tm-core`. There is no offline build step: every process reads its GTFS or OSM file at start.
+- **Memory** (same three feeds): 686 MB idle, of which 568 MB for `tm-core` and its street network of the whole north-east. After the load test the ten graphs together hold about 430 MB and the core 1.0 GB.
+- **Itinerary output:** no dominated option on any pair. Of the three pairs where nothing runs, two answer with no itinerary and the night one with the first bus of the morning.
 
 ## Methodology and caveats
 
-1. **Distributed 4-container stack.** Every `POST /plan` request is handled by `tm-core`, which fans out over loopback HTTP (~8–15 internal calls per query) to the three `tm-graph` services. Client-side wall time includes HTTP overhead for both the client call and all internal service hops.
-2. **Routing model.** TransitMesh runs a RAPTOR search over a fixed 3 h window from the requested departure time, followed by later-departure passes to collect up to 5 Pareto-optimal itineraries on `(arrival, transfers)`. Walking uses a flat 1.3 m/s speed over the pre-linked walking graph built at startup (1000 m max access/egress, 500 m intra-graph transfer, 600 m cross-graph transfer, 60 s minimum transfer slack).
-3. **Host and sample size.** The server stack and benchmark client share the same 8-core / 16 GB VM. Single-client latency uses N=30 samples per pair after 500 warm-up requests (50 per pair), so per-pair p95 is the second-highest sample. Concurrent load runs closed-loop workers for 20 s per concurrency level cycling across the 10 pairs.
-4. **Search date and feed validity.** Queries depart at `2026-11-30T08:00:00+01:00` (Monday), inside the calendar validity of all three GTFS feeds (MOM starts 2026-11-29). TransitMesh may shift the initial walk departure forward to reduce wait time at the first boarding stop.
-5. **Memory metrics.** Lifecycle RSS values are sampled from `/proc/[0-9]*/status` (`VmRSS` for idle after a 5 s settle period, `VmHWM` for startup peak) inside each container over 3 cold-start runs with warm OS page cache.
+1. **What is timed.** Client-side wall time of `POST /plan`, through the port that Docker publishes. The core calls the graphs over the network of the compose stack, so the numbers include one container hop per search round.
+2. **Search.** Defaults of the core and of the request: up to 10 changes, 5 itineraries, 1.3 m/s, 1000 m of access, egress and transfer walk, 60 s to change vehicles, 3 h search window (extended when it holds too few itineraries).
+3. **Sample size.** N=30 per pair after 1700 warm-up requests (50 per pair), so p95 is the second-highest sample. Concurrent load runs closed-loop clients for 20 s per level, cycling over the pairs: short urban searches and long interregional ones are mixed, hence the distance between p50 and p95.
+4. **Date.** Departure on Wednesday 2026-12-16 at 08:00, inside the validity of the feeds. The ferry feed (`actv-nav`) starts on 2026-12-24: its pairs depart on 2027-01-07, and on the other dates the core reports that the feed has no service.
+5. **Startup and memory.** Measured by `measure-tm.sh` on a separate stack of the core and the three Veneto feeds, over 3 cold starts with a warm page cache: `VmRSS` after 5 s of rest, `VmHWM` for the peak.
 
 
 ## Startup and memory
@@ -28,152 +28,435 @@ Median (min-max) over 3 TransitMesh runs, cold start of fresh containers, page c
 
 | Metric | TransitMesh (core + 3 graphs) |
 | --- | --- |
-| Startup to ready (total) | 4.3 (4.2-4.3) s |
-| Graphs ready (3 services) | 2.5 (2.3-2.5) s (actv 2.3 (2.2-2.3) s, mom 2.4 (2.3-2.4) s, tren 2.5 (2.3-2.5) s) |
-| Core ready (after graphs) | 1.8 (1.8-1.9) s |
-| Peak RSS during startup | 755 (750-760) MB total (core 520 (516-525), actv 175 (175-175), mom 44 (44-44), tren 16 (16-16)) |
-| Idle RSS after start | 635 (630-640) MB total (core 522 (517-527), actv 69 (69-69), mom 33 (32-33), tren 12 (11-12)) |
-| On-disk graph artifacts | none (in-memory only; inputs 23.0 + 4.7 + 0.8 MB GTFS, 37.5 MB OSM) |
+| Startup to ready (total) | 2.1 (1.9-2.1) s |
+| Graphs ready (3 services) | 1 (0.8-1) s (actv 0.9 (0.7-0.9) s, mom 0.9 (0.8-0.9) s, tren 1 (0.8-1) s) |
+| Core ready (after graphs) | 1.1 (1.1-1.1) s |
+| Peak RSS during startup | 818 (809-821) MB total (core 580 (570-581), actv 183 (182-184), mom 34 (34-34), tren 21 (21-21)) |
+| Idle RSS after start | 686 (664-701) MB total (core 568 (546-583), actv 77 (77-77), mom 24 (24-24), tren 17 (17-17)) |
 
-## Query latency, single client (ms, client-side wall time, 30 runs per pair after 500 warm-up requests)
+## Query latency, single client (ms, client-side wall time, 30 runs per pair after 1700 warm-up requests)
 
 | Pair | p50 (ms) | p95 (ms) | min (ms) | max (ms) | mean (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Piazzale Roma → Padova (Corso Garibaldi) | 16.6 | 19.5 | 15.0 | 20.6 | 16.9 |
-| Mestre Piazza Ferretto → Treviso centro | 20.5 | 24.0 | 18.7 | 38.1 | 21.2 |
-| Treviso centro → Padova (Corso Garibaldi) | 20.2 | 22.4 | 18.4 | 22.7 | 20.4 |
-| Mestre stazione → Piazzale Roma | 14.4 | 15.7 | 13.4 | 16.2 | 14.5 |
-| Lido S.M. Elisabetta → Malamocco (ACTV only) | 3.8 | 4.6 | 3.5 | 4.7 | 3.9 |
-| Padova FS → Treviso Centrale | 20.6 | 23.1 | 19.4 | 25.6 | 21.0 |
-| Mogliano Veneto centro → Piazzale Roma | 19.1 | 21.5 | 17.6 | 23.2 | 19.2 |
-| Dolo centro → Piazzale Roma | 15.4 | 18.2 | 13.0 | 26.7 | 15.8 |
-| Mira Taglio → Mestre stazione | 12.6 | 14.4 | 11.7 | 15.5 | 12.8 |
-| Treviso Centrale → Venezia Santa Lucia | 24.2 | 28.0 | 22.2 | 28.7 | 24.7 |
-| **median over pairs** | 17.8 | 20.5 | 16.3 | 22.9 | 18.1 |
+| Piazzale Roma → Padova (Corso Garibaldi) | 4.8 | 5.5 | 4.4 | 5.7 | 4.9 |
+| Mestre Piazza Ferretto → Treviso centro | 5.4 | 6.2 | 5.0 | 6.3 | 5.5 |
+| Treviso centro → Padova (Corso Garibaldi) | 6.3 | 6.9 | 6.0 | 7.1 | 6.3 |
+| Mestre stazione → Piazzale Roma | 3.2 | 3.5 | 2.9 | 3.7 | 3.2 |
+| Lido S.M. Elisabetta → Malamocco (ACTV only) | 1.8 | 2.1 | 1.6 | 2.3 | 1.9 |
+| Padova FS → Treviso Centrale | 5.7 | 6.4 | 5.4 | 7.0 | 5.8 |
+| Mogliano Veneto centro → Piazzale Roma | 4.3 | 4.9 | 4.0 | 5.0 | 4.4 |
+| Dolo centro → Piazzale Roma | 4.3 | 5.0 | 4.1 | 5.1 | 4.4 |
+| Mira Taglio → Mestre stazione | 3.5 | 4.7 | 3.1 | 5.0 | 3.6 |
+| Treviso Centrale → Venezia Santa Lucia | 8.1 | 9.2 | 7.6 | 9.4 | 8.1 |
+| Venezia Ferrovia → Lido (ferry) | 4.5 | 5.0 | 4.2 | 5.8 | 4.6 |
+| Rialto → Mestre Piazza Ferretto (ferry) | 4.9 | 5.3 | 4.4 | 5.4 | 4.9 |
+| Bologna Piazza Maggiore → Fiera | 4.8 | 5.2 | 4.5 | 5.9 | 4.9 |
+| Bologna Borgo Panigale → Sant'Orsola | 6.7 | 7.7 | 6.3 | 7.8 | 6.8 |
+| Bologna Centrale → aeroporto | 3.9 | 4.4 | 3.5 | 4.5 | 4.0 |
+| Trento Duomo → Povo | 3.7 | 4.0 | 3.4 | 4.2 | 3.7 |
+| Trento FS → Venezia Santa Lucia | 21.5 | 24.4 | 20.8 | 28.2 | 22.0 |
+| Bolzano FS → Bologna Centrale | 15.7 | 17.1 | 15.3 | 17.2 | 15.8 |
+| Bolzano Piazza Walther → Bologna Piazza Maggiore | 17.2 | 17.7 | 16.4 | 17.9 | 17.2 |
+| Bologna Piazza Maggiore → Treviso centro | 16.7 | 17.5 | 15.9 | 18.1 | 16.7 |
+| Ferrara castello → Padova (Corso Garibaldi) | 7.7 | 8.4 | 7.3 | 8.5 | 7.7 |
+| Bolzano FS → Verona Porta Nuova, 12:30 | 12.2 | 13.9 | 11.8 | 15.2 | 12.4 |
+| Merano FS → Trento FS, 13:30 | 8.2 | 8.9 | 7.7 | 9.9 | 8.2 |
+| Cavalese → Predazzo | 4.6 | 5.1 | 4.2 | 6.2 | 4.6 |
+| Malles → Merano | 4.4 | 5.6 | 4.1 | 6.0 | 4.5 |
+| Comacchio → Ferrara castello, 06:00 | 6.5 | 7.3 | 6.1 | 7.7 | 6.6 |
+| Montebelluna FS → Valdobbiadene | 7.7 | 9.0 | 7.4 | 9.3 | 7.8 |
+| Mestre Piazza Ferretto → Piazzale Roma, 23:50 | 2.7 | 3.2 | 2.5 | 3.9 | 2.8 |
+| Padova FS → Mestre Piazza Ferretto, 23:00 | 5.2 | 6.9 | 4.8 | 8.2 | 5.3 |
+| Mestre Piazza Ferretto → Corso del Popolo (900 m) | 2.7 | 3.2 | 2.3 | 3.6 | 2.7 |
+| Bologna Piazza Maggiore → via Indipendenza (300 m) | 1.3 | 1.7 | 0.9 | 1.9 | 1.3 |
+| Cavalese → Predazzo, 23:30 (nothing runs) | 2.1 | 2.6 | 1.9 | 3.0 | 2.2 |
+| Montebelluna FS → Valdobbiadene, Christmas (nothing runs) | 6.1 | 7.0 | 5.7 | 7.8 | 6.2 |
+| Asolo → Treviso centro (no stop within 1000 m) | 1.0 | 1.2 | 0.7 | 1.2 | 1.0 |
+| **median over pairs** | 4.9 | 5.6 | 4.4 | 6.1 | 4.9 |
 
-## Concurrent load (closed loop, 20 s per level, requests cycle over the 10 pairs, client on the same machine)
+## Concurrent load (closed loop, 20 s per level, requests cycle over the 34 pairs, client on the same machine)
 
 | Clients | Throughput (req/s) | p50 (ms) | p95 (ms) | Errors |
 | ---: | ---: | ---: | ---: | ---: |
-| 4 | 211.8 | 19.5 | 27.6 | 0 |
-| 16 | 296.5 | 54.6 | 80.0 | 0 |
+| 4 | 516.1 | 6.0 | 21.5 | 0 |
+| 16 | 929.2 | 13.2 | 47.1 | 0 |
 
-## Itinerary output (one request per pair, 2026-11-30T08:00:00+01:00, 5 itineraries max)
+## Itinerary output (one request per pair, 2026-12-16T08:00:00+01:00, 5 itineraries max)
 
-Effective walking speed over all returned walk legs (48922 m total): 1.30 m/s.
+Effective walking speed over all returned walk legs (107220 m total): 1.30 m/s.
 
-| Pair | Itineraries | Earliest arrival | Min transfers | Fastest (min) | Max walk leg (m) |
-| --- | ---: | :---: | ---: | ---: | ---: |
-| Piazzale Roma → Padova (Corso Garibaldi) | 5 | 08:48 | 0 | 40 | 794 |
-| Mestre Piazza Ferretto → Treviso centro | 5 | 08:44 | 0 | 43 | 939 |
-| Treviso centro → Padova (Corso Garibaldi) | 5 | 08:54 | 0 | 53 | 939 |
-| Mestre stazione → Piazzale Roma | 5 | 08:16 | 0 | 15 | 394 |
-| Lido S.M. Elisabetta → Malamocco (ACTV only) | 5 | 08:27 | 0 | 23 | 832 |
-| Padova FS → Treviso Centrale | 5 | 09:22 | 1 | 57 | 373 |
-| Mogliano Veneto centro → Piazzale Roma | 5 | 08:39 | 0 | 37 | 838 |
-| Dolo centro → Piazzale Roma | 5 | 08:52 | 0 | 40 | 299 |
-| Mira Taglio → Mestre stazione | 5 | 08:44 | 0 | 39 | 953 |
-| Treviso Centrale → Venezia Santa Lucia | 5 | 09:14 | 1 | 61 | 483 |
+| Pair | Itineraries | Dominated | Earliest arrival | Min transfers | Fastest (min) | Max walk leg (m) |
+| --- | ---: | ---: | :---: | ---: | ---: | ---: |
+| Piazzale Roma → Padova (Corso Garibaldi) | 5 | 0 | 08:48 | 0 | 40 | 794 |
+| Mestre Piazza Ferretto → Treviso centro | 5 | 0 | 09:04 | 0 | 49 | 939 |
+| Treviso centro → Padova (Corso Garibaldi) | 5 | 0 | 08:54 | 0 | 53 | 939 |
+| Mestre stazione → Piazzale Roma | 5 | 0 | 08:16 | 0 | 16 | 534 |
+| Lido S.M. Elisabetta → Malamocco (ACTV only) | 5 | 0 | 08:27 | 0 | 23 | 832 |
+| Padova FS → Treviso Centrale | 5 | 0 | 09:22 | 1 | 57 | 813 |
+| Mogliano Veneto centro → Piazzale Roma | 5 | 0 | 08:40 | 0 | 37 | 285 |
+| Dolo centro → Piazzale Roma | 5 | 0 | 08:55 | 0 | 41 | 299 |
+| Mira Taglio → Mestre stazione | 5 | 0 | 08:44 | 0 | 39 | 953 |
+| Treviso Centrale → Venezia Santa Lucia | 5 | 0 | 09:14 | 1 | 57 | 927 |
+| Venezia Ferrovia → Lido (ferry) | 5 | 0 | 08:43 | 0 | 41 | 730 |
+| Rialto → Mestre Piazza Ferretto (ferry) | 5 | 0 | 08:47 | 1 | 38 | 481 |
+| Bologna Piazza Maggiore → Fiera | 5 | 0 | 08:27 | 0 | 27 | 981 |
+| Bologna Borgo Panigale → Sant'Orsola | 5 | 0 | 09:02 | 1 | 58 | 923 |
+| Bologna Centrale → aeroporto | 5 | 0 | 08:20 | 0 | 15 | 303 |
+| Trento Duomo → Povo | 5 | 0 | 08:23 | 0 | 17 | 521 |
+| Trento FS → Venezia Santa Lucia | 4 | 0 | 10:44 | 1 | 147 | 85 |
+| Bolzano FS → Bologna Centrale | 1 | 0 | 13:01 | 2 | 258 | 227 |
+| Bolzano Piazza Walther → Bologna Piazza Maggiore | 1 | 0 | 13:20 | 3 | 281 | 448 |
+| Bologna Piazza Maggiore → Treviso centro | 3 | 0 | 11:04 | 2 | 144 | 939 |
+| Ferrara castello → Padova (Corso Garibaldi) | 5 | 0 | 09:14 | 1 | 59 | 794 |
+| Bolzano FS → Verona Porta Nuova, 12:30 | 5 | 0 | 14:14 | 0 | 90 | 74 |
+| Merano FS → Trento FS, 13:30 | 5 | 0 | 15:34 | 1 | 85 | 231 |
+| Cavalese → Predazzo | 3 | 0 | 09:32 | 0 | 32 | 597 |
+| Malles → Merano | 5 | 0 | 09:47 | 1 | 101 | 434 |
+| Comacchio → Ferrara castello, 06:00 | 5 | 0 | 07:40 | 1 | 79 | 673 |
+| Montebelluna FS → Valdobbiadene | 5 | 0 | 09:08 | 0 | 35 | 152 |
+| Mestre Piazza Ferretto → Piazzale Roma, 23:50 | 5 | 0 | 00:10 | 0 | 21 | 510 |
+| Padova FS → Mestre Piazza Ferretto, 23:00 | 2 | 0 | 23:50 | 1 | 38 | 481 |
+| Mestre Piazza Ferretto → Corso del Popolo (900 m) | 5 | 0 | 08:08 | 0 | 8 | 921 |
+| Bologna Piazza Maggiore → via Indipendenza (300 m) | 1 | 0 | 08:04 | 0 | 5 | 360 |
+| Cavalese → Predazzo, 23:30 (nothing runs) | 1 | 0 | 06:48 | 0 | 36 | 597 |
+| Montebelluna FS → Valdobbiadene, Christmas (nothing runs) | 0 | 0 | - | - | - | 0 |
+| Asolo → Treviso centro (no stop within 1000 m) | 0 | 0 | - | - | - | 0 |
 
 Itineraries per pair (departure-arrival, minutes, transfers, walk metres, legs):
 
 <details><summary>Piazzale Roma → Padova (Corso Garibaldi)</summary>
 
+Warnings: graph_out_of_range
+
 - 08:03-08:48 (45 min, 0 transfers, walk 1328 m): walk | rail RV | walk
-- 08:03-08:48 (44 min, 1 transfers, walk 1341 m): walk | bus 6L | walk | rail RV | walk
-- 08:08-08:48 (40 min, 1 transfers, walk 1126 m): walk | bus 2 | walk | rail RV | walk
 - 08:11-08:54 (43 min, 0 transfers, walk 1328 m): walk | rail FR | walk
-- 08:13-08:54 (40 min, 1 transfers, walk 1341 m): walk | bus 6 | walk | rail FR | walk
+- 08:13-08:58 (44 min, 1 transfers, walk 1341 m): walk | bus 6 | walk | rail FR | walk
+- 08:20-09:04 (44 min, 1 transfers, walk 1126 m): walk | bus 2 | walk | rail FR | walk
+- 08:23-09:04 (40 min, 2 transfers, walk 966 m): walk | bus 6L | walk | rail REG | rail FR | walk
 
 </details>
 
 <details><summary>Mestre Piazza Ferretto → Treviso centro</summary>
 
-- 08:00-08:44 (43 min, 1 transfers, walk 1360 m): walk | bus 15 | walk | rail RV | walk
-- 08:03-09:04 (60 min, 1 transfers, walk 1531 m): walk | tram T2 | walk | rail REG | walk
-- 08:06-09:04 (57 min, 1 transfers, walk 1808 m): walk | bus 31H | walk | rail REG | walk
 - 08:09-09:04 (55 min, 1 transfers, walk 1923 m): walk | bus 2 | walk | rail REG | walk
-- 08:01-09:07 (67 min, 0 transfers, walk 1468 m): walk | bus 8E | walk
+- 08:07-09:07 (61 min, 0 transfers, walk 1070 m): walk | bus 8E | walk
+- 08:30-09:20 (49 min, 1 transfers, walk 1360 m): walk | bus 15 | walk | rail RV | walk
+- 08:37-09:37 (61 min, 0 transfers, walk 1070 m): walk | bus 8E | walk
+- 08:43-09:44 (60 min, 1 transfers, walk 1531 m): walk | tram T2 | walk | rail RV | walk
 
 </details>
 
 <details><summary>Treviso centro → Padova (Corso Garibaldi)</summary>
 
+Warnings: graph_out_of_range
+
 - 08:00-08:54 (53 min, 1 transfers, walk 1733 m): walk | rail FR | rail FR | walk
 - 08:00-09:04 (63 min, 0 transfers, walk 1733 m): walk | rail FR | walk
-- 08:03-09:17 (73 min, 1 transfers, walk 1733 m): walk | rail REG | rail RV | walk
-- 08:10-09:48 (97 min, 1 transfers, walk 1733 m): walk | rail REG | rail RV | walk
-- 08:24-09:48 (83 min, 1 transfers, walk 1733 m): walk | rail REG | rail RV | walk
+- 08:03-09:04 (60 min, 1 transfers, walk 1733 m): walk | rail REG | rail FR | walk
+- 08:40-09:48 (67 min, 1 transfers, walk 1733 m): walk | rail RV | rail RV | walk
+- 08:54-10:17 (82 min, 1 transfers, walk 1733 m): walk | rail REG | rail RV | walk
 
 </details>
 
 <details><summary>Mestre stazione → Piazzale Roma</summary>
 
-- 08:00-08:16 (15 min, 1 transfers, walk 187 m): walk | bus 2 | bus 4L | walk
+Warnings: graph_out_of_range
+
 - 08:00-08:16 (16 min, 0 transfers, walk 226 m): walk | bus 2 | walk
-- 08:01-08:19 (19 min, 2 transfers, walk 353 m): walk | bus 18 | bus 7L | bus 5 | walk
-- 08:04-08:22 (17 min, 1 transfers, walk 487 m): walk | bus 7DE | bus 4L | walk
+- 08:02-08:20 (18 min, 0 transfers, walk 621 m): walk | rail RV | walk
 - 08:05-08:25 (19 min, 0 transfers, walk 478 m): walk | bus 6 | walk
+- 08:08-08:26 (18 min, 0 transfers, walk 621 m): walk | rail RV | walk
+- 08:11-08:27 (16 min, 0 transfers, walk 226 m): walk | bus 2 | walk
 
 </details>
 
 <details><summary>Lido S.M. Elisabetta → Malamocco (ACTV only)</summary>
 
+Warnings: graph_out_of_range
+
 - 08:04-08:27 (23 min, 0 transfers, walk 963 m): walk | bus A | walk
 - 08:14-08:37 (23 min, 0 transfers, walk 963 m): walk | bus B | walk
 - 08:24-08:47 (23 min, 0 transfers, walk 963 m): walk | bus A | walk
-- 08:29-08:52 (24 min, 0 transfers, walk 909 m): walk | bus 11 | walk
 - 08:34-08:57 (23 min, 0 transfers, walk 963 m): walk | bus B | walk
+- 08:44-09:07 (23 min, 0 transfers, walk 963 m): walk | bus A | walk
 
 </details>
 
 <details><summary>Padova FS → Treviso Centrale</summary>
 
-- 08:06-09:22 (76 min, 2 transfers, walk 505 m): walk | rail REG | rail RV | walk | bus 61 | walk
+Warnings: graph_out_of_range
+
 - 08:20-09:22 (62 min, 2 transfers, walk 505 m): walk | rail REG | rail RV | walk | bus 61 | walk
 - 08:07-09:48 (101 min, 1 transfers, walk 569 m): walk | bus 101 | bus 170 | walk
-- 08:44-09:48 (64 min, 2 transfers, walk 738 m): walk | rail FR | rail RV | walk | bus 170 | walk
-- 08:51-09:48 (57 min, 2 transfers, walk 738 m): walk | rail RV | rail RV | walk | bus 170 | walk
+- 08:44-10:01 (77 min, 1 transfers, walk 1218 m): walk | rail FR | walk | bus 7 | walk
+- 09:04-10:01 (57 min, 2 transfers, walk 1218 m): walk | rail FR | rail FR | walk | bus 7 | walk
+- 09:07-10:40 (93 min, 1 transfers, walk 569 m): walk | bus 101 | bus 120 | walk
 
 </details>
 
 <details><summary>Mogliano Veneto centro → Piazzale Roma</summary>
 
-- 08:03-08:39 (37 min, 1 transfers, walk 471 m): walk | bus 8E | walk | bus 2 | walk
+Warnings: graph_out_of_range
+
 - 08:03-08:40 (37 min, 0 transfers, walk 383 m): walk | bus 8E | walk
-- 08:09-08:55 (45 min, 0 transfers, walk 936 m): walk | bus 8E | walk
-- 08:24-09:10 (45 min, 0 transfers, walk 936 m): walk | bus 8E | walk
-- 08:42-09:32 (49 min, 1 transfers, walk 997 m): walk | bus 8E | walk | bus 4L | walk
+- 08:18-08:55 (37 min, 0 transfers, walk 383 m): walk | bus 8E | walk
+- 08:33-09:10 (37 min, 0 transfers, walk 383 m): walk | bus 8E | walk
+- 08:51-09:32 (41 min, 1 transfers, walk 444 m): walk | bus 8E | walk | bus 4L | walk
+- 09:03-09:40 (37 min, 0 transfers, walk 383 m): walk | bus 8E | walk
 
 </details>
 
 <details><summary>Dolo centro → Piazzale Roma</summary>
 
-- 08:06-08:52 (46 min, 1 transfers, walk 452 m): walk | bus 53E | walk | bus 4L | walk
+Warnings: graph_out_of_range
+
 - 08:06-08:55 (50 min, 0 transfers, walk 514 m): walk | bus 53E | walk
-- 08:16-08:56 (40 min, 1 transfers, walk 392 m): walk | bus 53E | bus 4L | walk
+- 08:16-08:56 (41 min, 0 transfers, walk 514 m): walk | bus 53E | walk
 - 08:26-09:09 (44 min, 0 transfers, walk 514 m): walk | bus 53E | walk
-- 08:36-09:22 (46 min, 1 transfers, walk 452 m): walk | bus 53E | walk | bus 4L | walk
+- 08:46-09:30 (45 min, 0 transfers, walk 514 m): walk | bus 53E | walk
+- 08:56-09:39 (44 min, 0 transfers, walk 514 m): walk | bus 53E | walk
 
 </details>
 
 <details><summary>Mira Taglio → Mestre stazione</summary>
 
-- 08:00-08:44 (44 min, 1 transfers, walk 807 m): walk | bus OMN3 | walk | rail REG | walk
 - 08:05-08:44 (39 min, 0 transfers, walk 1547 m): walk | bus 53E | walk
 - 08:15-08:57 (42 min, 1 transfers, walk 1350 m): walk | bus 53E | walk | bus 2 | walk
 - 08:25-09:04 (39 min, 0 transfers, walk 1547 m): walk | bus 53E | walk
-- 08:29-09:14 (44 min, 1 transfers, walk 848 m): walk | bus OMN3 | walk | rail REG | walk
+- 08:35-09:14 (39 min, 0 transfers, walk 1547 m): walk | bus 53E | walk
+- 08:45-09:25 (40 min, 0 transfers, walk 1547 m): walk | bus 53E | walk
 
 </details>
 
 <details><summary>Treviso Centrale → Venezia Santa Lucia</summary>
 
-- 08:02-09:14 (72 min, 1 transfers, walk 884 m): walk | bus 7 | walk | rail REG | walk
-- 08:03-09:14 (71 min, 1 transfers, walk 884 m): walk | bus 3 | walk | rail REG | walk
-- 08:06-09:17 (71 min, 1 transfers, walk 640 m): walk | bus 1 | walk | rail REG | walk
-- 08:12-09:17 (65 min, 1 transfers, walk 721 m): walk | bus 3 | walk | rail REG | walk
-- 08:16-09:17 (61 min, 1 transfers, walk 881 m): walk | bus 120 | walk | rail REG | walk
+Warnings: graph_out_of_range
+
+- 08:03-09:14 (71 min, 1 transfers, walk 721 m): walk | bus 3 | walk | rail REG | walk
+- 08:32-09:29 (57 min, 1 transfers, walk 1014 m): walk | bus 104 | walk | rail RV | walk
+- 08:48-09:51 (63 min, 1 transfers, walk 721 m): walk | bus 3 | walk | rail REG | walk
+- 09:07-10:14 (67 min, 1 transfers, walk 721 m): walk | bus 3 | walk | rail RV | walk
+- 09:28-10:55 (88 min, 2 transfers, walk 1729 m): walk | bus 115 | bus 8E | walk | bus 2 | walk
+
+</details>
+
+<details><summary>Venezia Ferrovia → Lido (ferry)</summary>
+
+- 08:02-08:43 (41 min, 0 transfers, walk 210 m): walk | ferry 5.1 | walk
+- 08:11-08:53 (42 min, 0 transfers, walk 842 m): walk | ferry 6 | walk
+- 08:22-09:03 (41 min, 0 transfers, walk 210 m): walk | ferry 5.1 | walk
+- 08:31-09:13 (42 min, 0 transfers, walk 842 m): walk | ferry 6 | walk
+- 08:42-09:23 (41 min, 0 transfers, walk 210 m): walk | ferry 5.1 | walk
+
+</details>
+
+<details><summary>Rialto → Mestre Piazza Ferretto (ferry)</summary>
+
+- 08:06-08:47 (41 min, 1 transfers, walk 694 m): walk | ferry 2/ | walk | bus 6E | walk
+- 08:11-08:51 (40 min, 1 transfers, walk 724 m): walk | ferry 2 | walk | bus 4L | walk
+- 08:18-08:55 (38 min, 2 transfers, walk 499 m): walk | ferry 2/ | walk | bus 43 | bus 9E | walk
+- 08:23-09:01 (38 min, 1 transfers, walk 724 m): walk | ferry 2 | walk | bus 4L | walk
+- 08:30-09:07 (38 min, 1 transfers, walk 711 m): walk | ferry 2/ | walk | bus 7E | walk
+
+</details>
+
+<details><summary>Bologna Piazza Maggiore → Fiera</summary>
+
+- 08:00-08:27 (27 min, 1 transfers, walk 194 m): walk | bus A | bus 35 | walk
+- 08:08-08:35 (27 min, 0 transfers, walk 1075 m): walk | bus 28 | walk
+- 08:10-08:38 (28 min, 1 transfers, walk 194 m): walk | bus A | bus 35 | walk
+- 08:22-08:49 (27 min, 0 transfers, walk 1075 m): walk | bus 28 | walk
+- 08:30-09:00 (30 min, 0 transfers, walk 912 m): walk | bus 35 | walk
+
+</details>
+
+<details><summary>Bologna Borgo Panigale → Sant'Orsola</summary>
+
+- 08:02-09:02 (61 min, 2 transfers, walk 690 m): walk | bus 87 | walk | bus 87 | walk | bus 89 | walk
+- 08:06-09:10 (64 min, 1 transfers, walk 964 m): walk | bus 22 | walk | bus 19 | walk
+- 08:16-09:15 (58 min, 3 transfers, walk 778 m): walk | bus 54 | walk | bus 23 | bus 87 | walk | bus 32 | walk
+- 08:10-09:15 (64 min, 2 transfers, walk 927 m): walk | bus 23 | bus 23 | bus 19 | walk
+- 08:19-09:25 (65 min, 3 transfers, walk 154 m): walk | bus 23 | bus 23 | bus 19 | bus 14 | walk
+
+</details>
+
+<details><summary>Bologna Centrale → aeroporto</summary>
+
+- 08:05-08:20 (15 min, 0 transfers, walk 567 m): walk | rail MEX | walk
+- 08:13-08:28 (15 min, 0 transfers, walk 567 m): walk | rail MEX | walk
+- 08:21-08:36 (15 min, 0 transfers, walk 567 m): walk | rail MEX | walk
+- 08:29-08:44 (15 min, 0 transfers, walk 567 m): walk | rail MEX | walk
+- 08:37-08:52 (15 min, 0 transfers, walk 567 m): walk | rail MEX | walk
+
+</details>
+
+<details><summary>Trento Duomo → Povo</summary>
+
+- 08:02-08:23 (21 min, 0 transfers, walk 855 m): walk | bus 5/ | walk
+- 08:08-08:29 (21 min, 0 transfers, walk 855 m): walk | bus 5/ | walk
+- 08:13-08:30 (17 min, 0 transfers, walk 409 m): walk | bus 5 | walk
+- 08:19-08:40 (21 min, 0 transfers, walk 855 m): walk | bus 5/ | walk
+- 08:29-08:46 (17 min, 0 transfers, walk 409 m): walk | bus 5 | walk
+
+</details>
+
+<details><summary>Trento FS → Venezia Santa Lucia</summary>
+
+Warnings: graph_out_of_range
+
+- 08:08-10:44 (156 min, 1 transfers, walk 148 m): walk | rail RV | walk | rail FR | walk
+- 08:31-11:14 (163 min, 1 transfers, walk 128 m): walk | rail REG | rail FR | walk
+- 09:17-11:44 (147 min, 1 transfers, walk 128 m): walk | rail FR | rail FR | walk
+- 09:35-12:44 (189 min, 1 transfers, walk 148 m): walk | rail REG | walk | rail EC | walk
+
+</details>
+
+<details><summary>Bolzano FS → Bologna Centrale</summary>
+
+Warnings: graph_out_of_range
+
+- 08:44-13:01 (258 min, 2 transfers, walk 298 m): walk | rail FR | rail FR | rail FR | walk
+
+</details>
+
+<details><summary>Bolzano Piazza Walther → Bologna Piazza Maggiore</summary>
+
+Warnings: graph_out_of_range
+
+- 08:39-13:20 (281 min, 3 transfers, walk 857 m): walk | rail FR | rail FR | rail FR | walk | bus A | walk
+
+</details>
+
+<details><summary>Bologna Piazza Maggiore → Treviso centro</summary>
+
+Warnings: graph_out_of_range
+
+- 08:37-11:04 (146 min, 2 transfers, walk 2517 m): walk | bus 11 | walk | rail FR | rail REG | walk
+- 09:39-12:33 (174 min, 2 transfers, walk 2038 m): walk | bus 35 | walk | rail FR | walk | bus 101 | walk
+- 10:37-13:02 (144 min, 2 transfers, walk 1839 m): walk | bus 21 | walk | rail FR | rail REG | walk
+
+</details>
+
+<details><summary>Ferrara castello → Padova (Corso Garibaldi)</summary>
+
+- 08:12-09:14 (62 min, 1 transfers, walk 1113 m): walk | bus 11 | walk | rail FR | walk
+- 08:27-10:01 (94 min, 1 transfers, walk 1113 m): walk | bus 11 | walk | rail RV | walk
+- 09:15-10:14 (59 min, 1 transfers, walk 1046 m): walk | bus 66 | walk | rail FR | walk
+- 09:27-11:01 (94 min, 1 transfers, walk 1113 m): walk | bus 11 | walk | rail RV | walk
+- 10:12-11:14 (62 min, 1 transfers, walk 1113 m): walk | bus 11 | walk | rail FR | walk
+
+</details>
+
+<details><summary>Bolzano FS → Verona Porta Nuova, 12:30</summary>
+
+- 12:30-14:14 (105 min, 0 transfers, walk 145 m): walk | rail RV | walk
+- 13:11-14:40 (90 min, 0 transfers, walk 145 m): walk | rail FR | walk
+- 13:35-15:56 (142 min, 0 transfers, walk 145 m): walk | rail REG | walk
+- 14:24-16:14 (111 min, 0 transfers, walk 145 m): walk | rail RV | walk
+- 15:11-16:40 (90 min, 0 transfers, walk 145 m): walk | rail FR | walk
+
+</details>
+
+<details><summary>Merano FS → Trento FS, 13:30</summary>
+
+- 13:44-15:34 (110 min, 1 transfers, walk 462 m): walk | rail REG | walk | rail REG | walk
+- 14:14-15:42 (87 min, 1 transfers, walk 197 m): walk | rail REG | walk | rail FR | walk
+- 14:44-16:32 (108 min, 1 transfers, walk 227 m): walk | rail REG | walk | rail REG | walk
+- 15:14-16:55 (100 min, 1 transfers, walk 206 m): walk | rail REG | walk | rail REG | walk
+- 15:44-17:09 (85 min, 1 transfers, walk 243 m): walk | rail REG | walk | rail RV | walk
+
+</details>
+
+<details><summary>Cavalese → Predazzo</summary>
+
+- 09:00-09:32 (32 min, 0 transfers, walk 629 m): walk | bus B104 | walk
+- 09:56-10:32 (36 min, 0 transfers, walk 1078 m): walk | bus B101 | walk
+- 10:56-11:32 (36 min, 0 transfers, walk 1078 m): walk | bus B101 | walk
+
+</details>
+
+<details><summary>Malles → Merano</summary>
+
+- 08:00-09:47 (107 min, 1 transfers, walk 888 m): walk | bus B250 | walk | bus 1 | walk
+- 08:30-10:17 (107 min, 1 transfers, walk 888 m): walk | bus B250 | walk | bus 1 | walk
+- 08:44-10:25 (101 min, 1 transfers, walk 883 m): walk | rail REG | walk | bus 4 | walk
+- 09:00-10:47 (107 min, 1 transfers, walk 888 m): walk | bus B250 | walk | bus 1 | walk
+- 09:30-11:17 (107 min, 1 transfers, walk 888 m): walk | bus B250 | walk | bus 1 | walk
+
+</details>
+
+<details><summary>Comacchio → Ferrara castello, 06:00</summary>
+
+- 06:14-07:40 (86 min, 1 transfers, walk 1028 m): walk | bus 331 | bus 331 | walk
+- 06:22-07:41 (79 min, 1 transfers, walk 1028 m): walk | bus 331 | bus 331 | walk
+- 07:04-08:57 (113 min, 3 transfers, walk 881 m): walk | bus 333 | bus 322 | bus 322 | walk | bus 1 | walk
+- 07:26-10:32 (186 min, 1 transfers, walk 1028 m): walk | bus 331 | bus 331 | walk
+- 08:34-13:51 (317 min, 3 transfers, walk 1209 m): walk | bus 333 | bus 636 | walk | bus 312 | bus 314 | walk
+
+</details>
+
+<details><summary>Montebelluna FS → Valdobbiadene</summary>
+
+- 08:27-09:08 (41 min, 0 transfers, walk 258 m): walk | bus 110 | walk
+- 08:33-09:08 (35 min, 1 transfers, walk 258 m): walk | bus 131 | bus 110 | walk
+- 09:33-10:13 (40 min, 0 transfers, walk 258 m): walk | bus 110 | walk
+- 09:59-10:51 (52 min, 1 transfers, walk 259 m): walk | rail REG | walk | bus 126 | walk
+- 10:35-11:18 (43 min, 0 transfers, walk 258 m): walk | bus 110 | walk
+
+</details>
+
+<details><summary>Mestre Piazza Ferretto → Piazzale Roma, 23:50</summary>
+
+Warnings: graph_out_of_range
+
+- 23:50-00:10 (21 min, 0 transfers, walk 530 m): walk | bus 12L | walk
+- 23:55-00:21 (26 min, 0 transfers, walk 486 m): walk | bus 2 | walk
+- 00:03-00:24 (22 min, 0 transfers, walk 362 m): walk | bus N1 | walk
+- 00:05-00:29 (24 min, 0 transfers, walk 515 m): walk | bus 7E | walk
+- 00:08-00:29 (21 min, 0 transfers, walk 603 m): walk | bus 4L | walk
+
+</details>
+
+<details><summary>Padova FS → Mestre Piazza Ferretto, 23:00</summary>
+
+Warnings: graph_out_of_range
+
+- 23:04-23:50 (46 min, 1 transfers, walk 734 m): walk | rail FR | walk | bus 2 | walk
+- 23:20-23:58 (38 min, 2 transfers, walk 692 m): walk | rail RV | rail REG | walk | bus 4L | walk
+
+</details>
+
+<details><summary>Mestre Piazza Ferretto → Corso del Popolo (900 m)</summary>
+
+- 08:00-08:08 (8 min, 0 transfers, walk 528 m): walk | bus 15 | walk
+- 08:00-08:11 (12 min, 0 transfers, walk 921 m): walk
+- 08:03-08:15 (12 min, 0 transfers, walk 873 m): walk | tram T2 | walk
+- 08:07-08:17 (10 min, 0 transfers, walk 805 m): walk | bus 9E | walk
+- 08:11-08:22 (11 min, 0 transfers, walk 778 m): walk | bus 4L | walk
+
+</details>
+
+<details><summary>Bologna Piazza Maggiore → via Indipendenza (300 m)</summary>
+
+- 08:00-08:04 (5 min, 0 transfers, walk 360 m): walk
+
+</details>
+
+<details><summary>Cavalese → Predazzo, 23:30 (nothing runs)</summary>
+
+- 06:12-06:48 (36 min, 0 transfers, walk 1078 m): walk | bus B101 | walk
+
+</details>
+
+<details><summary>Montebelluna FS → Valdobbiadene, Christmas (nothing runs)</summary>
+
+- (none)
+
+</details>
+
+<details><summary>Asolo → Treviso centro (no stop within 1000 m)</summary>
+
+- (none)
 
 </details>
 
