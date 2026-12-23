@@ -53,6 +53,10 @@ const MODE_NAMES: Record<Mode, string> = {
   tram: 'tram',
   rail: 'treno',
   ferry: 'battello',
+  bicycle: 'bici',
+  scooter: 'monopattino',
+  moped: 'scooter',
+  car: 'auto',
 }
 
 /**

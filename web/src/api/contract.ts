@@ -13,7 +13,10 @@ export type DateString = string
 /** `[min_lon, min_lat, max_lon, max_lat]` */
 export type Bbox = [number, number, number, number]
 
-export type Mode = 'walk' | 'bus' | 'tram' | 'rail' | 'ferry'
+/** `scooter` is a kick scooter (monopattino), `moped` a sit-on one. */
+export type SharingMode = 'bicycle' | 'scooter' | 'moped' | 'car'
+
+export type Mode = 'walk' | 'bus' | 'tram' | 'rail' | 'ferry' | SharingMode
 
 export interface LatLon {
   lat: number
@@ -37,6 +40,8 @@ export interface PlanRequest {
   search_window_s?: number
   /** Longest street walk to the first stop and from the last stop (each): 100 to 5000 m, default 1000. */
   max_access_m?: number
+  /** Shared vehicles the journey may use. Omit or leave empty for none. */
+  sharing_modes?: SharingMode[]
 }
 
 export interface PlanResponse {
@@ -66,7 +71,7 @@ export interface Itinerary {
 
 export interface Leg {
   mode: Mode
-  /** Graph (= GTFS feed) of a transit leg; `null` for walk legs. */
+  /** Graph (= GTFS feed) of a transit leg; `null` for walks and shared vehicles. */
   feed_id: string | null
   from: Place
   to: Place
@@ -74,12 +79,35 @@ export interface Leg {
   arrival: DateTimeString
   duration_s: number
   distance_m: number
-  /** `null` for walk legs. */
+  /** `null` for walks and shared vehicles. */
   route: LegRoute | null
   trip_id: string | null
   headsign: string | null
   intermediate_stops: StopCall[]
   geometry: LineString
+  /** Set for the ride on a shared vehicle. */
+  rental: RentalVehicle | null
+}
+
+/** A shared vehicle, or a kind of vehicle at a station, that can be rented. */
+export interface RentalVehicle {
+  system_id: string
+  /** Name of the operator. */
+  system_name: string
+  mode: SharingMode
+  /** `null` for a vehicle taken at a station. */
+  vehicle_id: string | null
+  type_name: string | null
+  /** Has a motor: electric, assisted or fuel. */
+  motorized: boolean
+  /** Distance it can still go. */
+  range_m: number | null
+  /** Links that open the rental in the operator's app or site, as the operator gives them. */
+  android_url: string | null
+  ios_url: string | null
+  web_url: string | null
+  /** As the operator describes it. */
+  price: string | null
 }
 
 export interface LegRoute {
@@ -100,6 +128,8 @@ export interface Place {
   stop_id: string | null
   /** Graph (= feed) of `stop_id` (ids are unique per feed only); `null` for request points. */
   feed_id: string | null
+  /** Set when the place is a sharing station, of the `system_id` of the leg's `rental`. */
+  station_id: string | null
 }
 
 export interface StopCall {

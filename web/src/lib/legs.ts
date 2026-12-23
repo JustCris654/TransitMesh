@@ -1,5 +1,6 @@
 import type { Itinerary, Leg, Mode } from '../api/contract.ts'
 import { getNetworkColor, getOperatorName } from './networks.ts'
+import { isSharingMode, SHARING_COLOR } from './sharing.ts'
 
 export const MODE_LABELS: Record<Mode, string> = {
   walk: 'A piedi',
@@ -7,6 +8,10 @@ export const MODE_LABELS: Record<Mode, string> = {
   tram: 'Tram',
   rail: 'Treno',
   ferry: 'Battello',
+  bicycle: 'Bici',
+  scooter: 'Monopattino',
+  moped: 'Scooter',
+  car: 'Auto',
 }
 
 /** Used when a route has no (valid) GTFS colour. */
@@ -16,6 +21,10 @@ export const DEFAULT_MODE_COLORS: Record<Mode, string> = {
   tram: '#C62828',
   rail: '#8E24AA',
   ferry: '#00838F',
+  bicycle: SHARING_COLOR,
+  scooter: SHARING_COLOR,
+  moped: SHARING_COLOR,
+  car: SHARING_COLOR,
 }
 
 const HEX_COLOR = /^#[0-9A-F]{6}$/i
@@ -29,7 +38,12 @@ export interface LegColors {
 }
 
 export function isTransitLeg(leg: Leg) {
-  return leg.mode !== 'walk'
+  return leg.mode !== 'walk' && !isSharedLeg(leg)
+}
+
+/** The ride on a shared vehicle. */
+export function isSharedLeg(leg: Leg) {
+  return isSharingMode(leg.mode)
 }
 
 /**
@@ -53,15 +67,17 @@ export function resolveLegColors(leg: Leg): LegColors {
  * prefix the train category with a numeric code (`0083_RV`): only `RV` is shown.
  */
 export function getLegLabel(leg: Leg) {
-  if (!isTransitLeg(leg)) return MODE_LABELS.walk
+  // An assisted bicycle is the only shared vehicle whose motor is news.
+  if (leg.mode === 'bicycle' && leg.rental?.motorized) return 'Bici elettrica'
+  if (!isTransitLeg(leg)) return MODE_LABELS[leg.mode]
   const shortName = leg.route?.short_name?.trim() ?? ''
   const label = leg.mode === 'rail' ? shortName.replace(RAIL_CODE_PREFIX, '') : shortName
   return label || leg.route?.long_name?.trim() || MODE_LABELS[leg.mode]
 }
 
-/** Operator of a transit leg (`ACTV`, `MOM`, `Trenitalia`); `null` for walks or when unknown. */
+/** Operator of a transit leg (`ACTV`, `MOM`, `Trenitalia`) or of a shared vehicle; `null` for walks or when unknown. */
 export function getLegOperator(leg: Leg) {
-  if (!isTransitLeg(leg)) return null
+  if (!isTransitLeg(leg)) return leg.rental?.system_name || null
   return getOperatorName({ feedId: leg.feed_id, agencyName: leg.route?.agency_name })
 }
 
@@ -94,7 +110,7 @@ export interface NetworkChange {
 export function getNetworkChange({ legs, index }: { legs: Leg[]; index: number }): NetworkChange | null {
   const leg = legs[index]
   const previous = legs[index - 1]
-  if (!leg || !previous || !isTransitLeg(previous)) return null
+  if (!leg || isSharedLeg(leg) || !previous || !isTransitLeg(previous)) return null
   const next = isTransitLeg(leg) ? leg : legs[index + 1]
   if (!next || !isTransitLeg(next)) return null
   const fromFeedId = previous.feed_id

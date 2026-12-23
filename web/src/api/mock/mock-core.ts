@@ -1,4 +1,4 @@
-import type { Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, StopsResponse } from '../contract.ts'
+import type { Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingMode, StopsResponse } from '../contract.ts'
 import { createApiError } from '../errors.ts'
 import { haversineMetres, isInsideBbox, lineLengthMetres, toLonLat } from '../../lib/geo.ts'
 import {
@@ -11,6 +11,7 @@ import {
 } from '../../lib/search-options.ts'
 import { formatRfc3339, getZoneOffsetMinutes, parseDeparture, toServiceDate } from '../../lib/time.ts'
 import { MOCK_INFO, MOCK_PATTERNS, MOCK_TEMPLATES, MOCK_TIME_ZONE, type MockPattern, type MockStop, type MockTemplate } from './mock-network.ts'
+import { findMockRental } from './mock-sharing.ts'
 
 /**
  * Fake core: answers `Plan` from the three-graph network in
@@ -19,11 +20,21 @@ import { MOCK_INFO, MOCK_PATTERNS, MOCK_TEMPLATES, MOCK_TIME_ZONE, type MockPatt
  * multi-graph fields: `feed_id`, `agency_name`, per-graph `timing`, a
  * `graph_out_of_range` warning) for any origin/destination. Mestre centro to
  * Treviso centro gives the interregional fixture: bus ACTV, train, bus MOM.
+ * With `sharing_modes` it adds rides on the vehicles of `mock-sharing.ts`: for
+ * the whole way, and from Mestre to the station and on by train.
  */
 
 const WALK_SPEED_MPS = 1.3
 const MAX_DIRECT_WALK_M = 2000
 const MIN_TRANSIT_DIRECT_M = 500
+
+/** Riding speed, and the longest ride (in a straight line) the mock offers. */
+const RIDES: Record<SharingMode, { speedMps: number; maxM: number }> = {
+  bicycle: { speedMps: 4.2, maxM: 8000 },
+  scooter: { speedMps: 4.4, maxM: 5000 },
+  moped: { speedMps: 6.5, maxM: 15000 },
+  car: { speedMps: 7, maxM: 40000 },
+}
 
 interface Ride {
   pattern: MockPattern
@@ -105,8 +116,8 @@ export function buildMockPlan({
   const templates = MOCK_TEMPLATES.filter((template) => template.patterns.every((id) => !expiredFeedIds.has(MOCK_PATTERNS[id].feed_id)))
 
   const startS = Math.ceil(departureMs / 1000)
-  const origin: Place = { name: 'Origin', lat: request.from.lat, lon: request.from.lon, stop_id: null, feed_id: null }
-  const destination: Place = { name: 'Destination', lat: request.to.lat, lon: request.to.lon, stop_id: null, feed_id: null }
+  const origin: Place = { name: 'Origin', lat: request.from.lat, lon: request.from.lon, stop_id: null, feed_id: null, station_id: null }
+  const destination: Place = { name: 'Destination', lat: request.to.lat, lon: request.to.lon, stop_id: null, feed_id: null, station_id: null }
   const directM = haversineMetres(origin, destination)
 
   const firstChoices = directM < MIN_TRANSIT_DIRECT_M ? [] : planTemplates({ templates, origin, destination, startS, searchWindowS, maxAccessM, skippedTrips: 0 })
@@ -114,7 +125,11 @@ export function buildMockPlan({
   const walkOnly = buildWalkLeg({ from: origin, to: destination, departureS: startS })
   const walkChoices = walkOnly.distance_m <= MAX_DIRECT_WALK_M ? [toItinerary([walkOnly])] : []
 
-  const picked = sortItineraries([...firstChoices, ...walkChoices]).slice(0, maxItineraries)
+  const sharedChoices = (request.sharing_modes ?? []).flatMap((mode) =>
+    planShared({ mode, templates, origin, destination, startS, searchWindowS, maxAccessM }),
+  )
+
+  const picked = sortItineraries([...firstChoices, ...walkChoices, ...sharedChoices]).slice(0, maxItineraries)
   const fill = sortItineraries(laterChoices).slice(0, maxItineraries - picked.length)
   const itineraries = sortItineraries([...picked, ...fill])
 
@@ -136,7 +151,7 @@ export function buildMockPlan({
       graph_calls: graphs.reduce((sum, graph) => sum + graph.calls, 0),
       // The graphs are called in parallel: the wait is the slowest one's.
       graph_wall_ms: Math.max(0, ...graphs.map((graph) => graph.ms)),
-      rounds: itineraries.some((itinerary) => itinerary.legs.some((leg) => leg.mode !== 'walk')) ? rounds : 0,
+      rounds: itineraries.some((itinerary) => itinerary.legs.some((leg) => leg.route !== null)) ? rounds : 0,
       graphs,
     },
     warnings,
@@ -243,22 +258,91 @@ function planTemplate({
   let firstBoardS = 0
   for (const [index, ride] of rides.entries()) {
     const leg = buildRideLeg({ ride, earliestS, skippedTrips: index === 0 ? skippedTrips : 0 })
-    const boardS = Date.parse(leg.departure) / 1000
+    const boardS = toEpochS(leg.departure)
     // Every ride is boarded inside the window; it may arrive after it.
     if (boardS - startS > searchWindowS) return null
     if (index === 0) firstBoardS = boardS
     transitAndTransfers.push(leg)
-    earliestS = Date.parse(leg.arrival) / 1000
+    earliestS = toEpochS(leg.arrival)
     const transfer = template.transfers[index]
     if (!transfer) continue
     const next = rides[index + 1]
     const transferWalk = buildWalkLeg({ from: leg.to, to: toPlace(next.pattern.stops[next.boardIndex], next.pattern.feed_id), departureS: earliestS })
     transitAndTransfers.push(transferWalk)
-    earliestS = Date.parse(transferWalk.arrival) / 1000
+    earliestS = toEpochS(transferWalk.arrival)
   }
   const access = buildWalkLeg({ from: origin, to: firstStop, departureS: firstBoardS - accessProbe.duration_s })
   const egress = buildWalkLeg({ from: lastStop, to: destination, departureS: earliestS })
   return toItinerary([access, ...transitAndTransfers, egress])
+}
+
+/** The whole way on a shared vehicle and, where a line alone does the rest, the vehicle to its first stop. */
+function planShared({
+  mode,
+  templates,
+  origin,
+  destination,
+  startS,
+  searchWindowS,
+  maxAccessM,
+}: {
+  mode: SharingMode
+  templates: MockTemplate[]
+  origin: Place
+  destination: Place
+  startS: number
+  searchWindowS: number
+  maxAccessM: number
+}): Itinerary[] {
+  const direct = buildSharedLegs({ mode, from: origin, to: destination, departureS: startS, maxAccessM })
+  const withTrain = templates.flatMap((template): Itinerary[] => {
+    const rides = resolveRides({ template, origin, destination })
+    if (template.patterns.length > 1 || !rides || rides[0].pattern.mode !== 'rail') return []
+    const { pattern, boardIndex, alightIndex } = rides[0]
+    const station = toPlace(pattern.stops[boardIndex], pattern.feed_id)
+    const probe = buildSharedLegs({ mode, from: origin, to: station, departureS: startS, maxAccessM })
+    if (!probe) return []
+    const train = buildRideLeg({ ride: rides[0], earliestS: toEpochS(probe[probe.length - 1].arrival), skippedTrips: 0 })
+    const slackS = toEpochS(train.departure) - toEpochS(probe[probe.length - 1].arrival)
+    const access = buildSharedLegs({ mode, from: origin, to: station, departureS: startS + slackS, maxAccessM })
+    const egress = buildWalkLeg({ from: toPlace(pattern.stops[alightIndex], pattern.feed_id), to: destination, departureS: toEpochS(train.arrival) })
+    if (!access || egress.distance_m > maxAccessM || toEpochS(train.departure) - startS > searchWindowS) return []
+    return [toItinerary([...access, train, egress])]
+  })
+  return [...(direct ? [toItinerary(direct)] : []), ...withTrain]
+}
+
+/** Walk to the vehicle, ride and, from the station where it is returned, walk on. */
+function buildSharedLegs({
+  mode,
+  from,
+  to,
+  departureS,
+  maxAccessM,
+}: {
+  mode: SharingMode
+  from: Place
+  to: Place
+  departureS: number
+  maxAccessM: number
+}): Leg[] | null {
+  const { speedMps, maxM } = RIDES[mode]
+  const found = findMockRental({ mode, from, to })
+  const directM = haversineMetres(from, to)
+  if (!found || directM < MIN_TRANSIT_DIRECT_M || directM > maxM) return null
+  const { rental, pickUp, dropOff } = found
+  const start: Place = { name: pickUp.station?.name ?? '', lat: pickUp.lat, lon: pickUp.lon, stop_id: null, feed_id: null, station_id: pickUp.station?.station_id ?? null }
+  const end: Place = dropOff
+    ? { name: dropOff.name, lat: dropOff.lat, lon: dropOff.lon, stop_id: null, feed_id: null, station_id: dropOff.station_id }
+    : to
+  const access = buildWalkLeg({ from, to: start, departureS })
+  if (access.distance_m > maxAccessM) return null
+  const path = buildWalkLeg({ from: start, to: end, departureS: toEpochS(access.arrival) })
+  const rideS = Math.round(path.distance_m / speedMps)
+  const ride: Leg = { ...path, mode, arrival: formatTime(toEpochS(path.departure) + rideS), duration_s: rideS, rental }
+  if (!dropOff) return [access, ride]
+  const egress = buildWalkLeg({ from: end, to, departureS: toEpochS(ride.arrival) })
+  return egress.distance_m > maxAccessM ? null : [access, ride, egress]
 }
 
 /** Boarding/alighting stop per pattern: nearest to the endpoints, transfers as configured. */
@@ -315,6 +399,7 @@ function buildRideLeg({ ride, earliestS, skippedTrips }: { ride: Ride; earliestS
       departure: timeAt(board + 1 + i),
     })),
     geometry: { type: 'LineString', coordinates },
+    rental: null,
   }
 }
 
@@ -344,6 +429,7 @@ function buildWalkLeg({ from, to, departureS }: { from: Place; to: Place; depart
     headsign: null,
     intermediate_stops: [],
     geometry: { type: 'LineString', coordinates },
+    rental: null,
   }
 }
 
@@ -357,7 +443,7 @@ function walkPath({ from, to }: { from: LatLon; to: LatLon }): [number, number][
 function toItinerary(legs: Leg[]): Itinerary {
   const departure = legs[0].departure
   const arrival = legs[legs.length - 1].arrival
-  const transitLegs = legs.filter((leg) => leg.mode !== 'walk').length
+  const transitLegs = legs.filter((leg) => leg.route !== null).length
   return {
     departure,
     arrival,
@@ -391,7 +477,11 @@ function stopIndex({ pattern, stopId }: { pattern: MockPattern; stopId: string }
 }
 
 function toPlace(stop: MockStop, feedId: string): Place {
-  return { name: stop.name, lat: stop.lat, lon: stop.lon, stop_id: stop.stop_id, feed_id: feedId }
+  return { name: stop.name, lat: stop.lat, lon: stop.lon, stop_id: stop.stop_id, feed_id: feedId, station_id: null }
+}
+
+function toEpochS(dateTime: string) {
+  return Date.parse(dateTime) / 1000
 }
 
 function formatTime(epochS: number) {

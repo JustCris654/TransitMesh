@@ -144,6 +144,15 @@ describe('fetchPlan', () => {
                     // The example of the format's own documentation.
                     geometry: { points: '_p~iF~ps|U_ulLnnqC_mqNvxq`@' },
                   },
+                  {
+                    ...times,
+                    mode: Mode.BICYCLE,
+                    from: { name: 'Stazione', lat: 45.417, lon: 11.88, stationId: '21' },
+                    to: { name: 'Destination', lat: 45.41, lon: 11.87 },
+                    distanceM: 1200,
+                    geometry: { points: '' },
+                    rental: { systemId: 'bici', systemName: 'Bici in Comune', mode: Mode.BICYCLE, webUrl: 'https://example.org/bici' },
+                  },
                 ],
               },
             ],
@@ -162,12 +171,19 @@ describe('fetchPlan', () => {
     })
 
     const plan = await client.fetchPlan({
-      request: { ...request, departure: '2026-12-01T08:00:00', max_itineraries: 5, search_window_s: 21600, max_access_m: 500 },
+      request: {
+        ...request,
+        departure: '2026-12-01T08:00:00',
+        max_itineraries: 5,
+        search_window_s: 21600,
+        max_access_m: 500,
+        sharing_modes: ['bicycle', 'moped'],
+      },
     })
-    expect(received[0]).toMatchObject({ ...request, departure: '2026-12-01T08:00:00', maxItineraries: 5, searchWindowS: 21600, maxAccessM: 500 })
+    expect(received[0]).toMatchObject({ ...request, departure: '2026-12-01T08:00:00', maxItineraries: 5, searchWindowS: 21600, maxAccessM: 500, sharingModes: [Mode.BICYCLE, Mode.MOPED] })
 
     const legTimes = { departure: times.departure, arrival: times.arrival, duration_s: 900 }
-    const from = { name: 'VENEZIA MESTRE', lat: 45.482031, lon: 12.23208, stop_id: '830002589', feed_id: 'trenitalia-veneto' }
+    const from = { name: 'VENEZIA MESTRE', lat: 45.482031, lon: 12.23208, stop_id: '830002589', feed_id: 'trenitalia-veneto', station_id: null }
     expect(plan).toEqual({
       itineraries: [
         {
@@ -179,7 +195,7 @@ describe('fetchPlan', () => {
               ...legTimes,
               mode: 'walk',
               feed_id: null,
-              from: { name: 'Origin', lat: 45.48, lon: 12.23, stop_id: null, feed_id: null },
+              from: { name: 'Origin', lat: 45.48, lon: 12.23, stop_id: null, feed_id: null, station_id: null },
               to: from,
               distance_m: 81,
               route: null,
@@ -187,19 +203,47 @@ describe('fetchPlan', () => {
               headsign: null,
               intermediate_stops: [],
               geometry: { type: 'LineString', coordinates: [] },
+              rental: null,
             },
             {
               ...legTimes,
               mode: 'rail',
               feed_id: 'trenitalia-veneto',
               from,
-              to: { name: 'PADOVA', lat: 45.417791, lon: 11.880803, stop_id: '830002581', feed_id: 'trenitalia-veneto' },
+              to: { name: 'PADOVA', lat: 45.417791, lon: 11.880803, stop_id: '830002581', feed_id: 'trenitalia-veneto', station_id: null },
               distance_m: 28428,
               route: { route_id: 'r', agency_name: 'TRENITALIA', short_name: '0083_RV', long_name: null, color: '#112233', text_color: null },
               trip_id: 't',
               headsign: null,
               intermediate_stops: [{ stop_id: '830002583', name: 'DOLO', lat: 45.45, lon: 12.08, departure: times.departure, arrival: times.arrival }],
               geometry: { type: 'LineString', coordinates: [[-120.2, 38.5], [-120.95, 40.7], [-126.453, 43.252]] },
+              rental: null,
+            },
+            {
+              ...legTimes,
+              mode: 'bicycle',
+              feed_id: null,
+              from: { name: 'Stazione', lat: 45.417, lon: 11.88, stop_id: null, feed_id: null, station_id: '21' },
+              to: { name: 'Destination', lat: 45.41, lon: 11.87, stop_id: null, feed_id: null, station_id: null },
+              distance_m: 1200,
+              route: null,
+              trip_id: null,
+              headsign: null,
+              intermediate_stops: [],
+              geometry: { type: 'LineString', coordinates: [] },
+              rental: {
+                system_id: 'bici',
+                system_name: 'Bici in Comune',
+                mode: 'bicycle',
+                vehicle_id: null,
+                type_name: null,
+                motorized: false,
+                range_m: null,
+                android_url: null,
+                ios_url: null,
+                web_url: 'https://example.org/bici',
+                price: null,
+              },
             },
           ],
         },

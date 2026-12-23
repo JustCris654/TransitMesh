@@ -6,7 +6,7 @@ import { ModeIcon } from './mode-icon.tsx'
 
 /**
  * Compact leg summary: walk chips with minutes, transit chips in line colour
- * with the operator, and a "cambio rete" chip where the itinerary switches
+ * and shared-vehicle chips with the operator, and a "cambio rete" chip where the itinerary switches
  * regional network.
  */
 export function LegChips({ legs }: { legs: Leg[] }) {
@@ -26,7 +26,7 @@ export function LegChips({ legs }: { legs: Leg[] }) {
                 <Separator />
               </>
             )}
-            <li>{change && !isTransitLeg(leg) ? <NetworkChangeChip change={change} /> : <LegChip leg={leg} />}</li>
+            <li>{change && leg.mode === 'walk' ? <NetworkChangeChip change={change} /> : <LegChip leg={leg} />}</li>
           </Fragment>
         )
       })}
@@ -35,7 +35,7 @@ export function LegChips({ legs }: { legs: Leg[] }) {
 }
 
 export function LegChip({ leg }: { leg: Leg }) {
-  if (!isTransitLeg(leg))
+  if (leg.mode === 'walk')
     return (
       <span className="chip chip--walk" title={`${MODE_LABELS.walk}, ${formatDuration(leg.duration_s)}`}>
         <ModeIcon mode="walk" size={14} />
