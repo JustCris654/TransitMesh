@@ -190,7 +190,7 @@ pub fn patterns_by_stops(
         for (offset, active, replaced) in &service_days {
             let shift = offset * DAY;
             let (from, to) = (from_time - i64::from(shift), to_time - i64::from(shift));
-            let end = rows_departing_by(pattern, to);
+            let end = rows_departing_by(pattern, 0, to);
             let start = pattern
                 .max_last_arrival
                 .partition_point(|&t| i64::from(t) < from)
@@ -300,12 +300,13 @@ pub fn patterns_by_stops(
     })
 }
 
-/// Number of leading rows whose first departure is at or before `to`.
-fn rows_departing_by(pattern: &PatternRec, to: i64) -> usize {
+/// Number of leading rows whose departure at a stop position is at or before
+/// `to`: no trip of a pattern overtakes another.
+pub(crate) fn rows_departing_by(pattern: &PatternRec, position: usize, to: i64) -> usize {
     let (mut lo, mut hi) = (0, pattern.trips.len());
     while lo < hi {
         let mid = (lo + hi) / 2;
-        if i64::from(pattern.first_departure(mid)) <= to {
+        if i64::from(pattern.departures(mid)[position]) <= to {
             lo = mid + 1;
         } else {
             hi = mid;
@@ -397,16 +398,13 @@ impl<'a> Ride<'a> {
             .expect("a ride is in the timetable or added")
     }
 
-    /// Positions where the timetable, or an added run, takes passengers at
-    /// `stop`: not where the trip ends.
-    pub fn boarding_positions(&self, stop: u32) -> Vec<usize> {
-        let can_board = |i: usize| match self.timetable {
-            Some((pattern, _)) => pattern.can_board(i),
-            None => i + 1 < self.stops.len(),
-        };
-        (0..self.stops.len())
-            .filter(|&i| self.stops[i] == stop && can_board(i))
-            .collect()
+    /// Whether the timetable, or an added run, takes passengers at a stop
+    /// position: not where the trip ends.
+    pub fn can_board(&self, position: usize) -> bool {
+        match self.timetable {
+            Some((pattern, _)) => pattern.can_board(position),
+            None => position + 1 < self.stops.len(),
+        }
     }
 }
 

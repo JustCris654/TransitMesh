@@ -22,8 +22,17 @@ service MobilityService {
   // The stations and stops whose name matches a text, the best ones first. For
   // a text field that suggests places while the traveller types.
   rpc SearchStops(SearchStopsRequest) returns (SearchStopsResponse);
+  // The places inside a bounding box, those served by rail first, then those
+  // with more routes: the first page is what a map shows of a large area.
+  rpc ListPlacesInBbox(ListPlacesInBboxRequest) returns (ListPlacesInBboxResponse);
+  // The place that each of the given stops belongs to. To keep a place, save
+  // one of its stops and ask for the place again.
+  rpc GetPlaces(GetPlacesRequest) returns (GetPlacesResponse);
   // One stop, with the routes that serve it and its departures on one day.
   rpc GetStop(GetStopRequest) returns (GetStopResponse);
+  // The next departures of a group of stops, from any feed: of all the stops of
+  // a place, or of all the places near the traveller.
+  rpc ListDepartures(ListDeparturesRequest) returns (ListDeparturesResponse);
   // All routes, ordered by `feed_id`, then `route_id`.
   rpc ListRoutes(ListRoutesRequest) returns (ListRoutesResponse);
   // All trips, ordered by `feed_id`, then `trip_id`.
@@ -89,13 +98,55 @@ message SearchStopsResponse {
 // the two sides of a road, the same station in several feeds.
 message StopPlace {
   string name = 1;
-  // Of its main stop.
+  // Of its main stop, the first of `stops`.
   LatLon position = 2;
   // The modes that serve it, each once.
   repeated Mode modes = 3;
-  // All its stops, at least one. Stops that no trip uses, and those outside the
-  // street map of the core, are left out: no journey can start or end there.
+  // All its stops, the main one first. Stops that no trip uses, and those
+  // outside the street map of the core, are left out: no journey can start or
+  // end there.
+  //
+  // A place has no id. The main stop can change when a feed or the set of feeds
+  // changes, and so can the stops of a place: `GetPlaces` gives the place that
+  // a stop belongs to now.
   repeated Stop stops = 4;
+  // How many routes serve it, each counted once per feed.
+  uint32 route_count = 5;
+}
+
+// A stop of any feed.
+message StopRef {
+  string feed_id = 1;
+  string stop_id = 2;
+}
+
+message ListPlacesInBboxRequest {
+  // The places whose `position` is inside.
+  BoundingBox bbox = 1;
+  // At most this many places: 1 to 1000. 0 means 100.
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListPlacesInBboxResponse {
+  // Those with `MODE_RAIL` (rail and metro) come first, then the others. Within
+  // each group ordered by `route_count`, the highest first, then by `feed_id`
+  // and `stop_id` of the main stop. When the feeds change between two pages, a
+  // place can come twice or be missing.
+  repeated StopPlace places = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+}
+
+message GetPlacesRequest {
+  // 1 to 200.
+  repeated StopRef stops = 1;
+}
+
+message GetPlacesResponse {
+  // One for each stop of the request, in its order. Without `stops` when the
+  // stop is unknown, or is not part of any place.
+  repeated StopPlace places = 1;
 }
 
 message GetStopRequest {
@@ -123,6 +174,8 @@ message GetStopResponse {
 message StopDeparture {
   string trip_id = 1;
   string route_id = 2;
+  // Where the trip goes: the text of the feed, or the name of the last stop when
+  // the feed has none.
   optional string headsign = 3;
   // Best known time: predicted when there is real-time data, else from the
   // timetable. RFC 3339 with the offset of the feed timezone, as every time of
@@ -133,6 +186,64 @@ message StopDeparture {
   optional string scheduled_arrival = 6;
   optional string scheduled_departure = 7;
   RealtimeState realtime_state = 8;
+  // Service day of the trip, "YYYY-MM-DD", which `GetTrip` takes as `date`. A
+  // trip after midnight can belong to the day before.
+  optional string service_date = 9;
+  // Number of the train, as on the board of a station: "3571". Not set for an
+  // added trip, nor for any other vehicle, metro included: there it is a code of
+  // the operator, which only `Trip.short_name` has.
+  optional string trip_short_name = 10;
+}
+
+message ListDeparturesRequest {
+  // 1 to 200.
+  repeated StopRef stops = 1;
+  // Start of the window: RFC 3339, or a local time without offset, as in
+  // `PlanRequest.departure`. Empty: now.
+  string from = 2;
+  // Length of the window in seconds, 1 to 86400. Default 7200. A departure at
+  // its very end is not in it: the next window can start there.
+  optional uint32 window_s = 3;
+  // Only the first departures of the window for each stop, route and headsign,
+  // at least 1. Canceled ones do not count: they are listed until the limit is
+  // reached. Not set: no limit.
+  optional uint32 max_per_line = 4;
+}
+
+message ListDeparturesResponse {
+  // One for each stop of the request, in its order.
+  repeated StopDepartures stops = 1;
+  // The routes of these departures, each once, ordered by `feed_id`, then
+  // `route_id`.
+  repeated Route routes = 2;
+  // Alerts in force during the window for these stops and routes, each once.
+  repeated Alert alerts = 3;
+  // The feeds that did not answer, whose stops have no departures here, and
+  // those without a timetable for the day of `from`.
+  repeated DeparturesWarning warnings = 4;
+}
+
+message StopDepartures {
+  StopRef stop = 1;
+  // The trips that take passengers at this stop, of any service day, by best
+  // known time of departure: a late trip is listed until it leaves. Canceled
+  // ones are included, with their timetable times. Empty for an unknown stop.
+  repeated StopDeparture departures = 2;
+}
+
+message DeparturesWarning {
+  enum Code {
+    CODE_UNSPECIFIED = 0;
+    // The feed is not loaded, or its graph failed or timed out.
+    CODE_GRAPH_UNAVAILABLE = 1;
+    // The day of `from` is outside the timetable of this feed, as in
+    // `PlanWarning`. Its stops have only what is left of the last night, or
+    // what the window reaches of the first day.
+    CODE_GRAPH_OUT_OF_RANGE = 2;
+  }
+  Code code = 1;
+  optional string feed_id = 2;
+  string message = 3;
 }
 
 message ListRoutesRequest {
@@ -153,6 +264,7 @@ message Trip {
   string feed_id = 1;
   string trip_id = 2;
   string route_id = 3;
+  // As in `StopDeparture`.
   optional string headsign = 4;
   // Public number of the trip, such as a train number (`trip_short_name`).
   optional string short_name = 5;

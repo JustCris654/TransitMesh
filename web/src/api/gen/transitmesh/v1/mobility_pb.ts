@@ -2,19 +2,19 @@
 // @generated from file transitmesh/v1/mobility.proto (package transitmesh.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
-import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
+import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import type { BoundingBox, LatLon, Mode, Polyline, RealtimeState, Route, Stop } from "./common_pb.ts";
 import { file_transitmesh_v1_common } from "./common_pb.ts";
 import type { Alert } from "./realtime_pb.ts";
 import { file_transitmesh_v1_realtime } from "./realtime_pb.ts";
-import type { Message } from "@bufbuild/protobuf";
+import type { Message, UnknownEnum } from "@bufbuild/protobuf";
 
 /**
  * Describes the file transitmesh/v1/mobility.proto.
  */
 export const file_transitmesh_v1_mobility: GenFile = /*@__PURE__*/
-  fileDesc("Ch10cmFuc2l0bWVzaC92MS9tb2JpbGl0eS5wcm90bxIOdHJhbnNpdG1lc2gudjEiSgoQTGlzdFN0b3BzUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoBRISCgpwYWdlX3Rva2VuGAMgASgJIlEKEUxpc3RTdG9wc1Jlc3BvbnNlEiMKBXN0b3BzGAEgAygLMhQudHJhbnNpdG1lc2gudjEuU3RvcBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiewoWTGlzdFN0b3BzSW5CYm94UmVxdWVzdBIpCgRiYm94GAEgASgLMhsudHJhbnNpdG1lc2gudjEuQm91bmRpbmdCb3gSDwoHZmVlZF9pZBgCIAEoCRIRCglwYWdlX3NpemUYAyABKAUSEgoKcGFnZV90b2tlbhgEIAEoCSJXChdMaXN0U3RvcHNJbkJib3hSZXNwb25zZRIjCgVzdG9wcxgBIAMoCzIULnRyYW5zaXRtZXNoLnYxLlN0b3ASFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJImYKElNlYXJjaFN0b3BzUmVxdWVzdBINCgVxdWVyeRgBIAEoCRIpCgRuZWFyGAIgASgLMhYudHJhbnNpdG1lc2gudjEuTGF0TG9uSACIAQESDQoFbGltaXQYAyABKAVCBwoFX25lYXIiQAoTU2VhcmNoU3RvcHNSZXNwb25zZRIpCgZwbGFjZXMYASADKAsyGS50cmFuc2l0bWVzaC52MS5TdG9wUGxhY2UijQEKCVN0b3BQbGFjZRIMCgRuYW1lGAEgASgJEigKCHBvc2l0aW9uGAIgASgLMhYudHJhbnNpdG1lc2gudjEuTGF0TG9uEiMKBW1vZGVzGAMgAygOMhQudHJhbnNpdG1lc2gudjEuTW9kZRIjCgVzdG9wcxgEIAMoCzIULnRyYW5zaXRtZXNoLnYxLlN0b3AiQAoOR2V0U3RvcFJlcXVlc3QSDwoHZmVlZF9pZBgBIAEoCRIPCgdzdG9wX2lkGAIgASgJEgwKBGRhdGUYAyABKAkixAEKD0dldFN0b3BSZXNwb25zZRIiCgRzdG9wGAEgASgLMhQudHJhbnNpdG1lc2gudjEuU3RvcBIlCgZyb3V0ZXMYAiADKAsyFS50cmFuc2l0bWVzaC52MS5Sb3V0ZRIMCgRkYXRlGAMgASgJEjEKCmRlcGFydHVyZXMYBCADKAsyHS50cmFuc2l0bWVzaC52MS5TdG9wRGVwYXJ0dXJlEiUKBmFsZXJ0cxgFIAMoCzIVLnRyYW5zaXRtZXNoLnYxLkFsZXJ0IqECCg1TdG9wRGVwYXJ0dXJlEg8KB3RyaXBfaWQYASABKAkSEAoIcm91dGVfaWQYAiABKAkSFQoIaGVhZHNpZ24YAyABKAlIAIgBARIPCgdhcnJpdmFsGAQgASgJEhEKCWRlcGFydHVyZRgFIAEoCRIeChFzY2hlZHVsZWRfYXJyaXZhbBgGIAEoCUgBiAEBEiAKE3NjaGVkdWxlZF9kZXBhcnR1cmUYByABKAlIAogBARI1Cg5yZWFsdGltZV9zdGF0ZRgIIAEoDjIdLnRyYW5zaXRtZXNoLnYxLlJlYWx0aW1lU3RhdGVCCwoJX2hlYWRzaWduQhQKEl9zY2hlZHVsZWRfYXJyaXZhbEIWChRfc2NoZWR1bGVkX2RlcGFydHVyZSJLChFMaXN0Um91dGVzUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoBRISCgpwYWdlX3Rva2VuGAMgASgJIlQKEkxpc3RSb3V0ZXNSZXNwb25zZRIlCgZyb3V0ZXMYASADKAsyFS50cmFuc2l0bWVzaC52MS5Sb3V0ZRIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAki8AEKBFRyaXASDwoHZmVlZF9pZBgBIAEoCRIPCgd0cmlwX2lkGAIgASgJEhAKCHJvdXRlX2lkGAMgASgJEhUKCGhlYWRzaWduGAQgASgJSACIAQESFwoKc2hvcnRfbmFtZRgFIAEoCUgBiAEBEhkKDGRpcmVjdGlvbl9pZBgGIAEoDUgCiAEBEhIKCnNlcnZpY2VfaWQYByABKAkSFAoMc3RhcnRfdGltZV9zGAggASgFEhIKCmVuZF90aW1lX3MYCSABKAVCCwoJX2hlYWRzaWduQg0KC19zaG9ydF9uYW1lQg8KDV9kaXJlY3Rpb25faWQiWAoQTGlzdFRyaXBzUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEgwKBGRhdGUYAiABKAkSEQoJcGFnZV9zaXplGAMgASgFEhIKCnBhZ2VfdG9rZW4YBCABKAkiUQoRTGlzdFRyaXBzUmVzcG9uc2USIwoFdHJpcHMYASADKAsyFC50cmFuc2l0bWVzaC52MS5UcmlwEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSJACg5HZXRUcmlwUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEg8KB3RyaXBfaWQYAiABKAkSDAoEZGF0ZRgDIAEoCSKTAgoPR2V0VHJpcFJlc3BvbnNlEiIKBHRyaXAYASABKAsyFC50cmFuc2l0bWVzaC52MS5UcmlwEiQKBXJvdXRlGAIgASgLMhUudHJhbnNpdG1lc2gudjEuUm91dGUSLAoKc3RvcF90aW1lcxgDIAMoCzIYLnRyYW5zaXRtZXNoLnYxLlN0b3BUaW1lEioKCGdlb21ldHJ5GAQgASgLMhgudHJhbnNpdG1lc2gudjEuUG9seWxpbmUSNQoOcmVhbHRpbWVfc3RhdGUYBSABKA4yHS50cmFuc2l0bWVzaC52MS5SZWFsdGltZVN0YXRlEiUKBmFsZXJ0cxgGIAMoCzIVLnRyYW5zaXRtZXNoLnYxLkFsZXJ0ItUBCghTdG9wVGltZRIiCgRzdG9wGAEgASgLMhQudHJhbnNpdG1lc2gudjEuU3RvcBIRCglhcnJpdmFsX3MYAiABKAUSEwoLZGVwYXJ0dXJlX3MYAyABKAUSFAoHYXJyaXZhbBgEIAEoCUgAiAEBEhYKCWRlcGFydHVyZRgFIAEoCUgBiAEBEjUKDnJlYWx0aW1lX3N0YXRlGAYgASgOMh0udHJhbnNpdG1lc2gudjEuUmVhbHRpbWVTdGF0ZUIKCghfYXJyaXZhbEIMCgpfZGVwYXJ0dXJlIpsBChVMaXN0Um91dGVUcmlwc1JlcXVlc3QSDwoHZmVlZF9pZBgBIAEoCRIQCghyb3V0ZV9pZBgCIAEoCRIMCgRkYXRlGAMgASgJEhkKDGRpcmVjdGlvbl9pZBgEIAEoDUgAiAEBEhEKCXBhZ2Vfc2l6ZRgFIAEoBRISCgpwYWdlX3Rva2VuGAYgASgJQg8KDV9kaXJlY3Rpb25faWQifAoWTGlzdFJvdXRlVHJpcHNSZXNwb25zZRIkCgVyb3V0ZRgBIAEoCzIVLnRyYW5zaXRtZXNoLnYxLlJvdXRlEiMKBXRyaXBzGAIgAygLMhQudHJhbnNpdG1lc2gudjEuVHJpcBIXCg9uZXh0X3BhZ2VfdG9rZW4YAyABKAkyvwUKD01vYmlsaXR5U2VydmljZRJQCglMaXN0U3RvcHMSIC50cmFuc2l0bWVzaC52MS5MaXN0U3RvcHNSZXF1ZXN0GiEudHJhbnNpdG1lc2gudjEuTGlzdFN0b3BzUmVzcG9uc2USYgoPTGlzdFN0b3BzSW5CYm94EiYudHJhbnNpdG1lc2gudjEuTGlzdFN0b3BzSW5CYm94UmVxdWVzdBonLnRyYW5zaXRtZXNoLnYxLkxpc3RTdG9wc0luQmJveFJlc3BvbnNlElYKC1NlYXJjaFN0b3BzEiIudHJhbnNpdG1lc2gudjEuU2VhcmNoU3RvcHNSZXF1ZXN0GiMudHJhbnNpdG1lc2gudjEuU2VhcmNoU3RvcHNSZXNwb25zZRJKCgdHZXRTdG9wEh4udHJhbnNpdG1lc2gudjEuR2V0U3RvcFJlcXVlc3QaHy50cmFuc2l0bWVzaC52MS5HZXRTdG9wUmVzcG9uc2USUwoKTGlzdFJvdXRlcxIhLnRyYW5zaXRtZXNoLnYxLkxpc3RSb3V0ZXNSZXF1ZXN0GiIudHJhbnNpdG1lc2gudjEuTGlzdFJvdXRlc1Jlc3BvbnNlElAKCUxpc3RUcmlwcxIgLnRyYW5zaXRtZXNoLnYxLkxpc3RUcmlwc1JlcXVlc3QaIS50cmFuc2l0bWVzaC52MS5MaXN0VHJpcHNSZXNwb25zZRJKCgdHZXRUcmlwEh4udHJhbnNpdG1lc2gudjEuR2V0VHJpcFJlcXVlc3QaHy50cmFuc2l0bWVzaC52MS5HZXRUcmlwUmVzcG9uc2USXwoOTGlzdFJvdXRlVHJpcHMSJS50cmFuc2l0bWVzaC52MS5MaXN0Um91dGVUcmlwc1JlcXVlc3QaJi50cmFuc2l0bWVzaC52MS5MaXN0Um91dGVUcmlwc1Jlc3BvbnNlYgZwcm90bzM", [file_transitmesh_v1_common, file_transitmesh_v1_realtime]);
+  fileDesc("Ch10cmFuc2l0bWVzaC92MS9tb2JpbGl0eS5wcm90bxIOdHJhbnNpdG1lc2gudjEiSgoQTGlzdFN0b3BzUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoBRISCgpwYWdlX3Rva2VuGAMgASgJIlEKEUxpc3RTdG9wc1Jlc3BvbnNlEiMKBXN0b3BzGAEgAygLMhQudHJhbnNpdG1lc2gudjEuU3RvcBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiewoWTGlzdFN0b3BzSW5CYm94UmVxdWVzdBIpCgRiYm94GAEgASgLMhsudHJhbnNpdG1lc2gudjEuQm91bmRpbmdCb3gSDwoHZmVlZF9pZBgCIAEoCRIRCglwYWdlX3NpemUYAyABKAUSEgoKcGFnZV90b2tlbhgEIAEoCSJXChdMaXN0U3RvcHNJbkJib3hSZXNwb25zZRIjCgVzdG9wcxgBIAMoCzIULnRyYW5zaXRtZXNoLnYxLlN0b3ASFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJImYKElNlYXJjaFN0b3BzUmVxdWVzdBINCgVxdWVyeRgBIAEoCRIpCgRuZWFyGAIgASgLMhYudHJhbnNpdG1lc2gudjEuTGF0TG9uSACIAQESDQoFbGltaXQYAyABKAVCBwoFX25lYXIiQAoTU2VhcmNoU3RvcHNSZXNwb25zZRIpCgZwbGFjZXMYASADKAsyGS50cmFuc2l0bWVzaC52MS5TdG9wUGxhY2UiogEKCVN0b3BQbGFjZRIMCgRuYW1lGAEgASgJEigKCHBvc2l0aW9uGAIgASgLMhYudHJhbnNpdG1lc2gudjEuTGF0TG9uEiMKBW1vZGVzGAMgAygOMhQudHJhbnNpdG1lc2gudjEuTW9kZRIjCgVzdG9wcxgEIAMoCzIULnRyYW5zaXRtZXNoLnYxLlN0b3ASEwoLcm91dGVfY291bnQYBSABKA0iKwoHU3RvcFJlZhIPCgdmZWVkX2lkGAEgASgJEg8KB3N0b3BfaWQYAiABKAkiawoXTGlzdFBsYWNlc0luQmJveFJlcXVlc3QSKQoEYmJveBgBIAEoCzIbLnRyYW5zaXRtZXNoLnYxLkJvdW5kaW5nQm94EhEKCXBhZ2Vfc2l6ZRgCIAEoBRISCgpwYWdlX3Rva2VuGAMgASgJIl4KGExpc3RQbGFjZXNJbkJib3hSZXNwb25zZRIpCgZwbGFjZXMYASADKAsyGS50cmFuc2l0bWVzaC52MS5TdG9wUGxhY2USFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIjoKEEdldFBsYWNlc1JlcXVlc3QSJgoFc3RvcHMYASADKAsyFy50cmFuc2l0bWVzaC52MS5TdG9wUmVmIj4KEUdldFBsYWNlc1Jlc3BvbnNlEikKBnBsYWNlcxgBIAMoCzIZLnRyYW5zaXRtZXNoLnYxLlN0b3BQbGFjZSJACg5HZXRTdG9wUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEg8KB3N0b3BfaWQYAiABKAkSDAoEZGF0ZRgDIAEoCSLEAQoPR2V0U3RvcFJlc3BvbnNlEiIKBHN0b3AYASABKAsyFC50cmFuc2l0bWVzaC52MS5TdG9wEiUKBnJvdXRlcxgCIAMoCzIVLnRyYW5zaXRtZXNoLnYxLlJvdXRlEgwKBGRhdGUYAyABKAkSMQoKZGVwYXJ0dXJlcxgEIAMoCzIdLnRyYW5zaXRtZXNoLnYxLlN0b3BEZXBhcnR1cmUSJQoGYWxlcnRzGAUgAygLMhUudHJhbnNpdG1lc2gudjEuQWxlcnQi/wIKDVN0b3BEZXBhcnR1cmUSDwoHdHJpcF9pZBgBIAEoCRIQCghyb3V0ZV9pZBgCIAEoCRIVCghoZWFkc2lnbhgDIAEoCUgAiAEBEg8KB2Fycml2YWwYBCABKAkSEQoJZGVwYXJ0dXJlGAUgASgJEh4KEXNjaGVkdWxlZF9hcnJpdmFsGAYgASgJSAGIAQESIAoTc2NoZWR1bGVkX2RlcGFydHVyZRgHIAEoCUgCiAEBEjUKDnJlYWx0aW1lX3N0YXRlGAggASgOMh0udHJhbnNpdG1lc2gudjEuUmVhbHRpbWVTdGF0ZRIZCgxzZXJ2aWNlX2RhdGUYCSABKAlIA4gBARIcCg90cmlwX3Nob3J0X25hbWUYCiABKAlIBIgBAUILCglfaGVhZHNpZ25CFAoSX3NjaGVkdWxlZF9hcnJpdmFsQhYKFF9zY2hlZHVsZWRfZGVwYXJ0dXJlQg8KDV9zZXJ2aWNlX2RhdGVCEgoQX3RyaXBfc2hvcnRfbmFtZSKdAQoVTGlzdERlcGFydHVyZXNSZXF1ZXN0EiYKBXN0b3BzGAEgAygLMhcudHJhbnNpdG1lc2gudjEuU3RvcFJlZhIMCgRmcm9tGAIgASgJEhUKCHdpbmRvd19zGAMgASgNSACIAQESGQoMbWF4X3Blcl9saW5lGAQgASgNSAGIAQFCCwoJX3dpbmRvd19zQg8KDV9tYXhfcGVyX2xpbmUiygEKFkxpc3REZXBhcnR1cmVzUmVzcG9uc2USLQoFc3RvcHMYASADKAsyHi50cmFuc2l0bWVzaC52MS5TdG9wRGVwYXJ0dXJlcxIlCgZyb3V0ZXMYAiADKAsyFS50cmFuc2l0bWVzaC52MS5Sb3V0ZRIlCgZhbGVydHMYAyADKAsyFS50cmFuc2l0bWVzaC52MS5BbGVydBIzCgh3YXJuaW5ncxgEIAMoCzIhLnRyYW5zaXRtZXNoLnYxLkRlcGFydHVyZXNXYXJuaW5nImoKDlN0b3BEZXBhcnR1cmVzEiUKBHN0b3AYASABKAsyFy50cmFuc2l0bWVzaC52MS5TdG9wUmVmEjEKCmRlcGFydHVyZXMYAiADKAsyHS50cmFuc2l0bWVzaC52MS5TdG9wRGVwYXJ0dXJlItMBChFEZXBhcnR1cmVzV2FybmluZxI0CgRjb2RlGAEgASgOMiYudHJhbnNpdG1lc2gudjEuRGVwYXJ0dXJlc1dhcm5pbmcuQ29kZRIUCgdmZWVkX2lkGAIgASgJSACIAQESDwoHbWVzc2FnZRgDIAEoCSJVCgRDb2RlEhQKEENPREVfVU5TUEVDSUZJRUQQABIaChZDT0RFX0dSQVBIX1VOQVZBSUxBQkxFEAESGwoXQ09ERV9HUkFQSF9PVVRfT0ZfUkFOR0UQAkIKCghfZmVlZF9pZCJLChFMaXN0Um91dGVzUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoBRISCgpwYWdlX3Rva2VuGAMgASgJIlQKEkxpc3RSb3V0ZXNSZXNwb25zZRIlCgZyb3V0ZXMYASADKAsyFS50cmFuc2l0bWVzaC52MS5Sb3V0ZRIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAki8AEKBFRyaXASDwoHZmVlZF9pZBgBIAEoCRIPCgd0cmlwX2lkGAIgASgJEhAKCHJvdXRlX2lkGAMgASgJEhUKCGhlYWRzaWduGAQgASgJSACIAQESFwoKc2hvcnRfbmFtZRgFIAEoCUgBiAEBEhkKDGRpcmVjdGlvbl9pZBgGIAEoDUgCiAEBEhIKCnNlcnZpY2VfaWQYByABKAkSFAoMc3RhcnRfdGltZV9zGAggASgFEhIKCmVuZF90aW1lX3MYCSABKAVCCwoJX2hlYWRzaWduQg0KC19zaG9ydF9uYW1lQg8KDV9kaXJlY3Rpb25faWQiWAoQTGlzdFRyaXBzUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEgwKBGRhdGUYAiABKAkSEQoJcGFnZV9zaXplGAMgASgFEhIKCnBhZ2VfdG9rZW4YBCABKAkiUQoRTGlzdFRyaXBzUmVzcG9uc2USIwoFdHJpcHMYASADKAsyFC50cmFuc2l0bWVzaC52MS5UcmlwEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSJACg5HZXRUcmlwUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEg8KB3RyaXBfaWQYAiABKAkSDAoEZGF0ZRgDIAEoCSKTAgoPR2V0VHJpcFJlc3BvbnNlEiIKBHRyaXAYASABKAsyFC50cmFuc2l0bWVzaC52MS5UcmlwEiQKBXJvdXRlGAIgASgLMhUudHJhbnNpdG1lc2gudjEuUm91dGUSLAoKc3RvcF90aW1lcxgDIAMoCzIYLnRyYW5zaXRtZXNoLnYxLlN0b3BUaW1lEioKCGdlb21ldHJ5GAQgASgLMhgudHJhbnNpdG1lc2gudjEuUG9seWxpbmUSNQoOcmVhbHRpbWVfc3RhdGUYBSABKA4yHS50cmFuc2l0bWVzaC52MS5SZWFsdGltZVN0YXRlEiUKBmFsZXJ0cxgGIAMoCzIVLnRyYW5zaXRtZXNoLnYxLkFsZXJ0ItUBCghTdG9wVGltZRIiCgRzdG9wGAEgASgLMhQudHJhbnNpdG1lc2gudjEuU3RvcBIRCglhcnJpdmFsX3MYAiABKAUSEwoLZGVwYXJ0dXJlX3MYAyABKAUSFAoHYXJyaXZhbBgEIAEoCUgAiAEBEhYKCWRlcGFydHVyZRgFIAEoCUgBiAEBEjUKDnJlYWx0aW1lX3N0YXRlGAYgASgOMh0udHJhbnNpdG1lc2gudjEuUmVhbHRpbWVTdGF0ZUIKCghfYXJyaXZhbEIMCgpfZGVwYXJ0dXJlIpsBChVMaXN0Um91dGVUcmlwc1JlcXVlc3QSDwoHZmVlZF9pZBgBIAEoCRIQCghyb3V0ZV9pZBgCIAEoCRIMCgRkYXRlGAMgASgJEhkKDGRpcmVjdGlvbl9pZBgEIAEoDUgAiAEBEhEKCXBhZ2Vfc2l6ZRgFIAEoBRISCgpwYWdlX3Rva2VuGAYgASgJQg8KDV9kaXJlY3Rpb25faWQifAoWTGlzdFJvdXRlVHJpcHNSZXNwb25zZRIkCgVyb3V0ZRgBIAEoCzIVLnRyYW5zaXRtZXNoLnYxLlJvdXRlEiMKBXRyaXBzGAIgAygLMhQudHJhbnNpdG1lc2gudjEuVHJpcBIXCg9uZXh0X3BhZ2VfdG9rZW4YAyABKAky2QcKD01vYmlsaXR5U2VydmljZRJQCglMaXN0U3RvcHMSIC50cmFuc2l0bWVzaC52MS5MaXN0U3RvcHNSZXF1ZXN0GiEudHJhbnNpdG1lc2gudjEuTGlzdFN0b3BzUmVzcG9uc2USYgoPTGlzdFN0b3BzSW5CYm94EiYudHJhbnNpdG1lc2gudjEuTGlzdFN0b3BzSW5CYm94UmVxdWVzdBonLnRyYW5zaXRtZXNoLnYxLkxpc3RTdG9wc0luQmJveFJlc3BvbnNlElYKC1NlYXJjaFN0b3BzEiIudHJhbnNpdG1lc2gudjEuU2VhcmNoU3RvcHNSZXF1ZXN0GiMudHJhbnNpdG1lc2gudjEuU2VhcmNoU3RvcHNSZXNwb25zZRJlChBMaXN0UGxhY2VzSW5CYm94EicudHJhbnNpdG1lc2gudjEuTGlzdFBsYWNlc0luQmJveFJlcXVlc3QaKC50cmFuc2l0bWVzaC52MS5MaXN0UGxhY2VzSW5CYm94UmVzcG9uc2USUAoJR2V0UGxhY2VzEiAudHJhbnNpdG1lc2gudjEuR2V0UGxhY2VzUmVxdWVzdBohLnRyYW5zaXRtZXNoLnYxLkdldFBsYWNlc1Jlc3BvbnNlEkoKB0dldFN0b3ASHi50cmFuc2l0bWVzaC52MS5HZXRTdG9wUmVxdWVzdBofLnRyYW5zaXRtZXNoLnYxLkdldFN0b3BSZXNwb25zZRJfCg5MaXN0RGVwYXJ0dXJlcxIlLnRyYW5zaXRtZXNoLnYxLkxpc3REZXBhcnR1cmVzUmVxdWVzdBomLnRyYW5zaXRtZXNoLnYxLkxpc3REZXBhcnR1cmVzUmVzcG9uc2USUwoKTGlzdFJvdXRlcxIhLnRyYW5zaXRtZXNoLnYxLkxpc3RSb3V0ZXNSZXF1ZXN0GiIudHJhbnNpdG1lc2gudjEuTGlzdFJvdXRlc1Jlc3BvbnNlElAKCUxpc3RUcmlwcxIgLnRyYW5zaXRtZXNoLnYxLkxpc3RUcmlwc1JlcXVlc3QaIS50cmFuc2l0bWVzaC52MS5MaXN0VHJpcHNSZXNwb25zZRJKCgdHZXRUcmlwEh4udHJhbnNpdG1lc2gudjEuR2V0VHJpcFJlcXVlc3QaHy50cmFuc2l0bWVzaC52MS5HZXRUcmlwUmVzcG9uc2USXwoOTGlzdFJvdXRlVHJpcHMSJS50cmFuc2l0bWVzaC52MS5MaXN0Um91dGVUcmlwc1JlcXVlc3QaJi50cmFuc2l0bWVzaC52MS5MaXN0Um91dGVUcmlwc1Jlc3BvbnNlYgZwcm90bzM", [file_transitmesh_v1_common, file_transitmesh_v1_realtime]);
 
 /**
  * @generated from message transitmesh.v1.ListStopsRequest
@@ -204,7 +204,7 @@ export type StopPlace = Message<"transitmesh.v1.StopPlace"> & {
   name: string;
 
   /**
-   * Of its main stop.
+   * Of its main stop, the first of `stops`.
    *
    * @generated from field: transitmesh.v1.LatLon position = 2;
    */
@@ -218,12 +218,24 @@ export type StopPlace = Message<"transitmesh.v1.StopPlace"> & {
   modes: Mode[];
 
   /**
-   * All its stops, at least one. Stops that no trip uses, and those outside the
-   * street map of the core, are left out: no journey can start or end there.
+   * All its stops, the main one first. Stops that no trip uses, and those
+   * outside the street map of the core, are left out: no journey can start or
+   * end there.
+   *
+   * A place has no id. The main stop can change when a feed or the set of feeds
+   * changes, and so can the stops of a place: `GetPlaces` gives the place that
+   * a stop belongs to now.
    *
    * @generated from field: repeated transitmesh.v1.Stop stops = 4;
    */
   stops: Stop[];
+
+  /**
+   * How many routes serve it, each counted once per feed.
+   *
+   * @generated from field: uint32 route_count = 5;
+   */
+  routeCount: number;
 };
 
 /**
@@ -232,6 +244,129 @@ export type StopPlace = Message<"transitmesh.v1.StopPlace"> & {
  */
 export const StopPlaceSchema: GenMessage<StopPlace> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_mobility, 6);
+
+/**
+ * A stop of any feed.
+ *
+ * @generated from message transitmesh.v1.StopRef
+ */
+export type StopRef = Message<"transitmesh.v1.StopRef"> & {
+  /**
+   * @generated from field: string feed_id = 1;
+   */
+  feedId: string;
+
+  /**
+   * @generated from field: string stop_id = 2;
+   */
+  stopId: string;
+};
+
+/**
+ * Describes the message transitmesh.v1.StopRef.
+ * Use `create(StopRefSchema)` to create a new message.
+ */
+export const StopRefSchema: GenMessage<StopRef> = /*@__PURE__*/
+  messageDesc(file_transitmesh_v1_mobility, 7);
+
+/**
+ * @generated from message transitmesh.v1.ListPlacesInBboxRequest
+ */
+export type ListPlacesInBboxRequest = Message<"transitmesh.v1.ListPlacesInBboxRequest"> & {
+  /**
+   * The places whose `position` is inside.
+   *
+   * @generated from field: transitmesh.v1.BoundingBox bbox = 1;
+   */
+  bbox?: BoundingBox | undefined;
+
+  /**
+   * At most this many places: 1 to 1000. 0 means 100.
+   *
+   * @generated from field: int32 page_size = 2;
+   */
+  pageSize: number;
+
+  /**
+   * @generated from field: string page_token = 3;
+   */
+  pageToken: string;
+};
+
+/**
+ * Describes the message transitmesh.v1.ListPlacesInBboxRequest.
+ * Use `create(ListPlacesInBboxRequestSchema)` to create a new message.
+ */
+export const ListPlacesInBboxRequestSchema: GenMessage<ListPlacesInBboxRequest> = /*@__PURE__*/
+  messageDesc(file_transitmesh_v1_mobility, 8);
+
+/**
+ * @generated from message transitmesh.v1.ListPlacesInBboxResponse
+ */
+export type ListPlacesInBboxResponse = Message<"transitmesh.v1.ListPlacesInBboxResponse"> & {
+  /**
+   * Those with `MODE_RAIL` (rail and metro) come first, then the others. Within
+   * each group ordered by `route_count`, the highest first, then by `feed_id`
+   * and `stop_id` of the main stop. When the feeds change between two pages, a
+   * place can come twice or be missing.
+   *
+   * @generated from field: repeated transitmesh.v1.StopPlace places = 1;
+   */
+  places: StopPlace[];
+
+  /**
+   * Empty on the last page.
+   *
+   * @generated from field: string next_page_token = 2;
+   */
+  nextPageToken: string;
+};
+
+/**
+ * Describes the message transitmesh.v1.ListPlacesInBboxResponse.
+ * Use `create(ListPlacesInBboxResponseSchema)` to create a new message.
+ */
+export const ListPlacesInBboxResponseSchema: GenMessage<ListPlacesInBboxResponse> = /*@__PURE__*/
+  messageDesc(file_transitmesh_v1_mobility, 9);
+
+/**
+ * @generated from message transitmesh.v1.GetPlacesRequest
+ */
+export type GetPlacesRequest = Message<"transitmesh.v1.GetPlacesRequest"> & {
+  /**
+   * 1 to 200.
+   *
+   * @generated from field: repeated transitmesh.v1.StopRef stops = 1;
+   */
+  stops: StopRef[];
+};
+
+/**
+ * Describes the message transitmesh.v1.GetPlacesRequest.
+ * Use `create(GetPlacesRequestSchema)` to create a new message.
+ */
+export const GetPlacesRequestSchema: GenMessage<GetPlacesRequest> = /*@__PURE__*/
+  messageDesc(file_transitmesh_v1_mobility, 10);
+
+/**
+ * @generated from message transitmesh.v1.GetPlacesResponse
+ */
+export type GetPlacesResponse = Message<"transitmesh.v1.GetPlacesResponse"> & {
+  /**
+   * One for each stop of the request, in its order. Without `stops` when the
+   * stop is unknown, or is not part of any place.
+   *
+   * @generated from field: repeated transitmesh.v1.StopPlace places = 1;
+   */
+  places: StopPlace[];
+};
+
+/**
+ * Describes the message transitmesh.v1.GetPlacesResponse.
+ * Use `create(GetPlacesResponseSchema)` to create a new message.
+ */
+export const GetPlacesResponseSchema: GenMessage<GetPlacesResponse> = /*@__PURE__*/
+  messageDesc(file_transitmesh_v1_mobility, 11);
 
 /**
  * @generated from message transitmesh.v1.GetStopRequest
@@ -261,7 +396,7 @@ export type GetStopRequest = Message<"transitmesh.v1.GetStopRequest"> & {
  * Use `create(GetStopRequestSchema)` to create a new message.
  */
 export const GetStopRequestSchema: GenMessage<GetStopRequest> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_mobility, 7);
+  messageDesc(file_transitmesh_v1_mobility, 12);
 
 /**
  * @generated from message transitmesh.v1.GetStopResponse
@@ -308,7 +443,7 @@ export type GetStopResponse = Message<"transitmesh.v1.GetStopResponse"> & {
  * Use `create(GetStopResponseSchema)` to create a new message.
  */
 export const GetStopResponseSchema: GenMessage<GetStopResponse> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_mobility, 8);
+  messageDesc(file_transitmesh_v1_mobility, 13);
 
 /**
  * @generated from message transitmesh.v1.StopDeparture
@@ -325,6 +460,9 @@ export type StopDeparture = Message<"transitmesh.v1.StopDeparture"> & {
   routeId: string;
 
   /**
+   * Where the trip goes: the text of the feed, or the name of the last stop when
+   * the feed has none.
+   *
    * @generated from field: optional string headsign = 3;
    */
   headsign?: string | undefined;
@@ -359,6 +497,23 @@ export type StopDeparture = Message<"transitmesh.v1.StopDeparture"> & {
    * @generated from field: transitmesh.v1.RealtimeState realtime_state = 8;
    */
   realtimeState: RealtimeState;
+
+  /**
+   * Service day of the trip, "YYYY-MM-DD", which `GetTrip` takes as `date`. A
+   * trip after midnight can belong to the day before.
+   *
+   * @generated from field: optional string service_date = 9;
+   */
+  serviceDate?: string | undefined;
+
+  /**
+   * Number of the train, as on the board of a station: "3571". Not set for an
+   * added trip, nor for any other vehicle, metro included: there it is a code of
+   * the operator, which only `Trip.short_name` has.
+   *
+   * @generated from field: optional string trip_short_name = 10;
+   */
+  tripShortName?: string | undefined;
 };
 
 /**
@@ -366,7 +521,183 @@ export type StopDeparture = Message<"transitmesh.v1.StopDeparture"> & {
  * Use `create(StopDepartureSchema)` to create a new message.
  */
 export const StopDepartureSchema: GenMessage<StopDeparture> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_mobility, 9);
+  messageDesc(file_transitmesh_v1_mobility, 14);
+
+/**
+ * @generated from message transitmesh.v1.ListDeparturesRequest
+ */
+export type ListDeparturesRequest = Message<"transitmesh.v1.ListDeparturesRequest"> & {
+  /**
+   * 1 to 200.
+   *
+   * @generated from field: repeated transitmesh.v1.StopRef stops = 1;
+   */
+  stops: StopRef[];
+
+  /**
+   * Start of the window: RFC 3339, or a local time without offset, as in
+   * `PlanRequest.departure`. Empty: now.
+   *
+   * @generated from field: string from = 2;
+   */
+  from: string;
+
+  /**
+   * Length of the window in seconds, 1 to 86400. Default 7200. A departure at
+   * its very end is not in it: the next window can start there.
+   *
+   * @generated from field: optional uint32 window_s = 3;
+   */
+  windowS?: number | undefined;
+
+  /**
+   * Only the first departures of the window for each stop, route and headsign,
+   * at least 1. Canceled ones do not count: they are listed until the limit is
+   * reached. Not set: no limit.
+   *
+   * @generated from field: optional uint32 max_per_line = 4;
+   */
+  maxPerLine?: number | undefined;
+};
+
+/**
+ * Describes the message transitmesh.v1.ListDeparturesRequest.
+ * Use `create(ListDeparturesRequestSchema)` to create a new message.
+ */
+export const ListDeparturesRequestSchema: GenMessage<ListDeparturesRequest> = /*@__PURE__*/
+  messageDesc(file_transitmesh_v1_mobility, 15);
+
+/**
+ * @generated from message transitmesh.v1.ListDeparturesResponse
+ */
+export type ListDeparturesResponse = Message<"transitmesh.v1.ListDeparturesResponse"> & {
+  /**
+   * One for each stop of the request, in its order.
+   *
+   * @generated from field: repeated transitmesh.v1.StopDepartures stops = 1;
+   */
+  stops: StopDepartures[];
+
+  /**
+   * The routes of these departures, each once, ordered by `feed_id`, then
+   * `route_id`.
+   *
+   * @generated from field: repeated transitmesh.v1.Route routes = 2;
+   */
+  routes: Route[];
+
+  /**
+   * Alerts in force during the window for these stops and routes, each once.
+   *
+   * @generated from field: repeated transitmesh.v1.Alert alerts = 3;
+   */
+  alerts: Alert[];
+
+  /**
+   * The feeds that did not answer, whose stops have no departures here, and
+   * those without a timetable for the day of `from`.
+   *
+   * @generated from field: repeated transitmesh.v1.DeparturesWarning warnings = 4;
+   */
+  warnings: DeparturesWarning[];
+};
+
+/**
+ * Describes the message transitmesh.v1.ListDeparturesResponse.
+ * Use `create(ListDeparturesResponseSchema)` to create a new message.
+ */
+export const ListDeparturesResponseSchema: GenMessage<ListDeparturesResponse> = /*@__PURE__*/
+  messageDesc(file_transitmesh_v1_mobility, 16);
+
+/**
+ * @generated from message transitmesh.v1.StopDepartures
+ */
+export type StopDepartures = Message<"transitmesh.v1.StopDepartures"> & {
+  /**
+   * @generated from field: transitmesh.v1.StopRef stop = 1;
+   */
+  stop?: StopRef | undefined;
+
+  /**
+   * The trips that take passengers at this stop, of any service day, by best
+   * known time of departure: a late trip is listed until it leaves. Canceled
+   * ones are included, with their timetable times. Empty for an unknown stop.
+   *
+   * @generated from field: repeated transitmesh.v1.StopDeparture departures = 2;
+   */
+  departures: StopDeparture[];
+};
+
+/**
+ * Describes the message transitmesh.v1.StopDepartures.
+ * Use `create(StopDeparturesSchema)` to create a new message.
+ */
+export const StopDeparturesSchema: GenMessage<StopDepartures> = /*@__PURE__*/
+  messageDesc(file_transitmesh_v1_mobility, 17);
+
+/**
+ * @generated from message transitmesh.v1.DeparturesWarning
+ */
+export type DeparturesWarning = Message<"transitmesh.v1.DeparturesWarning"> & {
+  /**
+   * @generated from field: transitmesh.v1.DeparturesWarning.Code code = 1;
+   */
+  code: DeparturesWarning_Code;
+
+  /**
+   * @generated from field: optional string feed_id = 2;
+   */
+  feedId?: string | undefined;
+
+  /**
+   * @generated from field: string message = 3;
+   */
+  message: string;
+};
+
+/**
+ * Describes the message transitmesh.v1.DeparturesWarning.
+ * Use `create(DeparturesWarningSchema)` to create a new message.
+ */
+export const DeparturesWarningSchema: GenMessage<DeparturesWarning> = /*@__PURE__*/
+  messageDesc(file_transitmesh_v1_mobility, 18);
+
+/**
+ * @generated from enum transitmesh.v1.DeparturesWarning.Code
+ */
+export const DeparturesWarning_Code = {
+  /**
+   * @generated from enum value: CODE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED: 0,
+
+  /**
+   * The feed is not loaded, or its graph failed or timed out.
+   *
+   * @generated from enum value: CODE_GRAPH_UNAVAILABLE = 1;
+   */
+  GRAPH_UNAVAILABLE: 1,
+
+  /**
+   * The day of `from` is outside the timetable of this feed, as in
+   * `PlanWarning`. Its stops have only what is left of the last night, or
+   * what the window reaches of the first day.
+   *
+   * @generated from enum value: CODE_GRAPH_OUT_OF_RANGE = 2;
+   */
+  GRAPH_OUT_OF_RANGE: 2,
+} as const;
+
+/**
+ * @generated from enum transitmesh.v1.DeparturesWarning.Code
+ */
+export type DeparturesWarning_Code = (typeof DeparturesWarning_Code)[keyof typeof DeparturesWarning_Code] | UnknownEnum;
+
+/**
+ * Describes the enum transitmesh.v1.DeparturesWarning.Code.
+ */
+export const DeparturesWarning_CodeSchema: GenEnum<DeparturesWarning_Code> = /*@__PURE__*/
+  enumDesc(file_transitmesh_v1_mobility, 18, 0);
 
 /**
  * @generated from message transitmesh.v1.ListRoutesRequest
@@ -397,7 +728,7 @@ export type ListRoutesRequest = Message<"transitmesh.v1.ListRoutesRequest"> & {
  * Use `create(ListRoutesRequestSchema)` to create a new message.
  */
 export const ListRoutesRequestSchema: GenMessage<ListRoutesRequest> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_mobility, 10);
+  messageDesc(file_transitmesh_v1_mobility, 19);
 
 /**
  * @generated from message transitmesh.v1.ListRoutesResponse
@@ -421,7 +752,7 @@ export type ListRoutesResponse = Message<"transitmesh.v1.ListRoutesResponse"> & 
  * Use `create(ListRoutesResponseSchema)` to create a new message.
  */
 export const ListRoutesResponseSchema: GenMessage<ListRoutesResponse> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_mobility, 11);
+  messageDesc(file_transitmesh_v1_mobility, 20);
 
 /**
  * @generated from message transitmesh.v1.Trip
@@ -443,6 +774,8 @@ export type Trip = Message<"transitmesh.v1.Trip"> & {
   routeId: string;
 
   /**
+   * As in `StopDeparture`.
+   *
    * @generated from field: optional string headsign = 4;
    */
   headsign?: string | undefined;
@@ -489,7 +822,7 @@ export type Trip = Message<"transitmesh.v1.Trip"> & {
  * Use `create(TripSchema)` to create a new message.
  */
 export const TripSchema: GenMessage<Trip> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_mobility, 12);
+  messageDesc(file_transitmesh_v1_mobility, 21);
 
 /**
  * @generated from message transitmesh.v1.ListTripsRequest
@@ -527,7 +860,7 @@ export type ListTripsRequest = Message<"transitmesh.v1.ListTripsRequest"> & {
  * Use `create(ListTripsRequestSchema)` to create a new message.
  */
 export const ListTripsRequestSchema: GenMessage<ListTripsRequest> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_mobility, 13);
+  messageDesc(file_transitmesh_v1_mobility, 22);
 
 /**
  * @generated from message transitmesh.v1.ListTripsResponse
@@ -551,7 +884,7 @@ export type ListTripsResponse = Message<"transitmesh.v1.ListTripsResponse"> & {
  * Use `create(ListTripsResponseSchema)` to create a new message.
  */
 export const ListTripsResponseSchema: GenMessage<ListTripsResponse> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_mobility, 14);
+  messageDesc(file_transitmesh_v1_mobility, 23);
 
 /**
  * @generated from message transitmesh.v1.GetTripRequest
@@ -581,7 +914,7 @@ export type GetTripRequest = Message<"transitmesh.v1.GetTripRequest"> & {
  * Use `create(GetTripRequestSchema)` to create a new message.
  */
 export const GetTripRequestSchema: GenMessage<GetTripRequest> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_mobility, 15);
+  messageDesc(file_transitmesh_v1_mobility, 24);
 
 /**
  * @generated from message transitmesh.v1.GetTripResponse
@@ -630,7 +963,7 @@ export type GetTripResponse = Message<"transitmesh.v1.GetTripResponse"> & {
  * Use `create(GetTripResponseSchema)` to create a new message.
  */
 export const GetTripResponseSchema: GenMessage<GetTripResponse> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_mobility, 16);
+  messageDesc(file_transitmesh_v1_mobility, 25);
 
 /**
  * @generated from message transitmesh.v1.StopTime
@@ -680,7 +1013,7 @@ export type StopTime = Message<"transitmesh.v1.StopTime"> & {
  * Use `create(StopTimeSchema)` to create a new message.
  */
 export const StopTimeSchema: GenMessage<StopTime> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_mobility, 17);
+  messageDesc(file_transitmesh_v1_mobility, 26);
 
 /**
  * @generated from message transitmesh.v1.ListRouteTripsRequest
@@ -728,7 +1061,7 @@ export type ListRouteTripsRequest = Message<"transitmesh.v1.ListRouteTripsReques
  * Use `create(ListRouteTripsRequestSchema)` to create a new message.
  */
 export const ListRouteTripsRequestSchema: GenMessage<ListRouteTripsRequest> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_mobility, 18);
+  messageDesc(file_transitmesh_v1_mobility, 27);
 
 /**
  * @generated from message transitmesh.v1.ListRouteTripsResponse
@@ -757,7 +1090,7 @@ export type ListRouteTripsResponse = Message<"transitmesh.v1.ListRouteTripsRespo
  * Use `create(ListRouteTripsResponseSchema)` to create a new message.
  */
 export const ListRouteTripsResponseSchema: GenMessage<ListRouteTripsResponse> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_mobility, 19);
+  messageDesc(file_transitmesh_v1_mobility, 28);
 
 /**
  * Timetable data of the loaded feeds: stops, routes and trips.
@@ -805,6 +1138,28 @@ export const MobilityService: GenService<{
     output: typeof SearchStopsResponseSchema;
   },
   /**
+   * The places inside a bounding box, those served by rail first, then those
+   * with more routes: the first page is what a map shows of a large area.
+   *
+   * @generated from rpc transitmesh.v1.MobilityService.ListPlacesInBbox
+   */
+  listPlacesInBbox: {
+    methodKind: "unary";
+    input: typeof ListPlacesInBboxRequestSchema;
+    output: typeof ListPlacesInBboxResponseSchema;
+  },
+  /**
+   * The place that each of the given stops belongs to. To keep a place, save
+   * one of its stops and ask for the place again.
+   *
+   * @generated from rpc transitmesh.v1.MobilityService.GetPlaces
+   */
+  getPlaces: {
+    methodKind: "unary";
+    input: typeof GetPlacesRequestSchema;
+    output: typeof GetPlacesResponseSchema;
+  },
+  /**
    * One stop, with the routes that serve it and its departures on one day.
    *
    * @generated from rpc transitmesh.v1.MobilityService.GetStop
@@ -813,6 +1168,17 @@ export const MobilityService: GenService<{
     methodKind: "unary";
     input: typeof GetStopRequestSchema;
     output: typeof GetStopResponseSchema;
+  },
+  /**
+   * The next departures of a group of stops, from any feed: of all the stops of
+   * a place, or of all the places near the traveller.
+   *
+   * @generated from rpc transitmesh.v1.MobilityService.ListDepartures
+   */
+  listDepartures: {
+    methodKind: "unary";
+    input: typeof ListDeparturesRequestSchema;
+    output: typeof ListDeparturesResponseSchema;
   },
   /**
    * All routes, ordered by `feed_id`, then `route_id`.

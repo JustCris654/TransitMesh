@@ -6,7 +6,10 @@ use std::sync::Arc;
 
 use axum::{http::StatusCode, Router};
 use chrono::{DateTime, NaiveDate, Utc};
-use common::{assert_pattern_invariants, get, hm, load_fixture, post};
+use common::{
+    assert_departures_are_those_of_the_stops, assert_pattern_invariants, copy_fixture, get, hm, load_fixture,
+    post,
+};
 use serde_json::{json, Value};
 use tm_contract::graph::{PatternTrip, PatternsByStopsResponse};
 use tm_graph::{
@@ -15,7 +18,7 @@ use tm_graph::{
         Alert, AlertTarget, CallUpdate, Effect, Prediction, Snapshot, TripChange, TripRef, TripUpdate,
         Vehicle,
     },
-    AppState,
+    AppState, Feed, FeedMeta,
 };
 
 /// A Wednesday on which `WK` runs, and the unix time of its midnight in Rome.
@@ -539,4 +542,96 @@ async fn legs_trips_and_stops_tell_their_state() {
         alerts["alerts"][2]["targets"],
         json!([target(null.clone(), json!("T1"), null.clone(), null)])
     );
+}
+
+#[tokio::test]
+async fn next_departures_have_the_best_known_times() {
+    let state = AppState::ready(load_fixture());
+    let app = app(state.clone());
+    apply(&state, hm(8, 0), busy_day());
+    assert_departures_are_those_of_the_stops(&app, DATE, MIDNIGHT, &["A", "B", "C", "D"]).await;
+
+    let departures = |stop: &'static str, midnight: i64, from: i32, to: i32| {
+        let request = json!({
+            "stop_ids": [stop], "from": midnight + i64::from(from), "to": midnight + i64::from(to)
+        });
+        let app = app.clone();
+        async move { post(&app, "/v1/departures", request).await.1 }
+    };
+    // R1_0800 should have left B at 08:10 and is to come at 08:25.
+    let late = departures("B", MIDNIGHT, hm(8, 21), hm(8, 30)).await;
+    let trips = late["departures"][0].as_array().unwrap();
+    assert_eq!(trips.len(), 1);
+    assert_eq!((&trips[0]["trip_id"], &trips[0]["departure"]), (&json!("R1_0800"), &json!(hm(8, 25))));
+    assert_eq!(alert_ids(&late), ["closed"], "the strike starts at 9");
+    let strike = departures("A", MIDNIGHT, hm(8, 0), hm(9, 1)).await;
+    assert_eq!(alert_ids(&strike), ["station", "strike"]);
+    // On R1 to Charlie, from 01:00 on, B has a trip at 08:15, a canceled one at
+    // 08:20, one at 08:25 and a skipped stop at 09:10. The canceled ones take no
+    // place, and none is listed once the limit is reached.
+    for (max, expected) in [
+        (1, &["R1_0810_FAST"][..]),
+        (2, &["R1_0810_FAST", "R1_0805_SLOW", "R1_0800"]),
+        (3, &["R1_0810_FAST", "R1_0805_SLOW", "R1_0800", "R1_0900"]),
+    ] {
+        let request = json!({
+            "stop_ids": ["B"], "from": MIDNIGHT + 3600, "to": MIDNIGHT + 86_400, "max_per_line": max
+        });
+        let (_, body) = post(&app, "/v1/departures", request).await;
+        let trips = body["departures"][0].as_array().unwrap().iter();
+        let trips: Vec<&str> = trips
+            .filter(|d| d["headsign"] == "Charlie")
+            .map(|d| d["trip_id"].as_str().unwrap())
+            .collect();
+        assert_eq!(trips, expected, "{max}");
+    }
+    // About a whole route: only when one of its trips is listed.
+    let saturday = MIDNIGHT + 3 * 86_400;
+    let trams = departures("D", saturday, hm(9, 0), hm(11, 0)).await;
+    assert_eq!(alert_ids(&trams), ["trams"]);
+    let none = departures("D", saturday, hm(11, 0), hm(12, 0)).await;
+    assert_eq!(none, json!({"departures": [[]], "routes": [], "alerts": []}));
+}
+
+#[tokio::test]
+async fn departures_have_the_number_of_a_train() {
+    // The same trips as a train, a regional train of Trenord and a metro.
+    for (route_type, name, number) in [
+        ("2", "3571", json!("3571")),
+        ("106", "RE_80 - 25528", json!("25528")),
+        ("1", "3571", Value::Null),
+    ] {
+        let dir = copy_fixture(&format!("number-{route_type}"));
+        let edit = |file: &str, change: &dyn Fn(String) -> String| {
+            let text = std::fs::read_to_string(dir.join(file)).unwrap();
+            std::fs::write(dir.join(file), change(text)).unwrap();
+        };
+        edit("routes.txt", &|t| t.replace("Charlie,3,", &format!("Charlie,{route_type},")));
+        edit("trips.txt", &|t| {
+            let number = |line: &str| match line {
+                _ if line.starts_with("route_id") => "trip_short_name",
+                _ if line.contains(",R1_0800,") => name,
+                _ => "",
+            };
+            t.lines().map(|line| format!("{line},{}\n", number(line))).collect()
+        });
+        let feed = Feed::load(&dir, FeedMeta::actv("tiny"));
+        std::fs::remove_dir_all(&dir).unwrap();
+        let state = AppState::ready(feed.unwrap());
+        let app = app(state.clone());
+        apply(&state, hm(8, 0), busy_day());
+        assert_departures_are_those_of_the_stops(&app, DATE, MIDNIGHT, &["A", "B"]).await;
+
+        let (_, stop) = get(&app, &format!("/v1/stops/A?date={DATE}")).await;
+        let of = |trip_id: &str| {
+            let departures = stop["departures"].as_array().unwrap();
+            departures.iter().find(|d| d["trip_id"] == trip_id).unwrap()
+        };
+        let delayed = of("R1_0800");
+        assert_eq!(delayed["realtime_state"], "scheduled", "late from B on");
+        assert_eq!(delayed["trip_short_name"], number, "{route_type}");
+        assert_eq!(of("EXTRA")["trip_short_name"], Value::Null, "added");
+        let (_, trip) = get(&app, "/v1/trips/R1_0800").await;
+        assert_eq!(trip["trip"]["short_name"], name);
+    }
 }

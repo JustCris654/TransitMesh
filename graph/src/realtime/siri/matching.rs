@@ -74,7 +74,7 @@ impl Matcher {
         Matcher {
             agencies: by_local_id(agency_ids.iter().map(String::as_str)),
             agency_ids,
-            tz: feed.info.timezone.parse().unwrap_or(Tz::UTC),
+            tz: feed.tz(),
             stops: by_local_id(feed.stops.iter().map(|s| s.stop.stop_id.as_str())),
             trips: by_local_id(feed.trips.iter().map(|t| t.trip_id.as_str())),
             routes: by_local_id(feed.routes.iter().map(|r| r.route_id.as_str())),

@@ -1,28 +1,41 @@
-//! `MobilityService`: stops and routes from the memory of the planner; trips
-//! and timetables from the graphs (`docs/contracts.md` 2.8 to 2.10).
+//! `MobilityService`: stops, places and routes from the memory of the planner;
+//! trips and timetables from the graphs (`docs/contracts.md` 2.8 to 2.10, 2.14).
 
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
 use std::ops::Bound;
 
 use base64::prelude::{Engine, BASE64_URL_SAFE_NO_PAD};
 use chrono::{NaiveDate, Utc};
+use chrono_tz::Tz;
 use tm_contract::graph::{Route, Stop};
-use tm_contract::mobility::{Trip, TripsQuery};
+use tm_contract::mobility::{
+    DeparturesRequest, DeparturesResponse, StopDeparture, Trip, TripsQuery,
+    MAX_STOPS_PER_DEPARTURES,
+};
 use tm_contract::realtime::Alert;
-use tm_contract::{check_bbox, ErrorCode, LatLon};
+use tm_contract::{check_bbox, Bbox, ErrorCode, LatLon};
 use tm_proto::v1;
+use tm_proto::v1::departures_warning::Code;
 use tm_proto::v1::mobility_service_server::MobilityService;
 use tonic::{Request, Response, Status};
 
 use super::convert;
 use crate::graph_client::{CallStats, GraphError};
 use crate::graphs::RegionalGraph;
-use crate::plan::{check_point, ServiceClock};
+use crate::plan::{check_point, resolve_departure, ServiceClock};
+use crate::stop_search::{place_key, Place};
 use crate::{ApiError, AppState, Planner};
 
 const DEFAULT_PAGE_SIZE: usize = 100;
 const MAX_STOPS_PER_PAGE: usize = 5000;
 const MAX_ROUTES_PER_PAGE: usize = 1000;
 const MAX_TRIPS_PER_PAGE: usize = 1000;
+const MAX_PLACES_PER_PAGE: usize = 1000;
+/// In a request about given stops.
+const MAX_STOP_REFS: usize = MAX_STOPS_PER_DEPARTURES;
+const DEFAULT_WINDOW_S: u32 = 7200;
+const MAX_WINDOW_S: u32 = 86_400;
 /// Ids of trips and stops go in the URL of a graph call, and from there in the
 /// log when the call fails.
 const MAX_ID_BYTES: usize = 1024;
@@ -54,12 +67,7 @@ impl MobilityService for Mobility {
         let r = request.into_inner();
         let size = page_size(r.page_size, MAX_STOPS_PER_PAGE)?;
         let token = PageToken::decode(&r.page_token)?;
-        let bbox = r
-            .bbox
-            .ok_or_else(|| ApiError::invalid_request("bbox is required"))?;
-        let [min_lon, min_lat, max_lon, max_lat] =
-            check_bbox([bbox.min_lon, bbox.min_lat, bbox.max_lon, bbox.max_lat])
-                .map_err(ApiError::invalid_request)?;
+        let [min_lon, min_lat, max_lon, max_lat] = required_bbox(r.bbox)?;
         let planner = self.0.planner()?;
         let graphs = graphs_from(&planner, &r.feed_id, token.as_ref())?;
         let (stops, next_page_token) = stops_page(&planner, &graphs, size, |s| {
@@ -90,17 +98,62 @@ impl MobilityService for Mobility {
         let near = r.near.map(|p| LatLon { lat: p.lat, lon: p.lon });
         let near = near.map(|p| check_point(p, "near")).transpose()?;
         let planner = self.0.planner()?;
-        let feed_id = |s| &planner.graphs[planner.stops.graph(s) as usize].id;
-        let places = planner.search.search(&r.query, near, limit).into_iter().map(|p| {
-            let stops = p.stops.iter().map(|&s| stop(feed_id(s), planner.stops.stop(s)));
-            v1::StopPlace {
-                name: p.name.to_string(),
-                position: Some(v1::LatLon { lat: p.point[1], lon: p.point[0] }),
-                modes: p.modes.iter().map(|&m| convert::mode(m) as i32).collect(),
-                stops: stops.collect(),
+        let places = planner.search.search(&r.query, near, limit).into_iter();
+        Ok(Response::new(v1::SearchStopsResponse {
+            places: places.map(|p| stop_place(&planner, p)).collect(),
+        }))
+    }
+
+    async fn list_places_in_bbox(
+        &self,
+        request: Request<v1::ListPlacesInBboxRequest>,
+    ) -> Result<Response<v1::ListPlacesInBboxResponse>, Status> {
+        let r = request.into_inner();
+        let size = page_size(r.page_size, MAX_PLACES_PER_PAGE)?;
+        let token = PageToken::decode(&r.page_token)?;
+        // The id of a place is whether it has rail, its number of routes and the
+        // id of its main stop.
+        let after = match &token {
+            None => None,
+            Some(t) => {
+                let key = || {
+                    let mut parts = t.last_id.splitn(3, '\0');
+                    let has_rail = parts.next()?.parse().ok()?;
+                    let routes = parts.next()?.parse().ok()?;
+                    Some((Reverse(has_rail), Reverse(routes), t.feed_id.as_str(), parts.next()?))
+                };
+                Some(key().ok_or_else(invalid_page_token)?)
             }
-        });
-        Ok(Response::new(v1::SearchStopsResponse { places: places.collect() }))
+        };
+        let bbox = required_bbox(r.bbox)?;
+        let planner = self.0.planner()?;
+        let feed_ids: Vec<&str> = planner.graphs.iter().map(|g| g.id.as_str()).collect();
+        let key = |p| place_key(p, &planner.stops, &feed_ids);
+        let (places, next_page_token) =
+            page(planner.search.in_bbox(bbox, after, key), size, |p| {
+                let (Reverse(has_rail), Reverse(routes), feed_id, stop_id) = key(p);
+                PageToken::encode(feed_id, &format!("{has_rail}\0{routes}\0{stop_id}"))
+            });
+        Ok(Response::new(v1::ListPlacesInBboxResponse {
+            places: places.into_iter().map(|p| stop_place(&planner, p)).collect(),
+            next_page_token,
+        }))
+    }
+
+    async fn get_places(
+        &self,
+        request: Request<v1::GetPlacesRequest>,
+    ) -> Result<Response<v1::GetPlacesResponse>, Status> {
+        let r = request.into_inner();
+        check_stop_refs(&r.stops)?;
+        let planner = self.0.planner()?;
+        let place = |s: &v1::StopRef| {
+            let stop = planner.stops.idx(planner.graph_idx(&s.feed_id)?, &s.stop_id)?;
+            Some(stop_place(&planner, planner.search.place_of(stop)?))
+        };
+        Ok(Response::new(v1::GetPlacesResponse {
+            places: r.stops.iter().map(|s| place(s).unwrap_or_default()).collect(),
+        }))
     }
 
     async fn get_stop(
@@ -118,8 +171,6 @@ impl MobilityService for Mobility {
             .stop_detail(&r.stop_id, date, &mut CallStats::default())
             .await
             .map_err(graph_error)?;
-        let clock = ServiceClock::new(date, graph.tz);
-        let time = |t| convert::time(clock.at(t));
         Ok(Response::new(v1::GetStopResponse {
             stop: Some(stop(&graph.id, &detail.stop)),
             routes: detail.routes.iter().map(|r| route(&graph.id, r)).collect(),
@@ -127,19 +178,108 @@ impl MobilityService for Mobility {
             departures: detail
                 .departures
                 .into_iter()
-                .map(|d| v1::StopDeparture {
-                    trip_id: d.trip_id,
-                    route_id: d.route_id,
-                    headsign: d.headsign,
-                    arrival: time(d.arrival),
-                    departure: time(d.departure),
-                    scheduled_arrival: d.scheduled_arrival.map(time),
-                    scheduled_departure: d.scheduled_departure.map(time),
-                    realtime_state: convert::realtime_state(d.realtime_state),
-                })
+                .map(|d| stop_departure(d, date, graph.tz))
                 .collect(),
             alerts: alerts(graph, detail.alerts),
         }))
+    }
+
+    async fn list_departures(
+        &self,
+        request: Request<v1::ListDeparturesRequest>,
+    ) -> Result<Response<v1::ListDeparturesResponse>, Status> {
+        let r = request.into_inner();
+        check_stop_refs(&r.stops)?;
+        let window_s = r.window_s.unwrap_or(DEFAULT_WINDOW_S);
+        if !(1..=MAX_WINDOW_S).contains(&window_s) {
+            let message = format!("window_s must be between 1 and {MAX_WINDOW_S}, got {window_s}");
+            return Err(ApiError::invalid_request(message).into());
+        }
+        if r.max_per_line == Some(0) {
+            return Err(ApiError::invalid_request("max_per_line must be at least 1").into());
+        }
+        let planner = self.0.planner()?;
+        let from = Some(r.from.as_str()).filter(|from| !from.is_empty());
+        let from = resolve_departure(from, planner.tz, Utc::now()).map_err(|_| {
+            ApiError::invalid_request(format!(
+                "from must be RFC 3339 or a local time like 2026-11-30T06:15:00, got {:?}",
+                r.from
+            ))
+        })?;
+        let (date, from) = (from.date_naive(), from.timestamp());
+
+        // Positions in the request.
+        let mut by_feed: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+        for (i, stop) in r.stops.iter().enumerate() {
+            by_feed.entry(&stop.feed_id).or_default().push(i);
+        }
+        let mut answer = v1::ListDeparturesResponse {
+            stops: r
+                .stops
+                .iter()
+                .map(|stop| v1::StopDepartures {
+                    stop: Some(stop.clone()),
+                    departures: Vec::new(),
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let warning = |code: Code, feed_id: &str, message: String| v1::DeparturesWarning {
+            code: code as i32,
+            feed_id: Some(feed_id.to_string()),
+            message,
+        };
+        let mut calls = Vec::new();
+        for (feed_id, positions) in by_feed {
+            let graph = match graph(&planner, feed_id) {
+                Ok(graph) => graph,
+                Err(e) => {
+                    answer.warnings.push(warning(Code::GraphUnavailable, feed_id, e.message));
+                    continue;
+                }
+            };
+            // Asked all the same: the last night goes on into the next day, and
+            // the window can reach the first one.
+            if !graph.valid_on(date) {
+                let message = format!(
+                    "{date} is outside the timetable validity {}..{} of {feed_id}",
+                    graph.feed.valid_from, graph.feed.valid_to
+                );
+                answer.warnings.push(warning(Code::GraphOutOfRange, feed_id, message));
+            }
+            let request = DeparturesRequest {
+                stop_ids: positions.iter().map(|&i| r.stops[i].stop_id.clone()).collect(),
+                from,
+                to: from + i64::from(window_s),
+                max_per_line: r.max_per_line,
+            };
+            let client = graph.client.clone();
+            let call = tokio::spawn(async move {
+                let stats = &mut CallStats::default();
+                client.post::<_, DeparturesResponse>("/v1/departures", &request, stats).await
+            });
+            calls.push((graph, positions, call));
+        }
+        for (graph, positions, call) in calls {
+            let found = match call.await.map_err(|e| ApiError::internal(e.to_string()))? {
+                Ok(found) => found,
+                Err(e) => {
+                    tracing::warn!(error = %e, "departures without a graph");
+                    let message = e.to_string();
+                    answer.warnings.push(warning(Code::GraphUnavailable, &graph.id, message));
+                    continue;
+                }
+            };
+            for (i, departures) in positions.into_iter().zip(found.departures) {
+                answer.stops[i].departures = departures
+                    .into_iter()
+                    .map(|d| stop_departure(d.departure, d.service_date, graph.tz))
+                    .collect();
+            }
+            answer.routes.extend(found.routes.iter().map(|r| route(&graph.id, r)));
+            answer.alerts.extend(alerts(graph, found.alerts));
+        }
+        Ok(Response::new(answer))
     }
 
     async fn list_routes(
@@ -312,9 +452,13 @@ impl PageToken {
             .filter(|token| token.last_id.len() <= MAX_ID_BYTES);
         match token {
             Some(token) => Ok(Some(token)),
-            None => Err(ApiError::invalid_request("invalid page_token")),
+            None => Err(invalid_page_token()),
         }
     }
+}
+
+fn invalid_page_token() -> ApiError {
+    ApiError::invalid_request("invalid page_token")
 }
 
 pub(super) fn page_size(requested: i32, max: usize) -> Result<usize, ApiError> {
@@ -333,6 +477,24 @@ fn check_id(field: &str, id: &str) -> Result<(), ApiError> {
         return Err(ApiError::invalid_request(message));
     }
     Ok(())
+}
+
+/// Whether the feeds have these stops is not checked: a client can have saved
+/// them long ago.
+fn check_stop_refs(stops: &[v1::StopRef]) -> Result<(), ApiError> {
+    if !(1..=MAX_STOP_REFS).contains(&stops.len()) {
+        let message = format!("stops must be 1 to {MAX_STOP_REFS}, got {}", stops.len());
+        return Err(ApiError::invalid_request(message));
+    }
+    stops.iter().try_for_each(|s| {
+        check_id("feed_id", &s.feed_id)?;
+        check_id("stop_id", &s.stop_id)
+    })
+}
+
+fn required_bbox(bbox: Option<v1::BoundingBox>) -> Result<Bbox, ApiError> {
+    let b = bbox.ok_or_else(|| ApiError::invalid_request("bbox is required"))?;
+    check_bbox([b.min_lon, b.min_lat, b.max_lon, b.max_lat]).map_err(ApiError::invalid_request)
 }
 
 /// `YYYY-MM-DD`; `None` when empty.
@@ -444,6 +606,35 @@ fn stop(feed_id: &str, s: &Stop) -> v1::Stop {
         lon: s.lon,
         code: s.code.clone(),
         parent_station_id: s.parent_station.clone(),
+    }
+}
+
+fn stop_departure(d: StopDeparture, service_date: NaiveDate, tz: Tz) -> v1::StopDeparture {
+    let clock = ServiceClock::new(service_date, tz);
+    let time = |t| convert::time(clock.at(t));
+    v1::StopDeparture {
+        trip_id: d.trip_id,
+        route_id: d.route_id,
+        headsign: d.headsign,
+        arrival: time(d.arrival),
+        departure: time(d.departure),
+        scheduled_arrival: d.scheduled_arrival.map(time),
+        scheduled_departure: d.scheduled_departure.map(time),
+        realtime_state: convert::realtime_state(d.realtime_state),
+        service_date: Some(service_date.to_string()),
+        trip_short_name: d.trip_short_name,
+    }
+}
+
+fn stop_place(planner: &Planner, p: &Place) -> v1::StopPlace {
+    let feed_id = |s| &planner.graphs[planner.stops.graph(s) as usize].id;
+    let stops = p.stops.iter().map(|&s| stop(feed_id(s), planner.stops.stop(s)));
+    v1::StopPlace {
+        name: p.name.to_string(),
+        position: Some(v1::LatLon { lat: p.point[1], lon: p.point[0] }),
+        modes: p.modes.iter().map(|&m| convert::mode(m) as i32).collect(),
+        stops: stops.collect(),
+        route_count: p.routes,
     }
 }
 

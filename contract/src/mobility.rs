@@ -1,16 +1,20 @@
-//! Graph service endpoints behind the public `MobilityService`: trips and the
-//! timetable of one stop (`docs/contracts.md` 2.8 to 2.10).
+//! Graph service endpoints behind the public `MobilityService`: trips, the
+//! timetable of one stop and the next departures of several
+//! (`docs/contracts.md` 2.8 to 2.10, 2.14).
 
 use chrono::NaiveDate;
 use rkyv::Archive;
 use serde::{Deserialize, Serialize};
 
-use crate::common::{Geometry, RouteId, ServiceId, ServiceTime, TripId};
+use crate::common::{Geometry, RouteId, ServiceId, ServiceTime, StopId, TripId};
 use crate::graph::{Route, Stop};
 use crate::realtime::{Alert, RealtimeState};
+use crate::wire::DateAsDays;
 
 /// Max `limit` of `GET /v1/trips`.
 pub const MAX_TRIPS_PER_REQUEST: u32 = 5000;
+/// Max `stop_ids` of `POST /v1/departures`.
+pub const MAX_STOPS_PER_DEPARTURES: usize = 200;
 
 /// `GET /v1/trips?limit=..[&date=..][&route_id=..][&direction_id=..][&after=..]`
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -108,13 +112,16 @@ pub struct StopDetail {
 }
 
 /// A trip that takes passengers at the stop, or would without a cancellation.
-/// Times are on the clock of the requested date.
+/// Times are on the clock of its service date.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct StopDeparture {
     pub trip_id: TripId,
     pub route_id: RouteId,
     pub headsign: Option<String>,
+    /// Number of the train; `null` for any other vehicle and for an added trip.
+    #[serde(default)]
+    pub trip_short_name: Option<String>,
     /// Best known times; those of the timetable when canceled.
     pub arrival: ServiceTime,
     pub departure: ServiceTime,
@@ -123,4 +130,43 @@ pub struct StopDeparture {
     pub scheduled_departure: Option<ServiceTime>,
     #[serde(default)]
     pub realtime_state: RealtimeState,
+}
+
+/// `POST /v1/departures`: the next departures of several stops, whatever their
+/// service date.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
+pub struct DeparturesRequest {
+    /// 1 to [`MAX_STOPS_PER_DEPARTURES`].
+    pub stop_ids: Vec<StopId>,
+    /// Unix times in seconds: the departures from `from` to just before `to`,
+    /// at most [`crate::graph::MAX_WINDOW_SECONDS`] later.
+    pub from: i64,
+    pub to: i64,
+    /// Only the first ones for each stop, route and headsign, and the canceled
+    /// ones before the last of these.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_per_line: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
+pub struct DeparturesResponse {
+    /// One list for each of `stop_ids`, in their order, empty for an unknown
+    /// one. Sorted by the moment of departure, then `trip_id`.
+    pub departures: Vec<Vec<DatedDeparture>>,
+    /// Every route referenced by `departures`, each once, sorted by `route_id`.
+    pub routes: Vec<Route>,
+    /// About one of the stops, their stations, one of `routes`, its agency or
+    /// the whole feed, in force at some moment of the window.
+    pub alerts: Vec<Alert>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
+pub struct DatedDeparture {
+    #[rkyv(with = DateAsDays)]
+    pub service_date: NaiveDate,
+    #[serde(flatten)]
+    pub departure: StopDeparture,
 }

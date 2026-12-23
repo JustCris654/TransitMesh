@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::{collections::BTreeMap, io::Write, path::PathBuf};
+use std::{io::Write, path::PathBuf};
 
 use axum::Router;
 use common::*;
@@ -54,17 +54,6 @@ async fn answers_as_the_same_service_in_gtfs() {
         expected[field].as_array_mut().unwrap().pop();
     }
     assert_eq!(stops, expected);
-    let names: BTreeMap<String, Value> = stops["stops"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|stop| {
-            (
-                stop["stop_id"].as_str().unwrap().into(),
-                stop["name"].clone(),
-            )
-        })
-        .collect();
 
     let (routes, mut expected) = (
         ok(&netex, "/v1/routes", None).await,
@@ -108,20 +97,6 @@ async fn answers_as_the_same_service_in_gtfs() {
         for route in expected["routes"].as_array_mut().unwrap() {
             if route["route_id"] == "X9" {
                 route["route_type"] = json!(3);
-            }
-        }
-        // A journey without a display goes by the name of its last stop.
-        for pattern in expected["patterns"].as_array_mut().unwrap() {
-            let last = pattern["stop_ids"]
-                .as_array()
-                .unwrap()
-                .last()
-                .unwrap()
-                .clone();
-            for trip in pattern["trips"].as_array_mut().unwrap() {
-                if trip["headsign"].is_null() {
-                    trip["headsign"] = names[last.as_str().unwrap()].clone();
-                }
             }
         }
         assert_eq!(answer, expected, "{date}");

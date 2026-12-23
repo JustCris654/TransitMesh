@@ -1,4 +1,6 @@
-//! Search of stops and stations by name (`MobilityService.SearchStops`).
+//! Stations and stops as a traveller sees them, found by name, by area or by one
+//! of their stops (`MobilityService.SearchStops`, `ListPlacesInBbox`,
+//! `GetPlaces`).
 //!
 //! The index belongs to a planner generation. It holds **places**: what a
 //! traveller sees as one station or stop, whatever the number of platforms,
@@ -24,7 +26,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
 
-use tm_contract::Mode;
+use tm_contract::{Bbox, Mode};
 
 use crate::geo::haversine_m;
 use crate::stops::{LinkedStops, StopIdx};
@@ -36,6 +38,8 @@ const STATION_M: f64 = 400.0;
 /// Side of the cells that find the places near a stop, in degrees: more than
 /// [`STATION_M`] up to 68 degrees of latitude.
 const CELL_DEG: f64 = 0.01;
+
+const NO_PLACE: u32 = u32::MAX;
 
 /// Every form of "Saint", so that `S. Lucia` and `Santa Lucia` find each other.
 const SAINTS: [&str; 6] = ["s", "san", "sant", "santa", "santi", "santo"];
@@ -54,7 +58,7 @@ pub struct Place {
     pub modes: Box<[Mode]>,
     /// Routes of all its stops, each once per feed.
     pub routes: u32,
-    /// Ascending.
+    /// The leading stop, then the others, ascending.
     pub stops: Box<[StopIdx]>,
 }
 
@@ -93,9 +97,21 @@ impl<T> Lists<T> {
     }
 }
 
+/// The order of [`StopSearch::in_bbox`]: those served by rail first, then the
+/// most routes, then `feed_id` and `stop_id` of the leading stop. It is the same
+/// in every generation. By routes alone the bus stations of regional lines would
+/// come before the largest railway stations.
+pub type PlaceKey<'a> = (Reverse<bool>, Reverse<u32>, &'a str, &'a str);
+
 #[derive(Debug)]
 pub struct StopSearch {
     places: Vec<Place>,
+    /// Stop -> its place, [`NO_PLACE`] without one.
+    place_of: Vec<u32>,
+    /// Every place with its point, by [`PlaceKey`]. The points are here too so
+    /// that a scan stays in one block of memory: a whole country takes a
+    /// fraction of a millisecond, and needs no cells.
+    ranked: Vec<([f64; 2], u32)>,
     /// Every word of the names, sorted; a word id is its position.
     words: Vec<Box<str>>,
     /// Word id -> places, ascending.
@@ -125,8 +141,12 @@ struct Unit {
 impl StopSearch {
     /// `routes_of` gives, for each stop, the mode and the number of the routes
     /// that serve it. Stops without a route or without a street are left out:
-    /// no journey can start or end there.
-    pub fn build(stops: &LinkedStops, routes_of: &[Vec<(Mode, u32)>]) -> StopSearch {
+    /// no journey can start or end there. `feed_ids` are those of the graphs.
+    pub fn build(
+        stops: &LinkedStops,
+        feed_ids: &[&str],
+        routes_of: &[Vec<(Mode, u32)>],
+    ) -> StopSearch {
         let names: Vec<Vec<String>> = stops.stops.iter().map(|s| split_words(&s.name)).collect();
         let vocabulary: BTreeSet<&str> = names
             .iter()
@@ -152,7 +172,7 @@ impl StopSearch {
                 .iter()
                 .flat_map(|&u| units[u].stops.iter().copied())
                 .collect();
-            all.sort_unstable();
+            all.sort_unstable_by_key(|&s| (s != leader.head, s));
             let routes: BTreeSet<_> = all
                 .iter()
                 .flat_map(|&s| {
@@ -194,8 +214,19 @@ impl StopSearch {
                 word_places[word as usize].push(place as u32);
             }
         }
+        let mut place_of = vec![NO_PLACE; stops.stops.len()];
+        for (place, number) in places.iter().zip(0..) {
+            for &stop in &place.stops {
+                place_of[stop as usize] = number;
+            }
+        }
+        let mut ranked: Vec<([f64; 2], u32)> =
+            places.iter().zip(0..).map(|(p, number)| (p.point, number)).collect();
+        ranked.sort_unstable_by_key(|&(_, p)| place_key(&places[p as usize], stops, feed_ids));
         StopSearch {
             places,
+            place_of,
+            ranked,
             word_places: Lists::new(word_places),
             place_words: Lists::new(place_words),
             place_own: Lists::new(place_own),
@@ -299,6 +330,27 @@ impl StopSearch {
         found.into_iter().map(|(_, place)| place).collect()
     }
 
+    /// The place of a stop: `None` for one without a route or a street.
+    pub fn place_of(&self, stop: StopIdx) -> Option<&Place> {
+        self.places.get(self.place_of[stop as usize] as usize)
+    }
+
+    /// The places inside `bbox` that come after `after`, by [`PlaceKey`].
+    /// `key` gives the one of a place of this index.
+    pub fn in_bbox<'a>(
+        &'a self,
+        [min_lon, min_lat, max_lon, max_lat]: Bbox,
+        after: Option<PlaceKey>,
+        key: impl Fn(&'a Place) -> PlaceKey<'a>,
+    ) -> impl Iterator<Item = &'a Place> {
+        let place = |&(_, p): &([f64; 2], u32)| &self.places[p as usize];
+        let start = after.map_or(0, |after| self.ranked.partition_point(|r| key(place(r)) <= after));
+        let is_inside = move |&&([lon, lat], _): &&([f64; 2], u32)| {
+            (min_lon..=max_lon).contains(&lon) && (min_lat..=max_lat).contains(&lat)
+        };
+        self.ranked[start..].iter().filter(is_inside).map(place)
+    }
+
     pub fn place_count(&self) -> usize {
         self.places.len()
     }
@@ -313,11 +365,28 @@ impl StopSearch {
         });
         words.sum::<usize>()
             + places.sum::<usize>()
+            + self.place_of.capacity() * 4
+            + self.ranked.capacity() * size_of::<([f64; 2], u32)>()
             + self.word_places.heap_bytes()
             + self.place_words.heap_bytes()
             + self.place_own.heap_bytes()
             + self.place_names.heap_bytes()
     }
+}
+
+pub fn place_key<'a>(
+    place: &Place,
+    stops: &'a LinkedStops,
+    feed_ids: &[&'a str],
+) -> PlaceKey<'a> {
+    let head = place.stops[0];
+    let feed_id = feed_ids[stops.graph(head) as usize];
+    (
+        Reverse(place.has_rail()),
+        Reverse(place.routes),
+        feed_id,
+        &stops.stop(head).stop_id,
+    )
 }
 
 /// The units of all stops with a route and a street, those that lead a place first.

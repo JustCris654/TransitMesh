@@ -7,6 +7,7 @@ use std::{
     time::Instant,
 };
 
+use chrono_tz::Tz;
 use tm_contract::{
     graph::{FeedCounts, FeedInfo, Licence, Route, Stop},
     Bbox, Mode,
@@ -275,6 +276,20 @@ impl Feed {
 
     pub fn stop_id(&self, stop: u32) -> &str {
         &self.stops[stop as usize].stop.stop_id
+    }
+
+    pub fn tz(&self) -> Tz {
+        self.info.timezone.parse().unwrap_or(Tz::UTC)
+    }
+
+    /// The number of `trip` that passengers know: only of trains. On other
+    /// vehicles, metro included, `trip_short_name` is a code of the operator.
+    /// Trenord writes the line before it: `RE_80 - 25528`.
+    pub fn train_number<'a>(&self, trip: &'a TripRec) -> Option<&'a str> {
+        let route = &self.routes[trip.route as usize];
+        let is_train = matches!(route.route_type, 2 | 100..=199);
+        let name = trip.short_name.as_deref().filter(|_| is_train)?;
+        Some(name.rsplit_once(" - ").map_or(name, |(_, number)| number))
     }
 
     pub fn agency_name(&self, agency_id: &str) -> Option<&str> {
@@ -949,7 +964,11 @@ fn build_feed(
             Ok(times) => {
                 trip.stop_times = Vec::new();
                 let stop_headsign = trip.stop_headsign.take().filter(|h| !h.is_empty());
-                trip.headsign = trip.headsign.or(stop_headsign);
+                let last_stop = || {
+                    let &last = times.stops.last()?;
+                    Some(stops[last as usize].stop.name.clone())
+                };
+                trip.headsign = trip.headsign.or(stop_headsign).or_else(last_stop);
                 kept.push((trip, times));
             }
             Err(reason) => {

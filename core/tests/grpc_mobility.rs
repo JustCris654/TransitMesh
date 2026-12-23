@@ -386,3 +386,135 @@ async fn bad_requests_and_graph_failures_are_errors() {
     let next = client.list_trips(list("", "", 8, &page.next_page_token)).await;
     assert_eq!(code(next), (Code::Unavailable, "graph_unavailable".to_string()));
 }
+
+fn stop_ref((feed_id, stop_id): (&str, &str)) -> StopRef {
+    StopRef {
+        feed_id: feed_id.into(),
+        stop_id: stop_id.into(),
+    }
+}
+
+#[tokio::test]
+async fn next_departures_of_stops_of_any_feed() {
+    let stack = stack().await;
+    let [mut client, _] = stack.clients.clone();
+    let request = |stops: &[(&str, &str)], from: &str, window_s: u32| ListDeparturesRequest {
+        stops: stops.iter().copied().map(stop_ref).collect(),
+        from: from.into(),
+        window_s: Some(window_s),
+        max_per_line: None,
+    };
+    // `service day trip departure` of each stop.
+    let lines = |r: &ListDeparturesResponse| -> Vec<Vec<String>> {
+        let line = |d: &StopDeparture| format!("{} {} {}", d.service_date(), d.trip_id, d.departure);
+        r.stops.iter().map(|s| s.departures.iter().map(line).collect()).collect()
+    };
+
+    // The night has trips of two service days, and the stops keep their places.
+    let stops = [("z-rail", "S1"), ("a-bus", "S1"), ("a-bus", "nope"), ("z-rail", "S2"), ("a-bus", ODD)];
+    let night = client.list_departures(request(&stops, &format!("{DAY}T00:30:00"), 36_000)).await;
+    let night = night.unwrap().into_inner();
+    assert_eq!(
+        lines(&night),
+        [
+            &["2026-12-16 T2 2026-12-16T05:00:00+01:00", "2026-12-16 T1 2026-12-16T06:00:00+01:00"][..],
+            &[
+                "2026-12-16 T9 2026-12-16T00:30:00+01:00",
+                "2026-12-15 T1 2026-12-16T01:10:00+01:00",
+                "2026-12-16 T4 2026-12-16T08:00:00+01:00",
+                "2026-12-16 T5 2026-12-16T08:00:00+01:00",
+            ],
+            &[],
+            &[],
+            &[&format!("2026-12-16 {ODD} 2026-12-16T10:00:00+01:00")],
+        ]
+    );
+    let refs: Vec<StopRef> = night.stops.iter().map(|s| s.stop.clone().unwrap()).collect();
+    assert_eq!(refs, stops.map(stop_ref));
+    let routes: Vec<_> = night.routes.iter().map(|r| (&*r.feed_id, &*r.route_id)).collect();
+    assert_eq!(routes, [("a-bus", "R1"), ("a-bus", ODD), ("z-rail", "R1")]);
+    assert_eq!(night.warnings, []);
+
+    let numbers: Vec<_> = night.stops[0].departures.iter().map(|d| d.trip_short_name()).collect();
+    assert_eq!(numbers, ["9002", "9001"]);
+
+    // The day named by a departure is the one that `GetTrip` wants.
+    let late = &night.stops[1].departures[1];
+    let trip = client.get_trip(GetTripRequest {
+        feed_id: "a-bus".into(),
+        trip_id: late.trip_id.clone(),
+        date: late.service_date().into(),
+    });
+    let trip = trip.await.unwrap().into_inner();
+    assert_eq!(trip.stop_times[0].departure.as_ref(), Some(&late.departure));
+
+    // The window ends before 01:10. The clock goes forward at 02:00 on that
+    // day, and its service day begins at 23:00.
+    let one = [("a-bus", "S1")];
+    for (from, window_s, expected) in [
+        ("2026-12-16T00:10:00", 3600, &["2026-12-16 T9 2026-12-16T00:30:00+01:00"][..]),
+        (
+            "2027-03-27T22:00:00Z",
+            21_600,
+            &[
+                "2027-03-28 T9 2027-03-27T23:30:00+01:00",
+                "2027-03-27 T1 2027-03-28T01:10:00+01:00",
+            ],
+        ),
+        ("2027-03-28T08:00:00+02:00", 1, &[
+            "2027-03-28 T4 2027-03-28T08:00:00+02:00",
+            "2027-03-28 T5 2027-03-28T08:00:00+02:00",
+        ]),
+    ] {
+        let found = client.list_departures(request(&one, from, window_s)).await;
+        assert_eq!(lines(&found.unwrap().into_inner()), [expected], "{from}");
+    }
+    let limited = ListDeparturesRequest {
+        max_per_line: Some(2),
+        ..request(&one, &format!("{DAY}T00:00:00"), 86_400)
+    };
+    let found = client.list_departures(limited).await.unwrap().into_inner();
+    assert_eq!(found.stops[0].departures.len(), 2, "T9 and T1, both to Two on R1");
+    // From now on, for two hours: nothing to compare with, but it works.
+    let now = ListDeparturesRequest {
+        stops: one.map(stop_ref).into(),
+        ..Default::default()
+    };
+    assert_eq!(client.list_departures(now).await.unwrap().into_inner().warnings, []);
+
+    // A feed that does not answer, and one that is not loaded.
+    stack.rail_is_down.store(true, Ordering::SeqCst);
+    let stops = [("z-rail", "S1"), ("a-bus", ODD), ("nope", "S1")];
+    let partial = client.list_departures(request(&stops, &format!("{DAY}T05:00:00"), 36_000)).await;
+    let partial = partial.unwrap().into_inner();
+    assert_eq!(lines(&partial).iter().map(Vec::len).collect::<Vec<_>>(), [0, 1, 0]);
+    let mut feeds: Vec<_> = partial.warnings.iter().map(|w| (w.feed_id(), w.code())).collect();
+    feeds.sort();
+    let code = departures_warning::Code::GraphUnavailable;
+    assert_eq!(feeds, [("nope", code), ("z-rail", code)]);
+    // The feeds end with 2027. On that day the window goes on into the next one.
+    let out_of_range = &[departures_warning::Code::GraphOutOfRange][..];
+    for (stop, from, departures, codes) in [
+        (ODD, "2027-12-31T10:00:00", 1, &[][..]),
+        ("S1", "2028-01-01T00:40:00", 1, out_of_range),
+        (ODD, "2028-01-01T10:00:00", 0, out_of_range),
+    ] {
+        let found = client.list_departures(request(&[("a-bus", stop)], from, 86_400)).await;
+        let found = found.unwrap().into_inner();
+        assert_eq!(found.stops[0].departures.len(), departures, "{from}");
+        assert_eq!(found.warnings.iter().map(|w| w.code()).collect::<Vec<_>>(), codes);
+    }
+
+    for bad in [
+        request(&[], "", 60),
+        request(&[one[0]; 201], "", 60),
+        request(&[("a-bus", "")], "", 60),
+        request(&one, "tomorrow", 60),
+        request(&one, "", 0),
+        request(&one, "", 86_401),
+        ListDeparturesRequest { max_per_line: Some(0), ..request(&one, "", 60) },
+    ] {
+        let error = client.list_departures(bad.clone()).await.unwrap_err();
+        assert_eq!(error.code(), Code::InvalidArgument, "{bad:?}");
+    }
+}
