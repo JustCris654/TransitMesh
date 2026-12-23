@@ -806,8 +806,11 @@ function isAnswered(s: GuidanceState, { isClear, atMs }: NonNullable<GuidanceSta
 }
 
 function settle(s: GuidanceState, { phase, legIndex }: Placement, waitingAt: LatLon | null) {
+  // Still on the same vehicle: how far it was and how late tell two passes on the same road apart.
+  const isSameRide = phase === 'ride' && isAboard(s) && legIndex === s.legIndex && s.alongM !== null
+  const { alongM, alongMs, furthestM, lagMs } = s
   enter(s, phase, legIndex)
-  Object.assign(s, NEW_LEG, NOT_LOST, { placingMs: null })
+  Object.assign(s, NEW_LEG, NOT_LOST, { placingMs: null }, isSameRide && { alongM, alongMs, furthestM, lagMs })
   if (phase === 'wait') s.waitingAt = waitingAt ?? getLeg(s).from
   const fix = getFix(s)
   if (phase === 'ride') getOnBoard(s, null)
