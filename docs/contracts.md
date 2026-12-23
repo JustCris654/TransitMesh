@@ -1106,7 +1106,8 @@ for.
   one: every ride is on the same trip, or on a train with the same
   `trip_short_name` that by the timetable leaves within 2 minutes, from and to stops
   at most 1 km apart. The one with more rides in real time is listed, then the one
-  with more headsigns, then the first by the `feed_id` and `trip_id` of its rides.
+  with less to walk, in steps of 100 m, then the one with more headsigns, then the
+  first by the `feed_id` and `trip_id` of its rides.
 - With `arrive_by` the same rules hold with time running back from the
   requested arrival: the latest departures come first (sorted by `departure`,
   latest first, then `transfers`), each itinerary has the earliest arrival for
