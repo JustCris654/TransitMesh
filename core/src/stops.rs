@@ -223,6 +223,12 @@ impl LinkedStops {
             .filter(|&i| self.snaps[i as usize].is_some())
     }
 
+    /// Not a stop, but the index after the last one: in a plan from on board it
+    /// stands for the place on the vehicle, where the search starts.
+    pub fn vehicle(&self) -> StopIdx {
+        self.stops.len() as StopIdx
+    }
+
     pub fn stop(&self, idx: StopIdx) -> &Stop {
         &self.stops[idx as usize]
     }

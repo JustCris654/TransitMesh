@@ -4,9 +4,11 @@
 mod convert;
 mod mobility;
 mod planner;
-mod realtime;
+pub mod realtime;
+pub mod refresh;
 mod sharing;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::Request;
@@ -32,10 +34,11 @@ pub fn router(state: AppState) -> Router {
         .register_encoded_file_descriptor_set(tm_proto::FILE_DESCRIPTOR_SET)
         .build_v1()
         .expect("the descriptor set is built with the crate");
+    let live = Arc::new(realtime::Realtime::new(state.clone()));
     // A new service of the API is one more `add_service` here.
     Routes::new(reflection)
         .add_service(
-            PlannerServiceServer::new(planner::Planner(state.clone()))
+            PlannerServiceServer::new(planner::Planner { state: state.clone(), live: live.clone() })
                 .accept_compressed(Gzip)
                 .send_compressed(Gzip),
         )
@@ -45,7 +48,7 @@ pub fn router(state: AppState) -> Router {
                 .send_compressed(Gzip),
         )
         .add_service(
-            RealtimeServiceServer::new(realtime::Realtime::new(state.clone()))
+            RealtimeServiceServer::from_arc(live)
                 .accept_compressed(Gzip)
                 .send_compressed(Gzip),
         )

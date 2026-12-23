@@ -13,11 +13,19 @@ import "transitmesh/v1/sharing.proto";
 service PlannerService {
   // The best journeys between two points.
   rpc Plan(PlanRequest) returns (PlanResponse);
+  // How a chosen journey stands now: the times of its rides, whether every
+  // change still works, and what else could be taken. It does not search.
+  //
+  // For a client that follows a journey under way, every 20 to 60 seconds. The
+  // rides hold no position of the traveller, and the server keeps nothing about
+  // them.
+  rpc RefreshItinerary(RefreshItineraryRequest) returns (RefreshItineraryResponse);
   // Coverage, timezone and feeds of this server.
   rpc GetInfo(GetInfoRequest) returns (GetInfoResponse);
 }
 
 message PlanRequest {
+  // Required without `on_board`, not used with it.
   LatLon from = 1;
   LatLon to = 2;
   // RFC 3339 ("2026-11-30T08:15:00+01:00"), or local time in the timezone of
@@ -48,6 +56,22 @@ message PlanRequest {
   optional double walk_speed_mps = 11;
   // Also list the `alternatives` of every transit leg.
   bool leg_alternatives = 12;
+  // Start on this vehicle, where the traveller is at `departure`, instead of a
+  // place. Every itinerary then begins with a leg on it, from the stop before the
+  // next one to where the traveller gets off: at a change, or to walk to `to`.
+  // Not with `arrive_by`. `sharing_modes` has no effect.
+  OnBoard on_board = 14;
+}
+
+// A vehicle under way.
+message OnBoard {
+  string feed_id = 1;
+  string trip_id = 2;
+  // YYYY-MM-DD, as in the leg of the ride.
+  string service_date = 3;
+  // Position in the stops of the trip of the next stop, or of the one where the
+  // vehicle stands and the traveller can still get off. At least 1.
+  uint32 next_index = 4;
 }
 
 message PlanResponse {
@@ -119,6 +143,16 @@ message Leg {
   // Transit legs after a change: there is little time to spare, and the next
   // departure arrives more than 30 minutes later.
   bool tight_change = 21;
+  // Transit legs: positions of `from` and `to` in the stops of the trip, from 0,
+  // as in the `stop_times` of `GetTrip`. A trip can call at the same stop twice.
+  optional uint32 from_index = 23;
+  optional uint32 to_index = 24;
+  // Transit legs: `geometry` is the line that the vehicle follows. False: it goes
+  // straight from stop to stop, because the feed has no line for the trip.
+  bool geometry_follows_line = 25;
+  // Number of the train, such as "3571". Not set for any other vehicle: the rules
+  // are those of `StopDeparture.trip_short_name`.
+  optional string trip_short_name = 26;
 }
 
 // Another vehicle for a transit leg.
@@ -134,8 +168,18 @@ message LegAlternative {
   optional string service_date = 7;
   optional string headsign = 8;
   // It fits between the legs before and after this one. False for the next
-  // departure when it comes too late for the rest of the itinerary.
+  // departure when it comes too late for the rest of the itinerary, and in a
+  // refresh for all when the next ride cannot be taken or is not known.
   bool keeps_connections = 9;
+  // As in the leg.
+  optional string trip_short_name = 10;
+  // Positions of `from` and `to` in the stops of the trip, as in the leg.
+  uint32 from_index = 11;
+  uint32 to_index = 12;
+  // Seconds from `arrival` to the stop of the next ride, or to the destination:
+  // what `ItineraryRide.walk_after_s` is for who takes this one. At another
+  // platform it is not the walk after the leg.
+  optional uint32 walk_after_s = 13;
 }
 
 message Place {
@@ -201,6 +245,134 @@ message GraphTiming {
   Status status = 3;
   uint32 calls = 4;
   uint32 ms = 5;
+}
+
+message RefreshItineraryRequest {
+  // The rides that are left, in order: the one under way first, without those
+  // that are over. 1 to 20.
+  repeated ItineraryRide rides = 1;
+  // When the traveller can be at the stop where the first ride starts, as
+  // `PlanRequest.departure`. Who is there already sends the time when they got
+  // there, not the present one: with that the ride would be lost as soon as its
+  // timetable is over, and the vehicle may just be late. None of the `alternatives`
+  // of that ride has left before now. Empty: on board of the first ride already.
+  string ready_at = 2;
+  // Also list the `alternatives` of the rides that have not begun. It costs the
+  // server more than the rest: ask for them when they are to be shown.
+  bool alternatives = 3;
+  // As in `PlanRequest`, and best the same as in the plan of the journey: the
+  // other departures are none of these modes, and the walks between the platforms
+  // of a station take as long as at this speed. The rides stay as they are.
+  repeated Mode avoid_modes = 4;
+  optional double walk_speed_mps = 5;
+}
+
+// A ride of the journey, with the names it has in its `Leg`.
+message ItineraryRide {
+  string feed_id = 1;
+  string trip_id = 2;
+  // YYYY-MM-DD.
+  string service_date = 3;
+  uint32 from_index = 4;
+  uint32 to_index = 5;
+  // Seconds on foot after the ride: to the stop of the next one, or to the
+  // destination. As in the plan, or as the client expects them.
+  uint32 walk_after_s = 6;
+  // `stop_id` of the two stops. When they are set and the trip has other stops
+  // there, it is another version of the trip, and the ride is STATE_UNKNOWN. A
+  // new platform of the same station is not another stop.
+  optional string from_stop_id = 7;
+  optional string to_stop_id = 8;
+}
+
+message RefreshItineraryResponse {
+  // One for each ride of the request, in the same order.
+  repeated RideUpdate rides = 1;
+  // At the destination, RFC 3339 with offset. Not set when the journey does not
+  // work any more, or when a ride of it is not known: a ride that is not
+  // STATE_SCHEDULED or STATE_LIVE, a skipped stop at its start or end, a change
+  // that is lost.
+  optional string arrival = 2;
+  // About how old the real-time data of the rides in STATE_LIVE is: the time
+  // since a vehicle of their feed last sent its position, of the feed where that
+  // is longest ago. Not set when no such feed has positions.
+  optional uint32 realtime_age_s = 3;
+}
+
+message RideUpdate {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    // The times are those of the timetable: nothing else is known. A ride can go
+    // back to this from STATE_LIVE for a minute or two, because sources drop a trip
+    // now and then, often when it is about to leave. The vehicle is not on time
+    // again: keep its last live times for that long.
+    STATE_SCHEDULED = 1;
+    // `departure` or `arrival` is predicted or measured.
+    STATE_LIVE = 2;
+    // The trip does not run. The times are those of the timetable.
+    STATE_CANCELED = 3;
+    // The feed has no such ride on that day, or not any more. Look for another
+    // journey. Nothing else is set.
+    STATE_UNKNOWN = 4;
+    // The feed did not answer. The last times still count. Nothing else is set.
+    STATE_UNAVAILABLE = 5;
+  }
+  State state = 1;
+  // At the two stops of the ride, RFC 3339 with the offset of the feed timezone,
+  // as every time of this message. Best known: predicted, else from the
+  // timetable. The predictions for a stop usually end when the vehicle has left
+  // it, so `departure` can go back to the timetable during the ride.
+  optional string departure = 2;
+  optional string arrival = 3;
+  // Times of the timetable, in STATE_LIVE. Not set for an added trip.
+  optional string scheduled_departure = 4;
+  optional string scheduled_arrival = 5;
+  // Every stop from the first to the last of the ride, both included. When the
+  // first or the last one is REALTIME_STATE_CANCELED, the vehicle runs but does
+  // not stop there.
+  repeated StopUpdate stops = 6;
+  // In force during the ride, for the trip, its route or the two stops.
+  repeated Alert alerts = 7;
+  // The vehicle that runs the trip, when the feed says where it is.
+  VehiclePosition vehicle = 8;
+  // Whether the traveller gets on in time. Not set when on board already, or
+  // when this ride or the one before cannot be taken or is not known.
+  Change change = 9;
+  // Other departures of any line between the two stops or their stations, up to
+  // two hours after the end of this one, as in `Leg.alternatives`. For a ride that has not
+  // begun, also a canceled one, when it is known from when the traveller can take
+  // another: from `ready_at` or now, the later one, or after the ride before.
+  repeated LegAlternative alternatives = 10;
+}
+
+message StopUpdate {
+  string stop_id = 1;
+  string arrival = 2;
+  // Not set when it is the same as `arrival`.
+  optional string departure = 3;
+  // REALTIME_STATE_CANCELED: the vehicle skips this stop.
+  RealtimeState realtime_state = 4;
+  // Only when `stop_id` is another platform than in the timetable: its name, and
+  // the code shown to passengers there, as in `Stop`, if the feed has one.
+  optional string name = 5;
+  optional string code = 6;
+}
+
+// From being at the stop to the departure of a ride: after `ready_at` for the
+// first one, after the arrival of the ride before and the walk for the others.
+message Change {
+  enum Verdict {
+    VERDICT_UNSPECIFIED = 0;
+    VERDICT_SAFE = 1;
+    // Less than the 60 seconds that a plan asks for, or little and the next
+    // departure arrives more than 30 minutes later, as `Leg.tight_change`.
+    VERDICT_TIGHT = 2;
+    // The vehicle leaves before the traveller is there.
+    VERDICT_LOST = 3;
+  }
+  // Negative when the traveller is there too late.
+  int32 spare_s = 1;
+  Verdict verdict = 2;
 }
 
 message GetInfoRequest {}

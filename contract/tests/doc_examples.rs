@@ -34,6 +34,7 @@ const EXPECTED_EXAMPLES: &[&str] = &[
     "core.stops.response",
     "core.plan.request",
     "core.plan.request_minimal",
+    "core.plan.request_on_board",
     "core.plan.response",
     "core.plan.error",
     "core.admin.register.request",
@@ -176,7 +177,7 @@ fn doc_examples_match_types() {
             }
             "core.info.response" => assert_round_trip::<plan::InfoResponse>(name, json),
             "core.stops.response" => assert_round_trip::<plan::StopsResponse>(name, json),
-            "core.plan.request" | "core.plan.request_minimal" => {
+            "core.plan.request" | "core.plan.request_minimal" | "core.plan.request_on_board" => {
                 assert_round_trip::<plan::PlanRequest>(name, json)
             }
             "core.plan.response" => assert_round_trip::<plan::PlanResponse>(name, json),

@@ -222,6 +222,9 @@ pub struct PatternTrip {
     #[rkyv(with = DateAsDays)]
     pub service_date: NaiveDate,
     pub headsign: Option<String>,
+    /// Number of the train; `None` for any other vehicle and for an added trip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trip_short_name: Option<String>,
     /// Best known times, relative to the reference date. Same length as the
     /// pattern's `stop_ids`.
     pub arrivals: Vec<ServiceTime>,

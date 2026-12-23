@@ -148,6 +148,7 @@ fn timetable(departures: Vec<i32>) -> MockGraphData {
                 trip_id: format!("{id}{t}"),
                 service_date: Default::default(),
                 headsign: None,
+                trip_short_name: None,
                 arrivals: vec![t, t + 900],
                 departures: vec![t, t + 900],
             })

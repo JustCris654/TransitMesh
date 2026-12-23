@@ -52,12 +52,13 @@ stops by default, or the stops of a `GET /v1/stops`-shaped JSON file given in
 | `locality` | The town of every place, "Towns of the places" below: the boundaries of the Italian municipalities and the points inside them. |
 | `graphs` | `RegionalGraph` (client, feed, routes, tz, calendar cache), graph adjacency, per-plan graph selection. |
 | `graph_client` | Graph API client labelled with its graph id; each call adds to a `CallStats` (per graph and total, mergeable across parallel tasks). Asks for rkyv and falls back to JSON (contract 1.3); `get` and `post` work for any endpoint whose types implement `WireType`. |
-| `raptor` | `PatternStore` (patterns fetched for one search, from all graphs, partitioned per graph per round) and the round-driven RAPTOR `Search`. The store keeps the graphs' rkyv answers and reads trips in place through `StoredPattern`; only stop ids are resolved when an answer is added. |
+| `raptor` | `PatternStore` (patterns fetched for one search, from all graphs, partitioned per graph per round) and the round-driven RAPTOR `Search`. The store keeps the graphs' rkyv answers and reads trips in place through `StoredPattern`; only stop ids are resolved when an answer is added. `RunOnBoard` takes the trip that the traveller is on out of its pattern. |
+| `alternatives` | Other departures of a ride, and whether a change is a risk, from the patterns of a store: for the legs of a plan and for a refresh. |
 | `mock_graph` | Fake graph server over in-memory data, for tests and `tm-mock-graph`. `set_wire` makes it play a graph of another version. |
 | `plan`, `planner` | Departure parsing, service clock, journey selection, itinerary assembly, the `/plan` flow, graph snapshots, `Planner::build` over the shared street network. |
 | `serve` | The server: HTTP/1.1 and h2c on one port, the limit of requests per connection, the end of silent connections, graceful shutdown. |
 | `registry` | Graph registry keyed by `feed_id` (static and registered entries, states, stored snapshots, `graphs_version`) and the single rebuild worker that builds and swaps every planner generation. |
-| `grpc` | gRPC and gRPC-web on the HTTP port: `mod` (services, reflection), `planner` (`PlannerService`), `mobility` (`MobilityService`), `sharing` (`SharingService`), `realtime` (`RealtimeService`, which keeps each graph's answer for 10 s), `convert` (contract types to proto messages). |
+| `grpc` | gRPC and gRPC-web on the HTTP port: `mod` (services, reflection), `planner` (`PlannerService`), `refresh` (its `RefreshItinerary`), `mobility` (`MobilityService`), `sharing` (`SharingService`), `realtime` (`RealtimeService`, which keeps each graph's answer for 10 s), `convert` (contract types to proto messages). |
 | `sharing` | Shared vehicles, "Shared vehicles" below: `mod` (the state and its spatial index), `gbfs` (documents of GBFS 1.1, 2.x and 3.0), `zones` (geofencing), `poll` (one task per system). |
 | `docs` | Documentation page of the gRPC API at `GET /` (`docs/index.html`, no build step), the descriptor set it is built from at run time and the `.proto` files, under `/docs/`. |
 | `admin` | `/admin/graphs` handlers: bearer token check (constant-time), the synchronous checks of `POST`, `GET`, `DELETE`. |
@@ -446,6 +447,17 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    call. It also marks a `tight_change`, with or without the option: only a
    change with little time to spare looks for the next departure.
 
+With `on_board` the plan starts on a vehicle. `GET /v1/trips/{id}` gives its
+stops, one more call asks for the patterns at those still ahead and at the one
+before them (and another one at those behind, when nobody gets on any more), and
+the run is taken out of its pattern, with its times, into one of its own. That
+pattern begins at a stop index that no real stop has (`LinkedStops::vehicle`),
+the only place the search starts from: staying on board, getting off and
+changing are then a ride like any other. When the vehicle should already have
+left its next stop, it is that much late from there on. If the run stayed in its
+pattern too, a late vehicle could be overtaken by itself. The direct walk and
+the later departures are left out: there is one departure.
+
 With `sharing_modes`, step 1 also finds the fastest trip from door to door on a
 shared vehicle of each mode, and the stops that one feeds ("Journeys on shared
 vehicles" above). Their graphs count in the selection. The search from `t` runs
@@ -466,6 +478,33 @@ several graphs). Each plan logs one info line:
 `plan total_ms=.. graph_ms=.. graph_calls=.. rounds=.. itineraries=.. calls=calendar=0.5 patterns-by-stops=1.4 ...`
 (per-call milliseconds; `RUST_LOG=tm_core=debug` adds search details).
 Graph errors and timeouts answer 502 `graph_unavailable`.
+
+## Following a journey
+
+`RefreshItinerary` (contract 3.6) says how the rides of a chosen journey stand
+now. It does not search: it asks for one trip per ride (`GET /v1/trips/{id}`), all
+at once, and takes vehicles and alerts from the answers that `RealtimeService`
+keeps for 10 s. One `patterns-by-stops` per graph follows when `alternatives` are
+asked for, or when a change has less to spare than a risky one may have
+(`tight_change`): then the next departure decides. Its rules are those of
+`alternatives.rs`, so a refresh judges a change as a plan does. The journey is
+in the request, so nothing is kept between two calls, and nothing of it is logged.
+
+Median / 95th percentile of 200 calls as gRPC-web, with the client on the same
+machine, five graphs with the live data of ACTV and Rome, median of three runs on an
+Apple M4 Max with a load average of 28. Sizes are those of the messages, without
+compression:
+
+| Journey | Refresh | Size | With `alternatives` | Size | `GetTrip` of its rides |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A live bus with its position, 8 stops | 0.3 / 0.7 ms | 554 B | 0.3 / 0.5 ms | 1.4 kB | 2.0 kB |
+| Tram and train, two feeds | 0.5 / 0.7 ms | 507 B | 0.5 / 0.7 ms | 2.2 kB | 4.4 kB |
+| Two buses in Rome, one of them live, 14 stops | 0.4 / 0.5 ms | 826 B | 0.4 / 0.5 ms | 1.8 kB | 9.3 kB |
+| A bus in a feed without real time, 10 stops | 0.2 / 0.3 ms | 431 B | 0.3 / 0.4 ms | 1.5 kB | 6.9 kB |
+
+A request takes 87 to 314 bytes. On the same graphs 549 plans from on board a
+running vehicle, in three runs, took 2.4 to 2.5 ms (median) and 12 to 16 ms (95th
+percentile), with 10 to 11 graph calls each.
 
 ## Several graphs (M4a)
 
@@ -513,13 +552,16 @@ origin = destination, 502 on graph failures). `tests/plan_oracle.rs` compares
 itinerary can be travelled, the earliest arrivals are there with their latest
 departure, no journey beats a returned one, and every change is worth it, also
 with fewer `max_transfers`, `avoid_modes` or another `walk_speed_mps`; the
-same with `arrive_by`, seen in a mirror.
+same with `arrive_by`, seen in a mirror, and from on board a vehicle that is on
+time or late.
 `tests/grpc_api.rs` calls the gRPC
 API on a real socket, natively and as gRPC-web; `tests/grpc_mobility.rs` walks the
 mobility lists over three real graph services with small feeds and asks them
 for the next departures, also at night, when the clock changes and while one of
 them is down; `tests/stop_search.rs` finds places by name, town, area and stop;
-`tests/grpc_realtime.rs` plans before and after a delay.
+`tests/grpc_realtime.rs` plans before and after a delay;
+`tests/grpc_live_journey.rs` follows a journey through delays, canceled trips,
+skipped stops and a graph that is down, and plans from on board.
 `tests/rental_trips.rs` checks the searches for shared vehicles in hand-made
 towns (oneways, cycleways, steps, zones, stations) and against an exhaustive
 search in random ones. `tests/plan_sharing.rs` runs `Plan` with shared vehicles

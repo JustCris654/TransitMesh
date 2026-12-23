@@ -513,7 +513,7 @@ function form(message, id, path = '') {
       readers.push([field.name, () => { const v = inner.read(); return Object.keys(v).length ? v : undefined; }]);
       return h('fieldset', null, h('legend', null, h('code', null, field.name)), inner.rows);
     }
-    if (field.type === MESSAGE) return h('p', { class: 'soft' }, h('code', null, field.name), ' cannot be set on this page.');
+    const json = field.type === MESSAGE; // a list of messages
     const kind = TYPES[field.type][0];
     const number = !field.repeated && ![BOOL, STRING, BYTES, ENUM].includes(field.type);
     const choices = field.type === BOOL ? ['true', 'false'] : field.type === ENUM && field.ref.values.map((v) => v.name);
@@ -523,10 +523,18 @@ function form(message, id, path = '') {
       ? h('select', attributes, h('option', { value: '' }, 'not set'), choices.map((c) => h('option', null, c)))
       : h('input', { ...attributes, type: number ? 'number' : 'text', step: number && (/double|float/.test(kind) ? 'any' : 1),
         min, max, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
-        placeholder: field.repeated ? 'a, b, c' : field.optional ? 'not set' : undefined });
+        placeholder: json ? '[{"feed_id": "..."}]' : field.repeated ? 'a, b, c' : field.optional ? 'not set' : undefined });
     inputs.push(input);
+    const readList = () => {
+      input.setCustomValidity('');
+      try {
+        return input.value === '' ? undefined : JSON.parse(input.value);
+      } catch {
+        input.setCustomValidity('This is not a JSON list.');
+      }
+    };
     const parse = (text) => (field.type === BOOL ? text === 'true' : /string|bytes|enum/.test(kind) ? text : Number(text));
-    readers.push([field.name, () => (input.value === '' ? undefined
+    readers.push([field.name, json ? readList : () => (input.value === '' ? undefined
       : field.repeated ? input.value.split(',').map((t) => parse(t.trim())) : parse(input.value))]);
     return h('div', { class: 'row' },
       h('label', { for: input.id }, h('code', null, field.name), h('small', null, typeName(field))), input);
@@ -716,8 +724,13 @@ async function findExamples(api) {
         if (covered.length < 2) continue;
         const { stop: from, departure } = covered[0];
         const far = ({ stop }) => Math.hypot(stop.lat - from.lat, (stop.lon - from.lon) * Math.cos(from.lat * Math.PI / 180));
-        const to = covered.reduce((a, b) => (far(b) > far(a) ? b : a)).stop;
+        const last = covered.reduce((a, b) => (far(b) > far(a) ? b : a));
+        const to = last.stop;
+        const [from_index, to_index] = [covered[0], last].map((s) => stop_times.indexOf(s));
+        const ride = { feed_id: feed.feed_id, trip_id, service_date: date, from_index, to_index, walk_after_s: 0 };
         return examplesAt(from, to, {
+          rides: JSON.stringify([ride]), ready_at: shift(departure, -5),
+          stops: JSON.stringify([{ feed_id: feed.feed_id, stop_id: from.stop_id }]),
           feed_id: feed.feed_id, stop_id: from.stop_id, route_id, trip_id, date, departure: shift(departure, -5),
         });
       }
