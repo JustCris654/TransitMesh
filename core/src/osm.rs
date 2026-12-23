@@ -8,6 +8,7 @@ use tm_contract::Bbox;
 
 use crate::access::{Access, Cycling, Oneway, Road};
 use crate::geo::round_e7;
+use crate::way::{Kind, NameIndex, Names, Way};
 
 /// Blobs decoded at a time: enough to keep every core busy, few enough that
 /// the file is never in memory as a whole.
@@ -32,21 +33,28 @@ pub struct RawOsm {
     pub way_ends: Vec<u32>,
     /// Attributes of each way, seen along its points.
     pub way_access: Vec<Access>,
+    /// What each way is, with its name in `names`.
+    pub way_info: Vec<Way>,
+    pub names: Names,
+    /// Points that are a crossing with traffic lights
+    /// ([`Kind::SignalCrossing`]) or a lift ([`Kind::Elevator`]).
+    pub marks: Vec<(u32, Kind)>,
     /// Header bbox of the extract (the clip bbox), when present.
     pub bbox: Option<Bbox>,
 }
 
 impl RawOsm {
-    pub fn push_way(&mut self, access: Access, refs: impl IntoIterator<Item = u32>) {
+    pub fn push_way(&mut self, access: Access, way: Way, refs: impl IntoIterator<Item = u32>) {
         self.refs.extend(refs);
         let end = u32::try_from(self.refs.len()).expect("more than 2^32 way references");
         self.way_ends.push(end);
         self.way_access.push(access);
+        self.way_info.push(way);
     }
 
     /// Adds a way whose points at `barriers` stop motor traffic. Each becomes
     /// two points at the same place, joined by a way for everybody else.
-    fn push_barred_way(&mut self, access: Access, mut refs: &[u32], barriers: &[usize]) {
+    fn push_barred_way(&mut self, access: Access, way: Way, mut refs: &[u32], barriers: &[usize]) {
         let mut first = None;
         let mut passed = 0;
         for &at in barriers {
@@ -60,15 +68,16 @@ impl RawOsm {
                 (beyond, after[0])
             };
             if !(first.is_none() && before.is_empty()) {
-                self.push_way(access, first.into_iter().chain(before.iter().copied()).chain([near]));
+                let part = first.into_iter().chain(before.iter().copied()).chain([near]);
+                self.push_way(access, way, part);
             }
-            self.push_way(access.without_road(), [near, far]);
+            self.push_way(access.without_road(), way, [near, far]);
             first = Some(far);
             refs = &after[1..];
             passed = at + 1;
         }
         if !refs.is_empty() {
-            self.push_way(access, first.into_iter().chain(refs.iter().copied()));
+            self.push_way(access, way, first.into_iter().chain(refs.iter().copied()));
         }
     }
 }
@@ -80,7 +89,11 @@ struct Block {
     points: Vec<PointE7>,
     /// Positions in `points` of what stops motor traffic.
     barriers: Vec<u32>,
-    ways: Vec<(Access, Vec<i64>)>,
+    /// As [`RawOsm::marks`].
+    marks: Vec<(u32, Kind)>,
+    /// With the names in `names`.
+    ways: Vec<(Access, Way, Vec<i64>)>,
+    names: NameIndex,
     bbox: Option<Bbox>,
 }
 
@@ -165,6 +178,81 @@ pub fn way_access<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)> + Clone
     };
     let cycles_both_ways = t.cycles_against || t.oneway_bicycle == Some("no");
     Access::new(foot, cycling, road, is_oneway, cycles_both_ways)
+}
+
+/// What a way with these tags is, and its name. The name of a sidewalk can be
+/// that of its street.
+pub fn way_info<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)>) -> (Way, &'a str) {
+    let (mut highway, mut name, mut street_name, mut layer) = ("", "", "", "");
+    let (mut is_area, mut is_roundabout, mut is_bridge, mut is_tunnel) = Default::default();
+    let (mut is_crossing, mut has_signals) = (false, false);
+    for (key, value) in tags {
+        match key {
+            "highway" => highway = value,
+            "name" => name = value.trim(),
+            "is_sidepath:of:name" => street_name = value.trim(),
+            "layer" => layer = value,
+            "area" => is_area = value == "yes",
+            "junction" => is_roundabout = matches!(value, "roundabout" | "circular"),
+            "bridge" => is_bridge = value != "no",
+            // Not `building_passage`: that is at street level.
+            "tunnel" => is_tunnel = matches!(value, "yes" | "passage" | "underpass"),
+            "footway" | "path" | "cycleway" if value == "crossing" => is_crossing = true,
+            _ => has_signals |= is_signal(key, value),
+        }
+    }
+    let kind = match highway.strip_suffix("_link").unwrap_or(highway) {
+        "motorway" | "" => return Default::default(),
+        "trunk" | "primary" | "secondary" | "tertiary" | "unclassified" | "residential"
+        | "living_street" | "road" | "busway" => {
+            if is_roundabout {
+                Kind::Roundabout
+            } else {
+                Kind::Street
+            }
+        }
+        "service" => Kind::Service,
+        "track" => Kind::Track,
+        "steps" => Kind::Steps,
+        "elevator" => Kind::Elevator,
+        _ if is_crossing && has_signals => Kind::SignalCrossing,
+        _ if is_crossing => Kind::Crossing,
+        "pedestrian" if is_area => Kind::Square,
+        "pedestrian" => Kind::Pedestrian,
+        "path" | "bridleway" => Kind::Path,
+        "cycleway" => Kind::Cycleway,
+        _ => Kind::Footway,
+    };
+    // One with a name at street level is a shopping arcade.
+    let is_underpass = is_tunnel && (layer.starts_with('-') || name.is_empty());
+    let way = Way::new(kind, is_bridge, is_underpass);
+    if name.is_empty() && !street_name.is_empty() {
+        (way.named_alongside(0), street_name)
+    } else {
+        (way, name)
+    }
+}
+
+/// Whether a tag of a crossing says that it has traffic lights.
+fn is_signal(key: &str, value: &str) -> bool {
+    key == "crossing" && value.contains("traffic_signals")
+        || key == "crossing:signals" && value == "yes"
+}
+
+/// What a node with these tags is, if it is one of [`RawOsm::marks`].
+fn mark<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<Kind> {
+    let (mut highway, mut has_signals) = ("", false);
+    for (key, value) in tags {
+        match key {
+            "highway" => highway = value,
+            _ => has_signals |= is_signal(key, value),
+        }
+    }
+    match highway {
+        "crossing" if has_signals => Some(Kind::SignalCrossing),
+        "elevator" => Some(Kind::Elevator),
+        _ => None,
+    }
 }
 
 /// Whether a node with these tags stops cars and mopeds: a bollard and the
@@ -418,6 +506,7 @@ pub fn read_pbf(path: &Path) -> Result<RawOsm, String> {
     let mut raw = RawOsm::default();
     let mut ids: Vec<i64> = Vec::new();
     let mut barriers: Vec<u32> = Vec::new();
+    let mut names = NameIndex::default();
     loop {
         let batch = blobs
             .by_ref()
@@ -425,6 +514,7 @@ pub fn read_pbf(path: &Path) -> Result<RawOsm, String> {
             .collect::<Result<Vec<Blob>, _>>()
             .map_err(error)?;
         if batch.is_empty() {
+            raw.names = names.finish();
             return Ok(raw);
         }
         let mut blocks = batch
@@ -442,7 +532,17 @@ pub fn read_pbf(path: &Path) -> Result<RawOsm, String> {
             .collect::<Result<Vec<Block>, _>>()
             .map_err(error)?;
         for block in &mut blocks {
-            barriers.extend(block.barriers.iter().map(|i| ids.len() as u32 + i));
+            let nodes_before = ids.len() as u32;
+            barriers.extend(block.barriers.iter().map(|i| nodes_before + i));
+            raw.marks.extend(block.marks.iter().map(|&(i, kind)| (nodes_before + i, kind)));
+            // The names of all blocks are in one table from here on.
+            let found = std::mem::take(&mut block.names).finish();
+            let index: Vec<u32> = (0..=found.len() as u32)
+                .map(|name| found.get(name).map_or(0, |name| names.index_of(name)))
+                .collect();
+            for (_, way, _) in &mut block.ways {
+                *way = way.named(index[way.name() as usize]);
+            }
             let first = ids.len().saturating_sub(1);
             ids.append(&mut block.ids);
             if !ids[first..].is_sorted() || (ids.len() > first + 1 && !raw.way_ends.is_empty()) {
@@ -455,29 +555,29 @@ pub fn read_pbf(path: &Path) -> Result<RawOsm, String> {
             raw.bbox = raw.bbox.or(block.bbox);
         }
         // Per way its attributes, its points and which of them are barriers.
-        type Way = (Access, Vec<u32>, Vec<usize>);
-        let ways: Vec<Vec<Way>> = blocks
+        type Resolved = (Access, Way, Vec<u32>, Vec<usize>);
+        let ways: Vec<Vec<Resolved>> = blocks
             .into_par_iter()
             .map(|block| {
                 let ways = block.ways.iter();
-                ways.map(|(access, way)| {
-                    let refs = node_indices(&ids, way);
+                ways.map(|(access, way, nodes)| {
+                    let refs = node_indices(&ids, nodes);
                     let barred = if access.is_road() {
                         let is_barrier = |&at: &usize| barriers.binary_search(&refs[at]).is_ok();
                         (0..refs.len()).filter(is_barrier).collect()
                     } else {
                         Vec::new()
                     };
-                    (*access, refs, barred)
+                    (*access, *way, refs, barred)
                 })
                 .collect()
             })
             .collect();
-        for (access, way, barred) in ways.into_iter().flatten() {
+        for (access, way, refs, barred) in ways.into_iter().flatten() {
             if barred.is_empty() {
-                raw.push_way(access, way);
+                raw.push_way(access, way, refs);
             } else {
-                raw.push_barred_way(access, &way, &barred);
+                raw.push_barred_way(access, way, &refs, &barred);
             }
         }
     }
@@ -487,28 +587,39 @@ fn read_block(block: &PrimitiveBlock) -> Block {
     let mut out = Block::default();
     block.for_each_element(|element| match element {
         Element::DenseNode(n) => {
-            if stops_motors(n.tags()) {
-                out.barriers.push(out.ids.len() as u32);
-            }
-            out.ids.push(n.id());
-            out.points.push([n.decimicro_lon(), n.decimicro_lat()]);
+            out.push_node(n.id(), [n.decimicro_lon(), n.decimicro_lat()], n.tags());
         }
         Element::Node(n) => {
-            if stops_motors(n.tags()) {
-                out.barriers.push(out.ids.len() as u32);
-            }
-            out.ids.push(n.id());
-            out.points.push([n.decimicro_lon(), n.decimicro_lat()]);
+            out.push_node(n.id(), [n.decimicro_lon(), n.decimicro_lat()], n.tags());
         }
         Element::Way(w) if w.raw_refs().len() >= 2 => {
             let access = way_access(w.tags());
             if access.is_open() {
-                out.ways.push((access, w.refs().collect()));
+                let (way, name) = way_info(w.tags());
+                let way = way.named(out.names.index_of(name));
+                out.ways.push((access, way, w.refs().collect()));
             }
         }
         _ => {}
     });
     out
+}
+
+impl Block {
+    fn push_node<'a>(
+        &mut self,
+        id: i64,
+        point: PointE7,
+        tags: impl IntoIterator<Item = (&'a str, &'a str)> + Clone,
+    ) {
+        let i = self.ids.len() as u32;
+        self.marks.extend(mark(tags.clone()).map(|kind| (i, kind)));
+        if stops_motors(tags) {
+            self.barriers.push(i);
+        }
+        self.ids.push(id);
+        self.points.push(point);
+    }
 }
 
 /// Positions of the nodes of `way` in the sorted `ids`.
@@ -558,6 +669,24 @@ mod tests {
     }
 
     #[test]
+    fn what_a_way_is() {
+        let info = |tags: &[(&'static str, &'static str)]| way_info(tags.iter().copied());
+        let arcade = [("highway", "pedestrian"), ("tunnel", "yes"), ("name", "Galleria Matteotti")];
+        assert_eq!(info(&arcade), (Way::new(Kind::Pedestrian, false, false), "Galleria Matteotti"));
+        let underpass =
+            [("highway", "cycleway"), ("tunnel", "yes"), ("layer", "-1"), ("name", "Sottopasso")];
+        assert_eq!(info(&underpass), (Way::new(Kind::Cycleway, false, true), "Sottopasso"));
+        let crossing =
+            [("highway", "footway"), ("footway", "crossing"), ("crossing:signals", "yes")];
+        assert_eq!(info(&crossing), (Way::new(Kind::SignalCrossing, false, false), ""));
+        let sidewalk = [("highway", "footway"), ("is_sidepath:of:name", "Via Roma")];
+        let (way, name) = info(&sidewalk);
+        assert!(way.is_named_alongside() && name == "Via Roma");
+        let motorway = [("highway", "motorway"), ("name", "Autostrada A4")];
+        assert_eq!(info(&motorway), (Way::default(), ""));
+    }
+
+    #[test]
     fn a_barrier_cuts_the_road_where_it_stands() {
         let road = way_access([("highway", "residential")]);
         let link = road.without_road();
@@ -567,7 +696,7 @@ mod tests {
                 points: vec![[0, 0], [10, 0], [20, 0], [30, 0]],
                 ..RawOsm::default()
             };
-            raw.push_barred_way(road, &[0, 1, 2, 3], barriers);
+            raw.push_barred_way(road, Way::default(), &[0, 1, 2, 3], barriers);
             let mut start = 0;
             let ends = raw.way_ends.iter().map(|&end| end as usize);
             let ways: Vec<(Access, Vec<u32>)> = ends
