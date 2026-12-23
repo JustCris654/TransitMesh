@@ -410,12 +410,17 @@ impl<'a> Ride<'a> {
     }
 
     /// Whether the timetable, or an added run, takes passengers at a stop
-    /// position: not where the trip ends.
+    /// position: not where the trip ends, also when real time cuts it short. A
+    /// stop that is canceled still counts.
     pub fn can_board(&self, position: usize) -> bool {
-        match self.timetable {
+        let is_canceled = |i| self.state(i) == RealtimeState::Canceled;
+        let is_boarding = match self.timetable {
             Some((pattern, _)) => pattern.can_board(position),
             None => position + 1 < self.stops.len(),
-        }
+        };
+        is_boarding
+            && (is_canceled(position)
+                || (position + 1..self.stops.len()).any(|i| !is_canceled(i)))
     }
 }
 

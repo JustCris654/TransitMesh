@@ -683,9 +683,10 @@ of a station or entrance: 404.
 - `routes`: the routes with at least one trip at the stop, on any day, sorted
   by `route_id`.
 - `departures`: the trips of service date `date` (no other service date) that
-  take passengers at the stop, so not those that end there. Times are graph
-  times of `date`, sorted by `departure`, then `trip_id`. A trip that passes
-  twice is listed twice. Empty on a date without service.
+  take passengers at the stop, so not those that end there, also when real time
+  cuts them short. Times are graph times of `date`, sorted by `departure`, then
+  `trip_id`. A trip that passes twice is listed twice. Empty on a date without
+  service.
 - `trip_short_name`: the number of the train (`route_type` 2 or 100 to 199),
   without the line that some feeds write before it (`RE_80 - 25528`).
   `null` for any other vehicle, metro included, where the feeds have codes of the
@@ -871,8 +872,8 @@ has one there, in one request.
   canceled one is listed at the time of the timetable. A list is sorted by the
   moment of departure, then `trip_id`.
 - `onward_stop_ids`: of a train with a `trip_short_name`, its stops after this
-  one, in order. Left out for every other departure. The core compares trains of
-  different feeds with it (3.6).
+  one, in order, also those that it skips. Left out for every other departure. The
+  core compares trains of different feeds with it (3.6).
 - `routes`: every route of `departures`, once each, sorted by `route_id`.
 - `alerts` (2.12): those about one of the stops (also for one route only), their
   stations, one of `routes`, its agency or the whole feed that are in force at
