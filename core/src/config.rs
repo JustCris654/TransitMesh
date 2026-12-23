@@ -292,10 +292,10 @@ pub struct Params {
     pub max_direct_walk_m: f64,
     /// Max transfers per itinerary (RAPTOR rounds = this + 1).
     pub max_transfers: u32,
-    /// Min time to change vehicles at the same stop.
+    /// Time to change vehicles, on top of the walk between the two stops.
     pub min_transfer_s: u32,
-    /// Trips are fetched for `[departure, departure + search_window_s]`.
-    /// Default of the per-request `search_window_s`.
+    /// Default of the per-request `search_window_s`: how long after the
+    /// requested departure a journey may leave.
     pub search_window_s: u32,
     /// A walk-only itinerary is always offered up to this distance.
     pub walk_itinerary_max_m: f64,
@@ -319,7 +319,7 @@ impl Default for Params {
             max_cross_transfer_m: 1000.0,
             snap_radius_m: 500.0,
             stop_snap_radius_m: 500.0,
-            max_direct_walk_m: 20_000.0,
+            max_direct_walk_m: 5_000.0,
             max_transfers: 5,
             min_transfer_s: 60,
             search_window_s: DEFAULT_SEARCH_WINDOW_S,

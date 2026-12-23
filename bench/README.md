@@ -20,7 +20,7 @@ Requires Node >= 22.18 (native TypeScript execution, no install step) and Python
 | Walk speed | `1.3 m/s` flat |
 | Max access / egress walk | `1000 m` |
 | Max walking transfer | `1000 m` |
-| Min transfer time at a stop | `60 s` |
+| Time to change vehicles | `60 s` plus the walk |
 | Search window | `3 h` from departure |
 
 The departure must be inside the validity of the downloaded feeds. The ferry feed (`actv-nav`) starts on 2026-12-24, so the two ferry pairs depart on 2027-01-07.

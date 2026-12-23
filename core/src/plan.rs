@@ -1,8 +1,6 @@
 //! Pure building blocks of `POST /plan`: departure parsing, request
 //! validation and itinerary assembly (`docs/contracts.md` 3.3).
 
-use std::collections::HashSet;
-
 use chrono::{
     DateTime, Duration, FixedOffset, LocalResult, NaiveDate, NaiveDateTime, TimeZone, Timelike, Utc,
 };
@@ -13,8 +11,8 @@ use tm_contract::{ErrorCode, Geometry, LatLon, Mode, ServiceTime};
 
 use crate::error::ApiError;
 use crate::geo::line_length_m;
-use crate::raptor::{Journey, PatternStore, StoredPattern};
-use crate::walk::{walk_duration_s, WalkPath};
+use crate::raptor::{Journey, StoredPattern};
+use crate::walk::WalkPath;
 
 const LOCAL_FORMATS: &[&str] = &["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M"];
 
@@ -168,18 +166,6 @@ impl ServiceClock {
     }
 }
 
-/// A walk leg departing at `departure`, timed at `walk_speed_mps`.
-pub fn walk_leg(
-    from: Place,
-    to: Place,
-    path: WalkPath,
-    departure: DateTime<FixedOffset>,
-    walk_speed_mps: f64,
-) -> Leg {
-    let duration_s = walk_duration_s(path.distance_m, walk_speed_mps);
-    timed_walk_leg(from, to, path, departure, duration_s)
-}
-
 /// A walk leg with a given duration (the one the transit search used, so
 /// the legs stay contiguous).
 pub fn timed_walk_leg(
@@ -275,60 +261,35 @@ pub fn transit_leg(
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DirectWalk {
     pub distance_m: f64,
-    pub arrival: ServiceTime,
+    pub duration_s: u32,
 }
 
 /// What `/plan` returns, before assembly.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct Selection {
     pub journeys: Vec<Journey>,
     pub include_walk: bool,
 }
 
-/// Picks at most `cap` itineraries (`docs/contracts.md` 3.3): the Pareto
-/// set of the search from the requested departure (fastest and fewest
-/// transfers first when it does not fit), the direct walk when it is at
-/// most `walk_always_m` long or arrives first, then later departures.
-///
-/// Transit journeys that walk at least as far as the direct walk are
-/// dropped: walking all the way is never worse for them.
-pub fn select_journeys(
-    store: &PatternStore,
-    pareto: &[Journey],
-    later: &[Journey],
-    walk: Option<DirectWalk>,
-    walk_always_m: f64,
-    cap: usize,
-) -> Selection {
-    let useful = |j: &&Journey| walk.is_none_or(|w| j.walk_distance_m() < w.distance_m);
-    let mut first: Vec<&Journey> = pareto.iter().filter(useful).collect();
-    first.sort_by_key(|j| (j.arrival, j.rides()));
-    let mut ordered: Vec<&Journey> = Vec::new();
-    if let Some(&fastest) = first.first() {
-        ordered.push(fastest);
-    }
-    if let Some(&fewest) = first.iter().min_by_key(|j| (j.rides(), j.arrival)) {
-        ordered.push(fewest);
-    }
-    ordered.extend(first.iter().copied());
-    let earliest_transit = ordered.first().map(|j| j.arrival);
-    ordered.extend(later.iter().filter(useful));
+/// Time that an option must save for every change of vehicle it has more than
+/// another one: changes are a nuisance and a risk.
+pub const MIN_GAIN_PER_CHANGE_S: ServiceTime = 120;
 
-    let include_walk = walk.is_some_and(|w| {
-        w.distance_m <= walk_always_m || earliest_transit.is_none_or(|t| w.arrival <= t)
-    });
-    let slots = cap.saturating_sub(include_walk as usize);
-    let mut seen = HashSet::new();
-    let journeys = ordered
-        .into_iter()
-        .filter(|j| seen.insert(j.key(store)))
-        .take(slots)
-        .cloned()
-        .collect();
-    Selection {
-        journeys,
-        include_walk,
-    }
+/// Whether `journey` is worth offering next to `others` and the direct walk
+/// (`docs/contracts.md` 3.3). Next to an option with no more changes it has to
+/// save time, by a later departure and an earlier arrival, and enough of it to
+/// pay for the changes it has more. A journey that walks at least as far as the
+/// direct walk is never worth it.
+pub fn is_worth_offering(journey: &Journey, others: &[Journey], walk: Option<DirectWalk>) -> bool {
+    walk.is_none_or(|w| journey.walk_distance_m() < w.distance_m)
+        && others.iter().all(|other| {
+            let Some(changes) = journey.rides().checked_sub(other.rides()) else {
+                return true;
+            };
+            let saved = (journey.departure - other.departure).max(0)
+                + (other.arrival - journey.arrival).max(0);
+            saved > 0 && saved >= changes as ServiceTime * MIN_GAIN_PER_CHANGE_S
+        })
 }
 
 /// Derives the itinerary summary fields from its (non-empty, contiguous) legs.

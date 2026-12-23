@@ -483,8 +483,13 @@ async fn boarding_and_alighting_restrictions_split_patterns() {
     let at_b = json!({
         "stop_ids": ["B"], "date": "2026-12-20", "from_time": hm(7, 0), "to_time": hm(9, 0)
     });
-    let at_b = patterns(at_b).await;
-    assert_eq!(at_b.patterns.len(), 2, "X9:0 cannot be boarded at B");
+    let ids = |r: &PatternsByStopsResponse| -> Vec<String> {
+        r.patterns.iter().map(|p| p.pattern_id.clone()).collect()
+    };
+    assert_eq!(ids(&patterns(at_b.clone()).await), ["X9:1", "X9:2"]);
+    let mut leaving_at_b = at_b;
+    leaving_at_b["alighting"] = true.into();
+    assert_eq!(ids(&patterns(leaving_at_b).await), ["X9:0", "X9:1"]);
     let headsigns = response.patterns[1].trips.iter().map(|t| &t.headsign);
     assert!(
         headsigns.eq(&[None, Some("Bravo - Charlie".to_string())]),
@@ -770,6 +775,7 @@ async fn every_endpoint_negotiates_rkyv() {
         from_time: hm(-1, 0),
         to_time: hm(12, 0),
         exclude_pattern_ids: vec!["R1:2".into()],
+        alighting: false,
     };
     assert_negotiates::<_, PatternsByStopsResponse>(&app, "/v1/patterns-by-stops", Some(request))
         .await;

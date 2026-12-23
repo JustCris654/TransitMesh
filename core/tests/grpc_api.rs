@@ -159,6 +159,19 @@ async fn native_client_gets_the_plan_of_the_json_api() {
         }
     }
 
+    // The same trip by the time the first itinerary arrives.
+    let latest = plan.itineraries[1].arrival.clone();
+    let arrive_by = PlanRequest {
+        departure: latest.clone(),
+        arrive_by: true,
+        ..request((45.4930, 12.2400), (45.4900, 12.2442))
+    };
+    let back = client.plan(arrive_by).await.unwrap().into_inner();
+    assert!(back.itineraries.iter().all(|i| i.arrival <= latest));
+    assert!(back.itineraries.contains(&plan.itineraries[1]));
+    let departures = back.itineraries.iter().map(|i| &i.departure);
+    assert!(departures.is_sorted_by(|a, b| a >= b), "latest first");
+
     let info = client
         .get_info(GetInfoRequest {})
         .await
@@ -183,6 +196,15 @@ async fn native_client_gets_the_plan_of_the_json_api() {
         (
             PlanRequest {
                 from: None,
+                ..request(near, near)
+            },
+            Code::InvalidArgument,
+            "invalid_request",
+        ),
+        (
+            PlanRequest {
+                departure: String::new(),
+                arrive_by: true,
                 ..request(near, near)
             },
             Code::InvalidArgument,

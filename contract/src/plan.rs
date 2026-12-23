@@ -27,10 +27,15 @@ pub struct PlanRequest {
     /// feed timezone without offset (`2026-11-30T08:15:00`). Omitted = now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub departure: Option<String>,
+    /// `departure` is the latest arrival at `to` instead of the earliest
+    /// departure from `from`, and must be set. The search window goes back
+    /// from it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub arrive_by: bool,
     /// 3..=5, default 3. Upper bound; fewer may be returned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_itineraries: Option<u8>,
-    /// 1800..=43200, default 10800. Trips are searched in
+    /// 1800..=43200, default 10800. Itineraries leave in
     /// `[departure, departure + search_window_s]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search_window_s: Option<u32>,
@@ -320,6 +325,7 @@ mod tests {
                 lon: 12.32,
             },
             departure: None,
+            arrive_by: false,
             max_itineraries: max,
             search_window_s: None,
             max_access_m: None,

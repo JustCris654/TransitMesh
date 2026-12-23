@@ -11,7 +11,7 @@
 mod common;
 
 use std::fmt::Write as _;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use axum::http::StatusCode;
 use chrono::DateTime;
@@ -23,7 +23,9 @@ use tm_core::geo::haversine_m;
 use tm_core::mock_graph::{self, MockGraph, MockGraphData};
 use tm_core::{app, AppState, Config, GraphSpec, Planner};
 
-const SEEDS: u64 = 80;
+const SEEDS: usize = 100;
+/// Networks planned at the same time.
+const TASKS: usize = 12;
 const QUERIES: usize = 10;
 const MAX_ITINERARIES: usize = 5;
 const FEEDS: [&str; 2] = ["net-a", "net-b"];
@@ -38,9 +40,14 @@ const ACCESS_M: f64 = 150.0;
 const TRANSFER_M: f64 = 150.0;
 const CROSS_TRANSFER_M: f64 = 240.0;
 const WALK_MPS: f64 = 1.3;
-const MIN_TRANSFER_S: i64 = 60;
+/// Time to change vehicles, on top of the walk.
+const CHANGE_S: i64 = 60;
+/// What an itinerary has to save for every change it has more than another.
+const GAIN_PER_CHANGE_S: i64 = 120;
+/// How much later than the fastest it may arrive for every change less.
+const DELAY_PER_CHANGE_S: i64 = 1800;
 const MAX_RIDES: usize = 6;
-const WINDOW_S: i64 = 4 * 3600;
+const WINDOW_S: i64 = 10_800;
 
 struct Rng(u64);
 
@@ -122,6 +129,34 @@ struct Trip {
     no_drop_off: Vec<u32>,
     arrivals: Vec<i64>,
     departures: Vec<i64>,
+}
+
+/// A trip on one service day.
+struct Run {
+    graph: usize,
+    id: String,
+    nodes: Vec<usize>,
+    no_pickup: Vec<u32>,
+    no_drop_off: Vec<u32>,
+    arrivals: Vec<i64>,
+    departures: Vec<i64>,
+}
+
+impl Run {
+    /// The run seen with time going back.
+    fn mirrored(self) -> Run {
+        let back = |times: Vec<i64>| times.into_iter().rev().map(|t| -t).collect();
+        let last = self.nodes.len() as u32 - 1;
+        let opposite = |stops: Vec<u32>| stops.into_iter().map(|i| last - i).collect();
+        Run {
+            nodes: self.nodes.into_iter().rev().collect(),
+            no_pickup: opposite(self.no_drop_off),
+            no_drop_off: opposite(self.no_pickup),
+            arrivals: back(self.departures),
+            departures: back(self.arrivals),
+            ..self
+        }
+    }
 }
 
 /// Every node has one stop, `N<node>`, in the graph `owner[node]`: a change
@@ -271,16 +306,13 @@ impl Network {
 
     /// Seconds to change from a stop to another (or the same) stop.
     fn change_s(&self, from: usize, to: usize) -> Option<i64> {
-        if from == to {
-            return Some(MIN_TRANSFER_S);
-        }
         let limit = if self.owner[from] == self.owner[to] {
             TRANSFER_M
         } else {
             CROSS_TRANSFER_M
         };
         let distance = self.walk_m[from][to];
-        (distance <= limit).then(|| walk_s(distance))
+        (distance <= limit).then(|| walk_s(distance) + CHANGE_S)
     }
 
     fn access_s(&self, point: usize, stop: usize) -> Option<i64> {
@@ -288,14 +320,19 @@ impl Network {
         (distance <= ACCESS_M).then(|| walk_s(distance))
     }
 
-    /// The trips around a departure, one per service day they run on, with
-    /// Unix times. The service lasts under 3 h a day, so a trip is either
-    /// well inside the search window or hours away from it.
-    fn runs(&self, departure: i64) -> Vec<(&Trip, i64)> {
-        let span = departure - 3 * 3600..departure + WINDOW_S;
-        (-2..=2)
-            .flat_map(|day| self.trips.iter().map(move |t| (t, DAY0 + day * DAY)))
-            .filter(|(t, midnight)| span.contains(&(midnight + t.departures[0])))
+    /// The trips of the given service days, with Unix times.
+    fn runs(&self, days: impl Iterator<Item = i64>) -> Vec<Run> {
+        let at = |midnight: i64, times: &[i64]| times.iter().map(|t| midnight + t).collect();
+        days.flat_map(|day| self.trips.iter().map(move |t| (t, DAY0 + day * DAY)))
+            .map(|(trip, midnight)| Run {
+                graph: trip.graph,
+                id: trip.id.clone(),
+                nodes: trip.nodes.clone(),
+                no_pickup: trip.no_pickup.clone(),
+                no_drop_off: trip.no_drop_off.clone(),
+                arrivals: at(midnight, &trip.arrivals),
+                departures: at(midnight, &trip.departures),
+            })
             .collect()
     }
 }
@@ -311,30 +348,25 @@ struct Best {
     departure: i64,
 }
 
-/// The Pareto set over (arrival, rides), earliest arrival first. The direct
-/// walk counts as a journey without rides, and is not listed.
-fn reference(net: &Network, from: usize, to: usize, departure: i64) -> Vec<Best> {
-    let runs = net.runs(departure);
-    let mut earliest = i64::MAX;
-    if net.walk_m[from][to].is_finite() {
-        earliest = departure + walk_s(net.walk_m[from][to]);
-    }
+/// The Pareto set over (rides, arrival) of the journeys that leave at
+/// `departure` or later, fewest rides first.
+fn reference(net: &Network, runs: &[Run], from: usize, to: usize, departure: i64) -> Vec<Best> {
     let mut out: Vec<Best> = Vec::new();
     // Rides that end somewhere, as (arrival, stop, latest origin departure).
     let mut alighted: Vec<(i64, usize, i64)> = Vec::new();
     for rides in 1..=MAX_RIDES {
         let mut next = Vec::new();
-        for (trip, midnight) in &runs {
+        for trip in runs {
             // Latest origin departure among all the ways to be on board.
             let mut on_board: Option<i64> = None;
             for (i, &node) in trip.nodes.iter().enumerate() {
                 if let Some(left) = on_board.filter(|_| !trip.no_drop_off.contains(&(i as u32))) {
-                    next.push((midnight + trip.arrivals[i], node, left));
+                    next.push((trip.arrivals[i], node, left));
                 }
                 if trip.no_pickup.contains(&(i as u32)) {
                     continue;
                 }
-                let boarding = midnight + trip.departures[i];
+                let boarding = trip.departures[i];
                 let way = if rides == 1 {
                     net.access_s(from, node)
                         .map(|walk| boarding - walk)
@@ -356,17 +388,17 @@ fn reference(net: &Network, from: usize, to: usize, departure: i64) -> Vec<Best>
             .iter()
             .filter_map(|&(arrival, stop, left)| Some((arrival + net.access_s(stop, to)?, left)))
             .min_by_key(|&(arrival, left)| (arrival, -left));
-        if let Some((arrival, left)) = best.filter(|&(arrival, _)| arrival < earliest) {
-            earliest = arrival;
-            out.push(Best {
-                arrival,
-                rides,
-                departure: left,
-            });
+        if let Some((arrival, left)) = best {
+            if out.last().is_none_or(|b| arrival < b.arrival) {
+                out.push(Best {
+                    arrival,
+                    rides,
+                    departure: left,
+                });
+            }
         }
         alighted = next;
     }
-    out.reverse();
     out
 }
 
@@ -374,51 +406,140 @@ fn reference(net: &Network, from: usize, to: usize, departure: i64) -> Vec<Best>
 
 struct Case {
     seed: u64,
-    net: Rc<Network>,
+    net: Arc<Network>,
     from: usize,
     to: usize,
-    departure: i64,
+    /// The requested time.
+    at: i64,
+    arrive_by: bool,
     plan: PlanResponse,
+    expected: Vec<Best>,
+    /// What is wrong with the plan.
+    wrong: Option<String>,
 }
 
 fn is_walk(it: &Itinerary) -> bool {
     it.legs.iter().all(|l| l.mode == Mode::Walk)
 }
 
-/// `(departure, arrival, transfers)` of an itinerary.
-fn key(it: &Itinerary) -> (i64, i64, usize) {
-    let transfers = it.transfers as usize;
-    (it.departure.timestamp(), it.arrival.timestamp(), transfers)
-}
-
+/// A time in Rome; a mirrored one is negative.
 fn hms(time: i64) -> String {
-    let local = DateTime::from_timestamp(time + 3600, 0).unwrap();
+    let local = DateTime::from_timestamp(time.abs() + 3600, 0).unwrap();
     local.format("%dT%H:%M:%S").to_string()
 }
 
+/// With `arrive_by` a case is checked in a mirror: time goes back, from the
+/// destination to the origin, and the same rules hold.
 impl Case {
+    /// The requested departure.
+    fn departure(&self) -> i64 {
+        if self.arrive_by {
+            -self.at
+        } else {
+            self.at
+        }
+    }
+
+    /// `(departure, arrival, transfers)` of an itinerary.
+    fn key(&self, it: &Itinerary) -> (i64, i64, usize) {
+        let (left, arrival) = (it.departure.timestamp(), it.arrival.timestamp());
+        if self.arrive_by {
+            (-arrival, -left, it.transfers as usize)
+        } else {
+            (left, arrival, it.transfers as usize)
+        }
+    }
+
+    fn keys(&self) -> Vec<(i64, i64, usize)> {
+        self.transit().map(|it| self.key(it)).collect()
+    }
+
+    /// The best journeys from a departure, among the trips that the core looks
+    /// at: those of the service days around the requested
+    /// one that start in the next 24 h.
+    fn best_from(&self, departure: i64) -> Vec<Best> {
+        let day = (self.at - DAY0).div_euclid(DAY);
+        let mut runs = self.net.runs(day - 1..=day + 1);
+        let (mut from, mut to) = (self.from, self.to);
+        if self.arrive_by {
+            runs = runs.into_iter().map(Run::mirrored).collect();
+            (from, to) = (to, from);
+        }
+        runs.retain(|r| r.departures[0] <= self.departure() + DAY);
+        reference(&self.net, &runs, from, to, departure)
+    }
+
     fn transit(&self) -> impl Iterator<Item = &Itinerary> {
         self.plan.itineraries.iter().filter(|it| !is_walk(it))
     }
 
+    /// Arrival of a walk from the origin at `departure` (`i64::MAX`: no way).
+    fn walk_arrival(&self, departure: i64) -> i64 {
+        let distance = self.net.walk_m[self.from][self.to];
+        if distance.is_finite() {
+            departure + walk_s(distance)
+        } else {
+            i64::MAX
+        }
+    }
+
+    /// The reference options that the response has to hold: those that do not
+    /// arrive too late for the changes they spare, leave in the search window
+    /// (without any, and without a way to walk, the next ones), save enough
+    /// for the changes they have more, and arrive before the direct walk. When
+    /// they do not all fit, the fewest changes and the earliest arrivals.
     fn expected(&self) -> Vec<Best> {
-        reference(&self.net, self.from, self.to, self.departure)
+        let mut options = self.best_from(self.departure());
+        if let Some(fastest) = options.last().copied() {
+            options.retain(|b| {
+                let changes = (fastest.rides - b.rides) as i64;
+                b.arrival - fastest.arrival <= changes * DELAY_PER_CHANGE_S
+            });
+        }
+        let in_window = |b: &Best| b.departure <= self.departure() + WINDOW_S;
+        let can_walk = self.walk_arrival(self.departure()) < i64::MAX;
+        if can_walk || options.iter().any(in_window) {
+            options.retain(in_window);
+        }
+        let mut best: Vec<Best> = Vec::new();
+        for option in options {
+            let pays = |other: &Best| {
+                let later = (option.departure - other.departure).max(0);
+                let changes = (option.rides - other.rides) as i64;
+                later + other.arrival - option.arrival >= changes * GAIN_PER_CHANGE_S
+            };
+            if best.iter().all(pays) {
+                best.push(option);
+            }
+        }
+        let walks = self.plan.itineraries.iter().filter(|it| is_walk(it));
+        let slots = MAX_ITINERARIES - walks.count();
+        if best.len() > slots {
+            best.drain(1..=best.len() - slots);
+        }
+        best.retain(|b| b.arrival < self.walk_arrival(self.departure()));
+        best
     }
 
     fn describe(&self) -> String {
         let mut out = format!(
-            "seed {} node {} -> node {} at {}\n",
+            "seed {} node {} -> node {} {} {}\n",
             self.seed,
             self.from,
             self.to,
-            hms(self.departure)
+            if self.arrive_by {
+                "arriving by"
+            } else {
+                "from"
+            },
+            hms(self.at)
         );
-        for best in self.expected() {
+        for best in &self.expected {
             let (left, arrival) = (hms(best.departure), hms(best.arrival));
             writeln!(out, "  expected {left} - {arrival} rides {}", best.rides).unwrap();
         }
         for it in &self.plan.itineraries {
-            let (left, arrival, _) = key(it);
+            let (left, arrival, _) = self.key(it);
             write!(out, "  returned {} - {}", hms(left), hms(arrival)).unwrap();
             for leg in &it.legs {
                 let ride = leg.trip_id.as_deref().unwrap_or("walk");
@@ -449,78 +570,144 @@ async fn serve(net: &Network) -> (Vec<MockGraph>, axum::Router) {
 
 async fn ask(
     router: &axum::Router,
-    net: &Rc<Network>,
+    net: &Arc<Network>,
     seed: u64,
     (from, to): (usize, usize),
-    departure: i64,
+    at: i64,
+    arrive_by: bool,
 ) -> Case {
     let point = |n: usize| serde_json::json!({ "lat": coord(n)[1], "lon": coord(n)[0] });
     let body = serde_json::json!({
         "from": point(from),
         "to": point(to),
-        "departure": DateTime::from_timestamp(departure, 0).unwrap().to_rfc3339(),
+        "departure": DateTime::from_timestamp(at, 0).unwrap().to_rfc3339(),
+        "arrive_by": arrive_by,
         "max_itineraries": MAX_ITINERARIES,
         "search_window_s": WINDOW_S,
         "max_access_m": ACCESS_M as u32,
     });
     let (status, _, json) = send(router, post_json("/plan", &body.to_string())).await;
     assert_eq!(status, StatusCode::OK, "{json}");
-    Case {
+    let mut case = Case {
         seed,
         net: net.clone(),
         from,
         to,
-        departure,
+        at,
+        arrive_by,
         plan: serde_json::from_value(json).expect("matches the contract"),
-    }
+        expected: Vec::new(),
+        wrong: None,
+    };
+    case.expected = case.expected();
+    let wrong = [feasible, best_journeys, no_better_one, worth_offering]
+        .iter()
+        .find_map(|check| check(&case).err());
+    case.wrong = wrong.map(|what| format!("{what}\n{}", case.describe()));
+    case
 }
 
 /// Plans `QUERIES` random requests on every random network.
 async fn random_cases() -> Vec<Case> {
+    let every = |first| (first..=SEEDS).step_by(TASKS);
+    let tasks: Vec<_> = (1..=TASKS)
+        .map(|first| {
+            tokio::spawn(async move {
+                let mut cases = Vec::new();
+                for seed in every(first) {
+                    cases.extend(cases_of(seed as u64).await);
+                }
+                cases
+            })
+        })
+        .collect();
     let mut out = Vec::new();
-    for seed in 1..=SEEDS {
-        let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
-        let net = Rc::new(Network::random(&mut rng));
-        let (_mocks, router) = serve(&net).await;
-        for query in 0..QUERIES {
-            // Mostly to or from the island, where the direct walk is no help.
-            let (mut from, mut to) = (rng.below(16), rng.below(16));
-            match query % 5 {
-                0 => {}
-                1 | 2 => from = ISLAND[rng.below(2)],
-                _ => to = ISLAND[rng.below(2)],
-            }
-            let departure = DAY0 + net.start + rng.between(-600, 5400);
-            out.push(ask(&router, &net, seed, (from, to), departure).await);
+    for task in tasks {
+        out.extend(task.await.unwrap());
+    }
+    out
+}
+
+async fn cases_of(seed: u64) -> Vec<Case> {
+    let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    let net = Arc::new(Network::random(&mut rng));
+    let (_mocks, router) = serve(&net).await;
+    let mut out = Vec::new();
+    for query in 0..QUERIES {
+        // Mostly to or from the island, where the direct walk is no help.
+        let (mut from, mut to) = (rng.below(16), rng.below(16));
+        match query % 5 {
+            0 => {}
+            1 | 2 => from = ISLAND[rng.below(2)],
+            _ => to = ISLAND[rng.below(2)],
         }
+        let at = DAY0 + net.start + rng.between(-600, 5400);
+        out.push(ask(&router, &net, seed, (from, to), at, false).await);
+        out.push(ask(&router, &net, seed, (from, to), at + 1800, true).await);
     }
     out
 }
 
 /// Fails with the number of wrong plans and the first ones in full.
-fn report(cases: &[Case], check: impl Fn(&Case) -> Result<(), String>) {
-    let wrong: Vec<String> = cases
-        .iter()
-        .filter_map(|c| Some(format!("{}\n{}", check(c).err()?, c.describe())))
-        .collect();
+fn report(cases: &[Case]) {
+    let wrong: Vec<&String> = cases.iter().filter_map(|c| c.wrong.as_ref()).collect();
     assert!(
         wrong.is_empty(),
         "{} of {} plans are wrong. The first ones:\n\n{}",
         wrong.len(),
         cases.len(),
-        wrong[..wrong.len().min(3)].join("\n")
+        wrong
+            .iter()
+            .take(3)
+            .map(|w| w.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
     );
 }
 
 // ---------- properties ----------
 
-fn earliest_arrivals(case: &Case) -> Result<(), String> {
-    for best in case.expected() {
-        let is_best = |it| {
-            let (_, arrival, transfers) = key(it);
-            (arrival, transfers + 1) == (best.arrival, best.rides)
+#[tokio::test(flavor = "multi_thread")]
+async fn random_plans_hold_the_best_journeys() {
+    let cases = random_cases().await;
+    report(&cases);
+
+    // The random networks do ask the hard questions, in both directions.
+    for arrive_by in [false, true] {
+        let cases: Vec<&Case> = cases.iter().filter(|c| c.arrive_by == arrive_by).collect();
+        let choices = cases.iter().filter(|c| c.expected.len() > 1).count();
+        let expected = cases.iter().flat_map(|c| &c.expected);
+        let many_rides = expected.filter(|b| b.rides > 2).count();
+        let after_midnight = cases
+            .iter()
+            .filter(|c| c.at >= DAY0 + DAY && c.transit().next().is_some())
+            .count();
+        let both_graphs = |it: &&Itinerary| {
+            let uses = |feed: &str| it.legs.iter().any(|l| l.feed_id.as_deref() == Some(feed));
+            FEEDS.iter().all(|feed| uses(feed))
         };
-        if !case.transit().any(is_best) {
+        let itineraries = cases.iter().flat_map(|c| c.transit());
+        let interchanges = itineraries.filter(both_graphs).count();
+        let next_day = cases
+            .iter()
+            .filter(|c| (c.expected.iter()).any(|b| b.departure > c.departure() + WINDOW_S))
+            .count();
+        let hard = [choices, many_rides, after_midnight, interchanges, next_day];
+        assert!(
+            hard.iter()
+                .zip([20, 20, 50, 200, 10])
+                .all(|(n, least)| *n >= least),
+            "arrive_by {arrive_by}: (choices, 3+ rides, after midnight, both graphs, \
+             next day) = {hard:?}"
+        );
+    }
+}
+
+/// Every expected option is in the response, and leaves as late as it can.
+fn best_journeys(case: &Case) -> Result<(), String> {
+    for best in &case.expected {
+        let expected = (best.departure, best.arrival, best.rides - 1);
+        if !case.keys().contains(&expected) {
             let arrival = hms(best.arrival);
             return Err(format!("missing {arrival} with {} rides", best.rides));
         }
@@ -528,43 +715,58 @@ fn earliest_arrivals(case: &Case) -> Result<(), String> {
     Ok(())
 }
 
-/// `walking_can_beat_riding_on` is the one known way to fail this. It is rare
-/// and not in these seeds: raise `SEEDS` once it is fixed.
-#[tokio::test]
-async fn earliest_arrivals_are_returned() {
-    let cases = random_cases().await;
-    report(&cases, earliest_arrivals);
-
-    // The random networks do ask the hard questions.
-    let expected: Vec<Vec<Best>> = cases.iter().map(Case::expected).collect();
-    let choices = expected.iter().filter(|e| e.len() > 1).count();
-    let many_rides = expected.iter().flatten().filter(|b| b.rides > 2).count();
-    let after_midnight = cases
-        .iter()
-        .filter(|c| c.departure >= DAY0 + DAY && c.transit().next().is_some())
-        .count();
-    let both_graphs = |it: &&Itinerary| {
-        let uses = |feed: &str| it.legs.iter().any(|l| l.feed_id.as_deref() == Some(feed));
-        FEEDS.iter().all(|feed| uses(feed))
-    };
-    let interchanges = cases
-        .iter()
-        .flat_map(Case::transit)
-        .filter(both_graphs)
-        .count();
-    let hard = (choices, many_rides, after_midnight, interchanges);
-    assert!(
-        choices >= 20 && many_rides >= 20 && after_midnight >= 50 && interchanges >= 200,
-        "(choices, 3+ rides, after midnight, both graphs) = {hard:?}"
-    );
+/// No journey that leaves as late or later than a returned one, with as few
+/// rides, arrives earlier or can leave later. A journey slower than walking
+/// is left out: it can lose to one that walks too far to be offered.
+fn no_better_one(case: &Case) -> Result<(), String> {
+    for (left, arrival, transfers) in case.keys() {
+        if arrival >= case.walk_arrival(left) {
+            continue;
+        }
+        let options = case.best_from(left);
+        let best = options.iter().rfind(|b| b.rides <= transfers + 1).unwrap();
+        if (best.arrival, best.departure) != (arrival, left) {
+            return Err(format!(
+                "{} - {} is possible instead of {} - {}",
+                hms(best.departure),
+                hms(best.arrival),
+                hms(left),
+                hms(arrival)
+            ));
+        }
+    }
+    Ok(())
 }
 
-/// Riding on to node 0 arrives first (10 s before the walk from node 1), but
-/// the change there takes 60 s and misses the bus that the walk catches.
+/// Next to an itinerary with no more changes, every other one saves time, and
+/// enough of it for the changes it has more.
+fn worth_offering(case: &Case) -> Result<(), String> {
+    let itineraries = case.keys();
+    for (i, a) in itineraries.iter().enumerate() {
+        for (j, b) in itineraries.iter().enumerate() {
+            let saved = (a.0 - b.0).max(0) + (b.1 - a.1).max(0);
+            if i != j
+                && a.2 >= b.2
+                && (saved == 0 || saved < (a.2 - b.2) as i64 * GAIN_PER_CHANGE_S)
+            {
+                return Err(format!(
+                    "{} - {} with {} transfers is not worth it next to {} - {} with {}",
+                    hms(a.0),
+                    hms(a.1),
+                    a.2,
+                    hms(b.0),
+                    hms(b.1),
+                    b.2
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The bus goes from node 1 to node 0 by a detour: who gets off and walks the
+/// block catches the next bus there, who rides on misses it by 10 s.
 #[tokio::test]
-#[ignore = "known gap: a transfer walk that arrives after a ride at the same stop is pruned, \
-            although the ride can only be boarded from after min_transfer_s (Search::scan_round \
-            compares the walk with `best`, not with the ready time)"]
 async fn walking_can_beat_riding_on() {
     let start = 7 * 3600;
     let trip = |id: &str, first: i64, calls: &[(usize, i64)]| {
@@ -581,40 +783,39 @@ async fn walking_can_beat_riding_on() {
             departures: times,
         }
     };
-    let net = Rc::new(Network {
+    let net = Arc::new(Network {
         owner: vec![0; NODES],
         trips: vec![
-            trip("A1", 300, &[(3, 0), (1, 300), (0, 374)]),
-            trip("B1", 300, &[(0, 400), (16, 600)]),
-            trip("B2", 900, &[(0, 400), (16, 600)]),
+            trip("A1", 300, &[(3, 0), (1, 300), (0, 410)]),
+            trip("B1", 300, &[(0, 460), (16, 660)]),
+            trip("B2", 900, &[(0, 460), (16, 660)]),
         ],
         start,
         walk_m: street_distances(),
     });
     let (_mocks, router) = serve(&net).await;
-    let case = ask(&router, &net, 0, (3, 16), DAY0 + start).await;
-    assert_eq!(case.expected().len(), 1);
-    report(&[case], earliest_arrivals);
+    let case = ask(&router, &net, 0, (3, 16), DAY0 + start, false).await;
+    assert_eq!(case.expected.len(), 1);
+    report(&[case]);
 }
 
-#[tokio::test]
-async fn itineraries_are_feasible() {
-    let cases = random_cases().await;
-    report(&cases, |case| {
-        if case.plan.itineraries.len() > MAX_ITINERARIES {
-            return Err("too many itineraries".into());
-        }
-        let order = |it: &Itinerary| (it.arrival, it.transfers);
-        if !case.plan.itineraries.is_sorted_by_key(order) {
-            return Err("not sorted by arrival, then transfers".into());
-        }
-        let itineraries = case.plan.itineraries.iter();
-        itineraries.map(|it| feasible(case, it)).collect()
-    });
+fn feasible(case: &Case) -> Result<(), String> {
+    if case.plan.itineraries.len() > MAX_ITINERARIES {
+        return Err("too many itineraries".into());
+    }
+    let order = |it: &Itinerary| match case.arrive_by {
+        true => (-it.departure.timestamp(), it.transfers),
+        false => (it.arrival.timestamp(), it.transfers),
+    };
+    if !case.plan.itineraries.is_sorted_by_key(order) {
+        return Err("not sorted".into());
+    }
+    let mut itineraries = case.plan.itineraries.iter();
+    itineraries.try_for_each(|it| can_be_travelled(case, it))
 }
 
 /// Follows an itinerary leg by leg through the timetable and the streets.
-fn feasible(case: &Case, it: &Itinerary) -> Result<(), String> {
+fn can_be_travelled(case: &Case, it: &Itinerary) -> Result<(), String> {
     let net = &case.net;
     let check = |ok: bool, what: &str| if ok { Ok(()) } else { Err(what.to_string()) };
     let node = |p: &Place| (0..NODES).find(|&n| coord(n) == [p.lon, p.lat]);
@@ -628,8 +829,8 @@ fn feasible(case: &Case, it: &Itinerary) -> Result<(), String> {
     )?;
     check(it.arrival == last.arrival, "arrival is not the last leg's")?;
     check(
-        it.departure.timestamp() >= case.departure,
-        "leaves too early",
+        case.key(it).0 >= case.departure(),
+        "leaves too early (arrives too late)",
     )?;
     let rides = it.legs.iter().filter(|l| !walks(l)).count();
     check(
@@ -642,8 +843,16 @@ fn feasible(case: &Case, it: &Itinerary) -> Result<(), String> {
         check(pair[0].to == pair[1].from, "legs do not touch")?;
         check(wait >= 0, "time goes back between legs")?;
         check(!(walks(&pair[0]) && walks(&pair[1])), "two walks in a row")?;
-        let change = !walks(&pair[0]) && !walks(&pair[1]);
-        check(!change || wait >= MIN_TRANSFER_S, "change under 60 s")?;
+    }
+    let (mut alighted, mut walked) = (None, 0);
+    for leg in &it.legs {
+        if walks(leg) {
+            walked = i64::from(leg.duration_s);
+            continue;
+        }
+        let change = alighted.map(|t: i64| leg.departure.timestamp() - t - walked);
+        check(change.is_none_or(|s| s >= CHANGE_S), "change under 60 s")?;
+        (alighted, walked) = (Some(leg.arrival.timestamp()), 0);
     }
     for (i, leg) in it.legs.iter().enumerate() {
         let (left, arrival) = (leg.departure.timestamp(), leg.arrival.timestamp());
@@ -674,15 +883,15 @@ fn feasible(case: &Case, it: &Itinerary) -> Result<(), String> {
             )
             .chain([Some(to)])
             .collect();
-        let served = net.runs(case.departure).iter().any(|(trip, midnight)| {
+        let served = net.runs(-1..=2).iter().any(|trip| {
             leg.trip_id.as_ref() == Some(&trip.id)
                 && leg.feed_id.as_deref() == Some(FEEDS[trip.graph])
                 && (0..trip.nodes.len().saturating_sub(calls.len() - 1)).any(|board| {
                     let alight = board + calls.len() - 1;
                     !trip.no_pickup.contains(&(board as u32))
                         && !trip.no_drop_off.contains(&(alight as u32))
-                        && midnight + trip.departures[board] == left
-                        && midnight + trip.arrivals[alight] == arrival
+                        && trip.departures[board] == left
+                        && trip.arrivals[alight] == arrival
                         && trip.nodes[board..=alight]
                             .iter()
                             .copied()
@@ -695,60 +904,37 @@ fn feasible(case: &Case, it: &Itinerary) -> Result<(), String> {
     Ok(())
 }
 
-/// Only rides are compared: a direct walk may well be faster than a ride,
-/// which is still offered because it walks less.
+/// The only bus to the island takes a minute and comes after the timetable
+/// that a plan starts with; line A is on its way when the search for a later
+/// departure starts.
 #[tokio::test]
-#[ignore = "known gap: later departures come from reruns that start 1 s after the previous \
-            option leaves; when a rerun finds the same arrival with a later departure or fewer \
-            transfers, the previous option stays in the response (Planner::transit_search)"]
-async fn no_itinerary_is_dominated() {
-    let cases = random_cases().await;
-    report(&cases, |case| {
-        for a in case.transit().map(key) {
-            for b in case.transit().map(key) {
-                if a != b && a.0 <= b.0 && a.1 >= b.1 && a.2 >= b.2 {
-                    return Err(format!(
-                        "{} - {} with {} transfers is worse than {} - {} with {}",
-                        hms(a.0),
-                        hms(a.1),
-                        a.2,
-                        hms(b.0),
-                        hms(b.1),
-                        b.2
-                    ));
-                }
-            }
+async fn a_short_ride_after_a_long_wait() {
+    let start = 7 * 3600;
+    let trip = |id: &str, calls: &[(usize, i64)]| {
+        let times: Vec<i64> = calls.iter().map(|(_, t)| start + t).collect();
+        Trip {
+            graph: 0,
+            route: id[..1].into(),
+            pattern: id[..1].into(),
+            id: id.into(),
+            nodes: calls.iter().map(|&(n, _)| n).collect(),
+            no_pickup: vec![],
+            no_drop_off: vec![],
+            arrivals: times.clone(),
+            departures: times,
         }
-        Ok(())
+    };
+    let net = Arc::new(Network {
+        owner: vec![0; NODES],
+        trips: vec![
+            trip("A1", &[(0, 5300), (3, 6200), (13, 7500)]),
+            trip("B1", &[(12, 5000), (3, 6000), (16, 6060)]),
+        ],
+        start,
+        walk_m: street_distances(),
     });
-}
-
-#[tokio::test]
-#[ignore = "known gap: labels keep the first way that reaches a stop at the best time, so an \
-            option may leave earlier than needed for its arrival and wait on the way, and the \
-            later departure is returned only if a rerun finds it and a slot is free"]
-async fn best_arrivals_leave_as_late_as_possible() {
-    let cases = random_cases().await;
-    report(&cases, |case| {
-        for best in case.expected() {
-            let latest = case
-                .transit()
-                .map(key)
-                .filter(|&(_, arrival, transfers)| {
-                    (arrival, transfers + 1) == (best.arrival, best.rides)
-                })
-                .map(|(left, _, _)| left)
-                .max();
-            if latest.is_some_and(|left| left < best.departure) {
-                return Err(format!(
-                    "{} with {} rides leaves at {}, {} is possible",
-                    hms(best.arrival),
-                    best.rides,
-                    hms(latest.unwrap()),
-                    hms(best.departure)
-                ));
-            }
-        }
-        Ok(())
-    });
+    let (_mocks, router) = serve(&net).await;
+    let case = ask(&router, &net, 0, (3, 16), DAY0 + start, false).await;
+    assert!(case.plan.warnings.is_empty(), "{:?}", case.plan.warnings);
+    report(&[case]);
 }

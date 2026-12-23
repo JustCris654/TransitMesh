@@ -48,7 +48,7 @@ export type PlanRequest = Message<"transitmesh.v1.PlanRequest"> & {
   maxItineraries?: number | undefined;
 
   /**
-   * 1800 to 43200, default 10800. Trips are searched from `departure` to
+   * 1800 to 43200, default 10800. Itineraries leave from `departure` to
    * `departure` plus this many seconds.
    *
    * @generated from field: optional uint32 search_window_s = 5;

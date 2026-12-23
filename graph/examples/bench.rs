@@ -149,6 +149,7 @@ fn window_request(
         from_time,
         to_time: from_time + hours * 3600,
         exclude_pattern_ids: Vec::new(),
+        alighting: false,
     }
 }
 
