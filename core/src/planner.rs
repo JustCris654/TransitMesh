@@ -20,7 +20,7 @@ use tm_contract::plan::{
 };
 use tm_contract::{Bbox, ErrorCode, Mode, ServiceTime};
 
-use crate::alternatives::Alternatives;
+use crate::alternatives::{Alternatives, Departures};
 use crate::config::{Config, GraphSpec, Params};
 use crate::error::ApiError;
 use crate::fleets::{saves_time, Fed, Feeder, Feeders, Fleets, Rental, When};
@@ -1579,18 +1579,21 @@ impl Planner {
             }
         }
         if let Some(store) = store {
-            let bounds = match request.arrive_by {
+            let [earliest, latest] = match request.arrive_by {
                 false => [requested, ServiceTime::MAX / 2],
                 true => [ServiceTime::MIN / 2, requested],
             };
             let alternatives = Alternatives {
-                linked: &self.stops,
-                store,
+                departures: Departures {
+                    linked: &self.stops,
+                    store,
+                    walk_mps: request.walk_speed_mps,
+                    latest,
+                },
                 change_s: self.params.min_transfer_s as ServiceTime,
-                walk_mps: request.walk_speed_mps,
                 access: &prepared.access,
                 egress: &prepared.egress,
-                bounds,
+                earliest,
             };
             let walked = selection.journeys.iter().map(|j| (j, &[None, None]));
             for (journey, ends) in walked.chain(fed.iter().map(|f| (&f.journey, &f.ends))) {
