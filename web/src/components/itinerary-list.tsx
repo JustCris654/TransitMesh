@@ -34,7 +34,8 @@ export function ItineraryList({
 /**
  * Times, duration and changes of one itinerary. `+1` marks a time on the day
  * after `referenceDate` (the service date the search started from, so a
- * 23:50 search shows `00:06+1`); without it, after the itinerary's own start.
+ * 23:50 search shows `00:06+1`), `−1` one on the day before (an early arrival
+ * can mean leaving the evening before); without it, after the itinerary's own start.
  */
 export function ItinerarySummary({ itinerary, referenceDate }: { itinerary: Itinerary; referenceDate: string | null }) {
   const from = referenceDate ?? itinerary.departure
@@ -64,10 +65,13 @@ function describeItinerary(itinerary: Itinerary) {
 }
 
 function DayOffset({ days }: { days: number }) {
-  if (days <= 0) return null
+  if (days === 0) return null
+  const count = Math.abs(days)
+  const when = days > 0 ? 'dopo' : 'prima'
   return (
-    <sup className="day-offset" title={days === 1 ? 'il giorno dopo' : `${days} giorni dopo`}>
-      +{days}
+    <sup className="day-offset" title={count === 1 ? `il giorno ${when}` : `${count} giorni ${when}`}>
+      {days > 0 ? '+' : '−'}
+      {count}
     </sup>
   )
 }

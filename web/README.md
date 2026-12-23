@@ -3,7 +3,9 @@
 React + TypeScript (Vite) planner for the Venezia / Padova / Treviso area: a
 full-screen MapLibre map on OSM raster tiles. It calls the core with gRPC-web
 (binary format, `proto/transitmesh/v1/`): `PlannerService.GetInfo`,
-`PlannerService.Plan` and `MobilityService.ListStopsInBbox`.
+`PlannerService.Plan`, `MobilityService.ListStopsInBbox` and
+`SharingService.ListSharingSystems`. The sharing service is optional: without
+it (`UNIMPLEMENTED`, or no system) the app says nothing about shared vehicles.
 
 By default the app talks to the real core (`tm-core`), which plans across the
 regional graphs (`tm-graph`, one per GTFS feed: `actv-aut`, `mom-treviso`,
@@ -42,18 +44,21 @@ VITE_TM_MOCK=true npm run dev   # offline: no Rust services, see "Mock"
    screens) opens a small menu at that point, "Parti da qui" / "Arriva qui",
    which sets exactly that slot and leaves the other one as it is (on a
    network stop it opens the stop's popup, with the same two buttons).
-2. Departure is "Adesso" (the core's clock) or a date and time in the feed
-   time zone; below it, "Finestra di ricerca" sets `search_window_s` (3, 6 or
+2. "Parti alle" takes "Adesso" (the core's clock) or a date and time in the
+   feed time zone; "Arriva entro" makes it the latest arrival. Below it, "Finestra di ricerca" sets `search_window_s` (3, 6 or
    12 hours, default 3 h) and "A piedi da e verso le fermate" sets
    `max_access_m` (500 m to 5 km, default 1 km). "Cerca" sends `Plan`
    with `max_itineraries: 5` (the contract's maximum) and both values, so 3 to
-   5 itineraries come back when they exist.
+   5 itineraries come back when they exist. "Mezzi condivisi" lets the journey
+   use bicycles, kick scooters, mopeds or cars (`sharing_modes`): only what a
+   sharing system of the core rents is offered, nothing is chosen at first, and
+   the browser remembers the choice.
 3. Each card shows departure and arrival, total time, changes (and how many
    switch network: `2 cambi (1 di rete)`), walking distance and one chip per
    leg: walk minutes, or mode icon, operator (ACTV / MOM / Trenitalia) and
    line name on the line colour. A walk between two networks is a dashed
    amber "⇄ Cambio rete" chip. `+1` marks a time on the day after the
-   searched date.
+   searched date, `−1` one on the day before.
 4. Clicking a card fits the map to the whole itinerary, draws its legs (walks
    dashed, rail in purple with white sleepers, other lines in their GTFS
    colour or the operator's, stops as circles with names on hover, a "⇄"
@@ -75,7 +80,8 @@ top left on phones) names them with their modes and has the "Aree delle reti"
 switch. With several graphs the map opens on the union of the coverages.
 
 Attribution: the map control and the panel footer credit every source in
-use, built from the `GetInfo` feeds (`src/lib/networks.ts`): "Dati: ACTV S.p.A.
+use, built from the `GetInfo` feeds and the licences of the sharing systems
+(`src/lib/networks.ts`): "Dati: ACTV S.p.A.
 / Comune di Venezia (CC BY), MOM Mobilità di Marca (CC BY 4.0), Trenitalia
 via deryclem/trenitalia-gtfs (CC BY 4.0), © OpenStreetMap contributors". If a
 plan or a stop list mentions a `feed_id` not yet in `GetInfo` (for example a
@@ -149,5 +155,5 @@ separate chunk that is never fetched when `VITE_TM_MOCK` is off.
 | --- | --- |
 | `src/api/` | App types, config, gRPC-web client (errors → `ApiError`), generated messages, Italian error texts, mock. |
 | `src/lib/` | Pure helpers: time zones, formatting, legs/colours/network changes, shared vehicles, networks (operators, coverage, credits), geometry, map features, endpoints, search options, feed validity. |
-| `src/hooks/` | `useInfo` (retried until the core answers, refetched on unknown `feed_id`), `usePlan` (abortable request state). |
+| `src/hooks/` | `useInfo` (retried until the core answers, refetched on unknown `feed_id`), `usePlan` (abortable request state), `useSharingSystems`. |
 | `src/components/` | Map, coverage legend, planner form, itinerary list/detail, leg chips. |

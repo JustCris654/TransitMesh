@@ -1,4 +1,4 @@
-import type { Leg, Mode, RentalVehicle, SharingMode } from '../api/contract.ts'
+import type { Leg, Mode, RentalVehicle, SharingMode, SharingSystem } from '../api/contract.ts'
 import { formatDistance } from './format.ts'
 import { toAppUrl, toWebUrl } from './links.ts'
 
@@ -13,6 +13,31 @@ export type Platform = 'android' | 'ios' | 'web'
 
 export function isSharingMode(mode: Mode): mode is SharingMode {
   return (SHARING_MODES as readonly Mode[]).includes(mode)
+}
+
+/** What at least one system rents, in the order of the form. */
+export function getAvailableSharingModes(systems: SharingSystem[]) {
+  return SHARING_MODES.filter((mode) => systems.some((system) => system.modes.includes(mode)))
+}
+
+const STORAGE_KEY = 'transitmesh.sharing-modes'
+
+/** The shared vehicles chosen at the last visit; none at the first one, or when the browser stores nothing. */
+export function loadSharingModes(): SharingMode[] {
+  try {
+    const stored = (localStorage.getItem(STORAGE_KEY) ?? '').split(',')
+    return SHARING_MODES.filter((mode) => stored.includes(mode))
+  } catch {
+    return []
+  }
+}
+
+export function saveSharingModes(modes: SharingMode[]) {
+  try {
+    localStorage.setItem(STORAGE_KEY, modes.join(','))
+  } catch {
+    // Storage can be off (private browsing): the choice then lasts for this visit.
+  }
 }
 
 /** Which of the operator's links fits this device. */

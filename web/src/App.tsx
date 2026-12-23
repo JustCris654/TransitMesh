@@ -1,12 +1,13 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { apiClient } from './api/client.ts'
-import type { LatLon, MapStop, PlanRequest, PlanResponse } from './api/contract.ts'
+import type { LatLon, MapStop, PlanRequest, PlanResponse, SharingMode } from './api/contract.ts'
 import { CoverageLegend } from './components/coverage-legend.tsx'
 import { MapView } from './components/map-view.tsx'
 import { PlannerForm } from './components/planner-form.tsx'
 import { ResultsPanel } from './components/results-panel.tsx'
 import { useInfo } from './hooks/use-info.ts'
 import { usePlan } from './hooks/use-plan.ts'
+import { useSharingSystems } from './hooks/use-sharing-systems.ts'
 import {
   assignNextEndpoint,
   getNextRole,
@@ -32,12 +33,16 @@ import {
 } from './lib/networks.ts'
 import { getAvailableTrips, type SampleTrip } from './lib/sample-trips.ts'
 import { DEFAULT_MAX_ACCESS_M, DEFAULT_SEARCH_WINDOW_S } from './lib/search-options.ts'
+import { getAvailableSharingModes, loadSharingModes, saveSharingModes } from './lib/sharing.ts'
 import { toDatePart, toDateTimeInputValue, toDepartureParam } from './lib/time.ts'
 
 /** The contract allows 3 to 5 (`max_itineraries`, an upper bound); ask for the most. */
 const MAX_ITINERARIES = 5
 
 const NO_GRAPHS: string[] = []
+
+/** "Arriva entro" now would find only journeys of the past: suggest an hour from now. */
+const ARRIVE_BY_LEAD_MS = 3_600_000
 
 /** TransitMesh: full-screen map with the planner as a floating side panel. */
 export function App() {
@@ -56,10 +61,16 @@ export function App() {
   )
   const { state: planState, search, reset } = usePlan({ onSuccess: handlePlanSuccess })
   const [endpoints, setEndpoints] = useState<EndpointPair>({ origin: null, destination: null })
+  const resultsRef = useRef<HTMLElement>(null)
   const [isDepartureNow, setIsDepartureNow] = useState(true)
   const [departureInput, setDepartureInput] = useState(() => toDateTimeInputValue({ epochMs: Date.now(), timeZone }))
+  const [isArriveBy, setIsArriveBy] = useState(false)
+  /** The time in the form is the one proposed with "Arriva entro", not one the user chose. */
+  const [isArrivalProposed, setIsArrivalProposed] = useState(false)
   const [searchWindowS, setSearchWindowS] = useState(DEFAULT_SEARCH_WINDOW_S)
   const [maxAccessM, setMaxAccessM] = useState(DEFAULT_MAX_ACCESS_M)
+  const sharingSystems = useSharingSystems()
+  const [sharingModes, setSharingModes] = useState(loadSharingModes)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   /** Service date (`YYYY-MM-DD`) of the last search, the base of the `+1` day marks. */
   const [searchDate, setSearchDate] = useState<string | null>(null)
@@ -71,8 +82,9 @@ export function App() {
 
   const coverage = useMemo(() => getCoverageEntries(feeds), [feeds])
   const regionBbox = useMemo(() => getRegionBbox(feeds), [feeds])
-  const dataCredits = useMemo(() => getDataCredits(feeds), [feeds])
-  const isCompactAttribution = isCompactCredits(feeds)
+  const dataCredits = useMemo(() => getDataCredits(feeds, sharingSystems), [feeds, sharingSystems])
+  const isCompactAttribution = isCompactCredits(feeds, sharingSystems)
+  const availableSharingModes = useMemo(() => getAvailableSharingModes(sharingSystems), [sharingSystems])
   const sampleTrips = useMemo(() => getAvailableTrips(info?.bbox), [info])
   const unavailableGraphs = info?.unavailable_graphs ?? NO_GRAPHS
   const visibleStopFeeds = useMemo(
@@ -122,8 +134,8 @@ export function App() {
   /** A sample trip sets the whole form: both endpoints, departure, search window and walk. */
   function handlePickTrip(trip: SampleTrip) {
     updateEndpoints(() => ({ origin: toSampleEndpoint(trip.origin), destination: toSampleEndpoint(trip.destination) }))
-    setDepartureInput(trip.departure)
-    setIsDepartureNow(false)
+    handleDepartureChange(trip.departure)
+    setIsArriveBy(false)
     setSearchWindowS(trip.searchWindowS)
     setMaxAccessM(trip.maxAccessM)
   }
@@ -139,6 +151,7 @@ export function App() {
   function handleDepartureChange(value: string) {
     setDepartureInput(value)
     setIsDepartureNow(false)
+    setIsArrivalProposed(false)
   }
 
   function handleDepartureNow() {
@@ -146,9 +159,25 @@ export function App() {
     setIsDepartureNow(true)
   }
 
+  function handleArriveByChange(value: boolean) {
+    setIsArriveBy(value)
+    if (value && isDepartureNow) {
+      handleDepartureChange(toDateTimeInputValue({ epochMs: Date.now() + ARRIVE_BY_LEAD_MS, timeZone }))
+      setIsArrivalProposed(true)
+    }
+    if (!value && isArrivalProposed) handleDepartureNow()
+  }
+
+  function handleSharingModesChange(modes: SharingMode[]) {
+    setSharingModes(modes)
+    saveSharingModes(modes)
+  }
+
   function runSearch(request: PlanRequest) {
     setSelectedKey(null)
     void search(request)
+    // The form can fill the panel and hide the results.
+    requestAnimationFrame(() => resultsRef.current?.scrollIntoView())
   }
 
   function handleSubmit() {
@@ -163,9 +192,11 @@ export function App() {
       from: origin.point,
       to: destination.point,
       departure,
+      arrive_by: isArriveBy,
       max_itineraries: MAX_ITINERARIES,
       search_window_s: searchWindowS,
       max_access_m: maxAccessM,
+      sharing_modes: sharingModes.filter((mode) => availableSharingModes.includes(mode)),
     })
   }
 
@@ -179,7 +210,7 @@ export function App() {
         origin={endpoints.origin}
         destination={endpoints.destination}
         itinerary={selectedItinerary}
-        dataCredits={formatDataCredits(feeds)}
+        dataCredits={formatDataCredits(feeds, sharingSystems)}
         isCompactAttribution={isCompactAttribution}
         coverage={coverage}
         isCoverageVisible={isCoverageVisible}
@@ -218,8 +249,11 @@ export function App() {
           nextRole={getNextRole(endpoints)}
           departureInput={departureInput}
           isDepartureNow={isDepartureNow}
+          isArriveBy={isArriveBy}
           searchWindowS={searchWindowS}
           maxAccessM={maxAccessM}
+          availableSharingModes={availableSharingModes}
+          sharingModes={sharingModes}
           isSearching={planState.status === 'loading'}
           sampleTrips={sampleTrips}
           feeds={feeds}
@@ -231,11 +265,13 @@ export function App() {
           onSwap={handleSwap}
           onDepartureChange={handleDepartureChange}
           onDepartureNow={handleDepartureNow}
+          onArriveByChange={handleArriveByChange}
           onSearchWindowChange={setSearchWindowS}
           onMaxAccessChange={setMaxAccessM}
+          onSharingModesChange={handleSharingModesChange}
           onSubmit={handleSubmit}
         />
-        <section className="results" aria-live="polite">
+        <section ref={resultsRef} className="results" aria-live="polite">
           <ResultsPanel
             planState={planState}
             selectedItinerary={selectedItinerary}
@@ -262,7 +298,7 @@ export function App() {
             </details>
           </footer>
         ) : (
-          <footer className="panel__footer">{formatAttribution(info)}</footer>
+          <footer className="panel__footer">{formatAttribution(info, sharingSystems)}</footer>
         )}
       </aside>
     </div>

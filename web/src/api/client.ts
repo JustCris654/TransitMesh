@@ -19,6 +19,7 @@ import type {
   PlanWarning,
   RentalVehicle,
   SharingMode,
+  SharingSystem,
   StopsResponse,
   WarningCode,
 } from './contract.ts'
@@ -26,7 +27,7 @@ import { createApiError, isErrorCode, type ClientErrorCode } from './errors.ts'
 import * as common from './gen/transitmesh/v1/common_pb.ts'
 import { MobilityService } from './gen/transitmesh/v1/mobility_pb.ts'
 import * as planner from './gen/transitmesh/v1/planner_pb.ts'
-import type * as sharing from './gen/transitmesh/v1/sharing_pb.ts'
+import * as sharing from './gen/transitmesh/v1/sharing_pb.ts'
 import { decodePolyline } from '../lib/geo.ts'
 
 export interface ApiClient {
@@ -37,6 +38,8 @@ export interface ApiClient {
   fetchPlan: (options: { request: PlanRequest; signal?: AbortSignal }) => Promise<PlanResponse>
   /** Every stop of the loaded graphs inside `bbox`: all pages of `MobilityService.ListStopsInBbox`. */
   fetchStops: (options: { bbox: Bbox; signal?: AbortSignal }) => Promise<StopsResponse>
+  /** `SharingService.ListSharingSystems`; `not_found` when the core has no such service. */
+  fetchSharingSystems: (options?: { signal?: AbortSignal }) => Promise<SharingSystem[]>
 }
 
 /** The largest page the contract allows. */
@@ -57,6 +60,7 @@ export function createApiClient({
 }): ApiClient {
   const plannerClient = createClient(planner.PlannerService, transport)
   const mobilityClient = createClient(MobilityService, transport)
+  const sharingClient = createClient(sharing.SharingService, transport)
 
   async function fetchInfo({ signal }: { signal?: AbortSignal } = {}) {
     if (config.isMockEnabled) {
@@ -77,6 +81,7 @@ export function createApiClient({
       from: request.from,
       to: request.to,
       departure: request.departure,
+      arriveBy: request.arrive_by,
       maxItineraries: request.max_itineraries,
       searchWindowS: request.search_window_s,
       maxAccessM: request.max_access_m,
@@ -103,7 +108,25 @@ export function createApiClient({
     return { stops }
   }
 
-  return { config, fetchInfo, fetchPlan, fetchStops }
+  async function fetchSharingSystems({ signal }: { signal?: AbortSignal } = {}) {
+    if (config.isMockEnabled) {
+      const mock = await import('./mock/mock-core.ts')
+      await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
+      return mock.buildMockSharingSystems({ nowMs: Date.now() })
+    }
+    const { systems } = await call({ request: sharingClient.listSharingSystems({}, { signal }), signal })
+    return systems.map(
+      ({ systemId, name, modes, licence, updatedAt }): SharingSystem => ({
+        system_id: systemId,
+        name,
+        modes: modes.map((mode) => MODES[mode] as SharingMode),
+        licence: licence ? { name: licence.name, url: licence.url, attribution: licence.attribution } : null,
+        updated_at: updatedAt ?? null,
+      }),
+    )
+  }
+
+  return { config, fetchInfo, fetchPlan, fetchStops, fetchSharingSystems }
 }
 
 export const apiClient = createApiClient({ config: readApiConfig(import.meta.env) })

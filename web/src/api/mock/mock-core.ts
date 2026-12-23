@@ -1,4 +1,4 @@
-import type { Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingMode, StopsResponse } from '../contract.ts'
+import type { Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingMode, SharingSystem, StopsResponse } from '../contract.ts'
 import { createApiError } from '../errors.ts'
 import { haversineMetres, isInsideBbox, lineLengthMetres, toLonLat } from '../../lib/geo.ts'
 import {
@@ -11,7 +11,7 @@ import {
 } from '../../lib/search-options.ts'
 import { formatRfc3339, getZoneOffsetMinutes, parseDeparture, toServiceDate } from '../../lib/time.ts'
 import { MOCK_INFO, MOCK_PATTERNS, MOCK_TEMPLATES, MOCK_TIME_ZONE, type MockPattern, type MockStop, type MockTemplate } from './mock-network.ts'
-import { findMockRental } from './mock-sharing.ts'
+import { findMockRental, MOCK_SYSTEMS } from './mock-sharing.ts'
 
 /**
  * Fake core: answers `Plan` from the three-graph network in
@@ -44,6 +44,16 @@ interface Ride {
 
 export function buildMockInfo(): InfoResponse {
   return structuredClone(MOCK_INFO)
+}
+
+export function buildMockSharingSystems({ nowMs }: { nowMs: number }): SharingSystem[] {
+  return MOCK_SYSTEMS.map(({ system_id, name, kinds }) => ({
+    system_id,
+    name,
+    modes: Object.keys(kinds) as SharingMode[],
+    licence: { name: 'CC0 1.0', url: 'https://creativecommons.org/publicdomain/zero/1.0/', attribution: `${name} (dati inventati)` },
+    updated_at: formatTime(Math.floor(nowMs / 1000) - 25),
+  }))
 }
 
 /**
@@ -120,42 +130,76 @@ export function buildMockPlan({
   const destination: Place = { name: 'Destination', lat: request.to.lat, lon: request.to.lon, stop_id: null, feed_id: null, station_id: null }
   const directM = haversineMetres(origin, destination)
 
-  const firstChoices = directM < MIN_TRANSIT_DIRECT_M ? [] : planTemplates({ templates, origin, destination, startS, searchWindowS, maxAccessM, skippedTrips: 0 })
-  const laterChoices = directM < MIN_TRANSIT_DIRECT_M ? [] : planTemplates({ templates, origin, destination, startS, searchWindowS, maxAccessM, skippedTrips: 1 })
-  const walkOnly = buildWalkLeg({ from: origin, to: destination, departureS: startS })
-  const walkChoices = walkOnly.distance_m <= MAX_DIRECT_WALK_M ? [toItinerary([walkOnly])] : []
-
-  const sharedChoices = (request.sharing_modes ?? []).flatMap((mode) =>
-    planShared({ mode, templates, origin, destination, startS, searchWindowS, maxAccessM }),
-  )
-
+  /** The answer to a departure at `fromS`: the first choices, and the runs after them. */
+  const planFrom = (fromS: number) => {
+    const common = { templates, origin, destination, startS: fromS, searchWindowS, maxAccessM }
+    const walkOnly = buildWalkLeg({ from: origin, to: destination, departureS: fromS })
+    return {
+      firstChoices: directM < MIN_TRANSIT_DIRECT_M ? [] : planTemplates({ ...common, skippedTrips: 0 }),
+      laterChoices: directM < MIN_TRANSIT_DIRECT_M ? [] : planTemplates({ ...common, skippedTrips: 1 }),
+      walkChoices: walkOnly.distance_m <= MAX_DIRECT_WALK_M ? [toItinerary([walkOnly])] : [],
+      sharedChoices: (request.sharing_modes ?? []).flatMap((mode) => planShared({ mode, ...common })),
+    }
+  }
+  if (request.arrive_by) {
+    const itineraries = planBackwards({ planFrom, deadlineS: startS, searchWindowS }).slice(0, maxItineraries)
+    return toPlanResponse(sortItineraries(itineraries))
+  }
+  const { firstChoices, laterChoices, walkChoices, sharedChoices } = planFrom(startS)
   const picked = sortItineraries([...firstChoices, ...walkChoices, ...sharedChoices]).slice(0, maxItineraries)
   const fill = sortItineraries(laterChoices).slice(0, maxItineraries - picked.length)
-  const itineraries = sortItineraries([...picked, ...fill])
+  return toPlanResponse(sortItineraries([...picked, ...fill]))
 
-  const rounds = Math.max(1, ...itineraries.map((itinerary) => itinerary.transfers + 2))
-  const graphs = buildGraphTimings({ origin, destination, itineraries, expiredFeedIds, maxAccessM, graphMs: Math.round(latencyMs * 0.4), rounds })
-  const warnings: PlanWarning[] = graphs
-    .filter((graph) => graph.status === 'out_of_range')
-    .map((graph) => ({
-      code: 'graph_out_of_range',
-      graph_id: graph.graph_id,
-      message: `graph ${graph.graph_id}: ${serviceDate} is outside the feed validity`,
-    }))
-  const graphMs = graphs.reduce((sum, graph) => sum + graph.ms, 0)
-  return {
-    itineraries,
-    timing: {
-      total_ms: Math.round(latencyMs) + 7,
-      graph_ms: graphMs,
-      graph_calls: graphs.reduce((sum, graph) => sum + graph.calls, 0),
-      // The graphs are called in parallel: the wait is the slowest one's.
-      graph_wall_ms: Math.max(0, ...graphs.map((graph) => graph.ms)),
-      rounds: itineraries.some((itinerary) => itinerary.legs.some((leg) => leg.route !== null)) ? rounds : 0,
-      graphs,
-    },
-    warnings,
+  function toPlanResponse(itineraries: Itinerary[]): PlanResponse {
+    const rounds = Math.max(1, ...itineraries.map((itinerary) => itinerary.transfers + 2))
+    const graphs = buildGraphTimings({ origin, destination, itineraries, expiredFeedIds, maxAccessM, graphMs: Math.round(latencyMs * 0.4), rounds })
+    const warnings: PlanWarning[] = graphs
+      .filter((graph) => graph.status === 'out_of_range')
+      .map((graph) => ({
+        code: 'graph_out_of_range',
+        graph_id: graph.graph_id,
+        message: `graph ${graph.graph_id}: ${serviceDate} is outside the feed validity`,
+      }))
+    const graphMs = graphs.reduce((sum, graph) => sum + graph.ms, 0)
+    return {
+      itineraries,
+      timing: {
+        total_ms: Math.round(latencyMs) + 7,
+        graph_ms: graphMs,
+        graph_calls: graphs.reduce((sum, graph) => sum + graph.calls, 0),
+        // The graphs are called in parallel: the wait is the slowest one's.
+        graph_wall_ms: Math.max(0, ...graphs.map((graph) => graph.ms)),
+        rounds: itineraries.some((itinerary) => itinerary.legs.some((leg) => leg.route !== null)) ? rounds : 0,
+        graphs,
+      },
+      warnings,
+    }
   }
+}
+
+const BACKWARDS_STEP_S = 300
+
+/**
+ * What arrives by `deadlineS`, latest departure first. The mock searches forward
+ * from earlier and earlier starts; of the same rides the last start is kept.
+ */
+function planBackwards({
+  planFrom,
+  deadlineS,
+  searchWindowS,
+}: {
+  planFrom: (fromS: number) => Record<string, Itinerary[]>
+  deadlineS: number
+  searchWindowS: number
+}) {
+  const byRides = new Map<string, Itinerary>()
+  for (let fromS = deadlineS - BACKWARDS_STEP_S; fromS >= deadlineS - searchWindowS; fromS -= BACKWARDS_STEP_S) {
+    for (const itinerary of Object.values(planFrom(fromS)).flat()) {
+      const rides = itinerary.legs.map((leg) => leg.trip_id ?? leg.mode).join('|')
+      if (toEpochS(itinerary.arrival) <= deadlineS && !byRides.has(rides)) byRides.set(rides, itinerary)
+    }
+  }
+  return [...byRides.values()].sort((a, b) => Date.parse(b.departure) - Date.parse(a.departure))
 }
 
 /**
