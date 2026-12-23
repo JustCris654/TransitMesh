@@ -426,6 +426,24 @@ describe('a road that the line uses twice', () => {
     })
     expect(ids(played)).toEqual(WHOLE)
   })
+
+  it('knows which way it was going after some seconds without the page', () => {
+    // Two minutes late, to the fourth stop and back along the same road: the stop to get off at is the second one, on the way back.
+    const [trip, ...others] = bus.trips
+    const { path, stops: placed } = applyTrip({ leg: bus.itinerary.legs[1], track: toTrack(bus.itinerary.legs[1]), trip, nowMs: 0 })!.track
+    const there = slicePath({ path, fromM: 0, toM: placed[4].alongM })
+    const endMs = Date.parse(trip.stops[4].arrival)
+    const back = trip.stops.slice(2, 4).reverse().map((stop) => ({ ...stop, stop_id: `${stop.stop_id} back`, arrival: mirror(stop.departure, endMs), departure: mirror(stop.arrival, endMs) }))
+    const loop: TripDetail = { ...trip, stops: [...trip.stops.slice(0, 5), ...back], geometry: { type: 'LineString', coordinates: [...there, ...there.toReversed()] } }
+    const to = { ...bus.itinerary.legs[1].to, ...back[1] }
+    const journey = { ...withLeg(bus, 1, { to, arrival: back[1].arrival, intermediate_stops: loop.stops.slice(2, 6) }), trips: [loop, ...others] }
+    const ride = (events: GuidanceEvent[] = []) => playBus({ journey, lead: (traveller) => traveller.stay(80).walk(0).ride(1, { lateS: 120 }), events })
+    const thereMs = find(ride(), 'off_here').atMs
+    for (const time of ['17:02:30', '17:02:50', '17:03:10', '17:03:30']) {
+      const played = ride([{ type: 'hidden', atMs: at(time) }, { type: 'visible', atMs: at(time) + 30_000 }])
+      expect([time, ids(played).includes('off_route'), Math.abs(find(played, 'off_here').atMs - thereMs) < 20_000]).toEqual([time, false, true])
+    }
+  })
 })
 
 describe('a pause in the signal', () => {
