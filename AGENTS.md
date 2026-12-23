@@ -79,9 +79,9 @@ The whole-Italy stack uses `CATALOG=feeds/italy.json scripts/fetch-data.sh` and 
 
 Three kinds of process, with a strict split of responsibilities:
 
-- **`tm-core`** (`core/`, Axum, `:8080`) owns the OSM walk network and runs the search. It links the stops of every graph into one index space, precomputes walk transfers inside and between graphs, selects the graphs relevant to a request, and runs one RAPTOR search over all of them. It never reads GTFS. `tm-graph` appears in its `dev-dependencies` only for the ignored real-data tests.
+- **`tm-core`** (`core/`, Axum, `:8080`) owns the OSM walk network and runs the search. It links the stops of every graph into one index space, precomputes walk transfers inside and between graphs, selects the graphs relevant to a request, and runs one RAPTOR search over all of them. It never reads GTFS. `tm-graph` appears in its `dev-dependencies` only for the ignored real-data tests and the `ingest` example.
 - **`tm-graph`** (`graph/`, Axum, `:8081..`) is one process per GTFS feed. It loads the feed into memory, builds FIFO (non-overtaking) patterns and answers read-only `/v1/*` queries. It holds no street data, computes no transfers and runs no search.
-- **`tm-contract`** (`contract/`) holds the serde types of both HTTP APIs and of `/admin/graphs`.
+- **`tm-contract`** (`contract/`) holds the wire types of both HTTP APIs and of `/admin/graphs`, and the JSON/rkyv negotiation of the graph API (`http.rs`, `wire.rs`).
 - **`web/`** talks only to `tm-core` (`GET /info`, `GET /stops`, `POST /plan`).
 
 ### `/plan` flow (`core/src/planner.rs`, `raptor.rs`, `plan.rs`)
@@ -115,6 +115,7 @@ Times between core and graphs are `ServiceTime` (`i32` seconds) on the GTFS serv
 ## Changes that span several files
 
 - **API contract.** `docs/contracts.md` is normative. Every JSON block that follows an `<!-- example: NAME -->` comment must round-trip through its Rust type (`contract/tests/doc_examples.rs`); a new example name must be added to that test or it panics. `web/src/api/contract.ts` is a hand-kept mirror of `contract/src/plan.rs` and `contract/src/common.rs`. A contract change therefore touches the Rust types, the document, the TypeScript mirror, the web mock (`web/src/api/mock/`) and the core's fake graph (`core/src/mock_graph.rs`, used by the integration tests and by `tm-mock-graph`).
+- **rkyv schema.** A change to a graph API type or to its JSON example changes `RKYV_SCHEMA` (`contract/src/wire.rs`): `doc_examples.rs` fails and prints the new value. A new enum variant does not trigger it: change the value by hand.
 - **Compose files.** `docker-compose.yml` and `docker-compose.italy.yml` are generated. Do not edit them by hand; edit the catalog or `scripts/feeds.py` and regenerate. `scripts/tests/test_compose.py` fails when a committed file is stale.
 - **Feed catalogs.** Every feed must have `"usage": "open"`, and `request_headers` are rejected: this repository ships only feeds with an open licence. Adding or removing a feed also changes `EXPECTED_COUNTS` in `scripts/tests/test_feeds.py`, the generated compose file and the licence notes in `docs/data-licences.md`.
 - **Web language.** UI strings and error texts shown to the user are in Italian (`web/src/api/errors.ts`, components). Code, comments and docs are in English.

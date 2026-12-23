@@ -45,7 +45,7 @@ flowchart TB
     end
 
     web -->|"HTTP/JSON<br/>POST /plan · GET /info · GET /stops"| core
-    core -->|"HTTP/JSON (/v1/*) in parallel"| graphs
+    core -->|"HTTP/rkyv or JSON (/v1/*) in parallel"| graphs
     graphs -.->|"POST · DELETE /admin/graphs"| core
 ```
 
@@ -53,7 +53,7 @@ Responsibilities are strictly separated and checked against the typed contract (
 
 - **`tm-core`** owns the entire walk network (OpenStreetMap), links every stop from every graph into a single index space, precomputes intra-network and inter-network walk transfers, and runs a single **RAPTOR** search across all relevant networks. **It never reads GTFS files.**
 - **`tm-graph`** is a lightweight microservice that holds no search state: it loads **a single GTFS dataset** into memory, indexes it into RAPTOR-ready patterns, and answers point queries over transit data. **It holds no street maps, computes no transfers, and runs no route searches.**
-- **`tm-contract`** defines the Rust (`serde`) types shared by both APIs. A test suite (`contract/tests/doc_examples.rs`) checks that every JSON example in [`docs/contracts.md`](docs/contracts.md) matches the compiled types.
+- **`tm-contract`** defines the Rust types shared by both APIs, with their JSON (`serde`) and binary (`rkyv`, graph API only) forms. A test suite (`contract/tests/doc_examples.rs`) checks that every JSON example in [`docs/contracts.md`](docs/contracts.md) matches the compiled types.
 - **`web/`** is the user interface (React + MapLibre). It talks only to `tm-core` and includes an offline mock mode.
 
 ---
@@ -122,7 +122,7 @@ Each graph runs in its own process. If a graph crashes or exceeds the 5 s timeou
 
 ### 5. Low latency and native parallelism
 
-Even though processes communicate over HTTP/JSON, graph calls run **in parallel per graph and batched per round** (one `POST /v1/patterns-by-stops` per graph per round, excluding already fetched patterns). In internal multi-graph benchmarks (see [`bench/`](bench/)), response times stay in the tens of milliseconds with a compact memory footprint.
+Even though processes communicate over HTTP, graph calls run **in parallel per graph and batched per round** (one `POST /v1/patterns-by-stops` per graph per round, excluding already fetched patterns). In internal multi-graph benchmarks (see [`bench/`](bench/)), response times stay in the tens of milliseconds with a compact memory footprint.
 
 ---
 
@@ -165,7 +165,7 @@ Even though processes communicate over HTTP/JSON, graph calls run **in parallel 
 5. **Registry state (`Registry`)**:
    - Static and dynamically registered graph entries (`source`, `state`, `url`, `feed_version`, `registered_at`, `last_seen`, `error`), latest fetched snapshots, and the `graphs_version` counter.
 6. **Per-request ephemeral state (`PatternStore`)** (allocated for a single `POST /plan` and dropped once the response is sent):
-   - Patterns and trips fetched round by round from the graphs (already translated to `StopIdx` and normalised to the plan clock), local `by_stop` index, per-stop `fetched` flags, and per-graph `known` sets of already downloaded `pattern_id` values.
+   - The `rkyv` answers fetched round by round from the graphs, whose patterns and trips are read in place, the `StopIdx` of every pattern stop, local `by_stop` index, per-stop `fetched` flags, and per-graph `known` sets of already downloaded `pattern_id` values.
 
 ---
 
@@ -207,7 +207,7 @@ Everything lives in an immutable `Feed` struct shared across HTTP handlers:
 
 ## What the core asks each graph
 
-All communication between `tm-core` and `tm-graph` uses HTTP/1.1 + JSON (`docs/contracts.md`, section 2) with a **5 s** timeout per call. When multiple graphs are involved, the core always issues calls **in parallel** (one Tokio task per graph).
+All communication between `tm-core` and `tm-graph` uses HTTP/1.1 (`docs/contracts.md`, section 2) with a **5 s** timeout per call. Bodies are `rkyv` archives when both sides have the same schema, JSON otherwise (section 1.3). When multiple graphs are involved, the core always issues calls **in parallel** (one Tokio task per graph).
 
 | Lifecycle phase | Endpoint called by the core | What the core sends | What the graph returns | Frequency |
 | --- | --- | --- | --- | --- |
@@ -299,7 +299,7 @@ All times exchanged between the core and graphs are `ServiceTime` (`i32`) intege
 
 | Path | Contents |
 | --- | --- |
-| [`contract/`](contract/) | `tm-contract` crate: serde types for the graph, core and admin APIs, plus tests verifying the JSON examples in `docs/contracts.md`. |
+| [`contract/`](contract/) | `tm-contract` crate: wire types for the graph, core and admin APIs, the content negotiation of the graph API, plus tests verifying the JSON examples in `docs/contracts.md`. |
 | [`core/`](core/) | `tm-core` crate: OSM walk network, stop linking, transfers, graph selection, RAPTOR, `Registry` + hot reloading, HTTP API (`:8080`), and the `tm-mock-graph` test binary. |
 | [`graph/`](graph/) | `tm-graph` crate: GTFS loading, FIFO pattern construction, calendar, `/v1/*` queries, geometry clipping and self-registration (`:8081`). |
 | [`web/`](web/) | Vite + React + TypeScript + MapLibre GL frontend (`:5173`), with an offline mock mode (`VITE_TM_MOCK=true`). |

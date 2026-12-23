@@ -67,7 +67,7 @@ async fn round_and_segment_calls() {
         "trips departing 07:00 .. 08:00 overlap the window"
     );
     assert_eq!(round.routes.len(), 1);
-    assert_eq!(round.unknown_stop_ids, ["NOPE"]);
+    assert_eq!(round.unknown_stop_ids[0], *"NOPE");
 
     let excluded = PatternsByStopsRequest {
         exclude_pattern_ids: vec!["R1:0".into()],
@@ -124,6 +124,14 @@ async fn reports_errors_as_graph_errors() {
         .await
         .unwrap_err();
     assert!(err.message.contains("400"), "{err}");
+
+    let huge = axum::Router::new().fallback(|| async { vec![b' '; (64 << 20) + 1] });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async { axum::serve(listener, huge).await });
+    let huge = GraphClient::new(&url, Duration::from_secs(60));
+    let err = huge.feed(&mut CallStats::default()).await.unwrap_err();
+    assert!(err.message.contains("larger than"), "{err}");
 
     let down = GraphClient::new("http://127.0.0.1:9", Duration::from_millis(500));
     assert!(down.feed(&mut stats).await.is_err());

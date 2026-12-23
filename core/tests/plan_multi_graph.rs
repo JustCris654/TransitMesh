@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use common::{fixture_path, get, grid, post_json, send};
 use tm_contract::plan::{GraphPlanStatus, GraphRole, InfoResponse, PlanResponse, WarningCode};
 use tm_contract::{ErrorBody, ErrorCode, Mode};
-use tm_core::mock_graph::{self, MockGraph, MockGraphData};
+use tm_core::mock_graph::{self, MockGraph, MockGraphData, MockWire};
 use tm_core::{app, AppState, Config, GraphSpec, Planner};
 
 const DEP: &str = "2026-11-30T06:15:00+01:00";
@@ -275,6 +275,41 @@ async fn a_graph_down_at_plan_time_is_a_warning() {
         .itineraries
         .iter()
         .any(|i| i.legs.iter().any(|l| l.mode == Mode::Rail)));
+}
+
+#[tokio::test]
+async fn graphs_of_other_versions_give_the_same_plan() {
+    let (mocks, router) = ready(|_| {}).await;
+    let expected = plan_ok(&router).await;
+    assert!(expected.itineraries.iter().any(|i| i.transfers == 1));
+    // Calls to the two graphs for one more plan, which is the same plan.
+    let replan = || async {
+        let before = [mocks[0].call_count(), mocks[1].call_count()];
+        let plan = plan_ok(&router).await;
+        assert_eq!(plan.itineraries, expected.itineraries);
+        assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
+        [
+            mocks[0].call_count() - before[0],
+            mocks[1].call_count() - before[1],
+        ]
+    };
+    let usual = replan().await;
+
+    // Both restart under the running core. They refuse the first rkyv body,
+    // which the core sends again as JSON; the next plan is JSON from the start.
+    mocks[0].set_wire(MockWire::JsonOnly);
+    mocks[1].set_wire(MockWire::OtherSchema);
+    assert_eq!(replan().await, usual.map(|calls| calls + 1));
+    assert_eq!(replan().await, usual);
+
+    // A core that starts against such graphs.
+    let ids = ["bus-a", "rail-b", "far-c"];
+    let config = config(&mocks.iter().collect::<Vec<_>>(), &ids);
+    for wire in [MockWire::JsonOnly, MockWire::OtherSchema] {
+        mocks.iter().for_each(|m| m.set_wire(wire));
+        let router = app(AppState::ready(Planner::load(&config).await.unwrap()));
+        assert_eq!(plan_ok(&router).await.itineraries, expected.itineraries);
+    }
 }
 
 #[tokio::test]

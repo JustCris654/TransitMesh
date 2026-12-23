@@ -903,24 +903,24 @@ impl Planner {
                     task.await.map_err(|e| ApiError::internal(e.to_string()))?;
                 stats.merge(s);
                 let graph = &self.graphs[g as usize];
-                match result {
-                    Ok(response) => {
-                        if response.feed_version != graph.feed.feed_version {
-                            tracing::warn!(
-                                graph = %graph.id,
-                                startup = %graph.feed.feed_version,
-                                now = %response.feed_version,
-                                "graph feed_version changed; its stops reload when it registers again (or at core restart)"
-                            );
-                            graph.calendar.lock().expect("calendar lock").clear();
-                        }
-                        store.add(&self.stops, g, &stops, response);
+                let added = result.and_then(|response| {
+                    if response.feed_version != *graph.feed.feed_version {
+                        tracing::warn!(
+                            graph = %graph.id,
+                            startup = %graph.feed.feed_version,
+                            now = %response.feed_version,
+                            "graph feed_version changed; its stops reload when it registers again (or at core restart)"
+                        );
+                        graph.calendar.lock().expect("calendar lock").clear();
                     }
-                    Err(e) => {
-                        store.deactivate(g);
-                        store.mark_fetched(&stops);
-                        pg.fail(graph, e);
-                    }
+                    store
+                        .add(&self.stops, g, &stops, response)
+                        .map_err(|e| graph.client.bad_body("/v1/patterns-by-stops", e))
+                });
+                if let Err(e) = added {
+                    store.deactivate(g);
+                    store.mark_fetched(&stops);
+                    pg.fail(graph, e);
                 }
             }
             pg.wall += waited.elapsed();
@@ -994,7 +994,7 @@ impl Planner {
             {
                 let p = store.pattern(pattern);
                 let r = TripSegmentRef {
-                    trip_id: p.trips[trip as usize].trip_id.clone(),
+                    trip_id: p.trip_id(trip as usize).to_string(),
                     from_index: board_pos,
                     to_index: alight_pos,
                 };
@@ -1142,20 +1142,20 @@ impl Planner {
                     alight_pos,
                 } => {
                     let p = store.pattern(pattern);
-                    let trip = &p.trips[trip as usize];
+                    let trip = trip as usize;
                     let stops: Vec<Option<&Stop>> = p
                         .stops
                         .iter()
                         .map(|&s| self.stops.stops.get(s as usize))
                         .collect();
                     let geometry = segments
-                        .get(&(p.graph, trip.trip_id.clone(), board_pos, alight_pos))
+                        .get(&(p.graph, p.trip_id(trip).to_string(), board_pos, alight_pos))
                         .map(|seg| seg.geometry.clone());
                     transit_leg(
                         self.graph_id(p.graph),
                         clock,
-                        store.route(p),
-                        &p.route_id,
+                        store.route(pattern),
+                        p,
                         trip,
                         &stops,
                         board_pos as usize,
