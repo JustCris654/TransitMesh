@@ -42,6 +42,8 @@ stops by default, or the stops of a `GET /v1/stops`-shaped JSON file given in
 | `access` | `Access`, who may use a street and how fast in 10 bits, and the `Profile`s of vehicles. |
 | `street` | Street graph, "Street network" below: junctions, edges with their shape and `Access`, CSR adjacency, components, grid index, snapping to the nearest edge on foot or for a vehicle (prefers large components). |
 | `walk` | Bounded Dijkstra (one-to-many) and A* with geometry. |
+| `ride` | Searches by time on foot, on a vehicle, or on a vehicle that is left to walk on: `Router` (from several places at once, forward or backward, A* with geometry), `Places` to be found, `VertexSet` for zones. |
+| `rental` | Journeys on shared vehicles, "Shared vehicles" below: `Fleet` with `trip`, `access` and `egress`. |
 | `config` | Env parsing: `GraphSpec` list (`TM_GRAPH_URL`, `TM_GRAPHS`, `TM_GRAPHS_FILE`), `TM_REGISTER_TOKEN`, `TM_SHARING_FILE` and `Params`. |
 | `stops` | Global `StopIdx` over `(graph, stop_id)`, stop linking, transfers (1 km same graph, 1 km across graphs), access/egress walks (request `max_access_m`, default 1 km). |
 | `graphs` | `RegionalGraph` (client, feed, routes, tz, calendar cache), graph adjacency, per-plan graph selection. |
@@ -154,6 +156,45 @@ What the network does not know:
 motorway, and one from which the rest of the network can be reached and left
 again, if there is one in range. For this every vertex knows the large strongly
 connected parts of the bicycle and of the car network it is in (2 bytes).
+
+### Shared vehicles
+
+A journey on a shared vehicle is a walk, a ride and a walk. `rental::Fleet`
+holds the vehicles that can take the place of one another (same system, same
+profile, same rules), linked to the streets when their data changes. It answers
+three questions, each with all vehicles at once instead of one search each:
+
+- `trip`: the fastest journey from one place to another, with its geometry;
+- `access`: the time from a place to every stop in range;
+- `egress`: the time from every stop in range to a place (it searches backward).
+
+The first walk finds the vehicles near the origin. They are the starts of one
+search, each with the time already spent. A vehicle that may be left anywhere
+gives a search over two states per vertex, riding and on foot after the ride:
+the rider can get off at every junction, and a way on foot is only followed
+where it gets somewhere earlier than the ride. With stations the ride goes from
+all of those near the origin to all of those near the destination.
+`Returns::Anywhere { except }` and `Fleet::no_ride` take the zones of the
+operator as sets of vertices; a border between two junctions is not seen.
+`Limits::max_walk_ms` holds for the walk to a vehicle or a station and for the
+one from a station; a vehicle left on the street is left where that is fastest.
+
+`trip` is A* by time with the top speed of the profile and gives exactly the
+time that `access` and `egress` give for the same places and limits, so the
+path of a journey can be looked up after the search over the timetable. Its
+parts say how each stretch is travelled: `Walk`, `Push` or `Ride`.
+
+```rust
+let stops = Places::new(&graph, linked.snaps.clone()); // once per generation
+let bicycles = Fleet {
+    paces: Paces::new(Profile::Bicycle, 1.3),
+    pick_ups: Spots::new(&graph, Profile::Bicycle, &positions),
+    returns: Returns::Anywhere { except: no_parking }, // or At(Spots::new(..))
+    no_ride,
+};
+let to_stops = bicycles.access(&graph, &origin, &stops, &limits); // (stop, ms)
+let direct = bicycles.trip(&graph, &origin, &destination, &limits);
+```
 
 ### Size and speed
 

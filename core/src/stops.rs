@@ -13,10 +13,9 @@ use tm_contract::graph::Stop;
 use tm_contract::StopId;
 use rayon::prelude::*;
 
-use crate::geo::LocalProjection;
 use crate::street::{to_mm, Snap, StreetGraph};
 use crate::walk::{
-    bounded_dijkstra, off_street_distance, same_edge_distance, snap_endpoints, walk_duration_s,
+    bounded_dijkstra, same_edge_distance, snap_endpoints, walk_duration_s, OffStreet,
 };
 
 /// Index into [`LinkedStops::stops`], global over all graphs.
@@ -60,10 +59,7 @@ pub struct LinkedStops {
     /// Stops on the edges of a vertex, with the walk between the two in mm.
     by_node: HashMap<u32, Vec<(StopIdx, u32)>>,
     by_edge: HashMap<u32, Vec<StopIdx>>,
-    /// Linked stops by latitude.
-    by_lat: Vec<(f64, StopIdx)>,
-    /// Longest straight walk from a linked stop to its street.
-    max_off_street_m: f64,
+    off_street: OffStreet,
 }
 
 impl LinkedStops {
@@ -94,18 +90,14 @@ impl LinkedStops {
             .collect();
         let mut by_node: HashMap<u32, Vec<(StopIdx, u32)>> = HashMap::new();
         let mut by_edge: HashMap<u32, Vec<StopIdx>> = HashMap::new();
-        let mut by_lat: Vec<(f64, StopIdx)> = Vec::new();
-        let mut max_off_street_m: f64 = 0.0;
         for (i, snap) in snaps.iter().enumerate() {
             let Some(snap) = snap else { continue };
             for (node, cost) in snap_endpoints(graph, snap) {
                 by_node.entry(node).or_default().push((i as StopIdx, cost));
             }
             by_edge.entry(snap.edge).or_default().push(i as StopIdx);
-            by_lat.push((snap.query[1], i as StopIdx));
-            max_off_street_m = snap.distance_m.max(max_off_street_m);
         }
-        by_lat.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let off_street = OffStreet::new(&snaps);
         let mut index: Vec<HashMap<StopId, StopIdx>> = vec![HashMap::new(); ranges.len()];
         for (i, s) in stops.iter().enumerate() {
             index[graph_of[i] as usize].insert(s.stop_id.clone(), i as StopIdx);
@@ -119,8 +111,7 @@ impl LinkedStops {
             index,
             by_node,
             by_edge,
-            by_lat,
-            max_off_street_m,
+            off_street,
         };
         let reach = params.max_transfer_m.max(params.max_cross_transfer_m);
         linked.transfers = (0..linked.stops.len())
@@ -239,17 +230,8 @@ impl LinkedStops {
                 offer(stop, mm);
             }
         }
-        let lat = from.query[1];
-        let dlat = from.distance_m.max(self.max_off_street_m)
-            / LocalProjection::new(lat).metres_per_deg_lat();
-        let first = self.by_lat.partition_point(|s| s.0 < lat - dlat);
-        for &(_, stop) in self.by_lat[first..]
-            .iter()
-            .take_while(|s| s.0 <= lat + dlat)
-        {
-            if let Some(mm) = off_street_distance(from, snap_of(stop)) {
-                offer(stop, mm);
-            }
+        for (stop, mm) in self.off_street.near(&self.snaps, from) {
+            offer(stop, mm);
         }
         bounded_dijkstra(graph, from, max_mm, |node, mm| {
             for &(stop, extra) in self.by_node.get(&node).into_iter().flatten() {

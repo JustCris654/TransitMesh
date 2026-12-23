@@ -6,6 +6,8 @@
 //! walk does not depend on the order in which its parts are added: it is the
 //! same in both directions.
 
+use std::collections::HashSet;
+
 use rayon::prelude::*;
 use tm_contract::Bbox;
 
@@ -113,6 +115,11 @@ pub struct StreetGraph {
     /// bicycles and of the cars it is in: 1 to 254 from the largest, 255 any
     /// other, 0 none.
     vehicle_networks: Vec<[u8; 2]>,
+    /// The first of the `vehicle_networks` that each of them is joined with, by
+    /// streets in any direction; 0 when that is not known.
+    joined: [[u8; 256]; 2],
+    /// Which parts of `component` the vehicles reach from there.
+    meetings: [HashSet<(u8, u32)>; 2],
     grid: Grid,
     bbox: Bbox,
 }
@@ -221,20 +228,30 @@ impl StreetGraph {
         }
 
         let (first_out, out) = adjacency(coords.len(), &edges);
-        let ((component, mut component_size), (cycled, driven)) = rayon::join(
-            || components(&first_out, &out),
-            || {
-                rayon::join(
-                    || vehicle_networks(&first_out, &out, Profile::Bicycle),
-                    || vehicle_networks(&first_out, &out, Profile::Car),
-                )
-            },
-        );
+        let ((component, mut component_size), ((cycled, by_bicycle), (driven, by_car))) =
+            rayon::join(
+                || components(&first_out, &out, Access::is_walkable),
+                || {
+                    rayon::join(
+                        || Joined::new(&first_out, &out, Profile::Bicycle),
+                        || Joined::new(&first_out, &out, Profile::Car),
+                    )
+                },
+            );
         for (e, inside) in edges.iter().zip(nodes_inside) {
             if e.street.access().is_walkable() {
                 component_size[component[e.a as usize] as usize] += inside;
             }
         }
+        let meetings = [&by_bicycle, &by_car].map(|joined| {
+            let mut pairs: Vec<(u8, u32)> = joined
+                .at_vertex()
+                .zip(component.iter().copied())
+                .filter(|&(network, _)| network != 0)
+                .collect();
+            pairs.dedup();
+            pairs.into_iter().collect()
+        });
         let mut graph = StreetGraph {
             coords,
             edges,
@@ -244,6 +261,8 @@ impl StreetGraph {
             component,
             component_size,
             vehicle_networks: cycled.into_iter().zip(driven).map(Into::into).collect(),
+            joined: [by_bicycle.networks, by_car.networks],
+            meetings,
             grid: Grid::new(extent),
             bbox: bbox.unwrap_or(extent),
         };
@@ -358,9 +377,26 @@ impl StreetGraph {
     }
 
     /// The large part of `profile`'s network that vertex `n` is in, 0 when it
-    /// is in none. A ride between two different ones is not possible.
+    /// is in none. Within one a ride leads from everywhere to everywhere;
+    /// oneways may lead from one to another, see [`Self::may_ride`].
     pub fn vehicle_network(&self, n: u32, profile: Profile) -> u8 {
         self.vehicle_networks[n as usize][profile.is_motor() as usize]
+    }
+
+    /// Whether a ride from one of these networks to the other may exist. Always
+    /// true for network 0, the small ones.
+    pub fn may_ride(&self, profile: Profile, from: u8, to: u8) -> bool {
+        let joined = &self.joined[profile.is_motor() as usize];
+        let (from, to) = (joined[from as usize], joined[to as usize]);
+        from == to || from == 0 || to == 0
+    }
+
+    /// Whether a rider from that network may reach that component by getting
+    /// off. Always true for network 0, the small ones.
+    pub fn meets_component(&self, profile: Profile, network: u8, component: u32) -> bool {
+        let motor = profile.is_motor() as usize;
+        let first = self.joined[motor][network as usize];
+        first == 0 || self.meetings[motor].contains(&(first, component))
     }
 
     pub fn stats(&self) -> GraphStats {
@@ -642,9 +678,13 @@ fn adjacency(n: usize, edges: &[Edge]) -> (Vec<u32>, Vec<(u32, Street)>) {
     (first_out, out)
 }
 
-/// Labels the components joined on foot; returns per-vertex labels and
-/// per-label vertex counts.
-fn components(first_out: &[u32], out: &[(u32, Street)]) -> (Vec<u32>, Vec<u32>) {
+/// Labels the components joined by the streets that are open; returns
+/// per-vertex labels and per-label vertex counts.
+fn components(
+    first_out: &[u32],
+    out: &[(u32, Street)],
+    is_open: impl Fn(Access) -> bool,
+) -> (Vec<u32>, Vec<u32>) {
     let n = first_out.len() - 1;
     let mut label = vec![NONE; n];
     let mut sizes = Vec::new();
@@ -662,7 +702,7 @@ fn components(first_out: &[u32], out: &[(u32, Street)]) -> (Vec<u32>, Vec<u32>) 
             for &(w, street) in
                 &out[first_out[v as usize] as usize..first_out[v as usize + 1] as usize]
             {
-                if label[w as usize] == NONE && street.access().is_walkable() {
+                if label[w as usize] == NONE && is_open(street.access()) {
                     label[w as usize] = id;
                     stack.push(w);
                 }
@@ -671,6 +711,55 @@ fn components(first_out: &[u32], out: &[(u32, Street)]) -> (Vec<u32>, Vec<u32>) 
         sizes.push(size);
     }
     (label, sizes)
+}
+
+/// Vehicle networks that streets join, whatever their direction.
+struct Joined {
+    /// As in `StreetGraph::joined`.
+    networks: [u8; 256],
+    /// Per vertex, the part it is in when directions do not count.
+    component: Vec<u32>,
+    /// Per such part, its first network, or 0.
+    first: Vec<u8>,
+}
+
+impl Joined {
+    /// Also returns `StreetGraph::vehicle_networks` of `profile`.
+    fn new(first_out: &[u32], out: &[(u32, Street)], profile: Profile) -> (Vec<u8>, Joined) {
+        let is_used = |a: Access| profile.on(a) != Use::No || profile.on(a.reversed()) != Use::No;
+        let (vehicle_networks, (component, _)) = rayon::join(
+            || vehicle_networks(first_out, out, profile),
+            || components(first_out, out, is_used),
+        );
+        // 0 and 255 stand for many networks each.
+        let known = || {
+            let vertices = vehicle_networks.iter().zip(&component);
+            vertices.filter(|(&network, _)| (1..=254).contains(&network))
+        };
+        let count = component.iter().max().map_or(0, |&c| c as usize + 1);
+        let mut first = vec![0; count];
+        for (&network, &c) in known() {
+            let first = &mut first[c as usize];
+            if *first == 0 || network < *first {
+                *first = network;
+            }
+        }
+        let mut networks = [0; 256];
+        for (&network, &c) in known() {
+            networks[network as usize] = first[c as usize];
+        }
+        let joined = Joined {
+            networks,
+            component,
+            first,
+        };
+        (vehicle_networks, joined)
+    }
+
+    /// The first network of the part that each vertex is in.
+    fn at_vertex(&self) -> impl Iterator<Item = u8> + '_ {
+        self.component.iter().map(|&c| self.first[c as usize])
+    }
 }
 
 /// Large strongly connected parts of the network of `profile`, as in
