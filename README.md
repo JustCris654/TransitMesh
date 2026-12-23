@@ -54,7 +54,7 @@ Responsibilities are strictly separated and checked against the typed contract (
 - **`tm-core`** owns the entire street network (OpenStreetMap), links every stop from every graph into a single index space, precomputes intra-network and inter-network walk transfers, and runs a single **RAPTOR** search across all relevant networks. **It never reads GTFS or NeTEx files.**
 - **`tm-graph`** is a lightweight microservice that holds no search state: it loads **a single GTFS or NeTEx dataset** into memory, indexes it into RAPTOR-ready patterns, and answers point queries over transit data. **It holds no street maps, computes no transfers, and runs no route searches.**
 - **`tm-contract`** defines the Rust types shared by both APIs, with their JSON (`serde`) and binary (`rkyv`, graph API only) forms. A test suite (`contract/tests/doc_examples.rs`) checks that every JSON example in [`docs/contracts.md`](docs/contracts.md) matches the compiled types.
-- **`web/`** is the user interface (React + MapLibre). It talks only to `tm-core`, with gRPC-web ([`proto/transitmesh/v1/`](proto/transitmesh/v1/)), and includes an offline mock mode.
+- **`web/`** is the user interface (React + MapLibre). It talks to `tm-core` with gRPC-web ([`proto/transitmesh/v1/`](proto/transitmesh/v1/)) and, when one is configured, to a [Pelias](https://pelias.io) geocoder that finds addresses ([`web/README.md`](web/README.md)). It includes an offline mock mode.
 
 ---
 
@@ -415,6 +415,8 @@ grpcurl -plaintext -d '{
 cd web && npm install && npm run dev
 # Offline mock mode without Rust services:
 cd web && VITE_TM_MOCK=true npm run dev
+# With addresses from a Pelias geocoder:
+cd web && TM_GEOCODER_URL=http://127.0.0.1:4000 npm run dev
 # After a change in proto/: regenerate the TypeScript client (web/src/api/gen/, committed):
 cd web && npm run generate
 ```
@@ -442,6 +444,7 @@ cd web && npm run generate
 | `tm-graph` | `TM_ADVERTISE_URL` / `--advertise-url` | from `--addr` | URL sent to the core for calling back into the graph |
 | `tm-graph` | `TM_REGISTER_INTERVAL_S` / `--register-interval-s` | `30` (`1..=3600`) | Heartbeat interval to the core (s) |
 | `tm-graph` | `TM_REGISTER_TOKEN` | — | Shared Bearer token with the core (env only) |
+| `web` | `TM_GEOCODER_URL` | disabled | Pelias geocoder that the dev server passes `/geocoder/` on to. The other variables are in [`web/README.md`](web/README.md) |
 
 ### Tests
 
