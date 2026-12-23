@@ -17,6 +17,8 @@ const SAME_TIME_S: i64 = 120;
 /// Between the points that two feeds give a station: up to 550 m in those of
 /// Italy. No train calls at two stations so close within [`SAME_TIME_S`].
 const SAME_STATION_M: f64 = 1000.0;
+/// Walks are compared in steps, so that a few metres seldom count.
+const WALK_STEP_M: u32 = 100;
 
 /// A train that leaves a station.
 #[derive(Debug, Clone, Copy)]
@@ -61,14 +63,14 @@ pub fn first_copies<'a, T, K: Ord>(
 }
 
 /// Takes out of a plan the itineraries that are another one with the same trains
-/// from other feeds. The one with more rides in real time stays, then with more
-/// headsigns, then the first by the ids of its feeds and trips.
+/// from other feeds. The one with more rides in real time stays, then with less to
+/// walk, then with more headsigns, then the first by the ids of its feeds and trips.
 pub fn drop_copies(itineraries: &mut Vec<Itinerary>) {
     let rank = |it: &Itinerary| {
         let without = |has: fn(&Leg) -> bool| rides(it).filter(|l| !has(l)).count();
         let ids: Vec<_> = rides(it).map(|l| (l.feed_id.clone(), l.trip_id.clone())).collect();
         let is_live = |l: &Leg| l.realtime_state != RealtimeState::Scheduled;
-        (without(is_live), without(|l| l.headsign.is_some()), ids)
+        (without(is_live), it.walk_distance_m / WALK_STEP_M, without(|l| l.headsign.is_some()), ids)
     };
     let is_copy = |a: &Itinerary, b: &Itinerary| {
         rides(a).count() == rides(b).count()

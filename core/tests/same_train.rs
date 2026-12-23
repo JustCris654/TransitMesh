@@ -23,20 +23,22 @@ fn town(row: u32, col: u32) -> [f64; 2] {
 }
 
 /// Trains from A by way of B to C, and to D. `local-rail` ends at B, and its
-/// points are a few metres away. The real-time state is the one of `local-rail`.
+/// points are a few metres away, that of E 500 m. The real-time state is the one of
+/// `local-rail`.
 async fn stack() -> (Channel, tm_graph::AppState, tm_core::AppState) {
     let stop = |id, [lon, lat]: [f64; 2], shift: f64| (id, lat, lon + shift);
-    let stops = |shift| {
+    let stops = |shift, e| {
         [
             stop("A", town(0, 0), shift),
             stop("B", town(0, 3), shift),
             stop("C", town(0, 6), shift),
             stop("D", town(2, 10), shift),
+            stop("E", e, shift),
         ]
     };
     let national = load_feed(
         "national-rail",
-        &stops(0.0),
+        &stops(0.0, town(2, 0)),
         &["R"],
         &[
             ("R,ALL,N1,C,101,", &[("A", "08:10:00"), ("B", "08:15:00"), ("C", "08:20:00")]),
@@ -44,16 +46,18 @@ async fn stack() -> (Channel, tm_graph::AppState, tm_core::AppState) {
             ("R,ALL,N3,D,103,", &[("A", "08:30:00"), ("D", "08:45:00")]),
             ("R,ALL,N5,C,105,", &[("A", "08:40:00"), ("B", "08:45:00"), ("C", "08:50:00")]),
             ("R,ALL,N5-bis,C,105,", &[("A", "08:40:00"), ("B", "08:45:00"), ("C", "08:50:00")]),
+            ("R,ALL,N7,C,107,", &[("E", "09:00:00"), ("B", "09:10:00"), ("C", "09:18:00")]),
         ],
     );
     let local = load_feed(
         "local-rail",
-        &stops(0.0005),
+        &stops(0.0005, town(1, 0)),
         &["L", "M"],
         &[
             ("L,ALL,L1,C,101,", &[("A", "08:10:00"), ("B", "08:15:00")]),
             // A number used again, for a train that goes elsewhere.
             ("M,ALL,L3,C,103,", &[("A", "08:30:00"), ("B", "08:35:00")]),
+            ("L,ALL,L7,C,107,", &[("E", "09:00:00"), ("B", "09:10:00")]),
         ],
     );
     let local = tm_graph::AppState::ready(local);
@@ -171,4 +175,27 @@ async fn plans_have_a_train_once() {
     let refreshed = refresh(&planner, &Realtime::new(core), request, now).await.unwrap();
     let others: Vec<_> = refreshed.rides[0].alternatives.iter().map(|a| &*a.trip_id).collect();
     assert_eq!(others, ["N5"]);
+}
+
+/// The rides of every itinerary between two points, by trip.
+async fn plan(channel: &Channel, from: [f64; 2], to: [f64; 2]) -> Vec<Vec<String>> {
+    let point = |[lon, lat]: [f64; 2]| Some(LatLon { lat, lon });
+    let request = PlanRequest {
+        from: point(from),
+        to: point(to),
+        departure: format!("{DAY}T08:45:00"),
+        ..Default::default()
+    };
+    let plan = PlannerServiceClient::new(channel.clone()).plan(request).await.unwrap();
+    let trips = |it: Itinerary| it.legs.into_iter().filter_map(|l| l.trip_id).collect();
+    plan.into_inner().itineraries.into_iter().map(trips).collect()
+}
+
+/// Nobody walks to the point that another feed gives the station they are at.
+#[tokio::test]
+async fn the_nearer_copy_stays() {
+    let (channel, ..) = stack().await;
+    // The destination is next to B of `local-rail`: its train 107 is there first.
+    let [lon, lat] = town(0, 3);
+    assert_eq!(plan(&channel, town(2, 0), [lon + 0.0005, lat]).await, [["N7"]]);
 }
