@@ -8,7 +8,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
 use chrono_tz::Tz;
 use tm_contract::graph::{
     FeedInfo, Pattern, PatternTrip, Route, Stop, StopsResponse, TripSegment, TripSegmentRef,
@@ -39,6 +39,7 @@ use crate::plan::{
 use crate::raptor::{Journey, JourneyLeg, PatternStore, RunOnBoard, Search, StoredPattern};
 use crate::ride::Places;
 use crate::sharing::{Modes, RentalMode};
+use crate::steps::walk_steps;
 use crate::stops::{GraphIdx, LinkParams, LinkedStops, StopIdx, StopWalk};
 use crate::stop_search::StopSearch;
 use crate::street::{Snap, StreetGraph};
@@ -1789,7 +1790,8 @@ impl Planner {
                 } else {
                     requested
                 };
-                let leg = timed_walk_leg(
+                let leg = self.walk_leg(
+                    request.walk_steps,
                     origin.clone(),
                     destination.clone(),
                     path,
@@ -1829,6 +1831,7 @@ impl Planner {
                     segments,
                     &alternatives,
                     request.leg_alternatives,
+                    request.walk_steps,
                 );
                 match legs.and_then(itinerary) {
                     Some(it) => itineraries.push(it),
@@ -1837,9 +1840,10 @@ impl Planner {
             }
         }
         if let Some(Sharing { when, .. }) = &prepared.sharing {
+            let street = request.walk_steps.then_some(&*self.street);
             itineraries.extend(prepared.rentals.iter().filter_map(|rental| {
                 let start = when.start(rental.ms());
-                itinerary(rental.legs(origin.clone(), destination.clone(), start))
+                itinerary(rental.legs(origin.clone(), destination.clone(), start, street))
             }));
         }
         if request.arrive_by {
@@ -1863,7 +1867,9 @@ impl Planner {
         segments: &HashMap<(GraphIdx, TripSegmentRef), TripSegment>,
         alternatives: &Alternatives,
         lists_alternatives: bool,
+        lists_steps: bool,
     ) -> Option<Vec<Leg>> {
+        let street = lists_steps.then_some(&*self.street);
         let mut legs: Vec<Leg> = Vec::with_capacity(journey.legs.len());
         let mut time = clock.at(journey.departure);
         for (i, leg) in journey.legs.iter().enumerate() {
@@ -1871,20 +1877,22 @@ impl Planner {
                 JourneyLeg::Access { to, .. } if to == self.stops.vehicle() => continue,
                 JourneyLeg::Access { to, .. } if access.is_some() => {
                     let rental = access.as_ref()?;
-                    legs.extend(rental.legs(origin.clone(), self.stop_place(to), time));
+                    legs.extend(rental.legs(origin.clone(), self.stop_place(to), time, street));
                     time = legs.last()?.arrival;
                     continue;
                 }
                 JourneyLeg::Egress { from, .. } if egress.is_some() => {
                     let rental = egress.as_ref()?;
-                    legs.extend(rental.legs(self.stop_place(from), destination.clone(), time));
+                    let (from, to) = (self.stop_place(from), destination.clone());
+                    legs.extend(rental.legs(from, to, time, street));
                     continue;
                 }
                 JourneyLeg::Access { to, duration_s, .. } => {
                     let snap = self.stops.snaps[to as usize].as_ref()?;
                     let start = prepared.origin.as_ref()?;
                     let path = self.walk_path(start, snap, origin, &self.stop_place(to));
-                    timed_walk_leg(origin.clone(), self.stop_place(to), path, time, duration_s)
+                    let (from, to) = (origin.clone(), self.stop_place(to));
+                    self.walk_leg(lists_steps, from, to, path, time, duration_s)
                 }
                 JourneyLeg::Transfer {
                     from,
@@ -1898,7 +1906,7 @@ impl Planner {
                     );
                     let (pa, pb) = (self.stop_place(from), self.stop_place(to));
                     let path = self.walk_path(a, b, &pa, &pb);
-                    timed_walk_leg(pa, pb, path, time, duration_s)
+                    self.walk_leg(lists_steps, pa, pb, path, time, duration_s)
                 }
                 JourneyLeg::Egress {
                     from, duration_s, ..
@@ -1906,7 +1914,7 @@ impl Planner {
                     let snap = self.stops.snaps[from as usize].as_ref()?;
                     let place = self.stop_place(from);
                     let path = self.walk_path(snap, &prepared.destination, &place, destination);
-                    timed_walk_leg(place, destination.clone(), path, time, duration_s)
+                    self.walk_leg(lists_steps, place, destination.clone(), path, time, duration_s)
                 }
                 JourneyLeg::Ride {
                     pattern,
@@ -1952,6 +1960,19 @@ impl Planner {
             legs.push(built);
         }
         Some(legs)
+    }
+
+    fn walk_leg(
+        &self,
+        lists_steps: bool,
+        from: Place,
+        to: Place,
+        path: WalkPath,
+        departure: DateTime<FixedOffset>,
+        duration_s: u32,
+    ) -> Leg {
+        let steps = if lists_steps { walk_steps(&self.street, &path) } else { Vec::new() };
+        Leg { steps, ..timed_walk_leg(from, to, path, departure, duration_s) }
     }
 
     pub(crate) fn leg_alternative(

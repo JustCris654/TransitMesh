@@ -279,6 +279,58 @@ async fn native_client_gets_the_plan_of_the_json_api() {
     }
 }
 
+/// The steps of the walks come only when they are asked for, the same in both
+/// APIs.
+#[tokio::test]
+async fn walks_have_steps_on_request() {
+    let (_mock, url, router) = start().await;
+    let channel = Endpoint::from_shared(url).unwrap().connect().await.unwrap();
+    let mut client = PlannerServiceClient::new(channel);
+    let mut request = request((45.4930, 12.2400), (45.4900, 12.2442));
+    let mut body = json!({
+        "from": {"lat": 45.4930, "lon": 12.2400}, "to": {"lat": 45.4900, "lon": 12.2442},
+        "departure": "2026-11-30T08:00:00"});
+
+    let without = client.plan(request.clone()).await.unwrap().into_inner();
+    assert!(without.itineraries.iter().flat_map(|i| &i.legs).all(|l| l.steps.is_empty()));
+    let (_, _, plan) = send(&router, post_json("/plan", &body.to_string())).await;
+    assert!(!plan.to_string().contains("steps"));
+
+    request.walk_steps = true;
+    body["walk_steps"] = true.into();
+    let with = client.plan(request).await.unwrap().into_inner();
+    let (_, _, plan) = send(&router, post_json("/plan", &body.to_string())).await;
+    let itineraries = plan["itineraries"].as_array().unwrap();
+    let legs = itineraries.iter().flat_map(|i| i["legs"].as_array().unwrap());
+    let mut walks = 0;
+    for (leg, expected) in with.itineraries.iter().flat_map(|i| &i.legs).zip(legs) {
+        let is_walk = leg.mode() == v1::Mode::Walk;
+        walks += usize::from(is_walk);
+        assert_eq!(leg.steps.is_empty(), !is_walk);
+        let name = |name: &str, prefix: &str| match name.strip_prefix(prefix).unwrap() {
+            "UNSPECIFIED" => Value::Null,
+            value => value.to_lowercase().into(),
+        };
+        let steps = leg.steps.iter().map(|s| {
+            let mut step = json!({
+                "maneuver": name(s.maneuver().as_str_name(), "MANEUVER_"),
+                "direction": name(s.direction().as_str_name(), "DIRECTION_"),
+                "start_index": s.start_index,
+                "distance_m": s.distance_m,
+                "way": name(s.way().as_str_name(), "WAY_KIND_"),
+                "name": s.name,
+            });
+            if s.name.is_some() {
+                step["name_source"] = name(s.name_source().as_str_name(), "NAME_SOURCE_");
+            }
+            step
+        });
+        let expected = expected["steps"].as_array().cloned().unwrap_or_default();
+        assert_eq!(steps.collect::<Vec<_>>(), expected);
+    }
+    assert!(walks > 1);
+}
+
 #[tokio::test]
 async fn browser_client_uses_grpc_web() {
     let (_mock, url, router) = start().await;

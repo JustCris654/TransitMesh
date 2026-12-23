@@ -74,6 +74,9 @@ pub struct PlanRequest {
     /// Also list the `alternatives` of every transit leg.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub leg_alternatives: bool,
+    /// Also list the `steps` of every walk leg.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub walk_steps: bool,
 }
 
 /// A vehicle under way, as the start of a plan.
@@ -253,6 +256,10 @@ pub struct Leg {
     /// departure arrives more than 30 minutes later.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tight_change: bool,
+    /// With `walk_steps`: what to do along a walk leg, from `depart` to
+    /// `arrive`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<WalkStep>,
 }
 
 /// One instruction of a walk, as data: the client writes the sentence.
@@ -575,6 +582,7 @@ mod tests {
             avoid_modes: Vec::new(),
             walk_speed_mps: None,
             leg_alternatives: false,
+            walk_steps: false,
         }
     }
 
