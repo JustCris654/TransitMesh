@@ -5,7 +5,8 @@
 //! `TM_GRAPH_URL` (the single-graph MVP setting). See `docs/interregional.md`.
 //! `TM_REGISTER_TOKEN` turns on graph registration (`docs/contracts.md` 3.5)
 //! and then also allows an empty or all-optional static graph list.
-//! `TM_SHARING_FILE` lists the sharing systems (`docs/contracts.md` 1.2).
+//! `TM_BOUNDARIES_PATH` names the boundaries of the towns and `TM_SHARING_FILE`
+//! lists the sharing systems (`docs/contracts.md` 1.2).
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -83,6 +84,8 @@ pub struct Config {
     /// all optional. The first graph's timezone is the plan timezone.
     pub graphs: Vec<GraphSpec>,
     pub osm_path: PathBuf,
+    /// `TM_BOUNDARIES_PATH`: the municipalities ([`crate::locality`]).
+    pub boundaries_path: Option<PathBuf>,
     pub params: Params,
     /// `TM_REGISTER_TOKEN`: enables the `/admin/graphs` endpoints.
     pub register_token: Option<RegisterToken>,
@@ -98,6 +101,7 @@ impl Config {
             addr: addr.into(),
             graphs: vec![GraphSpec::required(None, graph_url)],
             osm_path: osm_path.into(),
+            boundaries_path: None,
             params: Params::default(),
             register_token: None,
             sharing: Vec::new(),
@@ -117,8 +121,8 @@ impl Config {
         }
     }
 
-    /// `TM_CORE_ADDR`, `TM_OSM_PATH`, the graphs (`TM_GRAPHS_FILE`,
-    /// `TM_GRAPHS` or `TM_GRAPH_URL`), `TM_MAX_TRANSFERS`,
+    /// `TM_CORE_ADDR`, `TM_OSM_PATH`, `TM_BOUNDARIES_PATH`, the graphs
+    /// (`TM_GRAPHS_FILE`, `TM_GRAPHS` or `TM_GRAPH_URL`), `TM_MAX_TRANSFERS`,
     /// `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S`, `TM_REGISTER_TOKEN`
     /// and `TM_SHARING_FILE`.
     pub fn from_lookup(
@@ -161,6 +165,7 @@ impl Config {
             addr: var("TM_CORE_ADDR", DEFAULT_ADDR),
             graphs,
             osm_path: var("TM_OSM_PATH", DEFAULT_OSM_PATH).into(),
+            boundaries_path: env("TM_BOUNDARIES_PATH").filter(|p| !p.is_empty()).map(PathBuf::from),
             params,
             register_token,
             sharing,

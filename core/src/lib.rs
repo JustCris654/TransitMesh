@@ -11,6 +11,7 @@ pub mod geo;
 pub mod graph_client;
 pub mod graphs;
 pub mod grpc;
+pub mod locality;
 pub mod mock_graph;
 pub mod osm;
 pub mod plan;

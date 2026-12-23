@@ -112,6 +112,10 @@ message StopPlace {
   repeated Stop stops = 4;
   // How many routes serve it, each counted once per feed.
   uint32 route_count = 5;
+  // The municipality (comune) of `position`, with its name in Italian: many
+  // places have the same name in different towns. Not set when it is not known:
+  // abroad, and when the core has no boundaries.
+  optional string locality = 6;
 }
 
 // A stop of any feed.
