@@ -31,6 +31,7 @@ import type {
   StopsResponse,
   TransitMode,
   TransitRoute,
+  TripDetail,
   VehiclePosition,
   WarningCode,
 } from './contract.ts'
@@ -54,15 +55,19 @@ export interface ApiClient {
   searchStops: (options: { query: string; near: LatLon | null; limit: number; signal?: AbortSignal }) => Promise<StopPlace[]>
   /** `MobilityService.GetStop`: the departures of one service day (`YYYY-MM-DD`). */
   fetchStopTimetable: (options: { feedId: string; stopId: string; date: string; signal?: AbortSignal }) => Promise<StopTimetable>
+  /** `MobilityService.GetTrip` on one service day; `not_found` when the trip does not run on it. */
+  fetchTrip: (options: { feedId: string; tripId: string; date: string; signal?: AbortSignal }) => Promise<TripDetail>
   /** `SharingService.ListSharingSystems`; `not_found` when the core has no such service. */
   fetchSharingSystems: (options?: { signal?: AbortSignal }) => Promise<SharingSystem[]>
   /** All pages of `SharingService.ListSharingVehicles` and `ListSharingStations`. */
   fetchSharingArea: (options: { bbox: Bbox; signal?: AbortSignal }) => Promise<SharingArea>
-  /** `RealtimeService.ListVehiclePositions`; `not_found` when the core has no such service. */
-  fetchVehiclePositions: (options: { bbox: Bbox; signal?: AbortSignal }) => Promise<VehiclePosition[]>
+  /** `RealtimeService.ListVehiclePositions` of an area or of a route; `not_found` when the core has no such service. */
+  fetchVehiclePositions: (options: VehicleFilter & { signal?: AbortSignal }) => Promise<VehiclePosition[]>
   /** Every route of a feed: all pages of `MobilityService.ListRoutes`. */
   fetchRoutes: (options: { feedId: string; signal?: AbortSignal }) => Promise<TransitRoute[]>
 }
+
+export type VehicleFilter = { bbox: Bbox } | { feedId: string; routeId: string }
 
 /** The largest pages the contract allows. */
 const PLACES_PAGE_SIZE = 5000
@@ -167,6 +172,38 @@ export function createApiClient({
     }
   }
 
+  async function fetchTrip({ feedId, tripId, date, signal }: { feedId: string; tripId: string; date: string; signal?: AbortSignal }): Promise<TripDetail> {
+    if (config.isMockEnabled) {
+      const mock = await import('./mock/mock-core.ts')
+      await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
+      return mock.buildMockTrip({ feedId, tripId, date, nowMs: Date.now() })
+    }
+    const answer = await call({ request: mobilityClient.getTrip({ feedId, tripId, date }, { signal }), signal })
+    const trip = required(answer.trip, 'trip')
+    return {
+      feed_id: feedId,
+      trip_id: tripId,
+      service_date: date,
+      headsign: trip.headsign ?? null,
+      short_name: trip.shortName ?? null,
+      realtime_state: REALTIME_STATES[answer.realtimeState] ?? null,
+      stops: answer.stopTimes.map(({ stop, arrival, departure, realtimeState }) => {
+        const { stopId, name, lat, lon } = required(stop, 'stop')
+        return {
+          stop_id: stopId,
+          name,
+          lat,
+          lon,
+          arrival: required(arrival, 'arrival'),
+          departure: required(departure, 'departure'),
+          is_skipped: realtimeState === common.RealtimeState.CANCELED,
+          realtime_state: REALTIME_STATES[realtimeState] ?? null,
+        }
+      }),
+      geometry: { type: 'LineString', coordinates: decodePolyline(required(answer.geometry, 'geometry').points) },
+    }
+  }
+
   async function fetchSharingArea({ bbox, signal }: { bbox: Bbox; signal?: AbortSignal }) {
     if (config.isMockEnabled) {
       const mock = await import('./mock/mock-core.ts')
@@ -200,18 +237,19 @@ export function createApiClient({
     }
   }
 
-  async function fetchVehiclePositions({ bbox, signal }: { bbox: Bbox; signal?: AbortSignal }) {
+  async function fetchVehiclePositions({ signal, ...filter }: VehicleFilter & { signal?: AbortSignal }) {
     if (config.isMockEnabled) {
       const mock = await import('./mock/mock-core.ts')
       await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
-      return mock.buildMockVehiclePositions({ bbox, nowMs: Date.now() })
+      return mock.buildMockVehiclePositions({ filter, nowMs: Date.now() })
     }
+    const wanted = 'bbox' in filter ? { bbox: toBoundingBox(filter.bbox) } : filter
     const vehicles = await fetchPages(signal, async (pageToken) => {
-      const page = await realtimeClient.listVehiclePositions({ bbox: toBoundingBox(bbox), pageSize: PLACES_PAGE_SIZE, pageToken }, { signal })
+      const page = await realtimeClient.listVehiclePositions({ ...wanted, pageSize: PLACES_PAGE_SIZE, pageToken }, { signal })
       return { items: page.vehicles, nextPageToken: page.nextPageToken }
     })
     return vehicles.map(
-      ({ feedId, vehicleId, label, lat, lon, bearing, routeId, measuredAt }): VehiclePosition => ({
+      ({ feedId, vehicleId, label, lat, lon, bearing, routeId, tripId, serviceDate, measuredAt }): VehiclePosition => ({
         feed_id: feedId,
         vehicle_id: vehicleId,
         label: label ?? null,
@@ -219,6 +257,8 @@ export function createApiClient({
         lon,
         bearing: bearing ?? null,
         route_id: routeId ?? null,
+        trip_id: tripId ?? null,
+        service_date: serviceDate ?? null,
         measured_at: measuredAt,
       }),
     )
@@ -251,7 +291,7 @@ export function createApiClient({
     )
   }
 
-  return { config, fetchInfo, fetchPlan, fetchStops, searchStops, fetchStopTimetable, fetchSharingSystems, fetchSharingArea, fetchVehiclePositions, fetchRoutes }
+  return { config, fetchInfo, fetchPlan, fetchStops, searchStops, fetchStopTimetable, fetchTrip, fetchSharingSystems, fetchSharingArea, fetchVehiclePositions, fetchRoutes }
 }
 
 export const apiClient = createApiClient({ config: readApiConfig(import.meta.env) })
@@ -441,6 +481,7 @@ function toLeg(leg: planner.Leg): Leg {
     distance_m: leg.distanceM,
     route: leg.route ? toLegRoute(leg.route) : null,
     trip_id: leg.tripId ?? null,
+    service_date: leg.serviceDate ?? null,
     headsign: leg.headsign ?? null,
     intermediate_stops: leg.intermediateStops.map(({ stopId, name, lat, lon, arrival, departure, realtimeState }) => ({
       stop_id: stopId,
@@ -473,6 +514,7 @@ function toLegAlternative(alternative: planner.LegAlternative): LegAlternative {
     arrival: alternative.arrival,
     route: toLegRoute(route),
     trip_id: alternative.tripId,
+    service_date: alternative.serviceDate ?? null,
     headsign: alternative.headsign ?? null,
     keeps_connections: alternative.keepsConnections,
   }

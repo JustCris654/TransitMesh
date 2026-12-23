@@ -94,6 +94,8 @@ export interface Leg {
   /** `null` for walks and shared vehicles. */
   route: LegRoute | null
   trip_id: string | null
+  /** `YYYY-MM-DD` of the trip, for `fetchTrip`; `null` for walks and shared vehicles. */
+  service_date: DateString | null
   headsign: string | null
   intermediate_stops: StopCall[]
   geometry: LineString
@@ -121,6 +123,8 @@ export interface LegAlternative {
   arrival: DateTimeString
   route: LegRoute
   trip_id: string
+  /** `YYYY-MM-DD` of the trip, for `fetchTrip`. */
+  service_date: DateString | null
   headsign: string | null
   /** `false`: it arrives too late for the rest of the itinerary, and says what missing the ride costs. */
   keeps_connections: boolean
@@ -316,6 +320,25 @@ export interface TransitRoute extends LegRoute {
   mode: Mode
 }
 
+/** One run of a trip, from its first to its last stop. */
+export interface TripDetail {
+  feed_id: string
+  trip_id: string
+  service_date: DateString
+  headsign: string | null
+  /** Public number, such as that of a train. */
+  short_name: string | null
+  realtime_state: RealtimeState | null
+  stops: TripStop[]
+  /** Straight lines between the stops when the feed has no shape. */
+  geometry: LineString
+}
+
+export interface TripStop extends StopCall {
+  /** `null`: the times are the timetable's, also for a stop the vehicle has left. */
+  realtime_state: RealtimeState | null
+}
+
 /** Last known position of a bus, tram, train or boat. */
 export interface VehiclePosition {
   feed_id: string
@@ -327,6 +350,9 @@ export interface VehiclePosition {
   /** Degrees clockwise from north. */
   bearing: number | null
   route_id: string | null
+  trip_id: string | null
+  /** Service date of `trip_id`. */
+  service_date: DateString | null
   measured_at: DateTimeString
 }
 

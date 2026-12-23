@@ -118,6 +118,21 @@ select {
   border-radius: 8px;
 }
 
+/* In sight also from the steps of an itinerary, further down the panel. */
+.panel__warning--action {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.panel__warning--action p {
+  margin: 0;
+}
+
 .badge {
   padding: 1px 7px;
   font-size: 0.7rem;
@@ -1523,6 +1538,303 @@ select {
   overflow-y: auto;
 }
 
+/* Guidance: the instruction beside the map, on a phone below it */
+
+.detail__start {
+  padding: 12px 22px;
+  font-size: 1.05rem;
+}
+
+.guidance {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: var(--panel-width);
+  max-height: calc(100% - 32px);
+  padding: 14px 16px 16px;
+  overflow-y: auto;
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+/* It would cover the stops at the edge of the map. */
+.app:has(.guidance) .maplibregl-ctrl-scale {
+  display: none;
+}
+
+.guidance p,
+.guidance h2 {
+  margin: 0;
+}
+
+.guidance__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.guidance__context {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.guidance__recording {
+  flex: none;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--danger-ink);
+}
+
+.guidance__end {
+  flex: none;
+  min-height: 40px;
+  font-weight: 600;
+  color: var(--danger-ink);
+  border-color: currentColor;
+}
+
+.guidance__instruction {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.guidance h2 {
+  font-size: 1.6rem;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.guidance .guidance__title--small {
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.guidance__figure {
+  font-size: 2.3rem;
+  font-weight: 750;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.guidance__detail {
+  font-size: 1.05rem;
+}
+
+.guidance__sign {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-bottom: 4px;
+  font-size: 1.5rem;
+  line-height: 1.15;
+}
+
+.guidance__sign .chip {
+  padding: 4px 12px 4px 8px;
+  font-size: 1.8rem;
+  border-radius: 10px;
+}
+
+.guidance__sign .mode-icon {
+  width: 26px;
+  height: 26px;
+}
+
+.guidance__message {
+  padding: 8px 12px;
+  font-weight: 600;
+  color: #0a3d73;
+  background: #e6f0fb;
+  border-radius: 8px;
+}
+
+.guidance__note {
+  font-size: 0.87rem;
+  color: var(--ink-soft);
+}
+
+.guidance__note--warning {
+  padding: 6px 10px;
+  color: #5c3b00;
+  background: #fff4d6;
+  border-radius: 8px;
+}
+
+.guidance__taps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* In sight also where the panel is too small for all of it. */
+.guidance__taps--fixed {
+  position: sticky;
+  bottom: -16px;
+  z-index: 2;
+  margin: 0 -16px;
+  padding: 8px 16px;
+  background: inherit;
+}
+
+/* It stays for the screen readers, without the gap around it. */
+.guidance__answers:empty {
+  margin-top: -12px;
+}
+
+.guidance__tap {
+  flex: 1 1 auto;
+  min-height: 48px;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--surface);
+  border-color: var(--accent);
+}
+
+.guidance__question {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--surface-soft);
+  border-radius: 10px;
+}
+
+.guidance__proposals {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.guidance__recorder {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+/* The stops to come, on a line in the colour of the ride. */
+.guidance__stops {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guidance__stops li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 3.2rem 1fr;
+  gap: 0 30px;
+  min-height: 34px;
+}
+
+.guidance__stops li::before {
+  content: '';
+  position: absolute;
+  top: 11px;
+  bottom: -11px;
+  left: calc(3.2rem + 12px);
+  width: 6px;
+  background: var(--line);
+}
+
+.guidance__stops li:last-child::before {
+  display: none;
+}
+
+.guidance__stops li::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: calc(3.2rem + 8px);
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  background: #ffffff;
+  border: 3px solid var(--line);
+  border-radius: 50%;
+}
+
+.guidance__stops .is-passed {
+  color: var(--ink-soft);
+}
+
+.guidance__stops .is-target {
+  font-weight: 700;
+}
+
+.guidance__stop-time {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.guidance__vehicle {
+  position: absolute;
+  top: calc(1px + var(--share) * 100%);
+  left: calc(3.2rem + 4px);
+  z-index: 1;
+  width: 22px;
+  height: 22px;
+  background: var(--accent);
+  border: 4px solid #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 45%);
+  transition: top 1s linear;
+}
+
+/* Where the times say that the vehicle is. */
+.guidance__stops--guessed .guidance__vehicle {
+  background: var(--ink-faint);
+}
+
+/* Something to do at once. */
+.guidance--alert {
+  color: #ffffff;
+  background: #a5340a;
+}
+
+.guidance--alert .guidance__context,
+.guidance--alert .guidance__note,
+.guidance--alert .guidance__stops .is-passed {
+  color: inherit;
+}
+
+.guidance--alert .guidance__note--warning,
+.guidance--alert .itinerary-card {
+  color: var(--ink);
+}
+
+.guidance--alert .guidance__end {
+  color: inherit;
+}
+
+.guidance__follow {
+  position: fixed;
+  z-index: 3;
+  right: 12px;
+  bottom: 40px;
+  min-height: 44px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
 /* Mobile: panel becomes a bottom sheet */
 
 @media (max-width: 767px) {
@@ -1535,11 +1847,28 @@ select {
     max-height: 55vh;
   }
 
+  .guidance {
+    top: auto;
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+    width: auto;
+    max-height: 55vh;
+  }
+
+  .guidance__follow {
+    top: 12px;
+    right: auto;
+    bottom: auto;
+    left: 12px;
+  }
+
   .search-options {
     grid-template-columns: 1fr;
   }
 
-  .maplibregl-ctrl-bottom-right {
+  /* `.map` beats the stylesheet of MapLibre, which comes later. */
+  .map .maplibregl-ctrl-bottom-right {
     bottom: calc(55vh + 8px);
   }
 
@@ -1559,6 +1888,10 @@ select {
 @media (prefers-reduced-motion: reduce) {
   .live-badge__icon {
     animation: none;
+  }
+
+  .guidance__vehicle {
+    transition: none;
   }
 }
 
