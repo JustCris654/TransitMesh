@@ -266,13 +266,16 @@ async fn finds_places_by_name() {
         assert_eq!(found, expected, "{query:?}");
     }
 
-    // `near` decides between places alike, and `limit` keeps the best.
-    let nearest = SearchStopsRequest {
-        near: Some(at(5_000.0, 0.0)),
-        limit: 1,
-        ..request("via roma")
-    };
-    assert_eq!(line(&search(nearest).await[0]), "Via Roma: vr1 vr2");
+    // `near` decides between places alike, and before a station that is far
+    // away. `limit` keeps the best.
+    for (query, north_m, expected) in [
+        ("via roma", 5_000.0, "Via Roma: vr1 vr2"),
+        ("santa lucia", 30_000.0, "S. Lucia: sl1 sl2"),
+    ] {
+        let near = Some(at(north_m, 0.0));
+        let nearest = SearchStopsRequest { near, limit: 1, ..request(query) };
+        assert_eq!(line(&search(nearest).await[0]), expected);
+    }
 
     for bad in [
         SearchStopsRequest {

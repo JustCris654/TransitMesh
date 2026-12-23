@@ -51,8 +51,8 @@ const STATION_M: f64 = 400.0;
 /// [`STATION_M`] up to 68 degrees of latitude.
 const CELL_DEG: f64 = 0.01;
 
-/// Up to here a place is near the traveller, or near a town.
-const NEAR_M: f64 = 10_000.0;
+/// Less far than this a place is near the traveller, or near a town.
+const NEAR_M: u32 = 10_000;
 
 const NO_PLACE: u32 = u32::MAX;
 
@@ -302,10 +302,10 @@ impl StopSearch {
     ///
     /// 1. for the whole name of a town, its first place by the rules below: for
     ///    `aosta` a stop of Aosta, and not a station of Naples with that word.
-    ///    With it, in the order of these rules, come the stations that have the
-    ///    words in their own name and the places with that whole name, if they
-    ///    are in the town, or near that first place or `near`: for somebody in
-    ///    Rome, `ottaviano` is also the metro station;
+    ///    With it, in the order of all rules but the fifth, come the stations
+    ///    that have the words in their own name and the places with that whole
+    ///    name, if they are in the town, or near that first place or `near`: for
+    ///    somebody in Rome, `ottaviano` is also the metro station;
     /// 2. the fewest words of the query that are only in the town, none when the
     ///    query is the whole name with the town;
     /// 3. every word of the query is a whole word of the place. A last word of
@@ -315,14 +315,17 @@ impl StopSearch {
     ///    place, nor in one that another railway gives it, but only in that of a
     ///    bus stop merged into it: `venezia` does not find Vicenza first, for
     ///    its stop `Vicenza FS Viale Venezia`;
-    /// 5. rail;
-    /// 6. the query is the whole name, and first of all the name alone:
+    /// 5. less than [`NEAR_M`] from `near`, if rule 3 holds: `ospedale` finds
+    ///    the hospital of the city before a station `Ospedale` far away. For a
+    ///    word that is not typed to its end the large stations help more;
+    /// 6. rail;
+    /// 7. the query is the whole name, and first of all the name alone:
     ///    `genova brignole` finds the station `Genova Brignole` before the metro
     ///    stop `Brignole`, which has that name only with its town;
-    /// 7. the number of routes, in steps (1 to 3, 4 to 15, 16 to 63, ...), so
+    /// 8. the number of routes, in steps (1 to 3, 4 to 15, 16 to 63, ...), so
     ///    that one route more does not hide a place much closer to `near`;
-    /// 8. the distance to `near` (`[lon, lat]`);
-    /// 9. the number of routes.
+    /// 9. the distance to `near` (`[lon, lat]`);
+    /// 10. the number of routes.
     pub fn search(&self, query: &str, near: Option<[f64; 2]>, limit: usize) -> Vec<&Place> {
         let split = split_words(query);
         let mut wanted: Vec<&str> = split.iter().map(String::as_str).collect();
@@ -414,10 +417,13 @@ impl StopSearch {
                 let distance_m = near.map_or(0, |n| haversine_m(n, place.point) as u32);
                 Some((
                     (
+                        // Rule 1, set below.
                         true,
                         if is_exact { 0 } else { by_town },
                         Reverse(is_whole),
                         foreign,
+                        // Rule 5, set below.
+                        false,
                         Reverse(place.has_rail()),
                         Reverse(is_exact),
                         by_town,
@@ -436,9 +442,13 @@ impl StopSearch {
             key.0 = false;
             let at = [Some(town.point), near];
             for (key, _, place) in found.iter_mut().filter(|f| f.1) {
-                let is_near = |at| haversine_m(at, place.point) < NEAR_M;
+                let is_near = |at| haversine_m(at, place.point) < NEAR_M.into();
                 key.0 &= !(is_in_town(place) || at.into_iter().flatten().any(is_near));
             }
+        }
+        for (key, ..) in &mut found {
+            let (is_other, _, Reverse(is_whole), .., distance_m, _, _) = *key;
+            key.4 = is_other && is_whole && distance_m >= NEAR_M;
         }
         if found.len() > limit {
             found.select_nth_unstable_by_key(limit, |f| f.0);
