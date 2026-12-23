@@ -39,7 +39,7 @@ message PlanRequest {
   // MODE_MOPED, MODE_CAR. Empty: public transport and walking only.
   repeated Mode sharing_modes = 8;
   // Most changes of vehicle, 0 for direct journeys only. The limit of the
-  // server (default 5) holds next to it.
+  // server (default 10) holds next to it.
   optional uint32 max_transfers = 9;
   // Public transport not to use: MODE_BUS, MODE_TRAM, MODE_RAIL, MODE_FERRY.
   repeated Mode avoid_modes = 10;
