@@ -55,6 +55,7 @@ async fn round_and_segment_calls() {
         from_time: 7 * 3600,
         to_time: 8 * 3600,
         exclude_pattern_ids: vec![],
+        alighting: false,
     };
     let round = client
         .patterns_by_stops(&request, &mut stats)
@@ -71,6 +72,7 @@ async fn round_and_segment_calls() {
 
     let excluded = PatternsByStopsRequest {
         exclude_pattern_ids: vec!["R1:0".into()],
+        alighting: false,
         ..request
     };
     assert!(client
@@ -118,6 +120,7 @@ async fn reports_errors_as_graph_errors() {
         from_time: 10,
         to_time: 5,
         exclude_pattern_ids: vec![],
+        alighting: false,
     };
     let err = client
         .patterns_by_stops(&bad_window, &mut stats)

@@ -1,6 +1,7 @@
 //! Loaded planner state and the `/plan` flow, over one or more regional
 //! graphs (`docs/interregional.md`).
 
+use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::str::FromStr;
@@ -27,14 +28,14 @@ use crate::graphs::{adjacency, corridor_counts, select_graphs, CalendarCache, Re
 use crate::osm::read_pbf;
 use crate::plan::{
     check_feed_date, check_point, destination_place, is_worth_offering, itinerary, origin_place,
-    resolve_departure, stop_place, timed_walk_leg, transit_leg, walk_leg, DirectWalk, Selection,
+    resolve_departure, stop_place, timed_walk_leg, transit_leg, DirectWalk, Selection,
     ServiceClock, MIN_GAIN_PER_CHANGE_S,
 };
 use crate::raptor::{Journey, JourneyLeg, PatternStore, Search};
 use crate::stops::{GraphIdx, LinkParams, LinkedStops, StopIdx, StopWalk};
 use crate::stop_search::StopSearch;
 use crate::street::{Snap, StreetGraph};
-use crate::walk::{shortest_path, WalkPath};
+use crate::walk::{shortest_path, walk_duration_s, WalkPath};
 
 /// A later departure leaves at least this much after the one before. What is
 /// closer is hardly another choice, often the same vehicle in two feeds.
@@ -85,6 +86,22 @@ struct Prepared {
     access: Vec<StopWalk>,
     egress: Vec<StopWalk>,
     walk: Option<WalkPath>,
+}
+
+/// The times of a plan, on the clock of the searches that find its options:
+/// the plan's clock, negated with `arrive_by`, where they go back in time.
+/// What is said of departures here is then about arrivals, and the reverse.
+#[derive(Debug, Clone, Copy)]
+struct Times {
+    arrive_by: bool,
+    /// The requested departure.
+    start: ServiceTime,
+    /// Itineraries leave from `start` to here.
+    window_end: ServiceTime,
+    /// The timetable to start with goes from `start` to here, and later ones
+    /// that the search may ask for to `end`.
+    known: ServiceTime,
+    end: ServiceTime,
 }
 
 /// Outcome of the transit search.
@@ -592,9 +609,13 @@ impl Planner {
             .map_or(self.params.max_access_m, f64::from);
         let from = check_point(request.from, "from")?;
         let to = check_point(request.to, "to")?;
+        if request.arrive_by && request.departure.is_none() {
+            return Err(ApiError::invalid_request("arrive_by needs a departure"));
+        }
         let departure = resolve_departure(request.departure.as_deref(), self.tz, now)?;
         check_feed_date(&departure, self.graphs.iter().map(|g| &g.feed))?;
-        let (clock, t0) = ServiceClock::of(&departure);
+        let (clock, requested) = ServiceClock::of(&departure);
+        let arrive_by = request.arrive_by;
 
         let planner = self.clone();
         let prepared = tokio::task::spawn_blocking(move || planner.prepare(from, to, access_m))
@@ -608,31 +629,38 @@ impl Planner {
         );
         let direct = prepared.walk.as_ref().map(|w| DirectWalk {
             distance_m: w.distance_m,
-            arrival: t0
-                + crate::walk::walk_duration_s(w.distance_m, self.params.walk_speed_mps)
-                    as ServiceTime,
+            duration_s: walk_duration_s(w.distance_m, self.params.walk_speed_mps),
         });
 
         let mut pg = PlanGraphs::new(self.graphs.len());
         let mut transit = None;
         if self.transit_worth_searching(&prepared) {
             self.select(&prepared, from, to, clock.date, &mut pg);
+            let start = if arrive_by { -requested } else { requested };
+            let window_end = start + window_s as ServiceTime;
             let span_s = SPAN_S + (haversine_m(from, to) * SPAN_S_PER_M) as ServiceTime;
             // The walk is an answer; without it the next departure is one,
             // even if it is hours away.
             let end = match direct {
-                Some(_) => t0 + window_s as ServiceTime + span_s,
-                None => t0 + LAST_BOARDING_S,
+                Some(_) => window_end + span_s,
+                None => start + LAST_BOARDING_S,
             };
+            let times = Times {
+                arrive_by,
+                start,
+                window_end,
+                known: end.min(start + span_s),
+                end,
+            };
+            let last = if arrive_by { requested } else { end };
             let active = self
-                .service_check(clock.date, end, &mut pg, &mut stats)
+                .service_check(clock.date, last, &mut pg, &mut stats)
                 .await;
             pg.check_any_left()?;
             if !active.is_empty() {
                 transit = Some(
                     self.transit_search(
-                        &clock, t0, window_s, span_s, end, &prepared, direct, &active, cap,
-                        &mut pg, &mut stats,
+                        &clock, times, &prepared, direct, &active, cap, &mut pg, &mut stats,
                     )
                     .await?,
                 );
@@ -666,7 +694,7 @@ impl Planner {
             planner.assemble(
                 &request,
                 &clock,
-                t0,
+                requested,
                 prepared,
                 transit.as_ref().map(|t| &t.store),
                 &selection,
@@ -817,20 +845,20 @@ impl Planner {
         tracing::debug!(?corridor, roles = ?pg.roles, "graph selection");
     }
 
-    /// Whether any trip of each selected graph can run until `end`: the
+    /// Whether any trip of each selected graph can run until `last`: the
     /// services of `date - 1` (after-midnight trips), `date`, and `date + 1`
-    /// when `end` is after midnight. One
+    /// when `last` is after midnight. One
     /// `GET /v1/calendar` per graph not cached yet, all in parallel. Returns
     /// the graphs to search.
     async fn service_check(
         &self,
         date: NaiveDate,
-        end: ServiceTime,
+        last: ServiceTime,
         pg: &mut PlanGraphs,
         stats: &mut CallStats,
     ) -> Vec<GraphIdx> {
         let mut days = vec![date - chrono::Duration::days(1), date];
-        if end >= 86_400 {
+        if last >= 86_400 {
             days.push(date + chrono::Duration::days(1));
         }
         let cached = |g: &RegionalGraph| -> Option<bool> {
@@ -892,24 +920,21 @@ impl Planner {
             .collect()
     }
 
-    /// The transit options from `t0` over the `active` graphs.
+    /// The transit options from `times.start` over the `active` graphs.
     ///
     /// The first search gives the earliest arrival per number of rides, and a
-    /// backward search from each of these the latest departure for it. Then
+    /// search back from each of these the latest departure for it. Then
     /// searches from just after the fastest option fill the free slots with
-    /// later departures in the same way, up to `t0 + window_s`.
+    /// later departures in the same way, up to the end of the window.
     ///
-    /// The store starts with the trips of `span_s`. When an option of interest
-    /// could arrive after them, or there is none, it gets later ones and the
-    /// search runs again, up to `end`.
+    /// When an option of interest could arrive after the timetable in the
+    /// store, or there is none, the store gets later trips and the search runs
+    /// again.
     #[allow(clippy::too_many_arguments)]
     async fn transit_search(
         &self,
         clock: &ServiceClock,
-        t0: ServiceTime,
-        window_s: u32,
-        span_s: ServiceTime,
-        end: ServiceTime,
+        times: Times,
         p: &Prepared,
         direct: Option<DirectWalk>,
         active: &[GraphIdx],
@@ -917,10 +942,16 @@ impl Planner {
         pg: &mut PlanGraphs,
         stats: &mut CallStats,
     ) -> Result<TransitResult, ApiError> {
+        let Times {
+            arrive_by,
+            start,
+            window_end,
+            known,
+            end,
+        } = times;
         let max_rides = self.params.max_transfers as usize + 1;
         let change_s = self.params.min_transfer_s as ServiceTime;
-        let window_end = t0 + window_s as ServiceTime;
-        let mut store = PatternStore::new(&self.stops, clock.date, t0, end.min(t0 + span_s));
+        let mut store = PatternStore::new(&self.stops, clock.date, arrive_by, start, known);
         for g in &self.graphs {
             if !active.contains(&g.idx) {
                 store.deactivate(g.idx);
@@ -929,21 +960,26 @@ impl Planner {
                 store.set_offset(g.idx, clock.offset_of(&graph_clock));
             }
         }
-        let mut forward = Search::new(&self.stops, change_s, false, &p.access, &p.egress);
-        let mut backward = Search::new(&self.stops, change_s, true, &p.access, &p.egress);
+        let search = |backward| Search::new(&self.stops, change_s, backward, &p.access, &p.egress);
+        let (mut there, mut back) = (search(arrive_by), search(!arrive_by));
+        // Departure and arrival on the clock of the searches.
+        let ends = |j: &Journey| match arrive_by {
+            false => (j.departure, j.arrival),
+            true => (-j.arrival, -j.departure),
+        };
         let mut journeys: Vec<Journey> = Vec::new();
-        let mut include_walk = false;
-        let (mut departure, mut slots, mut is_first) = (t0, cap, true);
+        let mut include_walk = direct.is_some();
+        let (mut departure, mut slots, mut is_first) = (start, cap, true);
         let (mut searches, mut rounds) = (0, 0);
         while departure <= window_end && journeys.len() < slots && searches < 4 * cap {
             // A trip shorter than the step to the next departure ends before it.
             store.from_time = departure.min(store.to_time());
-            forward.begin(departure, max_rides, ServiceTime::MAX, None);
-            self.fetch_and_scan(&mut forward, &mut store, pg, stats)
+            there.begin(departure, max_rides, ServiceTime::MAX, None);
+            self.fetch_and_scan(&mut there, &mut store, pg, stats)
                 .await?;
             searches += 1;
-            rounds += forward.rounds();
-            let found = forward.found();
+            rounds += there.rounds();
+            let found = there.found();
             // An option may arrive after the fastest one if it has fewer
             // changes. Later searches add one option each, so there it has to
             // be about as early.
@@ -953,7 +989,7 @@ impl Planner {
                 MIN_GAIN_PER_CHANGE_S
             };
             let known = store.to_time();
-            let needed = found.last().map_or(2 * known - t0, |fastest| {
+            let needed = found.last().map_or(2 * known - start, |fastest| {
                 fastest.time + (fastest.rides - 1) as ServiceTime * per_change
             });
             if known < needed.min(end) {
@@ -972,38 +1008,38 @@ impl Planner {
                 {
                     continue;
                 }
-                backward.begin(-option.time, option.rides, -departure, Some(&forward));
-                while !backward.marked().is_empty() {
-                    backward.scan_round(&store, Some(&forward));
+                back.begin(-option.time, option.rides, -departure, Some(&there));
+                while !back.marked().is_empty() {
+                    back.scan_round(&store, Some(&there));
                 }
-                let latest = backward.found().last();
-                match latest.and_then(|f| backward.journey(&store, f)) {
+                let latest = back.found().last();
+                match latest.and_then(|f| back.journey(&store, f)) {
                     Some(journey) => options.push(journey),
-                    None => tracing::warn!(?option, "no way back to the origin"),
+                    None => tracing::warn!(?option, "no way back from an option"),
                 }
             }
-            let Some(mut next) = options.last().map(|j| j.departure) else {
+            let Some(mut next) = options.last().map(|j| ends(j).0) else {
                 break;
             };
             // Without anything to offer in the window, the next departure is
             // the answer.
-            let in_window = |j: &Journey| j.departure <= window_end;
+            let in_window = |j: &Journey| ends(j).0 <= window_end;
             if !is_first || direct.is_some() || options.iter().any(in_window) {
                 options.retain(in_window);
             }
             for journey in options {
                 if is_worth_offering(&journey, &journeys, direct) {
-                    next = journey.departure;
+                    next = ends(&journey).0;
                     journeys.push(journey);
                 }
             }
             departure = next + MIN_HEADWAY_S;
             if is_first {
                 is_first = false;
-                let first = journeys.iter().map(|j| j.arrival).min();
+                let first = journeys.iter().map(|j| ends(j).1).min();
                 include_walk = direct.is_some_and(|w| {
                     w.distance_m <= self.params.walk_itinerary_max_m
-                        || first.is_none_or(|t| w.arrival <= t)
+                        || first.is_none_or(|t| start + w.duration_s as ServiceTime <= t)
                 });
                 slots = cap - include_walk as usize;
                 if journeys.len() > slots {
@@ -1016,7 +1052,7 @@ impl Planner {
             searches,
             rounds,
             patterns = store.pattern_count(),
-            hours = (store.to_time() - t0) as f64 / 3600.0,
+            hours = (store.to_time() - start) as f64 / 3600.0,
             journeys = journeys.len(),
             "transit search"
         );
@@ -1024,7 +1060,7 @@ impl Planner {
             store,
             selection: Selection {
                 journeys,
-                include_walk: include_walk || is_first && direct.is_some(),
+                include_walk,
             },
             rounds,
         })
@@ -1174,13 +1210,13 @@ impl Planner {
     }
 
     /// Builds the response itineraries (walk geometry by A*), sorted by
-    /// arrival then transfers.
+    /// arrival then transfers, with `arrive_by` the latest departure first.
     #[allow(clippy::too_many_arguments)]
     fn assemble(
         &self,
         request: &PlanRequest,
         clock: &ServiceClock,
-        t0: ServiceTime,
+        requested: ServiceTime,
         prepared: Prepared,
         store: Option<&PatternStore>,
         selection: &Selection,
@@ -1191,12 +1227,18 @@ impl Planner {
         let mut itineraries: Vec<Itinerary> = Vec::new();
         if selection.include_walk {
             if let Some(path) = prepared.walk.clone() {
-                let leg = walk_leg(
+                let duration_s = walk_duration_s(path.distance_m, self.params.walk_speed_mps);
+                let departure = if request.arrive_by {
+                    requested - duration_s as ServiceTime
+                } else {
+                    requested
+                };
+                let leg = timed_walk_leg(
                     origin.clone(),
                     destination.clone(),
                     path,
-                    clock.at(t0),
-                    self.params.walk_speed_mps,
+                    clock.at(departure),
+                    duration_s,
                 );
                 itineraries.extend(itinerary(vec![leg]));
             }
@@ -1218,7 +1260,11 @@ impl Planner {
                 }
             }
         }
-        itineraries.sort_by_key(|it| (it.arrival, it.transfers, it.departure));
+        if request.arrive_by {
+            itineraries.sort_by_key(|it| (Reverse(it.departure), it.transfers, it.arrival));
+        } else {
+            itineraries.sort_by_key(|it| (it.arrival, it.transfers, it.departure));
+        }
         itineraries
     }
 

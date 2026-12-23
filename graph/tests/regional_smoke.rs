@@ -43,6 +43,7 @@ fn morning(feed: &Feed, stop_ids: Vec<String>) -> tm_contract::graph::PatternsBy
         from_time: 7 * 3600,
         to_time: 10 * 3600,
         exclude_pattern_ids: Vec::new(),
+        alighting: false,
     };
     let response = query::patterns_by_stops(feed, &request).unwrap();
     assert_pattern_invariants(&response);

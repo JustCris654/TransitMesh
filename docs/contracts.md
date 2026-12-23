@@ -337,11 +337,13 @@ a RAPTOR "route". `pattern_id` is opaque.
 | `date` | `YYYY-MM-DD` | Reference service date. All times in request and response are relative to it. |
 | `from_time`, `to_time` | int | Inclusive window on the reference date. `to_time >= from_time` and `to_time - from_time <= 129600` (36 h), else 400. |
 | `exclude_pattern_ids` | string[] | Optional. Patterns the caller already holds; they are omitted from the response. |
+| `alighting` | bool | Optional, default false. For a search back in time: selects the patterns that can be left at one or more of `stop_ids` instead of those that can be boarded there. |
 
 **Semantics.** The response contains every pattern that can be boarded at one
 or more of `stop_ids`, except excluded ones: a pattern that only ends there, or
-only lets people off, is of no use to a search that stands at the stop. Each
-comes with those trips of the pattern that
+only lets people off, is of no use to a search that stands at the stop (with
+`alighting`, one that only starts there or only takes people on). Each comes
+with those trips of the pattern that
 
 1. run on an active service of service date `date - 1`, `date` or `date + 1`, and
 2. after shifting their times onto the reference date (`+86400` for `date + 1`,
@@ -731,8 +733,9 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
 | --- | --- | --- |
 | `from`, `to` | `{lat, lon}` | Required. Outside coverage: 422 `outside_coverage`. |
 | `departure` | string | Optional, default now. RFC 3339 with offset, or a local wall-clock time without offset (`2026-11-30T06:15:00`) interpreted in the feed timezone. Unparseable: 400. Local date outside feed validity: 422 `date_out_of_range`. |
+| `arrive_by` | bool | Optional, default false. True: `departure`, then required (else 400), is the latest arrival at `to` instead of the earliest departure from `from`. |
 | `max_itineraries` | int | Optional, `3..=5`, default 3, else 400. An upper bound. |
-| `search_window_s` | int | Optional, `1800..=43200` (30 min to 12 h), default 10800 (3 h), else 400 `invalid_request`. Itineraries leave in `[departure, departure + search_window_s]` and may arrive after it. |
+| `search_window_s` | int | Optional, `1800..=43200` (30 min to 12 h), default 10800 (3 h), else 400 `invalid_request`. Itineraries leave in `[departure, departure + search_window_s]` and may arrive after it. With `arrive_by` they arrive in `[departure - search_window_s, departure]`. |
 | `max_access_m` | int | Optional, `100..=5000`, default 1000, else 400 `invalid_request`. Longest walk, along the streets, from the origin to the first stop and from the last stop to the destination (each, not the sum). |
 
 <!-- example: core.plan.request -->
@@ -774,6 +777,11 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
   itinerary (one `walk` leg, `transfers: 0`) is included when the direct walk
   is at most 2 km, or at most 5 km and arrives first; it counts toward the
   limit.
+- With `arrive_by` the same rules hold with time running back from the
+  requested arrival: the latest departures come first (sorted by `departure`,
+  latest first, then `transfers`), each itinerary has the earliest arrival for
+  its departure, and free slots go to earlier arrivals. The direct walk
+  arrives at the requested time.
 - Itinerary `departure` = first leg's departure, `arrival` = last leg's arrival,
   `duration_s = arrival - departure`, `transfers` = transit legs - 1 (min 0),
   `walk_distance_m` = sum of walk legs' `distance_m`.
@@ -1232,6 +1240,7 @@ Per `POST /plan` (departure resolved to local service date `D` and time `t`):
    When the best arrival is after the window, or there is none, one more call
    asks for the following hours of all these stops, without exclusions, and
    the search starts again from round 1.
+   With `arrive_by` rounds go back from the egress stops, with `alighting`.
 4. One `POST /v1/trip-segments` for all transit legs of the chosen
    itineraries.
 

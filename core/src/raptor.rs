@@ -130,6 +130,9 @@ struct PatternSlot {
 #[derive(Debug)]
 pub struct PatternStore {
     pub date: NaiveDate,
+    /// Filled for backward searches: with the patterns that can be left at a
+    /// stop, and `from_time` and `to_time` are on their negated clock.
+    backward: bool,
     /// Trips are held for `[from_time, to_time]`; only [`PatternStore::extend`]
     /// moves the end.
     pub from_time: ServiceTime,
@@ -156,12 +159,14 @@ impl PatternStore {
     pub fn new(
         linked: &LinkedStops,
         date: NaiveDate,
+        backward: bool,
         from_time: ServiceTime,
         to_time: ServiceTime,
     ) -> PatternStore {
         let (stop_count, graphs) = (linked.stops.len(), linked.graph_count().max(1));
         PatternStore {
             date,
+            backward,
             from_time,
             to_time,
             batches: Vec::new(),
@@ -248,15 +253,20 @@ impl PatternStore {
         };
         exclude.sort_unstable();
         let offset = self.offsets[g as usize];
+        let (mut from_time, mut to_time) = (added.unwrap_or(self.from_time), self.to_time);
+        if self.backward {
+            (from_time, to_time) = (-to_time, -from_time);
+        }
         PatternsByStopsRequest {
             stop_ids: stops
                 .iter()
                 .map(|&s| linked.stop(s).stop_id.clone())
                 .collect(),
             date: self.date,
-            from_time: added.unwrap_or(self.from_time) - offset,
-            to_time: self.to_time - offset,
+            from_time: from_time - offset,
+            to_time: to_time - offset,
             exclude_pattern_ids: exclude,
+            alighting: self.backward,
         }
     }
 
@@ -1016,7 +1026,7 @@ mod tests {
     }
 
     fn store(linked: &LinkedStops, patterns: Vec<Pattern>) -> PatternStore {
-        let mut store = PatternStore::new(linked, "2026-11-30".parse().unwrap(), 0, 99_999);
+        let mut store = PatternStore::new(linked, "2026-11-30".parse().unwrap(), false, 0, 99_999);
         let all: Vec<StopIdx> = (0..linked.stops.len() as StopIdx).collect();
         store.add(linked, 0, &all, response(patterns)).unwrap();
         store
@@ -1191,7 +1201,8 @@ mod tests {
         let linked = two_graphs();
         assert_eq!((linked.idx(0, "A"), linked.idx(1, "A")), (Some(0), Some(2)));
         assert_eq!(linked.graph(3), 1);
-        let mut store = PatternStore::new(&linked, "2026-11-30".parse().unwrap(), 900, 9_000);
+        let mut store =
+            PatternStore::new(&linked, "2026-11-30".parse().unwrap(), false, 900, 9_000);
         let (access, egress) = ([walk(0, 10)], [walk(3, 20)]);
         let mut search = Search::new(&linked, 60, false, &access, &egress);
         search.begin(900, 5, ServiceTime::MAX, None);
@@ -1235,7 +1246,8 @@ mod tests {
         let linked = two_graphs();
         let parts = PatternStore::partition(&linked, &[0, 1, 2, 3]);
         assert_eq!(parts, [(0, vec![0, 1]), (1, vec![2, 3])]);
-        let mut store = PatternStore::new(&linked, "2026-11-30".parse().unwrap(), 900, 9_000);
+        let mut store =
+            PatternStore::new(&linked, "2026-11-30".parse().unwrap(), false, 900, 9_000);
         store.set_offset(1, 3600);
         let request = store.request(&linked, 1, &[2], None);
         assert_eq!(
@@ -1257,7 +1269,7 @@ mod tests {
     #[test]
     fn answers_with_bad_trips_are_refused_whole() {
         let linked = linked();
-        let mut store = PatternStore::new(&linked, "2026-11-30".parse().unwrap(), 0, 99_999);
+        let mut store = PatternStore::new(&linked, "2026-11-30".parse().unwrap(), false, 0, 99_999);
         let good = pattern("X:0", &["A", "B"], vec![trip("x1", &[1000, 1200])]);
         for trips in [
             vec![trip("late", &[2000, 2100]), trip("early", &[1000, 1100])],

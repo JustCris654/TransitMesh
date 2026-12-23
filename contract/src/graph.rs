@@ -163,6 +163,10 @@ pub struct PatternsByStopsRequest {
     /// Patterns the caller already holds; they are left out of the response.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exclude_pattern_ids: Vec<PatternId>,
+    /// For a search back in time: the patterns that can be left at a stop
+    /// instead of those that can be boarded there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alighting: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

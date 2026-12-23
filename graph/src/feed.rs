@@ -229,6 +229,9 @@ pub struct Feed {
     /// Those that can also be boarded there: not only at their last stop or
     /// where pickup is forbidden.
     pub boarding_patterns: Vec<Vec<u32>>,
+    /// Those that can be left there: not only at their first stop or where
+    /// drop-off is forbidden.
+    pub alighting_patterns: Vec<Vec<u32>>,
     pub shapes: Vec<Shape>,
     pub stats: LoadStats,
 }
@@ -1041,6 +1044,7 @@ fn build_feed(
 
     let mut stop_patterns: Vec<Vec<u32>> = vec![Vec::new(); stops.len()];
     let mut boarding_patterns = stop_patterns.clone();
+    let mut alighting_patterns = stop_patterns.clone();
     for (i, pattern) in patterns.iter().enumerate() {
         let add = |list: &mut Vec<u32>| {
             if list.last() != Some(&(i as u32)) {
@@ -1051,6 +1055,9 @@ fn build_feed(
             add(&mut stop_patterns[stop as usize]);
             if pattern.can_board(position) {
                 add(&mut boarding_patterns[stop as usize]);
+            }
+            if position > 0 && !pattern.no_drop_off.contains(&(position as u32)) {
+                add(&mut alighting_patterns[stop as usize]);
             }
         }
     }
@@ -1122,6 +1129,7 @@ fn build_feed(
         pattern_by_id,
         stop_patterns,
         boarding_patterns,
+        alighting_patterns,
         shapes: shapes_by_id.into_values().collect(),
         stats,
     })

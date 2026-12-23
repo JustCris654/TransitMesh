@@ -334,7 +334,16 @@ async fn patterns_by_stops(
         .patterns
         .iter()
         .filter(|p| !req.exclude_pattern_ids.contains(&p.pattern_id))
-        .filter(|p| p.stop_ids.iter().any(|id| req.stop_ids.contains(id)))
+        .filter(|p| {
+            let (without, end) = if req.alighting {
+                (&p.no_drop_off, 0)
+            } else {
+                (&p.no_pickup, p.stop_ids.len() - 1)
+            };
+            p.stop_ids.iter().enumerate().any(|(i, id)| {
+                i != end && !without.contains(&(i as u32)) && req.stop_ids.contains(id)
+            })
+        })
         .map(|p| Pattern {
             trips: service_dates
                 .iter()
