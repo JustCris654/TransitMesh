@@ -18,6 +18,7 @@ import {
   hasSignal,
   isAboard,
   isOnLine,
+  isRideUnknown,
   nameVehicle,
   toClock,
   type GuidanceState,
@@ -52,6 +53,7 @@ function describeParts(s: GuidanceState): Parts {
   if (s.placingMs !== null) return { title: 'Cerco dove sei…' }
   if (s.lost) return describeLost(s)
   if (s.phase === 'done') return { title: 'Sei arrivato' }
+  if (isRideUnknown(s) || (s.phase === 'board' && isOnLine(s) && (s.alongM ?? 0) - getBoardM(s.tracks[s.legIndex]) >= set.BOARDED_M)) return describeUnknown(s)
   if (s.phase === 'ready' && getRideIndex(s) >= 0) return describeReady(s)
   if (s.phase === 'wait' || s.phase === 'board') return describeWait(s)
   if (s.phase === 'ride') return describeRide(s)
@@ -64,6 +66,16 @@ const ABOARD = { tap: 'boarded', label: 'Sono a bordo' } as const
 const AT_STOP = { tap: 'at_stop', label: 'Sono alla fermata' } as const
 const GOT_OFF = { tap: 'got_off', label: 'Sono sceso' } as const
 const SEARCH = { tap: 'search', label: 'Cerca da qui' } as const
+
+/** Past the stop but not on the move yet, or long after the departure without a position: only the traveller knows. */
+function describeUnknown(s: GuidanceState): Parts {
+  const index = getRideIndex(s)
+  return {
+    title: `Sei a bordo del ${nameVehicle(s, index)}?`,
+    details: [`Doveva passare alle ${toClock(s, getDepartureMs(s, index))}.`],
+    taps: [ABOARD, { ...AT_STOP, label: 'Aspetto il prossimo' }],
+  }
+}
 
 function describeReady(s: GuidanceState): Parts {
   const index = getRideIndex(s)
@@ -151,7 +163,13 @@ function describeRide(s: GuidanceState): Parts {
 
 function describeOff(s: GuidanceState): Parts {
   const stopsLeft = countStopsLeft(s)
-  const isHere = s.since.at_alight !== undefined
+  const fix = getFix(s)
+  const isReached = s.since.at_alight !== undefined
+  const isHere = isReached && fix !== null && haversineMetres(fix, getLeg(s).to) <= set.HERE_MAX_M
+  if (isReached && !isHere) {
+    // The signal comes back after the stop, or nobody got off: on the move, the engine knows.
+    return { context: `A bordo del ${nameVehicle(s, s.legIndex)}`, title: 'Hai passato la tua fermata?', figure: getLeg(s).to.name, details: ['Se sei ancora a bordo, scendi alla prossima.'], isAlert: true, taps: [GOT_OFF] }
+  }
   const isSure = isHere || isOnLine(s)
   const next = stopsLeft > 1 ? `tra ${stopsLeft} fermate` : 'alla prossima'
   return {
@@ -179,7 +197,7 @@ function describeLost(s: GuidanceState): Parts {
   const found = s.search ? ['Cerco un percorso…'] : s.proposals?.length === 0 ? ['Nessun percorso trovato da qui.'] : s.proposals ? ['Scegli come proseguire:'] : []
   if (reason === 'passed') return { context: 'Hai passato la tua fermata', title: 'Scendi alla prossima', figure: s.lost?.nextStop ?? null, details: found, isAlert: true, taps: [GOT_OFF] }
   if (reason === 'early') return { title: 'Sei sceso prima della tua fermata?', details: found, taps: [SEARCH, { ...ABOARD, label: 'Sono ancora a bordo' }] }
-  if (reason === 'off_route') return { title: 'Non sei più sul percorso previsto', details: found.length > 0 ? found : ['Se il mezzo torna sul percorso, continuo da lì.'], taps: [SEARCH, GOT_OFF] }
+  if (reason === 'off_route') return { title: 'Non sei più sul percorso previsto', details: found.length > 0 ? found : ['Se il mezzo torna sul percorso, continuo da lì.'], taps: [SEARCH, GOT_OFF, ABOARD] }
   return { title: 'Serve un altro percorso', details: found, taps: [SEARCH, ABOARD] }
 }
 
@@ -198,7 +216,14 @@ export function listNotes(s: GuidanceState): string[] {
   const fix = getFix(s)
   const staleS = (s.nowMs - s.refreshedMs) / 1000
   const isDataUsed = s.phase !== 'done' && getRideIndex(s) >= 0
-  const noSignal = isAboard(s) ? "Senza segnale: seguo l'orario." : fix ? "Senza segnale: la mappa mostra l'ultima posizione." : 'Consenti la posizione: serve per seguirti e per dirti dove scendere.'
+  const isCoarse = s.coarseMs !== null && s.nowMs - s.coarseMs <= set.NO_SIGNAL_S * 1000
+  const noSignal = isCoarse
+    ? 'Posizione troppo imprecisa per seguirti: attiva la posizione esatta per il browser.'
+    : isAboard(s)
+      ? "Senza segnale: seguo l'orario."
+      : fix
+        ? "Senza segnale: la mappa mostra l'ultima posizione."
+        : 'Consenti la posizione: serve per seguirti e per dirti dove scendere.'
   return [
     ...(hasSignal(s) || s.phase === 'done' || s.placingMs !== null ? [] : [noSignal]),
     ...(hasSignal(s) && fix && fix.accuracyM > set.GOOD_ACCURACY_M ? ['Posizione incerta.'] : []),

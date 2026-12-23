@@ -24,6 +24,7 @@ import {
   hasSignal,
   isAboard,
   isOnLine,
+  isRideUnknown,
   nameVehicle,
   toClock,
   type Fix,
@@ -52,6 +53,8 @@ export function step(previous: GuidanceState | null, event: GuidanceEvent): { st
   if (!previous) throw new Error('the first event must be a start')
   // A copy: below, its fields are replaced, and what they hold is never changed.
   const s = { ...previous, nowMs: Math.max(previous.nowMs, event.atMs), since: { ...previous.since } }
+  // The clock of the phone was set back: what was measured by the old one is of no use.
+  if (event.atMs < previous.nowMs - 60_000) Object.assign(s, { nowMs: event.atMs, trail: [], doubtful: [], since: {} })
   const say: Say = (id, key, text) => {
     if (key !== null && s.said.includes(`${id} ${key}`)) return
     if (key !== null) s.said = [...s.said, `${id} ${key}`]
@@ -66,7 +69,7 @@ export function step(previous: GuidanceState | null, event: GuidanceEvent): { st
   if (event.type === 'hidden') s.hiddenMs = s.nowMs
   if (event.type === 'visible') comeBack(s)
   if (s.placingMs !== null) place(s, s.placingMs)
-  if (s.question?.isClear && s.nowMs - s.question.atMs > set.QUESTION_S * 1000) s.question = null
+  if (s.question && isAnswered(s, s.question)) s.question = null
   if (s.placingMs === null && s.phase !== 'done') ADVANCE[s.phase](s, say)
   return { state: s, messages }
 }
@@ -105,6 +108,7 @@ function begin({ atMs, itinerary, request, timeZone, isResumed }: Extract<Guidan
     legIndex: 0,
     trail: [],
     doubtful: [],
+    coarseMs: null,
     origin: null,
     fastCount: 0,
     ...NEW_LEG,
@@ -125,7 +129,11 @@ function begin({ atMs, itinerary, request, timeZone, isResumed }: Extract<Guidan
 // Positions.
 
 function keepPosition(s: GuidanceState, { lat, lon, accuracyM, measuredMs }: Extract<GuidanceEvent, { type: 'position' }>) {
-  if (s.nowMs - measuredMs > set.MAX_POSITION_AGE_S * 1000 || accuracyM > set.MAX_ACCURACY_M) return
+  if (s.nowMs - measuredMs > set.MAX_POSITION_AGE_S * 1000) return
+  if (accuracyM > set.MAX_ACCURACY_M) {
+    s.coarseMs = measuredMs
+    return
+  }
   const fix: Fix = { lat, lon, accuracyM, atMs: measuredMs }
   const last = getFix(s)
   if (last && last.atMs >= fix.atMs) return
@@ -137,7 +145,8 @@ function keepPosition(s: GuidanceState, { lat, lon, accuracyM, measuredMs }: Ext
     // What came before the jump says nothing about the speed.
     s.trail = s.doubtful
   } else {
-    s.trail = [...s.trail.filter(({ atMs }) => fix.atMs - atMs <= 60_000), fix]
+    const isAfterGap = last !== null && fix.atMs - last.atMs > set.GAP_S * 1000
+    s.trail = isAfterGap ? [fix] : [...s.trail.filter(({ atMs }) => fix.atMs - atMs <= set.TRAIL_S * 1000), fix]
   }
   s.doubtful = []
   s.origin ??= fix
@@ -186,22 +195,32 @@ function getWindow(s: GuidanceState, atMs: number) {
   return { fromM: boardM - set.FOLLOW_M, toM: getAlightM(track) + set.FOLLOW_M, nearM: getAlongAt(track, atMs) }
 }
 
-/** Speed over the last seconds, straight from there to here; `null` when the positions do not say. */
-function getSpeed(s: GuidanceState, seconds: number) {
+/** The positions at the two ends of the last seconds; `null` when there are too few. */
+function getStretch(s: GuidanceState, seconds: number) {
   const last = getFix(s)
   if (!last || !hasSignal(s)) return null
   const first = s.trail.findLast((fix) => last.atMs - fix.atMs >= seconds * 1000) ?? s.trail[0]
   const elapsedS = (last.atMs - first.atMs) / 1000
-  return elapsedS < seconds / 2 ? null : haversineMetres(first, last) / elapsedS
+  return elapsedS < seconds / 2 ? null : { first, last, elapsedS }
+}
+
+/** Speed over the last seconds, straight from there to here; `null` when the positions do not say. */
+function getSpeed(s: GuidanceState, seconds: number) {
+  const stretch = getStretch(s, seconds)
+  return stretch && haversineMetres(stretch.first, stretch.last) / stretch.elapsedS
 }
 
 function isFast(s: GuidanceState, seconds = set.SPEED_WINDOW_S) {
-  return (getSpeed(s, seconds) ?? 0) >= getVehicleMps(s)
+  return (getSpeed(s, isBoat(s, s.legIndex) ? set.BOAT_SPEED_S : seconds) ?? 0) >= getVehicleMps(s)
 }
 
 /** The boats of the Grand Canal are little faster than a walker. */
-function getVehicleMps(s: GuidanceState) {
-  return getLeg(s).mode === 'ferry' ? set.BOAT_MPS : set.VEHICLE_MPS
+function isBoat(s: GuidanceState, index: number) {
+  return s.itinerary.legs[index].mode === 'ferry'
+}
+
+function getVehicleMps(s: GuidanceState, index = s.legIndex) {
+  return isBoat(s, index) ? set.BOAT_MPS : set.VEHICLE_MPS
 }
 
 function isStill(s: GuidanceState) {
@@ -252,20 +271,18 @@ function advanceWalk(s: GuidanceState, say: Say) {
   if (index < 0) return walkToDestination(s, say)
   followRide(s, index, say)
   if (checkBoarding(s, index) || checkAtStop(s, index, say) || checkMissed(s, index, say)) return
-  // Away from the stop for a while: only the time to be back matters.
-  if (getLeg(s).mode !== 'walk') return
   if (checkNotLeft(s)) return
-  if (holds(s, 'late', hasSignal(s) && getMarginS(s) < set.LATE_RISK_S, set.LATE_RISK_FOR_S)) {
-    const wait = formatDuration((getDepartureMs(s, index) - s.nowMs) / 1000)
-    say('late_risk', getTimeKey(s, index), TEXTS.late_risk({ vehicle: nameVehicle(s, index), wait, distance: formatDistance(getWalkLeft(s)) }))
-  }
-  checkPath(s)
+  const leftS = (getDepartureMs(s, index) - s.nowMs) / 1000
+  if (holds(s, 'late', hasSignal(s) && leftS > 0 && getMarginS(s) < set.LATE_RISK_S, set.LATE_RISK_FOR_S))
+    say('late_risk', getTimeKey(s, index), TEXTS.late_risk({ vehicle: nameVehicle(s, index), wait: formatDuration(leftS), distance: formatDistance(getWalkLeft(s)) }))
+  // Away from the stop for a while: there is no path back.
+  if (getLeg(s).mode === 'walk') checkPath(s)
 }
 
 /** The first positions can wander like someone who starts to walk. */
 function checkNotLeft(s: GuidanceState) {
   const fix = getFix(s)
-  const isNearStart = s.legIndex === 0 && fix !== null && haversineMetres(fix, getLeg(s).from) <= set.NOT_LEFT_M
+  const isNearStart = s.legIndex === 0 && getLeg(s).mode === 'walk' && fix !== null && haversineMetres(fix, getLeg(s).from) <= set.NOT_LEFT_M
   const isStanding = (getSpeed(s, set.FOOT_WINDOW_S) ?? Infinity) < set.FOOT_MIN_MPS
   if (!holds(s, 'not_left', isNearStart && isStanding && s.nowMs < getLeaveMs(s), set.NOT_LEFT_S)) return false
   enter(s, 'ready')
@@ -303,7 +320,8 @@ function checkAtStop(s: GuidanceState, index: number, say: Say) {
   if (!fix || !hasSignal(s)) return false
   const { from } = s.itinerary.legs[index]
   const lastTwo = s.trail.slice(-2)
-  const isAt = lastTwo.length === 2 && lastTwo.every((position) => haversineMetres(position, from) <= set.AT_STOP_M)
+  const atM = Math.min(set.NEAR_STOP_M, Math.max(set.AT_STOP_M, fix.accuracyM))
+  const isAt = lastTwo.length === 2 && lastTwo.every((position) => haversineMetres(position, from) <= atM)
   if (!isAt && !holds(s, 'at_stop', haversineMetres(fix, from) <= set.NEAR_STOP_M && isStill(s), set.NEAR_STOP_STILL_S)) return false
   arriveAtStop(s, index, from, say)
   return true
@@ -325,18 +343,25 @@ function advanceWait(s: GuidanceState, say: Say) {
   const fix = getFix(s)
   const awayM = fix && s.waitingAt && hasSignal(s) ? haversineMetres(fix, s.waitingAt) : 0
   if (holds(s, 'away', awayM > set.AWAY_M && !isFast(s), set.AWAY_S)) return enter(s, 'walk')
+  tellArrival(s, index, say)
+  if (!fix || awayM > set.AWAY_M || mayBeAboard(s)) return
+  const isLeftBehind = hasVehiclePassed(s, index) && fix.atMs > (s.vehicle?.measuredMs ?? 0)
+  const isStillComing = s.vehicle !== null && s.vehicle.alongM < getBoardM(s.tracks[index])
+  if (isLeftBehind || (!isStillComing && s.nowMs >= getDepartureMs(s, index) + set.GONE_AFTER_S * 1000)) replaceRide(s, index, 'gone', say)
+}
 
+function tellArrival(s: GuidanceState, index: number, say: Say) {
   const departureMs = getDepartureMs(s, index)
   const { stops, board } = s.tracks[index]
   // Where the source places the vehicle, it must have reached the stop before; else the time decides.
   const isSeenNear = s.vehicle !== null && s.vehicle.alongM >= stops[Math.max(0, board - 1)].alongM - set.PASSED_STOP_M
-  const isDue = s.nowMs >= departureMs - set.ARRIVING_S * 1000
-  if (isDue && (s.vehicle ? isSeenNear : s.nowMs < departureMs + set.ARRIVING_S * 1000))
-    say('arriving', getTimeKey(s, index), TEXTS.arriving({ vehicle: nameVehicle(s, index) }))
-  const isLeftBehind = hasVehiclePassed(s, index) && fix !== null && fix.atMs > (s.vehicle?.measuredMs ?? 0) && awayM <= set.NEAR_STOP_M
-  const isStillComing = s.vehicle !== null && s.vehicle.alongM < stops[board].alongM
-  // Never while the traveller is on the move: that is probably the ride itself.
-  if (isLeftBehind || (!isStillComing && s.fastCount === 0 && s.nowMs >= departureMs + set.GONE_AFTER_S * 1000)) replaceRide(s, index, 'gone', say)
+  if (s.nowMs < departureMs - set.ARRIVING_S * 1000 || !(s.vehicle ? isSeenNear : s.nowMs < departureMs + set.ARRIVING_S * 1000)) return
+  if (!isToldGivenUp(s, index)) say('arriving', getTimeKey(s, index), TEXTS.arriving({ vehicle: nameVehicle(s, index) }))
+}
+
+/** A ride is never given up for someone on the move, that is probably the ride itself, nor without a signal or just after a pause. */
+function mayBeAboard(s: GuidanceState) {
+  return s.fastCount > 0 || getSpeed(s, set.FOOT_WINDOW_S) === null
 }
 
 function hasVehiclePassed(s: GuidanceState, index: number) {
@@ -357,26 +382,28 @@ function followRide(s: GuidanceState, index: number, say: Say) {
 
 /** On foot: too far to be at the stop in time, or the vehicle has gone. */
 function checkMissed(s: GuidanceState, index: number, say: Say) {
-  const leftM = getWalkLeft(s)
+  const fix = getFix(s)
+  if (!fix || mayBeAboard(s) || isGoingAlong(s, index, fix)) return false
   const leftS = (getDepartureMs(s, index) - s.nowMs) / 1000
-  // Without a position the traveller can be anywhere, also on board: only the time tells.
-  if (!hasSignal(s)) {
-    if (leftS > -set.GONE_AFTER_S) return false
-    replaceRide(s, index, 'gone', say)
-    return true
-  }
-  const isTooFar = leftM / set.HURRY_MPS > leftS + set.MISSED_GRACE_S
-  const isLongGone = leftS < -set.MISSED_AFTER_S && leftM > set.MISSED_FROM_M
-  if (s.fastCount > 0 || (!isTooFar && !isLongGone && !hasVehiclePassed(s, index))) return false
+  const isFar = haversineMetres(fix, s.itinerary.legs[index].from) > set.MISSED_FROM_M
+  const isTooFar = isFar && getWalkLeft(s) / set.HURRY_MPS > leftS + set.MISSED_GRACE_S
+  const isLongGone = leftS < -(isFar ? set.MISSED_AFTER_S : set.GONE_AFTER_S)
+  if (!isTooFar && !isLongGone && !hasVehiclePassed(s, index)) return false
   replaceRide(s, index, 'missed', say)
   return true
+}
+
+const GIVEN_UP = ['missed', 'gone', 'canceled'] as const
+
+function isToldGivenUp(s: GuidanceState, index: number) {
+  return GIVEN_UP.some((id) => s.said.includes(`${id} ${getTripKey(s, index)}`))
 }
 
 /**
  * The next departure of the same line takes the place of a ride, when it is in
  * time for the rest of the journey. A better way is looked for and proposed.
  */
-function replaceRide(s: GuidanceState, index: number, reason: 'missed' | 'gone' | 'canceled', say: Say) {
+function replaceRide(s: GuidanceState, index: number, reason: (typeof GIVEN_UP)[number], say: Say) {
   if (s.lost) return
   const leg = s.itinerary.legs[index]
   const readyMs = s.nowMs + (s.phase === 'wait' ? 0 : (getWalkLeft(s) / set.HURRY_MPS) * 1000)
@@ -388,7 +415,8 @@ function replaceRide(s: GuidanceState, index: number, reason: 'missed' | 'gone' 
       Date.parse(other.departure) > Math.max(readyMs, getDepartureMs(s, index)),
   )
   const replaced = { vehicle: nameVehicle(s, index), time: toClock(s, getDepartureMs(s, index)), next: next ? formatClock(next.departure) : null }
-  say(reason, getTripKey(s, index), TEXTS[reason](replaced))
+  // Once for a ride, also when it was taken back for a moment.
+  if (!isToldGivenUp(s, index)) say(reason, getTripKey(s, index), TEXTS[reason](replaced))
   if (!next) return lose(s, 'missed', null)
   if (reason !== 'canceled') s.givenUp = { leg, track: s.tracks[index] }
   setLeg(s, index, takeAlternative({ leg, alternative: next }))
@@ -413,17 +441,15 @@ function getTimeKey(s: GuidanceState, index: number) {
 
 // Boarding.
 
-/** At the speed of a vehicle, or past the stop along the line. On the way to the stop, only on that line. */
+/** At the speed of a vehicle, or past the stop and on along the line. On the way to the stop, only on that line. */
 function checkBoarding(s: GuidanceState, index: number) {
   const fix = getFix(s)
   if (!fix || !hasSignal(s)) return false
-  const { path, isExact, stops, board } = s.tracks[index]
-  const boardM = stops[board].alongM
-  const { alongM, besideM } = projectOn({ path, point: fix, fromM: boardM - set.FOLLOW_M, toM: boardM + 1000 })
-  const isBeside = isExact && besideM > set.BESIDE_LINE_M
-  const isMoving = s.fastCount >= 2 && (s.phase === 'wait' || (!isBeside && alongM > boardM))
-  const hasLeft = s.phase === 'wait' && !isBeside && alongM - boardM >= set.LEFT_STOP_M && haversineMetres(fix, s.waitingAt ?? stops[board]) >= set.LEFT_STOP_M
-  if (!isMoving && !hasLeft) return false
+  const { stops, board } = s.tracks[index]
+  const { riddenM, isBeside } = locateOnRide(s, index, fix)
+  const isMoving = s.phase === 'wait' ? s.fastCount >= 2 : !isBeside && riddenM > 0 && isRiding(s, index)
+  const isAway = riddenM >= set.LEFT_STOP_M && haversineMetres(fix, s.waitingAt ?? stops[board]) >= set.LEFT_STOP_M
+  if (!isMoving && !(s.phase !== 'ready' && isAway && isGoingAlong(s, index, fix))) return false
   const { waitingAt } = s
   enter(s, 'board', index)
   takeLateOne(s)
@@ -432,22 +458,77 @@ function checkBoarding(s: GuidanceState, index: number) {
   return true
 }
 
+/** Where a position is on a ride to come: metres after its stop, and whether it is beside the line. */
+function locateOnRide(s: GuidanceState, index: number, point: LatLon) {
+  const track = s.tracks[index]
+  const boardM = getBoardM(track)
+  // After the departure the vehicle can be anywhere on its way.
+  const toM = hasDeparted(s, index) ? getAlightM(track) : boardM + 1000
+  const { alongM, besideM } = projectOn({ path: track.path, point, fromM: boardM - set.FOLLOW_M, toM, nearM: boardM })
+  return { riddenM: alongM - boardM, isBeside: track.isExact && besideM > set.BESIDE_LINE_M }
+}
+
+/** Metres a second along the line of a ride to come, below zero towards the stop. */
+function getLineSpeed(s: GuidanceState, index: number, seconds: number) {
+  const stretch = getStretch(s, seconds)
+  return stretch && (locateOnRide(s, index, stretch.last).riddenM - locateOnRide(s, index, stretch.first).riddenM) / stretch.elapsedS
+}
+
+/** Whether somebody goes on along the line after the departure, also in a jam. The first positions after a pause do not say it yet: maybe. */
+function isGoingAlong(s: GuidanceState, index: number, fix: Fix) {
+  const speed = getLineSpeed(s, index, set.FOOT_WINDOW_S)
+  const isGoing = speed === null ? s.question === null : speed >= set.FOOT_MIN_MPS
+  return isGoing && hasDeparted(s, index) && !locateOnRide(s, index, fix).isBeside
+}
+
+/** Whether somebody who was not seen at the stop goes along the line as its vehicle does. */
+function isRiding(s: GuidanceState, index: number) {
+  if (!isBoat(s, index)) return s.fastCount >= 2 && (getLineSpeed(s, index, set.SPEED_WINDOW_S) ?? 0) >= set.VEHICLE_MPS
+  return hasDeparted(s, index) && (getLineSpeed(s, index, set.BOAT_SPEED_S) ?? 0) >= set.BOAT_MPS
+}
+
+/** By the best known time, with some margin. A ride given up can still come at any moment. */
+function hasDeparted(s: GuidanceState, index: number) {
+  return s.givenUp?.leg.from.stop_id === s.itinerary.legs[index].from.stop_id || isDue(s, index)
+}
+
+function isDue(s: GuidanceState, index: number) {
+  return s.nowMs >= getDepartureMs(s, index) - set.EARLY_DEPARTURE_S * 1000
+}
+
 /** Well before the departure that took its place, the vehicle that comes is the one given up. */
 function takeLateOne(s: GuidanceState) {
   const { givenUp } = s
-  if (givenUp?.leg.from.stop_id !== getLeg(s).from.stop_id || s.nowMs >= getDepartureMs(s, s.legIndex) - set.EARLY_DEPARTURE_S * 1000) return
+  if (givenUp?.leg.from.stop_id !== getLeg(s).from.stop_id || isDue(s, s.legIndex)) return
   setLeg(s, s.legIndex, givenUp.leg, givenUp.track)
   Object.assign(s, NEW_LEG, { givenUp: null, vehicle: null })
 }
 
 function advanceBoard(s: GuidanceState, say: Say) {
   const { stops, board } = s.tracks[s.legIndex]
-  if (isOnLine(s) && (s.alongM ?? 0) - stops[board].alongM >= set.BOARDED_M && isFast(s, set.BOARDED_SPEED_S)) return getOnBoard(s, say)
-  if (checkOffRoute(s, say) || s.nowMs - s.phaseMs < set.BOARDING_S * 1000 || !hasSignal(s) || isFast(s)) return
-  // Not on the move after a minute: it was a bad position, or a walk.
+  const riddenM = s.alongM === null || s.besideM > getBesideLimit(s) ? 0 : s.alongM - stops[board].alongM
+  if (riddenM >= set.BOARDED_M && (isBoat(s, s.legIndex) ? isOnBoat(s) : s.fastCount >= 2 && isFast(s, set.BOARDED_SPEED_S))) return getOnBoard(s, say)
+  // The signal went while the vehicle was on its way: the clock goes on from there.
+  if (riddenM >= set.LEFT_STOP_M && s.fastCount >= 2 && isDue(s, s.legIndex) && !hasSignal(s)) return getOnBoard(s, say)
+  if (checkOffRoute(s, say)) return
+  if (s.fastCount === 0) {
+    followRide(s, s.legIndex, say)
+    tellArrival(s, s.legIndex, say)
+  }
+  if (s.nowMs - s.phaseMs < (riddenM >= set.BOARDED_M ? set.BOARDING_FAR_S : set.BOARDING_S) * 1000 || !hasSignal(s) || isFast(s)) return
+  // Not on the move for a while: it was a bad position, or a walk.
   const { waitingAt } = s
   enter(s, 'wait')
   s.waitingAt = waitingAt ?? stops[board]
+}
+
+/** Who walks along the canal is little slower than a boat. Before its time, only what no walker does counts. */
+function isOnBoat(s: GuidanceState) {
+  const stretch = getStretch(s, set.BOARDED_BOAT_S)
+  if (!stretch) return false
+  const { first, last, elapsedS } = stretch
+  const sureM = haversineMetres(first, last) - (first.accuracyM + last.accuracyM) / 2
+  return sureM / elapsedS >= (hasDeparted(s, s.legIndex) ? set.BOARDED_BOAT_MPS : set.FOOT_MAX_MPS)
 }
 
 function getOnBoard(s: GuidanceState, say: Say | null) {
@@ -470,7 +551,9 @@ function advanceRide(s: GuidanceState, say: Say) {
   enter(s, 'off')
   // After a stretch without a signal the stop can be here already, or gone.
   if (alongM > getAlightM(s.tracks[s.legIndex]) - set.OFF_HERE_M && hasSignal(s)) return
-  say('next_off', getTripKey(s, s.legIndex), TEXTS.next_off({ stop: getLeg(s).to.name, stopsLeft: countStopsLeft(s), isSure: isOnLine(s) }))
+  const isSure = isOnLine(s)
+  if (!isSure) s.since.guessed = s.nowMs
+  say('next_off', `${getTripKey(s, s.legIndex)} ${isSure}`, TEXTS.next_off({ stop: getLeg(s).to.name, stopsLeft: countStopsLeft(s), isSure }))
 }
 
 /** The one safety net: away from the line of the ride, or back along it, at the speed of a vehicle. */
@@ -519,17 +602,23 @@ function isTimeToGetOff(s: GuidanceState) {
 function advanceOff(s: GuidanceState, say: Say) {
   const fix = getFix(s)
   if (!fix || !hasSignal(s) || s.lost || checkPassed(s, say)) return
+  // The alert came by the clock: from now on the position says when it is time.
+  if (s.since.guessed !== undefined && isOnLine(s)) return enter(s, 'ride')
   const { to } = getLeg(s)
   const alightM = getAlightM(s.tracks[s.legIndex])
   const distanceM = haversineMetres(fix, to)
   if (distanceM <= set.OFF_HERE_M || (isOnLine(s) && (s.alongM ?? 0) >= alightM - set.OFF_HERE_M)) {
     s.since.at_alight ??= s.nowMs
-    say('off_here', getTripKey(s, s.legIndex), TEXTS.off_here({ stop: to.name }))
+    // After a stretch without a signal the stop can be well behind.
+    if (distanceM <= set.HERE_MAX_M) say('off_here', getTripKey(s, s.legIndex), TEXTS.off_here({ stop: to.name }))
   }
+  // Beside the line after the time of the arrival: got off while there was no signal.
+  if (!isOnLine(s) && !isFast(s) && s.nowMs >= getAlightMs(s, s.legIndex)) s.since.at_alight ??= s.nowMs
   if (s.since.at_alight === undefined) return
   if (distanceM <= set.AT_DOOR_M) s.since.at_door ??= s.nowMs
   // Where the line ends at this stop, the distance from the line is that from the stop.
-  const isAside = fix.accuracyM <= set.GOOD_ACCURACY_M && distanceM >= set.GOT_OFF_M && (s.besideM >= set.GOT_OFF_M || (s.alongM ?? 0) <= s.furthestM - set.GOT_OFF_M)
+  const asideM = fix.accuracyM <= set.GOOD_ACCURACY_M ? set.GOT_OFF_M : getBesideLimit(s)
+  const isAside = distanceM >= asideM && (s.besideM >= asideM || (s.alongM ?? 0) <= s.furthestM - asideM)
   const hasLeft = holds(s, 'aside', isAside && !isFast(s), set.GOT_OFF_ASIDE_S)
   // Before the stop a vehicle that crawls moves like a walker.
   const isOnFoot = holds(s, 'on_foot', distanceM >= set.GOT_OFF_M && isWalking(s), s.since.at_door === undefined ? set.LEFT_EARLY_S : set.GOT_OFF_WALK_S)
@@ -566,7 +655,10 @@ function checkPassed(s: GuidanceState, say: Say) {
   // Where the line ends at this stop, whoever was there and is still on the vehicle is past it.
   const isLineOver = alight === stops.length - 1
   const isPast = isLineOver ? s.phase === 'off' && s.since.at_alight !== undefined : alongM - alightM >= set.PASSED_M && (!isExact || besideM <= set.BESIDE_LINE_M)
-  if (!holds(s, 'passed', isPast && !isBefore && isFast(s) && haversineMetres(fix, leg.to) >= set.PASSED_M, set.PASSED_S)) return false
+  // Bad positions can look like a vehicle: at the speed of a boat always, else for some seconds.
+  const isSure = fix.accuracyM <= set.GOOD_ACCURACY_M || (!isBoat(s, index) && isFast(s, 30))
+  const isUnderWay = isPast && !isBefore && isSure && s.fastCount >= 2 && haversineMetres(fix, leg.to) >= set.PASSED_M
+  if (!holds(s, 'passed', isUnderWay, isBoat(s, index) ? set.BOAT_PASSED_S : set.PASSED_S)) return false
   const next = stops.slice(alight + 1).find((stop) => !stop.isSkipped && stop.alongM > alongM) ?? null
   if (s.phase === 'walk') enter(s, 'off', index)
   say('passed', null, TEXTS.passed({ next: next?.name ?? null }))
@@ -626,7 +718,7 @@ function readRefresh(s: GuidanceState, { trips, vehicles, isFailed }: Extract<Gu
   for (const [index, leg] of s.itinerary.legs.entries()) {
     const track = s.tracks[index]
     const trip = trips.find((other) => other.trip_id === leg.trip_id && other.feed_id === leg.feed_id && other.service_date === leg.service_date)
-    const fresh = trip && applyTrip({ leg, track, trip, nowMs: s.nowMs })
+    const fresh = trip && applyTrip({ leg, track, trip, nowMs: s.nowMs, isAboard: isAboard(s) && index === s.legIndex })
     if (!fresh) continue
     setLeg(s, index, fresh.leg, fresh.track)
     if (index !== s.legIndex || s.alongM === null) continue
@@ -635,6 +727,9 @@ function readRefresh(s: GuidanceState, { trips, vehicles, isFailed }: Extract<Gu
     s.alongM += shiftM
     s.furthestM += shiftM
     s.entry &&= { ...s.entry, alongM: s.entry.alongM + shiftM }
+    // The part of the delay that the new times have already is not counted twice.
+    const laterMs = fresh.track.stops[fresh.track.alight].arrivalMs - track.stops[track.alight].arrivalMs
+    if (laterMs * s.lagMs > 0) s.lagMs -= Math.sign(laterMs) * Math.min(Math.abs(laterMs), Math.abs(s.lagMs))
   }
   const ride = isAboard(s) ? undefined : s.itinerary.legs[getRideIndex(s)]
   const found = ride && vehicles.find((vehicle) => vehicle.trip_id === ride.trip_id && vehicle.service_date === ride.service_date)
@@ -669,7 +764,11 @@ function correct(s: GuidanceState, tap: Tap, say: Say) {
   }
   const index = tap === 'boarded' && s.phase === 'ready' ? findRideHere(s) : getRideIndex(s)
   if (index < 0) return
-  if (tap === 'at_stop') return arriveAtStop(s, index, getFix(s) ?? s.itinerary.legs[index].from, say)
+  if (tap === 'at_stop') {
+    const isGone = isRideUnknown(s)
+    arriveAtStop(s, index, getFix(s) ?? s.itinerary.legs[index].from, say)
+    return isGone ? replaceRide(s, index, 'gone', say) : undefined
+  }
   if (index !== s.legIndex) enter(s, 'board', index)
   s.alongM = null
   getOnBoard(s, say)
@@ -696,6 +795,12 @@ function place(s: GuidanceState, sinceMs: number) {
   // Still where the journey starts: there is nothing to ask.
   if (chosen.phase === 'ready' && isClear) return
   s.question = { atMs: s.nowMs, options: likely.map(({ phase, legIndex }) => ({ phase, legIndex })), isClear }
+}
+
+/** Nobody corrected a likely guess, or the way since then has answered. */
+function isAnswered(s: GuidanceState, { isClear, atMs }: NonNullable<GuidanceState['question']>) {
+  const wayM = s.alongM !== null && s.entry ? s.alongM - s.entry.alongM : 0
+  return wayM >= set.BOARDED_M || (isClear && s.nowMs - atMs > set.QUESTION_S * 1000)
 }
 
 function settle(s: GuidanceState, { phase, legIndex }: Placement, waitingAt: LatLon | null) {

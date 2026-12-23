@@ -13,6 +13,10 @@ export const MAX_FOOT_MPS = 3
 export const MAX_VEHICLE_MPS = 60
 export const AGREEING_POSITIONS = 3
 export const NO_SIGNAL_S = 20
+/** After a longer pause between two positions, the speed is measured from anew. */
+export const GAP_S = 30
+/** How long positions are kept. */
+export const TRAIL_S = 90
 /** A position is looked for on the line this far before and after the last one, and further after a pause. */
 export const FOLLOW_M = 300
 export const FOLLOW_VEHICLE_MPS = 40
@@ -23,6 +27,8 @@ export const FOLLOW_BACK_M = 80
 export const SPEED_WINDOW_S = 10
 export const VEHICLE_MPS = 4
 export const BOAT_MPS = 1.7
+/** Only over a longer time can a boat be told from a walker. */
+export const BOAT_SPEED_S = 45
 export const STILL_MPS = 0.5
 export const FOOT_WINDOW_S = 20
 export const FOOT_MIN_MPS = 0.5
@@ -43,7 +49,7 @@ export const NOT_LEFT_S = 20
 // On foot.
 /** From this far on, the pace is the traveller's and not the plan's. */
 export const PACE_AFTER_M = 100
-export const PACE_WINDOW_S = 30
+export const PACE_WINDOW_S = 60
 /** Length of a walk that has no path, for each metre of straight line. */
 export const WALK_DETOUR = 1.3
 export const AT_STOP_M = 30
@@ -54,7 +60,7 @@ export const OFF_PATH_S = 10
 export const REROUTE_EVERY_S = 30
 export const LATE_RISK_S = 60
 /** The pace wavers with the positions. */
-export const LATE_RISK_FOR_S = 10
+export const LATE_RISK_FOR_S = 30
 /** A walk that takes this much longer than there is time for misses the ride. */
 export const MISSED_GRACE_S = 30
 export const MISSED_AFTER_S = 180
@@ -82,11 +88,16 @@ export const VEHICLE_BESIDE_M = 100
 export const EARLY_DEPARTURE_S = 60
 
 // Boarding.
-export const LEFT_STOP_M = 60
+export const LEFT_STOP_M = 80
 export const BOARDED_M = 150
 export const BOARDED_SPEED_S = 15
+/** Boats of the Grand Canal reach 2 to 3 m/s between two piers, who walks along it 1.4. Without what the error of the positions can add. */
+export const BOARDED_BOAT_MPS = 1.8
+export const BOARDED_BOAT_S = 60
 export const BESIDE_LINE_M = 40
 export const BOARDING_S = 60
+/** So long for who is well past the stop: a vehicle can stand, as the signal comes back. */
+export const BOARDING_FAR_S = 300
 
 // On board.
 export const PASSED_STOP_M = 30
@@ -106,12 +117,15 @@ export const LEFT_EARLY_STOP_M = 150
 // Getting off.
 export const NEXT_OFF_S = 120
 export const NEXT_OFF_SLOW_S = 240
-export const SHORT_HOP_S = 45
+export const SHORT_HOP_S = 65
 /** Between two close stops no vehicle is faster than this. */
 export const SHORT_HOP_MPS = 7
 export const OFF_HERE_M = 40
+/** Farther than this from the stop, "here" is wrong. */
+export const HERE_MAX_M = 70
 export const PASSED_M = 150
 export const PASSED_S = 5
+export const BOAT_PASSED_S = 30
 export const AT_DOOR_M = 20
 export const GOT_OFF_M = 30
 export const GOT_OFF_ASIDE_S = 3

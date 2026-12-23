@@ -155,12 +155,20 @@ shared vehicle, or that start in more than 12 hours, have no "Avvia".
   of the planned ride is on it. The position of the phone says where the
   traveller is, the best known times say when the vehicles come. A trip without
   real-time data has the timetable, and only the live mark is missing.
-- The alert to get off follows the position on the line, not the clock. Sound and
-  vibration come with few messages (`src/guidance/messages.ts`).
+- The alert to get off follows the position on the line, not the clock: it comes
+  when the vehicle leaves the stop before, or one stop earlier when the last hop
+  is short. Sound and vibration come with few messages
+  (`src/guidance/messages.ts`).
 - A ride that is missed, canceled or still not there 5 minutes after its time
   gives way to the next departure of the same line. The app proposes other
   journeys when nothing else leaves, when one arrives 5 minutes earlier, when
   the stop was missed or when the traveller asks.
+- Without a signal the clock goes on: the alert says "dovrebbe essere", and comes
+  again, sure, once the position is back. No ride is given up then, nor in the
+  first seconds after a pause: the traveller can be on board, so the app asks.
+- The boats of the Grand Canal are little faster than a walker: "Sei a bordo"
+  comes after a minute on the way, and before their time only at a speed that
+  nobody walks.
 - "Sono alla fermata", "Sono a bordo" and "Sono sceso" correct the app, and work
   alone when the position is refused.
 - The journey is kept in `localStorage` until it ends (12 hours at most), so a
@@ -171,7 +179,9 @@ give the next state and the messages. All its thresholds are starting values and
 are in `src/guidance/settings.ts`. `src/guidance/session.ts` connects it to the
 phone (`src/device/`) and to the core: `GetTrip` of the rides to come and
 `ListVehiclePositions` of the next one every 20 to 60 s, nothing while the page is
-hidden.
+hidden. The tests of the engine move simulated travellers
+(`src/guidance/simulation.ts`), whose phone can give a position every 1 to 10
+seconds, with errors and pauses.
 
 "Registra il percorso per i test", before leaving, keeps every event with its
 positions in the IndexedDB of the browser. Nothing is sent: only the traveller
