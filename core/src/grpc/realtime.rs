@@ -25,8 +25,8 @@ const MAX_VEHICLES_PER_PAGE: usize = 5000;
 
 pub struct Realtime {
     state: AppState,
-    alerts: Answers<AlertsResponse>,
-    vehicles: Answers<VehiclesResponse>,
+    pub(super) alerts: Answers<AlertsResponse>,
+    pub(super) vehicles: Answers<VehiclesResponse>,
 }
 
 impl Realtime {
@@ -107,11 +107,11 @@ impl RealtimeService for Realtime {
 type Answer<T> = Result<Arc<T>, GraphError>;
 
 /// A graph, and the id after which the page starts in its list.
-type Listed<'a> = (&'a RegionalGraph, Option<&'a str>);
+pub(super) type Listed<'a> = (&'a RegionalGraph, Option<&'a str>);
 
 /// The last answer of every graph on one path. However many clients follow the
 /// map, a graph gets one call at a time and at most one every [`KEPT_FOR`].
-struct Answers<T> {
+pub(super) struct Answers<T> {
     path: &'static str,
     /// Per URL of a graph. The inner lock is held during the call.
     #[allow(clippy::type_complexity)]
@@ -128,7 +128,7 @@ impl<T: WireType + Send + Sync + 'static> Answers<T> {
 
     /// The answers of `graphs`. When the client asks for all feeds (no
     /// `feed_id`), the graphs that do not answer are left out.
-    async fn of<'a>(
+    pub(super) async fn of<'a>(
         &self,
         graphs: &[Listed<'a>],
         feed_id: &str,

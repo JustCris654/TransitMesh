@@ -20,7 +20,7 @@ use tm_contract::plan::{
 };
 use tm_contract::{Bbox, ErrorCode, Mode, ServiceTime};
 
-use crate::alternatives::{Alternatives, Departures};
+use crate::alternatives::{Alternatives, Departures, Other};
 use crate::config::{Config, GraphSpec, Params};
 use crate::error::ApiError;
 use crate::fleets::{saves_time, Fed, Feeder, Feeders, Fleets, Rental, When};
@@ -34,7 +34,7 @@ use crate::plan::{
     origin_place, resolve_departure, stop_place, timed_walk_leg, transit_leg, DirectWalk,
     Selection, ServiceClock, MIN_GAIN_PER_CHANGE_S,
 };
-use crate::raptor::{Journey, JourneyLeg, PatternStore, Ride, Search, StoredPattern};
+use crate::raptor::{Journey, JourneyLeg, PatternStore, Search, StoredPattern};
 use crate::ride::Places;
 use crate::sharing::{Modes, RentalMode};
 use crate::stops::{GraphIdx, LinkParams, LinkedStops, StopIdx, StopWalk};
@@ -178,7 +178,7 @@ struct TransitResult {
 }
 
 /// Per-plan bookkeeping of the graphs: role, status, warnings, wall time.
-struct PlanGraphs {
+pub(crate) struct PlanGraphs {
     roles: Vec<Option<GraphRole>>,
     status: Vec<Option<GraphPlanStatus>>,
     warnings: Vec<PlanWarning>,
@@ -199,7 +199,7 @@ fn sharing_modes(requested: &[Mode]) -> Result<Modes, ApiError> {
 }
 
 impl PlanGraphs {
-    fn new(n: usize) -> PlanGraphs {
+    pub(crate) fn new(n: usize) -> PlanGraphs {
         PlanGraphs {
             roles: vec![None; n],
             status: vec![None; n],
@@ -1090,15 +1090,10 @@ impl Planner {
             ..
         } = times;
         let max_rides = self.max_rides(request);
-        let mut store = PatternStore::new(&self.stops, clock.date, arrive_by, start, known);
+        let mut store = self.pattern_store(clock, arrive_by, start, known);
         store.avoid_modes.clone_from(&request.avoid_modes);
-        for g in &self.graphs {
-            if !active.contains(&g.idx) {
-                store.deactivate(g.idx);
-            } else if g.tz != self.tz {
-                let graph_clock = ServiceClock::new(clock.date, g.tz);
-                store.set_offset(g.idx, clock.offset_of(&graph_clock));
-            }
+        for g in self.graphs.iter().filter(|g| !active.contains(&g.idx)) {
+            store.deactivate(g.idx);
         }
         // Departure and arrival on the clock of the searches.
         let ends = |j: &Journey| match arrive_by {
@@ -1199,6 +1194,22 @@ impl Planner {
             fed,
             rounds,
         })
+    }
+
+    /// An empty store for trips from `from_time` to `to_time` on `clock`.
+    pub(crate) fn pattern_store(
+        &self,
+        clock: &ServiceClock,
+        backward: bool,
+        from_time: ServiceTime,
+        to_time: ServiceTime,
+    ) -> PatternStore {
+        let mut store = PatternStore::new(&self.stops, clock.date, backward, from_time, to_time);
+        for g in self.graphs.iter().filter(|g| g.tz != self.tz) {
+            let graph_clock = ServiceClock::new(clock.date, g.tz);
+            store.set_offset(g.idx, clock.offset_of(&graph_clock));
+        }
+        store
     }
 
     /// The search between the stops of `access` and `egress`, and the one the
@@ -1424,7 +1435,7 @@ impl Planner {
     /// their trips after that time, with one `/v1/patterns-by-stops` per
     /// graph, all in parallel. A graph that fails is dropped from the rest of
     /// the plan with a warning; 502 if none is left.
-    async fn fetch(
+    pub(crate) async fn fetch(
         &self,
         stops: &[StopIdx],
         added: Option<ServiceTime>,
@@ -1715,9 +1726,8 @@ impl Planner {
                     leg.tight_change = alternatives.is_tight(journey, i);
                     if lists_alternatives {
                         let others = alternatives.of(journey, i).into_iter();
-                        leg.alternatives = others
-                            .map(|(ride, fits)| self.leg_alternative(store, clock, ride, fits))
-                            .collect();
+                        leg.alternatives =
+                            others.map(|other| self.leg_alternative(store, clock, other)).collect();
                     }
                     leg
                 }
@@ -1728,13 +1738,13 @@ impl Planner {
         Some(legs)
     }
 
-    fn leg_alternative(
+    pub(crate) fn leg_alternative(
         &self,
         store: &PatternStore,
         clock: &ServiceClock,
-        ride: Ride,
-        keeps_connections: bool,
+        other: Other,
     ) -> LegAlternative {
+        let Other { ride, keeps_connections, onward_s } = other;
         let (p, trip) = (store.pattern(ride.pattern), ride.trip as usize);
         let route = store.route(ride.pattern);
         LegAlternative {
@@ -1750,6 +1760,7 @@ impl Planner {
             headsign: p.headsign(trip).map(str::to_string),
             from_index: ride.board_pos,
             to_index: ride.alight_pos,
+            walk_after_s: onward_s as u32,
             keeps_connections,
         }
     }

@@ -34,15 +34,6 @@ pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
         .transpose()?;
     let shared = |&m: &i32| Ok(rental_mode(m, "sharing_modes")?.into());
     let sharing_modes = r.sharing_modes.iter().map(shared).collect::<Result<_, ApiError>>()?;
-    let avoided = |&m: &i32| {
-        let known = Mode::TRANSIT.into_iter().find(|&t| mode(t) as i32 == m);
-        known.ok_or_else(|| {
-            let name = v1::Mode::try_from(m).map_or("an unknown mode", |m| m.as_str_name());
-            let message = format!("avoid_modes must be of public transport, got {name}");
-            ApiError::invalid_request(message)
-        })
-    };
-    let avoid_modes = r.avoid_modes.iter().map(avoided).collect::<Result<_, ApiError>>()?;
     Ok(plan::PlanRequest {
         from: point(r.from, "from")?,
         to: point(r.to, "to")?,
@@ -53,10 +44,22 @@ pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
         max_access_m: r.max_access_m,
         sharing_modes,
         max_transfers: r.max_transfers,
-        avoid_modes,
+        avoid_modes: avoid_modes(&r.avoid_modes)?,
         walk_speed_mps: r.walk_speed_mps,
         leg_alternatives: r.leg_alternatives,
     })
+}
+
+pub fn avoid_modes(modes: &[i32]) -> Result<Vec<Mode>, ApiError> {
+    let avoided = |&m: &i32| {
+        let known = Mode::TRANSIT.into_iter().find(|&t| mode(t) as i32 == m);
+        known.ok_or_else(|| {
+            let name = v1::Mode::try_from(m).map_or("an unknown mode", |m| m.as_str_name());
+            let message = format!("avoid_modes must be of public transport, got {name}");
+            ApiError::invalid_request(message)
+        })
+    };
+    modes.iter().map(avoided).collect()
 }
 
 /// `planner` is the one that made the plan: it knows the `route_type` of the
@@ -252,12 +255,8 @@ fn leg_route(feed_id: String, m: Mode, r: plan::LegRoute, planner: &Planner) -> 
     }
 }
 
-fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
-    let graph = l.feed_id.as_deref().and_then(|id| planner.graph_idx(id));
-    let graph = graph.map(|g| &planner.graphs[g as usize]);
-    let route = l.route.zip(l.feed_id.clone());
-    let route = route.map(|(r, feed_id)| leg_route(feed_id, l.mode, r, planner));
-    let alternative = |a: plan::LegAlternative| v1::LegAlternative {
+pub fn leg_alternative(a: plan::LegAlternative, planner: &Planner) -> v1::LegAlternative {
+    v1::LegAlternative {
         from: Some(place(a.from)),
         to: Some(place(a.to)),
         departure: time(a.departure),
@@ -269,7 +268,15 @@ fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
         keeps_connections: a.keeps_connections,
         from_index: a.from_index,
         to_index: a.to_index,
-    };
+        walk_after_s: Some(a.walk_after_s),
+    }
+}
+
+fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
+    let graph = l.feed_id.as_deref().and_then(|id| planner.graph_idx(id));
+    let graph = graph.map(|g| &planner.graphs[g as usize]);
+    let route = l.route.zip(l.feed_id.clone());
+    let route = route.map(|(r, feed_id)| leg_route(feed_id, l.mode, r, planner));
     v1::Leg {
         mode: mode(l.mode) as i32,
         from: Some(place(l.from)),
@@ -304,7 +311,7 @@ fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
             l.alerts.into_iter().map(|a| alert(&g.id, g.tz, a)).collect()
         }),
         rental: l.rental.map(rental),
-        alternatives: l.alternatives.into_iter().map(alternative).collect(),
+        alternatives: l.alternatives.into_iter().map(|a| leg_alternative(a, planner)).collect(),
         tight_change: l.tight_change,
         from_index: l.from_index,
         to_index: l.to_index,

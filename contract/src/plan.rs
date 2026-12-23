@@ -106,13 +106,18 @@ impl PlanRequest {
 
     /// The effective walking speed, or an error message for a 400.
     pub fn walk_speed(&self) -> Result<f64, String> {
-        bounded(
-            "walk_speed_mps",
-            self.walk_speed_mps,
-            MIN_WALK_SPEED_MPS..=MAX_WALK_SPEED_MPS,
-            DEFAULT_WALK_SPEED_MPS,
-        )
+        walk_speed(self.walk_speed_mps)
     }
+}
+
+/// The effective value of a `walk_speed_mps`, or an error message for a 400.
+pub fn walk_speed(mps: Option<f64>) -> Result<f64, String> {
+    bounded(
+        "walk_speed_mps",
+        mps,
+        MIN_WALK_SPEED_MPS..=MAX_WALK_SPEED_MPS,
+        DEFAULT_WALK_SPEED_MPS,
+    )
 }
 
 /// `value` if inside `range`, `default` if absent, else the 400 message.
@@ -249,6 +254,9 @@ pub struct LegAlternative {
     /// As in [`Leg`].
     pub from_index: u32,
     pub to_index: u32,
+    /// Seconds from `arrival` to the next ride, without the time to change
+    /// vehicles, or to the destination.
+    pub walk_after_s: u32,
     /// It fits between the legs before and after this one. False for the next
     /// departure when it comes too late for the rest of the itinerary.
     pub keeps_connections: bool,

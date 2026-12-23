@@ -471,7 +471,7 @@ pub(super) fn page_size(requested: i32, max: usize) -> Result<usize, ApiError> {
     }
 }
 
-fn check_id(field: &str, id: &str) -> Result<(), ApiError> {
+pub(super) fn check_id(field: &str, id: &str) -> Result<(), ApiError> {
     if id.is_empty() || id.len() > MAX_ID_BYTES {
         let message = format!("{field} must be 1 to {MAX_ID_BYTES} bytes long");
         return Err(ApiError::invalid_request(message));
@@ -498,7 +498,7 @@ fn required_bbox(bbox: Option<v1::BoundingBox>) -> Result<Bbox, ApiError> {
 }
 
 /// `YYYY-MM-DD`; `None` when empty.
-fn parse_date(raw: &str) -> Result<Option<NaiveDate>, ApiError> {
+pub(super) fn parse_date(raw: &str) -> Result<Option<NaiveDate>, ApiError> {
     if raw.is_empty() {
         return Ok(None);
     }
