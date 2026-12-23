@@ -1,4 +1,4 @@
-import type { LatLon } from '../api/contract.ts'
+import type { Direction, LatLon } from '../api/contract.ts'
 import { formatAge, formatClock, formatDistance, formatDuration, formatStopCount } from '../lib/format.ts'
 import { haversineMetres } from '../lib/geo.ts'
 import { isTransitLeg } from '../lib/legs.ts'
@@ -18,6 +18,7 @@ import {
   hasSignal,
   isAboard,
   isOnLine,
+  isQuiet,
   isRideUnknown,
   nameVehicle,
   toClock,
@@ -26,6 +27,7 @@ import {
   type Tap,
 } from './state.ts'
 import { getBoardM, getTrackPoint } from './track.ts'
+import { describeArrival, describeJoined, describeTurn, getNextTurns, getWayName } from './turns.ts'
 
 /** What stands on the screen: one instruction, and what helps to follow it. */
 export interface View {
@@ -36,6 +38,8 @@ export interface View {
   /** The number or the name that counts, larger than the rest. */
   figure: string | null
   details: string[]
+  /** Where the next corner turns to. */
+  arrow: Direction | null
   /** The ride whose line and headsign are shown as they are written on the vehicle. */
   rideIndex: number | null
   /** The traveller has to act now. */
@@ -46,7 +50,7 @@ export interface View {
 type Parts = Partial<View> & Pick<View, 'title'>
 
 export function describe(s: GuidanceState): View {
-  return { context: null, figure: null, details: [], rideIndex: null, isAlert: false, taps: [], ...describeParts(s) }
+  return { context: null, figure: null, details: [], arrow: null, rideIndex: null, isAlert: false, taps: [], ...describeParts(s) }
 }
 
 function describeParts(s: GuidanceState): Parts {
@@ -85,11 +89,12 @@ function describeReady(s: GuidanceState): Parts {
   const walkS = s.itinerary.legs.slice(0, index).reduce((sum, leg) => sum + leg.duration_s, 0)
   const spareS = (getDepartureMs(s, index) - s.nowMs) / 1000 - walkS
   const walk = walkS > 0 ? `, la fermata è a ${formatDuration(walkS)} a piedi` : ''
+  const [turn] = getNextTurns(s)
   return {
     context: `Arrivo alle ${toClock(s, getArrivalMs(s))}`,
     title: leftS > 0 ? 'Parti tra' : 'Parti ora',
     figure: leftS > 0 ? formatDuration(leftS) : null,
-    details: [`Il ${nameVehicle(s, index)} passa alle ${toClock(s, getDepartureMs(s, index))}${walk}.`, ...(spareS < set.LATE_RISK_S ? ['Arrivi giusto in tempo.'] : [])],
+    details: [`Il ${nameVehicle(s, index)} passa alle ${toClock(s, getDepartureMs(s, index))}${walk}.`, ...(spareS < set.LATE_RISK_S ? ['Arrivi giusto in tempo.'] : []), ...(leftS === 0 && turn && turn.step.maneuver !== 'arrive' ? [`${describeTurn(s, turn)}.`] : [])],
     taps: [ALREADY_ABOARD, AT_STOP],
   }
 }
@@ -97,11 +102,10 @@ function describeReady(s: GuidanceState): Parts {
 function describeWalk(s: GuidanceState): Parts {
   const index = getRideIndex(s)
   const leg = getLeg(s)
-  // The turns with the names of the streets go here, before the goal, once the core gives the steps of a walk.
   const distance = formatDistance(Math.round(getWalkLeft(s) / 10) * 10)
   if (index < 0) {
     const taps = s.legIndex > 0 ? [{ ...ABOARD, label: 'Sono ancora a bordo' }] : []
-    return { context: 'A piedi', title: 'Vai a destinazione', figure: distance, details: [`Arrivo alle ${toClock(s, getArrivalMs(s))}`], taps }
+    return { ...describeWay(s, { goal: 'Vai a destinazione', place: 'Destinazione', distance, context: null, details: [`Arrivo alle ${toClock(s, getArrivalMs(s))}`] }), taps }
   }
   const ride = s.itinerary.legs[index]
   const departureMs = getDepartureMs(s, index)
@@ -113,11 +117,33 @@ function describeWalk(s: GuidanceState): Parts {
   const spare = marginS >= set.LATE_RISK_S ? `arrivi con ${formatDuration(marginS)} di anticipo` : marginS >= 0 ? 'arrivi giusto in tempo' : 'rischi di perderlo'
   const isChange = s.itinerary.legs.slice(0, s.legIndex).some(isTransitLeg)
   return {
-    context: isChange ? `Cambio: hai ${formatDuration((departureMs - s.nowMs) / 1000)}` : 'A piedi',
-    title: `Vai alla fermata ${ride.from.name}`,
-    figure: distance,
-    details: [`${capitalize(nameVehicle(s, index))} tra ${formatDuration((departureMs - s.nowMs) / 1000)}, ${spare}`, ...describeBoards(s, index)],
+    ...describeWay(s, {
+      goal: `Vai alla fermata ${ride.from.name}`,
+      place: `Fermata ${ride.from.name}`,
+      distance,
+      context: isChange ? `Cambio: hai ${formatDuration((departureMs - s.nowMs) / 1000)}` : null,
+      details: [`${capitalize(nameVehicle(s, index))} tra ${formatDuration((departureMs - s.nowMs) / 1000)}, ${spare}`, ...describeBoards(s, index)],
+    }),
     taps: [AT_STOP, ABOARD],
+  }
+}
+
+/** The next corner, and below it where the walk goes. On the last stretch, off the path and without the steps only that. */
+function describeWay(s: GuidanceState, { goal, place, distance, context, details }: { goal: string; place: string; distance: string; context: string | null; details: string[] }): Parts {
+  const turns = isOnLine(s) ? getNextTurns(s) : []
+  const [turn] = turns
+  const quiet = isQuiet(s) ? ['Ti seguo in silenzio.'] : []
+  if (!turn || turn.step.maneuver === 'arrive') {
+    return { context: context ?? 'A piedi', title: goal, figure: distance, details: [...(turn ? describeArrival(s, turn.step) : []), ...details, ...quiet] }
+  }
+  const leftM = turn.alongM - (s.alongM ?? 0)
+  const joined = describeJoined(turns)
+  return {
+    context: context ?? getWayName(s) ?? 'A piedi',
+    title: describeTurn(s, turn, turn.alongM),
+    figure: leftM < set.TURN_NOW_M ? 'ora' : `tra ${formatDistance(Math.round(leftM / 10) * 10)}`,
+    details: [...(joined ? [capitalize(joined)] : []), `${place} a ${distance}`, ...details, ...quiet],
+    arrow: turn.step.direction,
   }
 }
 
@@ -236,6 +262,13 @@ export function listNotes(s: GuidanceState, isPositionAllowed: boolean): string[
     ...(hasSignal(s) && fix && fix.accuracyM > set.GOOD_ACCURACY_M ? ['Posizione incerta.'] : []),
     ...(isDataUsed && staleS > set.STALE_DATA_S ? [`Senza connessione: orari di ${formatDuration(staleS)} fa.`] : []),
   ]
+}
+
+/** Where the next corner is, for the map. */
+export function getTurnPoint(s: GuidanceState): LatLon | null {
+  if (getLeg(s).mode !== 'walk' || (s.phase !== 'ready' && s.phase !== 'walk')) return null
+  const [turn] = getNextTurns(s)
+  return turn && turn.step.maneuver !== 'arrive' ? getTrackPoint(s.tracks[s.legIndex], turn.alongM) : null
 }
 
 export interface Mark extends LatLon {

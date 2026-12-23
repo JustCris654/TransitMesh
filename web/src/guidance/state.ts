@@ -91,6 +91,8 @@ export interface GuidanceState {
   since: Record<string, number>
   /** Where the traveller waits: the stop, or where they said that they are at it. */
   waitingAt: LatLon | null
+  /** The last step of the walk that was told. */
+  toldTurn: number
 
   /** The vehicle of the ride to come, on its line. */
   vehicle: Vehicle | null
@@ -104,7 +106,8 @@ export interface GuidanceState {
   lost: { reason: LostReason; nextStop: string | null; nextM: number } | null
   search: { kind: 'journey' | 'walk'; request: PlanRequest; mustArriveBeforeMs: number } | null
   proposals: Itinerary[] | null
-  lastRerouteMs: number
+  /** When a new walk took the place of the one before. */
+  rerouteMs: number[]
 
   hiddenMs: number | null
   /** The page is back, or was loaded again: find the traveller from nothing. */
@@ -161,6 +164,11 @@ export function getRideAlong(s: GuidanceState) {
   if (hasSignal(s) && s.alongM !== null) return s.alongM
   const track = s.tracks[s.legIndex]
   return Math.max(s.alongM ?? getBoardM(track), Math.min(getAlightM(track), getAlongAt(track, s.nowMs - s.lagMs)))
+}
+
+/** Three new walks in a few minutes: whoever goes another way does not want to hear about it. */
+export function isQuiet(s: GuidanceState) {
+  return s.rerouteMs.filter((atMs) => s.nowMs - atMs <= set.QUIET_WITHIN_S * 1000).length >= set.QUIET_AFTER
 }
 
 /** Stops still to come up to the one to get off at, that one included. */

@@ -1617,6 +1617,11 @@ select {
   overflow-wrap: anywhere;
 }
 
+.guidance__arrow {
+  display: inline-block;
+  margin-right: 0.35em;
+}
+
 .guidance .guidance__title--small {
   font-size: 1.1rem;
   font-weight: 600;

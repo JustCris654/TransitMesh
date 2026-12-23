@@ -69,8 +69,26 @@ export const MISSED_FROM_M = 100
 /** From the point of a station to the far end of its platforms: who waits there is at the station. */
 export const PLATFORM_M = 300
 export const ARRIVED_M = 25
+/** So many times as much way still to go as there is distance is a way round something. */
+export const WALK_ROUND = 2.5
 export const ARRIVED_STILL_M = 40
 export const ARRIVED_STILL_S = 20
+
+// Turns.
+/** A turn is told this long before it at the pace of the traveller, within these distances. */
+export const TURN_S = 25
+export const TURN_MIN_M = 20
+export const TURN_MAX_M = 60
+/** Nearer than this, no distance is said. */
+export const TURN_NOW_M = 15
+/** A turn stays on the screen until this far after it. */
+export const TURN_PASSED_M = 10
+/** Turns closer than this to each other are told together. */
+export const TURN_JOIN_M = 20
+export const MAX_JOINED_TURNS = 3
+/** After so many new walks in so long, the traveller knows better: no more signals on foot. */
+export const QUIET_AFTER = 3
+export const QUIET_WITHIN_S = 600
 
 // At the stop.
 export const AWAY_M = 80

@@ -2,6 +2,7 @@ import type { Signal } from '../guidance/messages.ts'
 
 /** Tones in hertz, one after the other. */
 const URGENT_TONES = [880, 1175]
+const SOFT_TONES = [880]
 const LONG_TONES = [880, 1175, 880, 1175, 880, 1175]
 const TONE_S = 0.16
 const VOLUME = 0.6
@@ -23,10 +24,12 @@ export function isSoundLocked() {
 }
 
 /** Where the phone cannot vibrate, as with every browser on iOS, an urgent message is heard. */
-export function giveSignal({ isSound, vibration, isUrgent }: Signal) {
+export function giveSignal({ isSound, vibration, isUrgent, isFrequent }: Signal) {
   const canVibrate = 'vibrate' in navigator
   if (canVibrate && vibration !== 'none') navigator.vibrate(VIBRATIONS[vibration])
-  if (isSound || (isUrgent && !canVibrate)) playTones(vibration === 'long' ? LONG_TONES : URGENT_TONES)
+  if (!isSound && (canVibrate || !isUrgent)) return
+  if (isFrequent) playTones(SOFT_TONES, 'ambient')
+  else playTones(vibration === 'long' ? LONG_TONES : URGENT_TONES, 'playback')
 }
 
 /**
@@ -38,9 +41,9 @@ function setSession(type: 'playback' | 'ambient') {
   if (audioSession) audioSession.type = type
 }
 
-function playTones(tones: number[]) {
+function playTones(tones: number[], session: 'playback' | 'ambient') {
   if (audio?.state !== 'running') return
-  setSession('playback')
+  setSession(session)
   clearTimeout(quietTimer)
   quietTimer = setTimeout(() => setSession('ambient'), tones.length * TONE_S * 1000 + 500)
   for (const [index, frequency] of tones.entries()) {
