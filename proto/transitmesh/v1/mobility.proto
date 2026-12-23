@@ -98,6 +98,8 @@ message SearchStopsResponse {
   // a stop merged into them, then those whose whole name is the query, then
   // those with more routes.
   repeated StopPlace places = 1;
+  // Those of `GetInfoResponse`: their places are not here.
+  repeated string unavailable_feeds = 2;
 }
 
 // A station, or a group of stops that a traveller sees as one: the platforms,
@@ -146,6 +148,8 @@ message ListPlacesInBboxResponse {
   repeated StopPlace places = 1;
   // Empty on the last page.
   string next_page_token = 2;
+  // Those of `GetInfoResponse`: their places are on no page.
+  repeated string unavailable_feeds = 3;
 }
 
 message GetPlacesRequest {

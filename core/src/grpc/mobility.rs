@@ -102,6 +102,7 @@ impl MobilityService for Mobility {
         let places = planner.search.search(&r.query, near, limit).into_iter();
         Ok(Response::new(v1::SearchStopsResponse {
             places: places.map(|p| stop_place(&planner, p)).collect(),
+            unavailable_feeds: planner.unavailable.clone(),
         }))
     }
 
@@ -138,6 +139,7 @@ impl MobilityService for Mobility {
         Ok(Response::new(v1::ListPlacesInBboxResponse {
             places: places.into_iter().map(|p| stop_place(&planner, p)).collect(),
             next_page_token,
+            unavailable_feeds: planner.unavailable.clone(),
         }))
     }
 
