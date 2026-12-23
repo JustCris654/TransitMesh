@@ -73,6 +73,10 @@ pub struct StopsQuery {
 #[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct StopsResponse {
     pub stops: Vec<Stop>,
+    /// For each of `stops`, the routes with at least one trip there, as
+    /// ascending positions in `GET /v1/routes`. Older graphs may omit it.
+    #[serde(default)]
+    pub stop_routes: Vec<Vec<u32>>,
 }
 
 /// A boarding location (GTFS `location_type` 0 or empty). Stations,

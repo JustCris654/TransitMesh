@@ -137,8 +137,7 @@ async fn stops(
         .map(parse_bbox)
         .transpose()
         .map_err(invalid_request)?;
-    let stops = query::stops_in_bbox(feed, bbox);
-    Ok(WireResponse(format, StopsResponse { stops }))
+    Ok(WireResponse(format, query::stops_in_bbox(feed, bbox)))
 }
 
 async fn routes(State(state): State<AppState>, format: WireFormat) -> ApiResult<RoutesResponse> {

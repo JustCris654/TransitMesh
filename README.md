@@ -134,6 +134,7 @@ Even though processes communicate over HTTP, graph calls run **in parallel per g
 | --- | --- |
 | **OSM loading** (`osm.rs`, `street.rs`) | Parallel decoding of PBF blobs, filtering walkable ways, building the CSR walk graph, connected components and spatial snapping grid. |
 | **Stop linking and transfers** (`stops.rs`) | Global numbering of all stops across all graphs (`StopIdx`), parallel snapping (Rayon) onto `StreetGraph`, precomputation of all intra-graph and inter-graph walk transfers. |
+| **Search by name** (`stop_search.rs`) | Groups the stops of all graphs into the stations and stops a traveller sees, by name and distance, and finds them by the starts of their words (`MobilityService.SearchStops`). Built with the planner: 2.6 MB for the 26 000 linked stops of the north-east. |
 | **Graph adjacency and selection** (`graphs.rs`) | Building the adjacency graph between regional graphs; for each `/plan`, dynamically selecting `endpoint` and `bridge` graphs inside the elliptical corridor. |
 | **Walk routing** (`walk.rs`) | Access/egress stop search (bounded Dijkstra), direct walk calculation, and walk geometry reconstruction for final itineraries (A\*). |
 | **RAPTOR engine** (`raptor.rs`) | Round-based search over a `PatternStore` populated lazily from the graphs, Pareto front extraction on `(arrival, transfers)`, and local reruns for later departures. |
