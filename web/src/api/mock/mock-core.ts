@@ -203,7 +203,7 @@ export function searchMockStops({ query, near, limit }: { query: string; near: L
 }
 
 /** Words without case and accents; `S.LUCIA` is `santa lucia`. */
-function toWords(text: string) {
+export function toWords(text: string) {
   const words = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\d]+/gu) ?? []
   return words.map((word) => (word === 's' ? 'santa' : word))
 }
