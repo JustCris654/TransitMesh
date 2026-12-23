@@ -15,7 +15,7 @@ import { play, predict, toWalk, Traveller, type Journey, type Played, type PlayO
 import { getAlightMs, getNeeds, hasSignal, type GuidanceEvent, type GuidanceState } from './state.ts'
 import { applyTrip, toTrack } from './track.ts'
 import { getNextTurns } from './turns.ts'
-import { describe as describeScreen, getTurnPoint, listNotes } from './view.ts'
+import { describe as describeScreen, getTurnPoint, listNotes, listRideStops } from './view.ts'
 
 // Real answers of the core for 23 December 2026.
 /** Mestre centre to Piazzale Roma: 447 m on foot, 4L at 16:58, 7 stops, arrival at 17:11, 106 m on foot. */
@@ -247,6 +247,37 @@ describe('a train', () => {
     expect(find(played, 'next_off')).toMatchObject({ text: 'Scendi alla prossima: Rovereto' })
     expect(find(played, 'off_here').atMs - find(played, 'next_off').atMs).toBeGreaterThan(60_000)
   })
+})
+
+it('stays on a train that goes on as another ride', () => {
+  // As two feeds have it, each with a part of its line: one to Calliano, the other from there.
+  const [trip] = train.trips
+  const [walkThere, ride, walkOn] = train.itinerary.legs
+  const { track } = applyTrip({ leg: ride, track: toTrack(ride), trip, nowMs: 0 })!
+  const { stops } = trip
+  const cut = (part: { id: string; first: number; last: number; board: number; alight: number }) => {
+    const { path } = track
+    const { [part.board]: from, [part.alight]: to } = stops
+    const coordinates = slicePath({ path, fromM: track.stops[part.first].alongM, toM: track.stops[part.last].alongM })
+    const geometry = { type: 'LineString' as const, coordinates }
+    const own = { trip_id: part.id, from_index: part.board - part.first, to_index: part.alight - part.first, departure: from.departure, arrival: to.arrival }
+    return {
+      leg: { ...ride, ...own, from: { ...ride.from, ...from }, to: { ...ride.to, ...to }, intermediate_stops: stops.slice(part.board + 1, part.alight), alternatives: [], geometry },
+      trip: { ...trip, trip_id: part.id, stops: stops.slice(part.first, part.last + 1), geometry },
+    }
+  }
+  const [first, second] = [cut({ id: 'north', first: 0, last: 2, board: 1, alight: 2 }), cut({ id: 'south', first: 2, last: 4, board: 2, alight: 3 })]
+  const journey = { ...train, itinerary: { ...train.itinerary, legs: [walkThere, first.leg, second.leg, walkOn] }, trips: [first.trip, second.trip] }
+  const startMs = on24('09:20:00')
+  const traveller = new Traveller({ journey, startMs }).stay(150).walk(0).ride(1).ride(2).walk(3).stay(60)
+  const played = play({ journey, traveller, startMs, untilMs: traveller.atMs })
+  expect(ids(played)).toEqual(['leave_now', 'at_stop', 'arriving', 'boarded', 'stay_on', 'next_off', 'off_here', 'arrived'])
+  expect(find(played, 'boarded').text).toBe('Sei a bordo del treno REG 16667. Scendi a Rovereto, tra 2 fermate')
+  expect(find(played, 'stay_on').text).toBe('Resta a bordo: il treno prosegue per Rovereto')
+  expect(phases(played).filter((phase) => phase === 'off')).toHaveLength(1)
+  const { state } = play({ journey, traveller, startMs, untilMs: find(played, 'boarded').atMs })
+  expect(describeScreen(state)).toMatchObject({ title: 'Scendi a Rovereto', figure: 'tra 2 fermate' })
+  expect(listRideStops(state).stops.map(({ name }) => name)).toEqual(stops.slice(1, 4).map(({ name }) => name))
 })
 
 describe('a long platform', () => {

@@ -216,6 +216,30 @@ export function isQuiet(s: GuidanceState) {
   return s.rerouteMs.filter((atMs) => s.nowMs - atMs <= set.QUIET_WITHIN_S * 1000).length >= set.QUIET_AFTER
 }
 
+/**
+ * The ride after this one is the same train, of which two feeds have a part each:
+ * nobody gets off between the two. By the timetable, because only one of them can
+ * have real-time data.
+ */
+export function goesOn(s: GuidanceState, index = s.legIndex) {
+  const [leg, next] = [s.itinerary.legs[index], s.itinerary.legs[index + 1]]
+  if (!leg?.trip_short_name || next?.mode !== 'rail' || next.trip_short_name !== leg.trip_short_name) return false
+  const gapMs = Date.parse(next.scheduled_departure ?? next.departure) - Date.parse(leg.scheduled_arrival ?? leg.arrival)
+  return Math.abs(gapMs) <= set.STAY_ON_S * 1000 && haversineMetres(leg.to, next.from) <= set.PLATFORM_M
+}
+
+/** Where the traveller gets off the vehicle under way, and how many stops there are until then. */
+export function getExit(s: GuidanceState) {
+  let index = s.legIndex
+  let stopsLeft = countStopsLeft(s)
+  while (goesOn(s, index)) {
+    index++
+    const { stops, board, alight } = s.tracks[index]
+    stopsLeft += stops.slice(board + 1, alight + 1).filter((stop) => !stop.isSkipped).length
+  }
+  return { index, name: s.itinerary.legs[index].to.name, stopsLeft }
+}
+
 /** Stops still to come up to the one to get off at, that one included. */
 export function countStopsLeft(s: GuidanceState) {
   const { stops, board, alight } = s.tracks[s.legIndex]

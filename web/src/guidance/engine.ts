@@ -14,6 +14,7 @@ import {
   getBesideLimit,
   getChangeTime,
   getDepartureMs,
+  getExit,
   getFix,
   getGoal,
   getLeaveMs,
@@ -26,6 +27,7 @@ import {
   getRideIndex,
   getWalkAfterS,
   getWalkLeft,
+  goesOn,
   hasSignal,
   isAboard,
   isOnLine,
@@ -510,6 +512,7 @@ function findChangeProblem(s: GuidanceState, updates: RideUpdate[]): Omit<Change
     if (index <= current || !isTransitLeg(leg)) continue
     const { stops, board, alight } = s.tracks[index]
     if (leg.realtime_state === 'canceled' || stops[board].isSkipped || stops[alight].isSkipped) return { index, kind: 'canceled' }
+    if (goesOn(s, index - 1)) continue
     const spareS = (getDepartureMs(s, index) - getReadyMs(s, index)) / 1000
     if (spareS < (isAlmostThere(s) ? 0 : -set.LOST_FAR_S)) return { index, kind: 'lost' }
     // Of a ride that seldom leaves, the core calls tight also a little more.
@@ -627,7 +630,7 @@ function advanceBoard(s: GuidanceState, say: Say) {
   if (checkOffRoute(s, say)) return
   // A ride of one short stop is over before it is sure that the traveller is on board. Nobody walks this fast for so long.
   const isRidden = riddenM >= set.LEFT_STOP_M && (getSpeed(s, set.FOOT_WINDOW_S) ?? 0) >= set.VEHICLE_MPS
-  if (isRidden && isDue(s, s.legIndex) && isTimeToGetOff(s)) {
+  if (isRidden && isDue(s, s.legIndex) && isTimeToGetOff(s) && !goesOn(s)) {
     s.since.told ??= s.nowMs
     tellOff(s, 'next_off', say)
   }
@@ -657,8 +660,8 @@ function getOnBoard(s: GuidanceState, say: Say | null) {
   Object.assign(s, NOT_LOST, { givenUp: null, vehicle: null })
   const fix = getFix(s)
   if (fix && hasSignal(s)) follow(s, fix)
-  const { to } = getLeg(s)
-  say?.('boarded', getTripKey(s, s.legIndex), TEXTS.boarded({ vehicle: nameVehicle(s, s.legIndex), stop: to.name, count: formatStopCount(countStopsLeft(s)) }))
+  const { name, stopsLeft } = getExit(s)
+  say?.('boarded', getTripKey(s, s.legIndex), TEXTS.boarded({ vehicle: nameVehicle(s, s.legIndex), stop: name, count: formatStopCount(stopsLeft) }))
 }
 
 // On board.
@@ -667,6 +670,7 @@ function advanceRide(s: GuidanceState, say: Say) {
   if (checkOffRoute(s, say)) return
   if (hasLeftEarly(s)) return lose(s, 'early', null)
   if (s.lost || !isTimeToGetOff(s)) return
+  if (goesOn(s)) return stayOn(s, say)
   const alongM = getRideAlong(s)
   enter(s, 'off')
   // After a stretch without a signal the stop can be here already, or gone.
@@ -674,6 +678,17 @@ function advanceRide(s: GuidanceState, say: Say) {
   if (!isOnLine(s)) s.since.guessed = s.nowMs
   if (countStopsLeft(s) > 1) s.since.early = s.nowMs
   tellOff(s, 'next_off', say)
+}
+
+/** The next ride is the same train: it takes over at the stop between the two. */
+function stayOn(s: GuidanceState, say: Say) {
+  say('stay_on', getTripKey(s, s.legIndex), TEXTS.stay_on({ stop: getExit(s).name }))
+  if (getRideAlong(s) < getAlightM(s.tracks[s.legIndex]) - set.OFF_HERE_M) return
+  const { lagMs } = s
+  enter(s, 'ride', s.legIndex + 1)
+  s.lagMs = lagMs
+  const fix = getFix(s)
+  if (fix && hasSignal(s)) follow(s, fix)
 }
 
 function tellOff(s: GuidanceState, id: 'next_off' | 'last_stop', say: Say) {
@@ -1026,7 +1041,7 @@ function listPlacements(s: GuidanceState) {
       add('walk', index, fix ? projectOn({ path: track.path, point: fix }).besideM : 0, fromMs, next ? Date.parse(next.departure) : Infinity)
       continue
     }
-    if (index > s.legIndex || !isAboard(s)) add('wait', index, fix ? haversineMetres(fix, leg.from) : 0, fromMs, Date.parse(leg.departure))
+    if ((index > s.legIndex || !isAboard(s)) && !goesOn(s, index - 1)) add('wait', index, fix ? haversineMetres(fix, leg.from) : 0, fromMs, Date.parse(leg.departure))
     if (!fix) {
       add('ride', index, 0, Date.parse(leg.departure), getAlightMs(s, index))
       continue
