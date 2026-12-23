@@ -1,6 +1,7 @@
 import type { LatLon, MapStop, StopPlace } from '../api/contract.ts'
 import type { FoundAddress } from '../api/geocoder.ts'
 import { formatPoint } from './format.ts'
+import { haversineMetres } from './geo.ts'
 import { getStopOperator } from './network-stops.ts'
 
 export type EndpointRole = 'origin' | 'destination'
@@ -10,7 +11,7 @@ export interface Endpoint {
   label: string
   /** Shown next to the label, e.g. coordinates or a full place name. */
   detail: string
-  /** `true` when `label` names a place (a sample), `false` for a bare map point. */
+  /** `true` when `label` names a place, `false` for a bare map point. */
   isNamed: boolean
 }
 
@@ -64,6 +65,16 @@ export function formatPlaceDetail({ locality, stops }: StopPlace) {
 export function toAddressEndpoint({ lat, lon, name, town, isStreetOnly }: FoundAddress): Endpoint {
   const detail = [town, isStreetOnly && 'senza numero civico'].filter(Boolean).join(' · ')
   return { point: { lat, lon }, label: name, detail, isNamed: true }
+}
+
+/** An address farther than this is not where the point is. */
+const MAX_NAME_DISTANCE_M = 50
+
+/** Gives `point` the name of the address next to it: neither the point nor the other endpoint changes. */
+export function nameEndpoint({ pair, point, address }: { pair: EndpointPair; point: LatLon; address: FoundAddress }): EndpointPair {
+  if (haversineMetres(point, address) > MAX_NAME_DISTANCE_M) return pair
+  const name = (endpoint: Endpoint | null) => (endpoint?.point === point ? { ...toAddressEndpoint(address), point } : endpoint)
+  return { origin: name(pair.origin), destination: name(pair.destination) }
 }
 
 /** Which slot the next map click fills. */
