@@ -129,4 +129,4 @@ the GTFS of the same operator:
 | STA | 4 | 4, by timetable, and the 4 vehicles in VM through them |
 
 All of the 914 have the train number that is in the id of the trip. The ET answer
-for all of Norway is larger than the 16 MB that the graph accepts.
+for all of Norway (94 MB) is larger than the 64 MiB that the graph accepts.

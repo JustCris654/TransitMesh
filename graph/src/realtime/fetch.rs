@@ -13,8 +13,9 @@ use hyper_util::{
     rt::TokioExecutor,
 };
 
-/// A decoded message can need many times the memory of its bytes.
-const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
+/// A decoded message can need many times the memory of its bytes. The timetable of
+/// a region in SIRI is 10 to 20 MB.
+const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 5;
 
 #[derive(Clone)]
