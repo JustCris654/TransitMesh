@@ -42,7 +42,8 @@ for tool in cargo node npm curl python3; do
   command -v "$tool" >/dev/null || die "$tool is required"
 done
 
-# Feeds to start: id port file optional name licence_name licence_url attribution.
+# Feeds to start: id port file optional name licence_name licence_url attribution
+# realtime.
 feed_lines=()
 if [[ "$single" == "1" ]]; then
   required=(data/gtfs/actv_aut.zip data/osm/actv-walk.osm.pbf)
@@ -104,6 +105,7 @@ fi
 
 if [[ "$single" == "1" ]]; then
   TM_FEED_ID=actv-aut TM_GRAPH_ADDR="127.0.0.1:$graph_port" TM_GTFS_PATH=data/gtfs/actv_aut.zip \
+    TM_REALTIME="$(python3 scripts/feeds.py list --only actv-aut | cut -f 9)" \
     target/release/tm-graph &
   pids+=($!)
   wait_ok "graph actv-aut" "http://127.0.0.1:$graph_port/health" "${pids[-1]}"
@@ -114,10 +116,10 @@ else
   # Start every graph first (they load in parallel), then wait for each.
   graphs=() waits=()
   for line in "${feed_lines[@]}"; do
-    IFS=$'\t' read -r id port file optional name lic_name lic_url attribution <<<"$line"
+    IFS=$'\t' read -r id port file optional name lic_name lic_url attribution realtime <<<"$line"
     TM_FEED_ID="$id" TM_GRAPH_ADDR="127.0.0.1:$port" TM_GTFS_PATH="$file" \
       TM_FEED_NAME="$name" TM_FEED_LICENCE_NAME="$lic_name" TM_FEED_LICENCE_URL="$lic_url" \
-      TM_FEED_ATTRIBUTION="$attribution" target/release/tm-graph &
+      TM_FEED_ATTRIBUTION="$attribution" TM_REALTIME="$realtime" target/release/tm-graph &
     pids+=($!)
     waits+=("$id $port ${pids[-1]}")
     sep=$([[ "$optional" == "1" ]] && echo '?=' || echo '=')

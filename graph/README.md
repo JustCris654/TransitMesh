@@ -150,6 +150,9 @@ Without a source nothing gets slower. With 1,432 runs off their timetable (ACTV
 bus and tram, release build, medians of 200 interleaved requests)
 `patterns-by-stops` for 100 stops and 3 hours takes 1.05 ms instead of 0.93 ms.
 
+The feed catalogs have the open sources of their feeds (`realtime`), which
+`scripts/dev.sh` and the compose files pass on.
+
 ## Registration
 
 Set `TM_REGISTER_TOKEN` to the core’s shared secret. On the same host, run:

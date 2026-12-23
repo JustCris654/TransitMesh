@@ -118,6 +118,13 @@ class ComposeTest(unittest.TestCase):
         self.assertIn("b?=http://graph-b:9002", text)
         self.assertEqual(text.count("dockerfile: Dockerfile.rust"), 2)  # first graph + core
 
+    def test_realtime_sources_go_to_their_graph(self):
+        sources = ["gtfs-rt=https://x.example/tu", "gtfs-rt=https://x.example/vp?key=$1"]
+        text = feeds.compose_text({"feeds": [feed("a", 9001, realtime=sources), feed("b", 9002)]})
+        line = '      TM_REALTIME: "gtfs-rt=https://x.example/tu,gtfs-rt=https://x.example/vp?key=$$1"\n'
+        self.assertEqual(text.count("TM_REALTIME"), 1)
+        self.assertLess(text.index(line), text.index("graph-b:"))
+
     def test_needs_a_required_feed(self):
         cat = {"feeds": [feed("a", 9001, optional=True)]}
         with self.assertRaises(SystemExit):
@@ -154,6 +161,7 @@ class ComposeTest(unittest.TestCase):
             self.assertEqual(env["TM_FEED_LICENCE_NAME"], f["licence_name"])
             self.assertEqual(env["TM_FEED_LICENCE_URL"], f["licence_url"])
             self.assertEqual(env["TM_FEED_ATTRIBUTION"], f["attribution"])
+            self.assertEqual(env.get("TM_REALTIME", ""), ",".join(f.get("realtime", [])))
             mounts = [v["source"] for v in services[f["service"]]["volumes"]]
             self.assertEqual(mounts, [os.path.join(REPO, data_dir)])
         core = services["core"]
