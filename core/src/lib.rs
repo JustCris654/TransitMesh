@@ -1,5 +1,6 @@
 //! Central planner. See `docs/contracts.md`, section "Core API".
 
+pub mod access;
 pub mod admin;
 pub mod config;
 mod docs;
@@ -14,6 +15,8 @@ pub mod plan;
 pub mod planner;
 pub mod raptor;
 pub mod registry;
+pub mod rental;
+pub mod ride;
 pub mod serve;
 pub mod sharing;
 pub mod stop_search;

@@ -1,6 +1,7 @@
 mod common;
 
 use common::{fixture_graph, grid};
+use tm_core::access::Access;
 use tm_core::geo::{haversine_m, line_length_m};
 use tm_core::osm::{RawOsm, MISSING};
 use tm_core::street::StreetGraph;
@@ -10,14 +11,19 @@ const LAT_STEP_M: f64 = 111.2;
 const LON_STEP_M: f64 = 109.1;
 
 #[test]
-fn loads_only_walkable_ways() {
+fn loads_the_usable_ways() {
     let g = fixture_graph();
     let stats = g.stats();
     assert_eq!(stats.nodes, 18, "16 grid nodes + 2 island nodes");
     assert_eq!(
-        stats.edges,
+        stats.walkable_edges,
         24 + 1 + 1,
         "grid + private foot=yes diagonal + island"
+    );
+    assert_eq!(
+        stats.edges,
+        stats.walkable_edges + 2,
+        "the motorway and the primary road without pedestrians"
     );
     assert_eq!(stats.components, 2);
     assert_eq!(stats.largest_component_nodes, 16);
@@ -133,7 +139,7 @@ fn network(points: &[[i32; 2]], ways: &[&[u32]]) -> StreetGraph {
         ..RawOsm::default()
     };
     for way in ways {
-        raw.push_way(way.iter().copied());
+        raw.push_way(Access::FOOT, way.iter().copied());
     }
     StreetGraph::build(raw)
 }
