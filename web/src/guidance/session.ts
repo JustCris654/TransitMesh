@@ -21,6 +21,8 @@ export interface SessionView {
   message: (Message & { atMs: number }) | null
   /** The traveller or the browser refuses the position. */
   isPositionDenied: boolean
+  /** The browser keeps the screen on. */
+  isScreenKept: boolean
   /** The core did not answer the last search: it is sent again. */
   isSearchFailed: boolean
 }
@@ -47,7 +49,7 @@ export function startSession({ journey, onChange }: { journey: GuidedJourney; on
   deleteJourney()
   const toStart = (itinerary: Itinerary, isResumed: boolean) => ({ type: 'start' as const, atMs: Date.now(), itinerary, request: journey.request, timeZone: journey.timeZone, isResumed })
   const start = toStart(journey.itinerary, journey.isResumed)
-  let view: SessionView = { state: step(null, start).state, message: null, isPositionDenied: false, isSearchFailed: false }
+  let view: SessionView = { state: step(null, start).state, message: null, isPositionDenied: false, isScreenKept: true, isSearchFailed: false }
   record(start)
 
   function record(event: GuidanceEvent) {
@@ -161,7 +163,7 @@ export function startSession({ journey, onChange }: { journey: GuidedJourney; on
   let isOver = false
   saveJourney(journey)
   followPosition()
-  const letScreenOff = keepScreenOn()
+  const letScreenOff = keepScreenOn((isScreenKept) => update({ isScreenKept }))
   document.addEventListener('visibilitychange', handleVisibility)
   const timer = setInterval(tick, 1000)
   // Not in this call: the caller has nothing to show it with yet.

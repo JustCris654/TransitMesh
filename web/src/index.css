@@ -1678,6 +1678,21 @@ select {
   gap: 8px;
 }
 
+/* In sight also where the panel is too small for all of it. */
+.guidance__taps--fixed {
+  position: sticky;
+  bottom: -16px;
+  z-index: 2;
+  margin: 0 -16px;
+  padding: 8px 16px;
+  background: inherit;
+}
+
+/* It stays for the screen readers, without the gap around it. */
+.guidance__answers:empty {
+  margin-top: -12px;
+}
+
 .guidance__tap {
   flex: 1 1 auto;
   min-height: 48px;
