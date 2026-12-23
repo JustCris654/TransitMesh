@@ -1680,7 +1680,11 @@ is true:
 - their stops are at most 1 km apart;
 - one of them ends where the other calls later, also at most 1 km apart. So a
   feed that ends at a border has the same train, but the parts of a train that
-  splits on the way are both listed, each with its own destination.
+  splits on the way are both listed, each with its own destination;
+- not just one of them is canceled, unless they are of two feeds and the other one
+  is known only from the timetable. So a feed that cancels a version of a train and
+  runs another has both listed, and so has a train that one feed cancels and
+  another predicts.
 
 The one that tells more is listed, at its own stop: first the one that real time
 says something about (`REALTIME_STATE_UPDATED` or `_CANCELED`), then the one with
