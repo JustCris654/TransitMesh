@@ -5,7 +5,7 @@ import { createApiClient, isAbortError } from './client.ts'
 import { parseBooleanFlag, readApiConfig } from './config.ts'
 import type { Bbox } from './contract.ts'
 import { createApiError, describeError, isApiError } from './errors.ts'
-import { Mode } from './gen/transitmesh/v1/common_pb.ts'
+import { Mode, RealtimeState } from './gen/transitmesh/v1/common_pb.ts'
 import { MobilityService, type ListStopsInBboxRequest } from './gen/transitmesh/v1/mobility_pb.ts'
 import {
   GraphTiming_Role,
@@ -14,6 +14,7 @@ import {
   PlanWarning_Code,
   type PlanRequest as PlanRequestMessage,
 } from './gen/transitmesh/v1/planner_pb.ts'
+import { Alert_Effect } from './gen/transitmesh/v1/realtime_pb.ts'
 import { SharingService } from './gen/transitmesh/v1/sharing_pb.ts'
 
 const config = { baseUrl: 'http://core.test', isMockEnabled: false, mockLatencyMs: 0 }
@@ -141,7 +142,13 @@ describe('fetchPlan', () => {
                     distanceM: 28428,
                     route: { routeId: 'r', agencyName: 'TRENITALIA', shortName: '0083_RV', color: '#112233' },
                     tripId: 't',
-                    intermediateStops: [{ ...times, stopId: '830002583', name: 'DOLO', lat: 45.45, lon: 12.08 }],
+                    realtimeState: RealtimeState.UPDATED,
+                    scheduledDeparture: '2026-12-01T08:19:00+01:00',
+                    scheduledArrival: '2026-12-01T08:34:00+01:00',
+                    alerts: [
+                      { feedId: 'trenitalia-veneto', alertId: 'a1', header: 'Lavori', effect: Alert_Effect.DETOUR, endsAt: '2026-12-02T00:00:00+01:00' },
+                    ],
+                    intermediateStops: [{ ...times, stopId: '830002583', name: 'DOLO', lat: 45.45, lon: 12.08, realtimeState: RealtimeState.CANCELED }],
                     // The example of the format's own documentation.
                     geometry: { points: '_p~iF~ps|U_ulLnnqC_mqNvxq`@' },
                   },
@@ -205,6 +212,10 @@ describe('fetchPlan', () => {
               headsign: null,
               intermediate_stops: [],
               geometry: { type: 'LineString', coordinates: [] },
+              realtime_state: null,
+              scheduled_departure: null,
+              scheduled_arrival: null,
+              alerts: [],
               rental: null,
             },
             {
@@ -217,8 +228,23 @@ describe('fetchPlan', () => {
               route: { route_id: 'r', agency_name: 'TRENITALIA', short_name: '0083_RV', long_name: null, color: '#112233', text_color: null },
               trip_id: 't',
               headsign: null,
-              intermediate_stops: [{ stop_id: '830002583', name: 'DOLO', lat: 45.45, lon: 12.08, departure: times.departure, arrival: times.arrival }],
+              intermediate_stops: [{ stop_id: '830002583', name: 'DOLO', lat: 45.45, lon: 12.08, departure: times.departure, arrival: times.arrival, is_skipped: true }],
               geometry: { type: 'LineString', coordinates: [[-120.2, 38.5], [-120.95, 40.7], [-126.453, 43.252]] },
+              realtime_state: 'updated',
+              scheduled_departure: '2026-12-01T08:19:00+01:00',
+              scheduled_arrival: '2026-12-01T08:34:00+01:00',
+              alerts: [
+                {
+                  feed_id: 'trenitalia-veneto',
+                  alert_id: 'a1',
+                  header: 'Lavori',
+                  description: '',
+                  url: null,
+                  effect: 'detour',
+                  starts_at: null,
+                  ends_at: '2026-12-02T00:00:00+01:00',
+                },
+              ],
               rental: null,
             },
             {
@@ -233,6 +259,10 @@ describe('fetchPlan', () => {
               headsign: null,
               intermediate_stops: [],
               geometry: { type: 'LineString', coordinates: [] },
+              realtime_state: null,
+              scheduled_departure: null,
+              scheduled_arrival: null,
+              alerts: [],
               rental: {
                 system_id: 'bici',
                 system_name: 'Bici in Comune',

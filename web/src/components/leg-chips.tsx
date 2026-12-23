@@ -2,12 +2,14 @@ import { Fragment } from 'react'
 import type { Leg } from '../api/contract.ts'
 import { formatDuration, formatNetworkChange, formatNetworkChangeWalk } from '../lib/format.ts'
 import { describeTransitLeg, getLegLabel, getLegOperator, getNetworkChange, isTransitLeg, MODE_LABELS, resolveLegColors, type NetworkChange } from '../lib/legs.ts'
+import { getDepartureTime, getLiveStatus } from '../lib/realtime.ts'
+import { LiveBadge } from './live-badge.tsx'
 import { ModeIcon } from './mode-icon.tsx'
 
 /**
  * Compact leg summary: walk chips with minutes, transit chips in line colour
  * and shared-vehicle chips with the operator, and a "cambio rete" chip where the itinerary switches
- * regional network.
+ * regional network. A leg with real-time data carries its delay.
  */
 export function LegChips({ legs }: { legs: Leg[] }) {
   return (
@@ -26,7 +28,16 @@ export function LegChips({ legs }: { legs: Leg[] }) {
                 <Separator />
               </>
             )}
-            <li>{change && leg.mode === 'walk' ? <NetworkChangeChip change={change} /> : <LegChip leg={leg} />}</li>
+            <li>
+              {change && leg.mode === 'walk' ? (
+                <NetworkChangeChip change={change} />
+              ) : (
+                <span className="leg-chips__leg">
+                  <LegChip leg={leg} />
+                  <LiveBadge status={getLiveStatus(getDepartureTime(leg))} />
+                </span>
+              )}
+            </li>
           </Fragment>
         )
       })}

@@ -87,8 +87,41 @@ export interface Leg {
   headsign: string | null
   intermediate_stops: StopCall[]
   geometry: LineString
+  /** `null` without real-time data: `departure` and `arrival` are then the timetable's. */
+  realtime_state: RealtimeState | null
+  /** Times of the timetable, with real-time data only. */
+  scheduled_departure: DateTimeString | null
+  scheduled_arrival: DateTimeString | null
+  /** In force for the trip, its route or the two stops. */
+  alerts: Alert[]
   /** Set for the ride on a shared vehicle. */
   rental: RentalVehicle | null
+}
+
+/** `updated`: predicted or measured; `added`: a trip that is not in the timetable. */
+export type RealtimeState = 'updated' | 'canceled' | 'added'
+
+export type AlertEffect =
+  | 'no_service'
+  | 'reduced_service'
+  | 'significant_delays'
+  | 'detour'
+  | 'additional_service'
+  | 'modified_service'
+  | 'stop_moved'
+  | 'other'
+
+/** A service alert, in the language of the feed. */
+export interface Alert {
+  feed_id: string
+  alert_id: string
+  header: string
+  description: string
+  url: string | null
+  effect: AlertEffect
+  /** `null`: no known limit. */
+  starts_at: DateTimeString | null
+  ends_at: DateTimeString | null
 }
 
 /** A shared vehicle, or a kind of vehicle at a station, that can be rented. */
@@ -141,6 +174,8 @@ export interface StopCall {
   lon: number
   arrival: DateTimeString
   departure: DateTimeString
+  /** The vehicle does not stop here on this trip. */
+  is_skipped: boolean
 }
 
 export interface Timing {

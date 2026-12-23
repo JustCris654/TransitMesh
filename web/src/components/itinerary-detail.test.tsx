@@ -1,11 +1,13 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import type { Itinerary, PlanRequest } from '../api/contract.ts'
+import type { Itinerary, Leg, PlanRequest } from '../api/contract.ts'
 import { buildMockPlan } from '../api/mock/mock-core.ts'
 import { toItineraryFeatures } from '../lib/map-features.ts'
+import { getLiveStatus } from '../lib/realtime.ts'
 import { ItineraryDetail } from './itinerary-detail.tsx'
 
 const centro = { lat: 45.49065, lon: 12.24245 }
+const stazione = { lat: 45.48245, lon: 12.23175 }
 const padova = { lat: 45.4177, lon: 11.8806 }
 const NOW = Date.parse('2026-11-30T07:02:00Z')
 
@@ -20,6 +22,59 @@ function renderText(itinerary: Itinerary) {
   )
   return { html, text: html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ') }
 }
+
+describe('ItineraryDetail, real time', () => {
+  const at = (clock: string) => `2026-11-30T${clock}+01:00`
+  /** A plan of now with one ride, whose real-time data is replaced. */
+  function renderRide(changes: Partial<Leg>) {
+    const itinerary = plan({ from: stazione }).find(({ legs }) => legs.filter((leg) => leg.route !== null).length === 1)!
+    const legs = itinerary.legs.map((leg) => (leg.route === null ? leg : { ...leg, departure: at('08:16:10'), arrival: at('08:31:00'), alerts: [], ...changes }))
+    return renderText({ ...itinerary, legs }).text
+  }
+
+  it('shows predicted times with the delay in words, next to the timetable', () => {
+    const late = renderRide({ realtime_state: 'updated', scheduled_departure: at('08:12:00'), scheduled_arrival: at('08:25:00') })
+    expect(late).toContain('Orario previsto 08:12 08:16')
+    expect(late).toContain('In tempo reale: +4 min')
+    expect(late).toMatch(/Scendi a \S+ .*In tempo reale: \+6 min/)
+    const early = renderRide({ realtime_state: 'updated', scheduled_departure: at('08:18:00'), scheduled_arrival: at('08:33:00') })
+    expect(early).toContain('In tempo reale: 2 min in anticipo')
+    const onTime = renderRide({ realtime_state: 'updated', scheduled_departure: at('08:16:00'), scheduled_arrival: at('08:31:00') })
+    expect(onTime).toContain('In tempo reale: in orario')
+    expect(onTime).not.toContain('Orario previsto')
+  })
+
+  it('names canceled and added trips, and says nothing without real-time data', () => {
+    expect(renderRide({ realtime_state: 'canceled' })).toContain('In tempo reale: soppressa')
+    expect(renderRide({ realtime_state: 'added', scheduled_departure: null, scheduled_arrival: null })).toContain('In tempo reale: corsa aggiunta')
+    const timetable = renderRide({ realtime_state: null, scheduled_departure: null, scheduled_arrival: null })
+    expect(timetable).not.toContain('tempo reale')
+    expect(timetable).not.toContain('Orario previsto')
+  })
+
+  it('names the stops that the vehicle skips', () => {
+    const stop = { stop_id: '1', name: 'San Marco Musatti', lat: 45.48, lon: 12.25, arrival: at('08:20:00'), departure: at('08:20:00') }
+    const text = renderRide({ intermediate_stops: [{ ...stop, is_skipped: true }, { ...stop, stop_id: '2', name: 'San Marco Sansovino', is_skipped: false }] })
+    expect(text).toContain('San Marco Musatti ✕ In tempo reale: non ferma qui')
+    expect(text).toContain('08:20 San Marco Sansovino')
+  })
+
+  it('counts the delay on the minutes it shows', () => {
+    // 08:12:50 and 08:13:10 read 08:12 and 08:13.
+    expect(getLiveStatus({ state: 'updated', scheduled: at('08:12:50'), time: at('08:13:10') })?.text).toBe('+1 min')
+    expect(getLiveStatus({ state: 'updated', scheduled: null, time: at('08:13:10') })?.text).toBe('in tempo reale')
+  })
+
+  it('lists the alerts of a leg, without unsafe links', () => {
+    const alert = { feed_id: 'actv-aut', alert_id: '1', header: 'Linea 2 deviata', description: 'Per lavori <b>', url: 'javascript:alert(1)', effect: 'detour' as const }
+    const text = renderRide({ alerts: [{ ...alert, starts_at: at('06:00:00'), ends_at: at('20:00:00') }] })
+    expect(text).toContain('Linea 2 deviata')
+    expect(text).toContain('Deviazione · dal lun 30 nov 06:00 al lun 30 nov 20:00')
+    expect(text).toContain('Per lavori &lt;b&gt;')
+    expect(text).not.toContain('Maggiori informazioni')
+    expect(renderRide({ alerts: [{ ...alert, header: '', starts_at: null, ends_at: null }] })).toContain('⚠ Deviazione')
+  })
+})
 
 describe('ItineraryDetail, shared vehicles', () => {
   it('shows a ride between two stations, then the train', () => {

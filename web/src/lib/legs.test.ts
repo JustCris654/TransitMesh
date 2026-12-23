@@ -29,6 +29,10 @@ function makeLeg(overrides: Partial<Leg>): Leg {
     headsign: null,
     intermediate_stops: [],
     geometry: { type: 'LineString', coordinates: [[12.243, 45.4915], [12.245396, 45.49316]] },
+    realtime_state: null,
+    scheduled_departure: null,
+    scheduled_arrival: null,
+    alerts: [],
     rental: null,
     ...overrides,
   }
@@ -42,7 +46,7 @@ const tram = makeLeg({
   route: { route_id: 'T1_UM', agency_name: 'ACTVs.p.a', short_name: 'T1', long_name: 'Monte Celo Favaro - VENEZIA CORSIA C', color: '#E31E24', text_color: '#FFFFFF' },
   trip_id: 'AUT_ACTV_798_2534',
   intermediate_stops: [
-    { stop_id: '6055', name: 'San Marco Manuzio', lat: 45.492332, lon: 12.24823, arrival: '2026-11-30T06:25:00+01:00', departure: '2026-11-30T06:25:00+01:00' },
+    { stop_id: '6055', name: 'San Marco Manuzio', lat: 45.492332, lon: 12.24823, arrival: '2026-11-30T06:25:00+01:00', departure: '2026-11-30T06:25:00+01:00', is_skipped: false },
   ],
 })
 
@@ -132,6 +136,7 @@ describe('map features', () => {
       lon: 12.24 + i * 0.006,
       arrival: '2026-12-01T00:10:00+01:00',
       departure: '2026-12-01T00:10:00+01:00',
+      is_skipped: false,
     }))
     const bus = makeLeg({
       mode: 'bus',
