@@ -9,6 +9,7 @@ import {
   getArrivalMs,
   getChangeTime,
   getDepartureMs,
+  getExit,
   getFix,
   getLeaveMs,
   getLeg,
@@ -184,11 +185,12 @@ function describeBoards(s: GuidanceState, index: number) {
 }
 
 function describeRide(s: GuidanceState): Parts {
+  const { index, name, stopsLeft } = getExit(s)
   return {
     context: `A bordo del ${nameVehicle(s, s.legIndex)}`,
-    title: `Scendi a ${getLeg(s).to.name}`,
-    figure: `tra ${formatStopCount(countStopsLeft(s))}`,
-    details: [`Arrivo alla fermata alle ${toClock(s, getAlightMs(s, s.legIndex))}`, ...describeChange(s)],
+    title: `Scendi a ${name}`,
+    figure: `tra ${formatStopCount(stopsLeft)}`,
+    details: [`Arrivo alla fermata alle ${toClock(s, getAlightMs(s, index))}`, ...describeChange(s)],
     taps: [GOT_OFF, ...(isChangeLost(s) && s.proposals?.length === 0 ? [SEARCH] : [])],
   }
 }
@@ -337,8 +339,10 @@ export function listRideStops(s: GuidanceState): { stops: RideStop[]; share: num
   const passed = Math.max(0, ridden.findLastIndex((stop) => stop.alongM <= alongM))
   const [last, next] = ridden.slice(passed)
   const shiftMs = getAlightMs(s, s.legIndex) - Date.parse(getLeg(s).arrival)
+  // Of a train that goes on as other rides, the stops of those too.
+  const onward = s.tracks.slice(s.legIndex + 1, getExit(s).index + 1).flatMap(({ stops, board, alight }) => stops.slice(board + 1, alight + 1))
   return {
-    stops: ridden.slice(passed).map(({ name, arrivalMs, isSkipped }, index) => ({ name, time: toClock(s, arrivalMs + shiftMs), isPassed: index === 0, isSkipped })),
+    stops: [...ridden.slice(passed), ...onward].map(({ name, arrivalMs, isSkipped }, index) => ({ name, time: toClock(s, arrivalMs + shiftMs), isPassed: index === 0, isSkipped })),
     share: next ? Math.min(1, (alongM - last.alongM) / Math.max(1, next.alongM - last.alongM)) : 0,
   }
 }
