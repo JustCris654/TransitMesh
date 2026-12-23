@@ -245,6 +245,13 @@ describe('a long platform', () => {
     expect(ids(played)).not.toContain('missed')
   })
 
+  it('is not the way of the train, with bad positions before the departure', () => {
+    // The errors of the positions move by more than a walker does.
+    const jitter = (position: LatLon & { accuracyM: number }, atMs: number) => ({ ...position, lat: position.lat - (Math.floor(atMs / 12_000) % 2) * 0.0005, accuracyM: 30 })
+    const played = playTrain({ lead: (traveller) => traveller.stay(150).walk(0).walkAlong(1, 200).ride(1), distort: jitter, untilMs: on24('09:36:00') })
+    expect(ids(played)).toEqual(['at_stop', 'arriving'])
+  })
+
   it('does not hide that the train has gone', () => {
     const played = playTrain({ lead: (traveller) => traveller.stay(150).walk(0).walkAlong(1, 150).stay(900) })
     expect(find(played, 'gone')).toMatchObject({ atMs: on24('09:42:00') })

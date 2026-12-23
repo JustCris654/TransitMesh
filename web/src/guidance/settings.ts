@@ -26,6 +26,7 @@ export const FOLLOW_BACK_M = 80
 // Speeds.
 export const SPEED_WINDOW_S = 10
 export const VEHICLE_MPS = 4
+export const TRAIN_MPS = 8
 export const BOAT_MPS = 1.7
 /** Only over a longer time can a boat be told from a walker. */
 export const BOAT_SPEED_S = 45

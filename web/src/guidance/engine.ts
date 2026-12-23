@@ -453,7 +453,7 @@ function getTimeKey(s: GuidanceState, index: number) {
 /** At the speed of a vehicle, or past the stop and on along the line. On the way to the stop, only on that line. */
 function checkBoarding(s: GuidanceState, index: number) {
   const fix = getFix(s)
-  if (!fix || !hasSignal(s)) return false
+  if (!fix || !hasSignal(s) || isOnPlatform(s, index)) return false
   const { stops, board } = s.tracks[index]
   const { riddenM, isBeside } = locateOnRide(s, index, fix)
   const isMoving = s.phase === 'wait' ? s.fastCount >= 2 : !isBeside && riddenM > 0 && isRiding(s, index)
@@ -465,6 +465,11 @@ function checkBoarding(s: GuidanceState, index: number) {
   s.waitingAt = waitingAt
   follow(s, fix)
   return true
+}
+
+/** A platform goes on for hundreds of metres along the line: before the departure only the speed of a train, for some seconds, is one. */
+function isOnPlatform(s: GuidanceState, index: number) {
+  return s.itinerary.legs[index].mode === 'rail' && !hasDeparted(s, index) && (getSpeed(s, set.FOOT_WINDOW_S) ?? 0) < set.TRAIN_MPS
 }
 
 /** Where a position is on a ride to come: metres after its stop, and whether it is beside the line. */
