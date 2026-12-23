@@ -196,6 +196,13 @@ describe('real-time data', () => {
     expect(find(played, 'at_stop').atMs).toBeLessThan(at('16:56:00'))
   })
 
+  it('looks for another way at once when the whole line is suspended', () => {
+    const { trip_id, alternatives } = bus.itinerary.legs[1]
+    const canceled = [trip_id!, ...alternatives.map((other) => other.trip_id)].map((id): TripDetail => ({ ...bus.trips[0], trip_id: id, realtime_state: 'canceled' }))
+    const played = playBus({ untilMs: at('16:57:30'), answer: (atMs) => ({ trips: atMs < at('16:56:00') ? bus.trips : canceled }) })
+    expect(played.messages.filter(({ id }) => id === 'canceled').map(({ text }) => text)).toEqual(['Il bus 4L delle 16:58 è soppresso. Cerco un altro percorso'])
+  })
+
   it('waits for a late bus also when its delay is lost around the departure, and then boards it', () => {
     // Five minutes late, so that by the timetable it is gone in the minute in which it comes.
     const isLost = (atMs: number) => atMs >= at('17:02:10') && atMs < at('17:03:50')

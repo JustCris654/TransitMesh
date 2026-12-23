@@ -99,7 +99,7 @@ export function applyUpdate({ leg, track, update, nowMs, isAboard }: { leg: Leg;
       scheduled_departure: update.scheduled_departure,
       scheduled_arrival: update.scheduled_arrival,
       intermediate_stops: leg.intermediate_stops.map((stop, index) => ({ ...stop, ...toCall(update.stops[index + 1]) })),
-      alternatives: update.alternatives.length > 0 ? update.alternatives : leg.alternatives,
+      alternatives: update.alternatives ?? leg.alternatives,
     },
     track: { ...track, stops, predictedMs: isLive ? nowMs : track.predictedMs },
   }

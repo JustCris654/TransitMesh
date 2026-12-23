@@ -157,7 +157,10 @@ export function createApiClient({
       walkSpeedMps: request.walk_speed_mps,
     }
     const { rides } = await call({ request: plannerClient.refreshItinerary(message, { signal }), signal })
-    return request.rides.map(({ feed_id, trip_id, service_date }, index) => ({ feed_id, trip_id, service_date, ...toRideUpdate(required(rides[index], 'ride')) }))
+    return request.rides.map(({ feed_id, trip_id, service_date }, index) => {
+      const update = toRideUpdate(required(rides[index], 'ride'))
+      return { feed_id, trip_id, service_date, ...update, alternatives: request.alternatives ? update.alternatives : null }
+    })
   }
 
   async function fetchStops({ bbox, signal }: { bbox: Bbox; signal?: AbortSignal }) {
@@ -581,7 +584,7 @@ function toWalkStep({ maneuver, direction, startIndex, distanceM, name, nameSour
   }
 }
 
-function toRideUpdate({ state, scheduledDeparture, scheduledArrival, stops, vehicle, change, alternatives }: planner.RideUpdate): Omit<RideUpdate, 'feed_id' | 'trip_id' | 'service_date'> {
+function toRideUpdate({ state, scheduledDeparture, scheduledArrival, stops, vehicle, change, alternatives }: planner.RideUpdate) {
   const verdict = change && VERDICTS[change.verdict]
   return {
     state: RIDE_STATES[state] ?? 'unavailable',
