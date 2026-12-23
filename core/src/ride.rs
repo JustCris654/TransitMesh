@@ -8,7 +8,9 @@ use std::collections::{BinaryHeap, HashMap};
 use crate::access::{Access, Profile, Use};
 use crate::geo::{line_length_m, LocalProjection};
 use crate::street::{degrees, to_mm, Snap, Street, StreetGraph};
-use crate::walk::{between, off_street_distance, to_end, with_search, OffStreet, Search};
+use crate::walk::{
+    between, dedup, off_street_distance, to_end, with_search, OffStreet, PathEdge, Search,
+};
 
 /// Keeps the A* heuristic admissible despite the planar approximation.
 const HEURISTIC_SCALE: f64 = 0.99;
@@ -178,6 +180,8 @@ pub struct Part {
     pub distance_m: f64,
     /// `[lon, lat]`; starts where the part before ends.
     pub geometry: Vec<[f64; 2]>,
+    /// The streets it follows.
+    pub edges: Vec<PathEdge>,
 }
 
 /// The fastest way between two sets of places.
@@ -621,14 +625,21 @@ impl Router<'_> {
                         access.reversed()
                     };
                     let mut points = vec![start.snap.query];
+                    let mut edge = None;
                     if self.straight(&start.snap, &end.snap).is_none() {
                         points.push(start.snap.point);
                         between(self.graph, &start.snap, &end.snap, &mut points);
                         points.push(end.snap.point);
+                        edge = Some(PathEdge {
+                            edge: start.snap.edge,
+                            backward: end.snap.along_mm < start.snap.along_mm,
+                            first: 1,
+                            last: points.len() as u32 - 1,
+                        });
                     }
                     points.push(end.snap.query);
                     let ms = best_ms - start.ms - end.ms;
-                    line.add(self.motion(access, on_foot), ms, points);
+                    line.add(self.motion(access, on_foot), ms, points, edge);
                     from
                 }
                 Last::Edge(last_state, side) => {
@@ -653,7 +664,13 @@ impl Router<'_> {
                     points.reverse();
                     points.extend([end.snap.point, end.snap.query]);
                     let ms = best_ms - end.ms - search.labels.get(last_state).dist;
-                    line.add(self.motion(access, on_foot), ms, points);
+                    let edge = PathEdge {
+                        edge: end.snap.edge,
+                        backward: side == 1,
+                        first: 0,
+                        last: points.len() as u32 - 2,
+                    };
+                    line.add(self.motion(access, on_foot), ms, points, Some(edge));
                     from
                 }
             };
@@ -704,7 +721,13 @@ impl Router<'_> {
         let access = if to_b { access } else { access.reversed() };
         let mut points = vec![start.snap.query, start.snap.point];
         to_end(self.graph, &start.snap, to_b, &mut points);
-        line.add(self.motion(access, on_foot), ms, points);
+        let edge = PathEdge {
+            edge: start.snap.edge,
+            backward: !to_b,
+            first: 1,
+            last: points.len() as u32 - 1,
+        };
+        line.add(self.motion(access, on_foot), ms, points, Some(edge));
     }
 
     /// Adds the edge from `u` to `v` that takes `ms`.
@@ -720,7 +743,9 @@ impl Router<'_> {
             points.reverse();
             access = access.reversed();
         }
-        line.add(self.motion(access, on_foot), ms, points);
+        let last = points.len() as u32 - 1;
+        let edge = PathEdge { edge, backward: u > v, first: 0, last };
+        line.add(self.motion(access, on_foot), ms, points, Some(edge));
     }
 }
 
@@ -771,13 +796,15 @@ enum Last {
 struct Line(Vec<Part>);
 
 impl Line {
-    fn add(&mut self, motion: Motion, ms: u32, points: Vec<[f64; 2]>) {
+    /// `edge` is where in `points` a street is followed.
+    fn add(&mut self, motion: Motion, ms: u32, points: Vec<[f64; 2]>, edge: Option<PathEdge>) {
         match self.0.last_mut() {
             // No time is no distance.
             Some(_) if ms == 0 => {}
             Some(last) if last.motion == motion || last.ms == 0 => {
                 last.motion = motion;
                 last.ms += ms;
+                last.edges.extend(edge.map(|edge| edge.shifted(last.geometry.len() as u32)));
                 last.geometry.extend(points);
             }
             _ => self.0.push(Part {
@@ -785,16 +812,14 @@ impl Line {
                 ms,
                 distance_m: 0.0,
                 geometry: points,
+                edges: edge.into_iter().collect(),
             }),
         }
     }
 
     fn finish(mut self) -> Vec<Part> {
         for part in &mut self.0 {
-            part.geometry.dedup();
-            if part.geometry.len() == 1 {
-                part.geometry.push(part.geometry[0]);
-            }
+            dedup(&mut part.geometry, &mut part.edges);
             part.distance_m = line_length_m(&part.geometry);
         }
         self.0

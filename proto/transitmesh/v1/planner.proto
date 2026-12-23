@@ -56,6 +56,8 @@ message PlanRequest {
   optional double walk_speed_mps = 11;
   // Also list the `alternatives` of every transit leg.
   bool leg_alternatives = 12;
+  // Also list the `steps` of every walk leg.
+  bool walk_steps = 13;
   // Start on this vehicle, where the traveller is at `departure`, instead of a
   // place. Every itinerary then begins with a leg on it, from the stop before the
   // next one to where the traveller gets off: at a change, or to walk to `to`.
@@ -143,6 +145,9 @@ message Leg {
   // Transit legs after a change: there is little time to spare, and the next
   // departure arrives more than 30 minutes later.
   bool tight_change = 21;
+  // Walk legs, with `walk_steps`: what to do on the way, from MANEUVER_DEPART to
+  // MANEUVER_ARRIVE.
+  repeated WalkStep steps = 22;
   // Transit legs: positions of `from` and `to` in the stops of the trip, from 0,
   // as in the `stop_times` of `GetTrip`. A trip can call at the same stop twice.
   optional uint32 from_index = 23;
@@ -153,6 +158,94 @@ message Leg {
   // Number of the train, such as "3571". Not set for any other vehicle: the rules
   // are those of `StopDeparture.trip_short_name`.
   optional string trip_short_name = 26;
+}
+
+// One instruction of a walk, as data: the client writes the sentence.
+//
+// There is a step where the traveller could take a wrong way, not at every bend
+// or side street. A step lasts until the next one starts.
+//
+// Maneuver and WayKind can get new values. A client that does not know one shows
+// the `name` and goes on along the line.
+message WalkStep {
+  enum Maneuver {
+    MANEUVER_UNSPECIFIED = 0;
+    // The first step of every walk. It has no direction: take the first heading
+    // from the line.
+    MANEUVER_DEPART = 1;
+    MANEUVER_TURN = 2;
+    // Nothing to do: a street with a name starts here. It can have a direction:
+    // show it, without an alert.
+    MANEUVER_CONTINUE = 3;
+    // Crosses `crossed_street`. The step goes on along what comes after it.
+    MANEUVER_CROSS = 4;
+    // Goes over a roundabout and into the street of the step.
+    MANEUVER_ROUNDABOUT = 5;
+    MANEUVER_STAIRS = 6;
+    MANEUVER_ELEVATOR = 7;
+    // A bridge for pedestrians, with the stairs at its ends. When a street with a
+    // name follows, the next step is where the bridge ends; the same holds for
+    // stairs and underpasses.
+    MANEUVER_BRIDGE = 8;
+    // An underpass, with the stairs at its ends.
+    MANEUVER_UNDERPASS = 9;
+    // The last step of every walk: from the street to the place itself.
+    MANEUVER_ARRIVE = 10;
+  }
+  enum Direction {
+    // For MANEUVER_DEPART.
+    DIRECTION_UNSPECIFIED = 0;
+    DIRECTION_STRAIGHT = 1;
+    DIRECTION_SLIGHT_LEFT = 2;
+    DIRECTION_LEFT = 3;
+    DIRECTION_SHARP_LEFT = 4;
+    DIRECTION_SLIGHT_RIGHT = 5;
+    DIRECTION_RIGHT = 6;
+    DIRECTION_SHARP_RIGHT = 7;
+  }
+  enum WayKind {
+    // For MANEUVER_ARRIVE, which leaves the streets, and for a MANEUVER_DEPART
+    // that only leads to where the next step starts.
+    WAY_KIND_UNSPECIFIED = 0;
+    // Open to traffic. The walk may be on its sidewalk.
+    WAY_KIND_STREET = 1;
+    WAY_KIND_PEDESTRIAN_STREET = 2;
+    WAY_KIND_SQUARE = 3;
+    // Sidewalks and crossings included.
+    WAY_KIND_FOOTWAY = 4;
+    WAY_KIND_CYCLEWAY = 5;
+    // Unpaved or narrow, in a park or in the country.
+    WAY_KIND_PATH = 6;
+    WAY_KIND_STEPS = 7;
+  }
+  enum NameSource {
+    // There is no `name`.
+    NAME_SOURCE_UNSPECIFIED = 0;
+    // The way itself has the name: turn into it.
+    NAME_SOURCE_WAY = 1;
+    // The way has none, and the name is that of the street next to it, as for
+    // most sidewalks: turn along it.
+    NAME_SOURCE_STREET_ALONGSIDE = 2;
+  }
+  Maneuver maneuver = 1;
+  // The change of direction where the step starts. For MANEUVER_ARRIVE the side
+  // where the place is, DIRECTION_STRAIGHT when it is ahead or right there.
+  Direction direction = 2;
+  // The point of the leg's `geometry` where the step starts, 0 being the first
+  // one. Every point of the polyline counts, also one at the same place as the
+  // one before.
+  uint32 start_index = 3;
+  // Length of the step. Those of all steps add up to the `distance_m` of the leg.
+  uint32 distance_m = 4;
+  // The way that the step takes.
+  WayKind way = 5;
+  // Name of that way. Not set when it is not known.
+  optional string name = 6;
+  NameSource name_source = 7;
+  // MANEUVER_CROSS: name of the street, not set when it is not known.
+  optional string crossed_street = 8;
+  // MANEUVER_CROSS: there are traffic lights.
+  bool traffic_lights = 9;
 }
 
 // Another vehicle for a transit leg.

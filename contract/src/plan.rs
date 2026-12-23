@@ -74,6 +74,9 @@ pub struct PlanRequest {
     /// Also list the `alternatives` of every transit leg.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub leg_alternatives: bool,
+    /// Also list the `steps` of every walk leg.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub walk_steps: bool,
 }
 
 /// A vehicle under way, as the start of a plan.
@@ -253,6 +256,101 @@ pub struct Leg {
     /// departure arrives more than 30 minutes later.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tight_change: bool,
+    /// With `walk_steps`: what to do along a walk leg, from `depart` to
+    /// `arrive`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<WalkStep>,
+}
+
+/// One instruction of a walk, as data: the client writes the sentence.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WalkStep {
+    pub maneuver: Maneuver,
+    /// The change of direction where the step starts. For `arrive` the side
+    /// where the place is, `straight` when it is ahead or right there. `null`
+    /// for `depart`: the first heading is that of the line.
+    pub direction: Option<Direction>,
+    /// Index in the leg's `geometry` of the point where the step starts.
+    pub start_index: u32,
+    /// Up to the next step. The steps of a leg add up to its `distance_m`.
+    pub distance_m: u32,
+    /// The way that the step takes; `null` for `arrive`, which leaves the
+    /// streets, and for a `depart` that only leads to where the next step starts.
+    pub way: Option<WayKind>,
+    /// Name of that way, `null` when it is not known.
+    pub name: Option<String>,
+    /// Set with `name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_source: Option<NameSource>,
+    /// For `cross`: the street crossed, `null` when it has no name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crossed_street: Option<String>,
+    /// For `cross`: there are traffic lights.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub traffic_lights: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Maneuver {
+    /// Always the first step.
+    Depart,
+    Turn,
+    /// Nothing to do: a street with a name starts here. A `direction` is shown,
+    /// without an alert.
+    Continue,
+    /// Crosses `crossed_street`. The step goes on along what comes after it.
+    Cross,
+    /// Goes over a roundabout and into the street of the step.
+    Roundabout,
+    Stairs,
+    Elevator,
+    /// Takes a bridge for pedestrians, with the stairs at its ends. When a street
+    /// with a name follows, the next step is where it ends, as for stairs and
+    /// underpasses.
+    Bridge,
+    /// Takes an underpass, with the stairs at its ends.
+    Underpass,
+    /// Always the last step: from the street to the place itself.
+    Arrive,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    Straight,
+    SlightLeft,
+    Left,
+    SharpLeft,
+    SlightRight,
+    Right,
+    SharpRight,
+}
+
+/// Where the name of a step comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NameSource {
+    /// It is the name of the way itself.
+    Way,
+    /// The way has no name: this is the street it runs along, as for most
+    /// sidewalks.
+    StreetAlongside,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WayKind {
+    /// Open to traffic; the walk may be on its sidewalk.
+    Street,
+    PedestrianStreet,
+    Square,
+    /// Sidewalks and crossings included.
+    Footway,
+    Cycleway,
+    /// Unpaved or narrow, in a park or in the country.
+    Path,
+    Steps,
 }
 
 /// Another vehicle for a transit leg.
@@ -484,6 +582,7 @@ mod tests {
             avoid_modes: Vec::new(),
             walk_speed_mps: None,
             leg_alternatives: false,
+            walk_steps: false,
         }
     }
 

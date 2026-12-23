@@ -41,6 +41,19 @@ possible, what was chosen and why. Numbers are medians on an Apple M4 Max with t
 | Errors | status code only; code plus `tm-error-code` | both | a client can tell "outside coverage" from a wrong field |
 | protoc | needed on the machine; `protox` | `protox` | `cargo build` stays the only command |
 
+## Steps of a walk
+
+| Question | Options | Choice | Why |
+| --- | --- | --- | --- |
+| What a step is | a sentence; data | data: manoeuvre, direction, way, name, point of the line | two clients, more languages later, and one can speak while the other draws |
+| When there is one | at every change of street or bend; where the traveller can go wrong | where the traveller can go wrong | a town has a side street every 50 m, and a list of forty steps is not read |
+| Two turns close together | one step with the sum of both; both | one step only when they go to the same side | the sum of a turn to the right and one to the left is "straight", and that is what a traveller hears where the path turns |
+| Where a bridge ends | its length in a new field; the next step | the next step: a `continue` with the street after it | one field less, and the street gets its name. The lists of Venice grow by 3 % |
+| Names of sidewalks | none; from the street next to them, on request; the same at load | at load, marked as such in the API | most sidewalks have no name of their own. At load it costs a tenth of a second for the north-east and nothing per request |
+| Reach for such a name | 25 m; 20 m | 20 m | above 15 m only two names in three are right |
+| Where kind and name are kept | in the edge; next to the edges | next to the edges, 4 bytes each | the searches read the edges and never these |
+| In every answer | always; on request | on request | an answer grows by almost a third, and not every client guides |
+
 ## Shared vehicles: GBFS
 
 | Question | Options | Choice | Why |

@@ -14,6 +14,8 @@ use tm_contract::Bbox;
 use crate::access::{Access, Profile, Use};
 use crate::geo::{haversine_m, project_on_segment, round_e7, LocalProjection};
 use crate::osm::{PointE7, RawOsm, MISSING};
+use crate::sidewalks;
+use crate::way::{Kind, Names, Way};
 
 /// Components with fewer OSM nodes than this (stray footways inside
 /// courtyards, unconnected platforms) are only snapped to when nothing larger
@@ -100,6 +102,12 @@ pub struct StreetGraph {
     coords: Vec<PointE7>,
     /// Sorted by `(a, b)`.
     edges: Vec<Edge>,
+    /// What each edge is and its name in `names`. Apart from `edges`, because
+    /// no search reads it.
+    ways: Vec<Way>,
+    names: Names,
+    /// As [`RawOsm::marks`], sorted by vertex.
+    marks: Vec<(u32, Kind)>,
     /// Points of the edges between their ends: zigzag varints of the lon and
     /// lat differences from the point before.
     shapes: Vec<u8>,
@@ -146,6 +154,7 @@ struct Piece {
     last: u32,
     /// From `a` to `b`.
     access: Access,
+    way: Way,
 }
 
 const NONE: u32 = u32::MAX;
@@ -159,6 +168,9 @@ impl StreetGraph {
             refs,
             way_ends,
             way_access,
+            way_info,
+            names,
+            marks,
             bbox,
         } = raw;
         // A node is a vertex when a way ends or turns back there, or it is used
@@ -194,8 +206,14 @@ impl StreetGraph {
         let coords: Vec<PointE7> = vertices.iter().map(|&(_, i)| point(i)).collect();
         drop((vertices, uses));
 
-        let mut pieces = split_ways(&refs, &way_ends, &way_access, &vertex_of);
-        drop((vertex_of, way_ends, way_access));
+        let mut pieces = split_ways(&refs, &way_ends, &way_access, &way_info, &vertex_of);
+        let mut marks: Vec<(u32, Kind)> = marks
+            .into_iter()
+            .map(|(i, kind)| (vertex_of[i as usize], kind))
+            .filter(|&(v, _)| v != NONE)
+            .collect();
+        marks.sort_unstable_by_key(|&(v, _)| v);
+        drop((vertex_of, way_ends, way_access, way_info));
         pieces.par_sort_unstable_by_key(|p| (p.a, p.b, p.first));
 
         let encoded: Vec<(Vec<Edge>, Vec<u8>)> = pieces
@@ -214,6 +232,7 @@ impl StreetGraph {
             .iter()
             .map(|p| p.first.abs_diff(p.last) - 1)
             .collect();
+        let ways: Vec<Way> = pieces.iter().map(|p| p.way).collect();
         drop((pieces, refs, points));
         let mut edges = Vec::with_capacity(nodes_inside.len());
         let mut shapes = Vec::with_capacity(encoded.iter().map(|(_, s)| s.len()).sum());
@@ -255,6 +274,9 @@ impl StreetGraph {
         let mut graph = StreetGraph {
             coords,
             edges,
+            ways,
+            names,
+            marks,
             shapes,
             first_out,
             out,
@@ -267,12 +289,21 @@ impl StreetGraph {
             bbox: bbox.unwrap_or(extent),
         };
         graph.index_edges();
+        graph.name_sidewalks();
         graph
+    }
+
+    /// Gives the sidewalks without a name that of their street.
+    fn name_sidewalks(&mut self) {
+        for (e, name) in sidewalks::names(self) {
+            let way = &mut self.ways[e as usize];
+            *way = way.named_alongside(name);
+        }
     }
 
     /// Fills the grid with the edges of each cell.
     fn index_edges(&mut self) {
-        let ids: Vec<u32> = (0..self.edges.len() as u32).collect();
+        let ids: Vec<u32> = (0..self.edge_count() as u32).collect();
         let entries: Vec<Vec<(u32, u32)>> = ids
             .par_chunks(EDGES_PER_TASK)
             .map(|chunk| {
@@ -309,6 +340,10 @@ impl StreetGraph {
         self.coords.len()
     }
 
+    pub fn edge_count(&self) -> usize {
+        self.edges.len()
+    }
+
     /// Street network extent: the extract's clip bbox, else the node extent.
     pub fn bbox(&self) -> Bbox {
         self.bbox
@@ -321,6 +356,30 @@ impl StreetGraph {
 
     pub fn edge(&self, e: u32) -> Edge {
         self.edges[e as usize]
+    }
+
+    /// What edge `e` is.
+    pub fn way(&self, e: u32) -> Way {
+        self.ways[e as usize]
+    }
+
+    /// The name with the index of [`Way::name`].
+    pub fn name(&self, name: u32) -> Option<&str> {
+        self.names.get(name)
+    }
+
+    /// The crossing with traffic lights or the lift that vertex `n` is.
+    pub fn mark(&self, n: u32) -> Option<Kind> {
+        let i = self.marks.binary_search_by_key(&n, |&(v, _)| v).ok()?;
+        Some(self.marks[i].1)
+    }
+
+    /// The edges from vertex `n` to another one, whoever may use them, with
+    /// that vertex.
+    pub fn edges_at(&self, n: u32) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.neighbours(n).iter().filter_map(move |&(to, street)| {
+            Some((self.edge_between(n, to, |s| s == street)?, to))
+        })
     }
 
     /// The first edge between two vertices that `is_wanted`, seen from `u`.
@@ -372,6 +431,18 @@ impl StreetGraph {
         &self.out[self.first_out[n as usize] as usize..self.first_out[n as usize + 1] as usize]
     }
 
+    /// Cells of the grid that the box from `low` to `high` touches.
+    pub(crate) fn cells_in(&self, low: PointE7, high: PointE7) -> impl Iterator<Item = u32> + '_ {
+        let ([west, south], [east, north]) = (degrees(low), degrees(high));
+        let (cols, rows) = self.grid.cells([west, south, east, north]);
+        rows.flat_map(move |row| cols.clone().map(move |col| self.grid.cell(col, row)))
+    }
+
+    /// Edges with a segment whose box overlaps the cell.
+    pub(crate) fn edges_in(&self, cell: u32) -> &[u32] {
+        self.grid.edges_of(cell)
+    }
+
     pub fn component_of(&self, n: u32) -> u32 {
         self.component[n as usize]
     }
@@ -405,7 +476,7 @@ impl StreetGraph {
         }
         GraphStats {
             nodes: self.node_count(),
-            edges: self.edges.len(),
+            edges: self.edge_count(),
             walkable_edges: self
                 .edges
                 .iter()
@@ -415,6 +486,9 @@ impl StreetGraph {
             largest_component_nodes: self.component_size.iter().copied().max().unwrap_or(0),
             approx_heap_bytes: bytes(&self.coords)
                 + bytes(&self.edges)
+                + bytes(&self.ways)
+                + self.names.heap_bytes()
+                + bytes(&self.marks)
                 + bytes(&self.shapes)
                 + bytes(&self.first_out)
                 + bytes(&self.out)
@@ -551,10 +625,11 @@ fn split_ways(
     refs: &[u32],
     way_ends: &[u32],
     way_access: &[Access],
+    way_info: &[Way],
     vertex_of: &[u32],
 ) -> Vec<Piece> {
     let mut pieces = Vec::new();
-    for (way, &along) in ways(way_ends).zip(way_access) {
+    for ((way, &along), &info) in ways(way_ends).zip(way_access).zip(way_info) {
         let mut start: Option<(u32, usize)> = None;
         for i in way {
             if refs[i] == MISSING {
@@ -575,6 +650,7 @@ fn split_ways(
                         first,
                         last,
                         access: along,
+                        way: info,
                     }
                 } else {
                     Piece {
@@ -583,6 +659,7 @@ fn split_ways(
                         first: last,
                         last: first,
                         access: along.reversed(),
+                        way: info,
                     }
                 });
             }

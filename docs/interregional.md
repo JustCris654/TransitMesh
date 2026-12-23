@@ -350,5 +350,5 @@ graphs answer in parallel, so adding graphs adds little wall time.
 - One plan timezone (the first graph's); other timezones are shifted by a
   per-date offset, untested on real data.
 - The core holds all graphs' stops and the region street network in memory
-  (0.9 GB for the nord-est with ten graphs; 4.0 GB for the street network of the
+  (0.9 GB for the nord-est with ten graphs; 4.2 GB for the street network of the
   whole of Italy, see [`italy-feeds.md`](italy-feeds.md)).

@@ -1,6 +1,6 @@
 //! Times the street network in process: load, stop linking and transfers, snaps,
-//! access searches and direct walks, journeys on shared vehicles, with the heap
-//! they use.
+//! access searches, direct walks and their steps, journeys on shared vehicles,
+//! with the heap they use.
 //!
 //! ```text
 //! cargo run --release -p tm-core --example street_bench -- data/osm/region-walk.osm.pbf stops.json...
@@ -21,8 +21,9 @@ use tm_core::geo::haversine_m;
 use tm_core::planner::load_street_graph;
 use tm_core::rental::{Fleet, Limits, Returns, Spots};
 use tm_core::ride::{Paces, Places};
+use tm_core::steps::walk_steps;
 use tm_core::stops::{LinkParams, LinkedStops};
-use tm_core::street::StreetGraph;
+use tm_core::street::{Snap, StreetGraph};
 use tm_core::walk::shortest_path;
 
 /// The system allocator, counting the bytes in use and their peak. Blocks
@@ -176,6 +177,11 @@ fn main() {
         time(&format!("direct walk, {what}"), &pairs, |(a, b)| {
             shortest_path(&graph, a, b, 20_000.0)
         });
+        let walk = |&(a, b): &(&Snap, &Snap)| shortest_path(&graph, a, b, 20_000.0);
+        let walks: Vec<_> = pairs.iter().filter_map(walk).collect();
+        if !walks.is_empty() {
+            time(&format!("its steps, {what}"), &walks, |walk| walk_steps(&graph, walk));
+        }
     }
     memory("end", started.elapsed());
     rentals(&graph, &linked);

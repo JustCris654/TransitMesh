@@ -19,6 +19,46 @@ pub struct WalkPath {
     pub distance_m: f64,
     /// `[lon, lat]` from the start query point to the end query point.
     pub geometry: Vec<[f64; 2]>,
+    /// The streets it follows, without the off-network stretches.
+    pub edges: Vec<PathEdge>,
+}
+
+/// An edge of a path, or the part of one at its ends. Each starts at the point
+/// where the one before ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PathEdge {
+    pub edge: u32,
+    /// Walked from `b` to `a`.
+    pub backward: bool,
+    /// Its first and last point in the geometry of the path.
+    pub first: u32,
+    pub last: u32,
+}
+
+impl PathEdge {
+    /// The same edge of a path with so many more points before it.
+    pub(crate) fn shifted(self, points: u32) -> PathEdge {
+        PathEdge { first: self.first + points, last: self.last + points, ..self }
+    }
+}
+
+/// Drops the points that repeat the one before, and the edges without length.
+pub(crate) fn dedup(geometry: &mut Vec<[f64; 2]>, edges: &mut Vec<PathEdge>) {
+    let mut kept = 0;
+    let index: Vec<u32> = (0..geometry.len())
+        .map(|i| {
+            kept += u32::from(i > 0 && geometry[i] != geometry[i - 1]);
+            kept
+        })
+        .collect();
+    geometry.dedup();
+    if geometry.len() == 1 {
+        geometry.push(geometry[0]);
+    }
+    edges.retain_mut(|edge| {
+        (edge.first, edge.last) = (index[edge.first as usize], index[edge.last as usize]);
+        edge.first < edge.last
+    });
 }
 
 /// Walking time for `distance_m` at `speed_mps` in whole seconds, rounded up so
@@ -143,6 +183,7 @@ pub fn shortest_path(
         return Some(WalkPath {
             distance_m: line_length_m(&geometry),
             geometry,
+            edges: Vec::new(),
         });
     }
     let starts = snap_endpoints(graph, from);
@@ -186,8 +227,19 @@ pub fn shortest_path(
             return None;
         }
         let mut geometry = vec![from.query, from.point];
+        let mut edges: Vec<PathEdge> = Vec::new();
+        // The points of the edge are added: it starts where the one before ends.
+        let mut follow = |edge: u32, backward: bool, geometry: &[[f64; 2]]| {
+            let first = edges.last().map_or(1, |before| before.last);
+            let last = geometry.len() as u32 - 1;
+            edges.push(PathEdge { edge, backward, first, last });
+        };
         match best.1 {
-            None => between(graph, from, to, &mut geometry),
+            None => {
+                between(graph, from, to, &mut geometry);
+                geometry.push(to.point);
+                follow(from.edge, to.along_mm < from.along_mm, &geometry);
+            }
             Some(end) => {
                 let mut nodes = vec![targets[end].0];
                 loop {
@@ -201,6 +253,7 @@ pub fn shortest_path(
                 let start = starts.map(|(node, cost)| (node != nodes[0], cost));
                 let leaves_by_b = start[1] < start[0];
                 to_end(graph, from, leaves_by_b, &mut geometry);
+                follow(from.edge, !leaves_by_b, &geometry);
                 for step in nodes.windows(2) {
                     let [u, v] = [step[0], step[1]];
                     let length = search.labels.get(v).dist - search.labels.get(u).dist;
@@ -214,22 +267,23 @@ pub fn shortest_path(
                     if u > v {
                         geometry[first..].reverse();
                     }
+                    follow(edge, u > v, &geometry);
                 }
                 let first = geometry.len();
                 to_end(graph, to, end == 1, &mut geometry);
                 geometry[first..].reverse();
+                geometry.push(to.point);
+                follow(to.edge, end == 1, &geometry);
             }
         }
-        geometry.extend([to.point, to.query]);
-        geometry.dedup();
-        if geometry.len() == 1 {
-            geometry.push(geometry[0]);
-        }
+        geometry.push(to.query);
+        dedup(&mut geometry, &mut edges);
         let distance_m = line_length_m(&geometry);
         debug_assert!((distance_m - best.0 as f64 / 1000.0).abs() < 1.0 + distance_m * 0.001);
         Some(WalkPath {
             distance_m,
             geometry,
+            edges,
         })
     })
 }
