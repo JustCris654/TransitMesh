@@ -551,9 +551,9 @@ get the next page, send the last `trip_id` as `after` with the other parameters
 unchanged. With `route_id`, `after` must be a trip of that route, else 400.
 `start_time` (departure from the first stop) and `end_time` (arrival at the
 last stop) are graph times of the trip's own service day. `short_name` is the
-GTFS `trip_short_name`, such as a train number. Trips the graph cannot use
-(fewer than two stop times, a repeated `stop_sequence`, no time at the first or
-last stop, times that go back by more than 5 minutes) are not listed.
+number of the train, by the rule of `trip_short_name` in 2.10. Trips the graph
+cannot use (fewer than two stop times, a repeated `stop_sequence`, no time at the
+first or last stop, times that go back by more than 5 minutes) are not listed.
 
 `GET /v1/trips?date=2026-12-16&limit=2`
 
@@ -683,14 +683,15 @@ of a station or entrance: 404.
 - `routes`: the routes with at least one trip at the stop, on any day, sorted
   by `route_id`.
 - `departures`: the trips of service date `date` (no other service date) that
-  take passengers at the stop, so not those that end there. Times are graph
-  times of `date`, sorted by `departure`, then `trip_id`. A trip that passes
-  twice is listed twice. Empty on a date without service.
+  take passengers at the stop, so not those that end there, also when real time
+  cuts them short. Times are graph times of `date`, sorted by `departure`, then
+  `trip_id`. A trip that passes twice is listed twice, but one that has the stop
+  several times in a row stands there and is listed once, when it leaves. Empty on
+  a date without service.
 - `trip_short_name`: the number of the train (`route_type` 2 or 100 to 199),
   without the line that some feeds write before it (`RE_80 - 25528`).
   `null` for any other vehicle, metro included, where the feeds have codes of the
-  operator (2.8 and 2.9 return these as they are), and for an added trip. A
-  changed run keeps the number of its trip.
+  operator, and for an added trip. A changed run keeps the number of its trip.
 - Real time (2.11): `arrival` and `departure` are the best known times,
   `scheduled_arrival` and `scheduled_departure` the timetable (`null` for an
   added trip). A trip that is canceled, or skips the stop, is listed with its
@@ -793,8 +794,8 @@ source, or while no source answers, every endpoint answers from it alone.
 
 The alerts in force now, sorted by `alert_id`. No parameters.
 
-- `header`, `description`: Italian or English first, when the source has more
-  languages.
+- `header`, `description`, `url`: Italian or English first, when the source has
+  more languages.
 - `effect`: `no_service`, `reduced_service`, `significant_delays`, `detour`,
   `additional_service`, `modified_service`, `stop_moved` or `other`.
 - `starts_at`, `ends_at`: unix times of the current period; `null`: no known
@@ -871,8 +872,8 @@ has one there, in one request.
   canceled one is listed at the time of the timetable. A list is sorted by the
   moment of departure, then `trip_id`.
 - `onward_stop_ids`: of a train with a `trip_short_name`, its stops after this
-  one, in order. Left out for every other departure. The core compares trains of
-  different feeds with it (3.6).
+  one, in order, also those that it skips. Left out for every other departure. The
+  core compares trains of different feeds with it (3.6).
 - `routes`: every route of `departures`, once each, sorted by `route_id`.
 - `alerts` (2.12): those about one of the stops (also for one route only), their
   stations, one of `routes`, its agency or the whole feed that are in force at
@@ -1105,8 +1106,12 @@ for.
 - Two itineraries that differ only by the feed or the version of their trains are
   one: every ride is on the same trip, or on a train with the same
   `trip_short_name` that by the timetable leaves within 2 minutes, from and to stops
-  at most 1 km apart. The one with more rides in real time is listed, then the one
-  with more headsigns, then the first by the `feed_id` and `trip_id` of its rides.
+  at most 1 km apart. Two rides in a row on trains with the same number, the second
+  from the station where the first one ends, count as one ride in this: nobody
+  changes from a train to itself. The one with fewer transfers is listed, then the
+  one with more rides in real time, then the one with less to walk, in steps of
+  100 m, then the one with more headsigns, then the first by the `feed_id` and
+  `trip_id` of its rides.
 - With `arrive_by` the same rules hold with time running back from the
   requested arrival: the latest departures come first (sorted by `departure`,
   latest first, then `transfers`), each itinerary has the earliest arrival for
@@ -1163,6 +1168,16 @@ for.
   can be left at every stop, because its restrictions (2.6) are not known then.
   There are no later departures and no direct walk, so the answer is the Pareto
   set over arrival and transfers.
+- A train can go on after the end of the trip of `on_board`, as a trip of another
+  feed or another version of it. Who gets off later than that has a first leg on
+  that trip and no change: nobody leaves the train. Its `from` and `from_index` are
+  those of the stop before the next one that both trips have, or of its first stop
+  when it starts farther ahead: such a trip is not taken when another one arrives
+  as early. Its `departure` is always that of a leg on the trip of `on_board`, and
+  it is at least as late as that trip. Both have the same `trip_short_name`, leave a
+  station (at most 1 km apart) within 2 minutes of each other, and one of them ends
+  where the other calls: the parts of a train that splits on the way stay two
+  trains, with a change between them.
 - With `leg_alternatives` a transit leg has `alternatives`, left out when there
   are none: other departures of any line between its two stops, or other stops
   of the same stations (`parent_station`), by `departure`. Those with
@@ -1660,14 +1675,16 @@ the feed no longer has the last trip of the page on that route: start again from
 the first page. When a graph that the page needs does not answer, the call is
 `UNAVAILABLE`: a page never skips a graph. The same request can be sent again
 later. Only in `RealtimeService` a call for all feeds leaves out the graphs that
-do not answer. An unknown `feed_id` is `INVALID_ARGUMENT` in every call; an unknown
-stop, route or trip is `NOT_FOUND`, and an id that is empty or longer than 1024
-bytes is `INVALID_ARGUMENT`. Calls that take a list of stops do not fail for an
+do not answer. An unknown stop, route or trip is `NOT_FOUND`, and so is an unknown
+`feed_id` in `GetStop`, `GetTrip` and `ListRouteTrips`; in every other call it is
+`INVALID_ARGUMENT`. An id that is empty or longer than 1024 bytes is
+`INVALID_ARGUMENT`. Calls that take a list of stops do not fail for an
 unknown feed or stop: a client can have saved it long ago. `ListDepartures` does
 not fail when a graph does not answer either: like `Plan`, it has a `warnings`
 entry for each feed that is missing, and for each feed whose timetable does not
 cover the day of `from`. Such a feed is still asked: the last night goes on into
-the next day.
+the next day. A stop that is repeated in its request has departures only at its
+first place.
 
 **A train is listed once** in `ListDepartures`, also when several feeds have it, or
 one feed has it in several versions. Two departures are one train when all of this
@@ -1680,7 +1697,11 @@ is true:
 - their stops are at most 1 km apart;
 - one of them ends where the other calls later, also at most 1 km apart. So a
   feed that ends at a border has the same train, but the parts of a train that
-  splits on the way are both listed, each with its own destination.
+  splits on the way are both listed, each with its own destination;
+- not just one of them is canceled, unless they are of two feeds and the other one
+  is known only from the timetable. So a feed that cancels a version of a train and
+  runs another has both listed, and so has a train that one feed cancels and
+  another predicts.
 
 The one that tells more is listed, at its own stop: first the one that real time
 says something about (`REALTIME_STATE_UPDATED` or `_CANCELED`), then the one with
@@ -1737,10 +1758,10 @@ the JSON API has the three calls it had before the gRPC API, and no later one.
   taken and no change is lost.
 - **Alternatives.** The rules of 3.3, between the two stops of the ride and from
   the moment when the traveller can be there (for the first ride `ready_at`, or
-  now if that is later), for departures up to two hours after its end. For the
-  last ride `walk_after_s` goes from another platform by way of that of the
-  ride. A canceled or missed ride has them too. When the ride after it cannot be
-  taken or is not known, none of them has `keeps_connections`.
+  now if that is later), for departures up to two hours after the end of the last
+  ride asked about. For that one `walk_after_s` goes from another platform by way of
+  that of the ride. A canceled or missed ride has them too. When the ride after it
+  cannot be taken or is not known, none of them has `keeps_connections`.
 - **Options.** `avoid_modes` and `walk_speed_mps` have the rules of 3.3 and are for
   the other departures: none is of these modes, and the walks to another platform
   take as long as at this speed. `walk_after_s` and the rides stay as they are.
@@ -1767,7 +1788,15 @@ town, the latter also in the other language of the place (`Bozen`). A word that 
 only in the town counts less: `rovereto` gives the station of Rovereto and the
 other places with that name, and only then the rest of the town. A whole name with
 the town counts as a whole name, so `duomo milano` gives the `Duomo` of Milan
-first.
+first. The whole name of a town gives first a place of that town, although other
+towns have stops with that name: `bologna` gives Bologna Centrale, not the metro
+station Bologna in Rome. That one comes first when `near` is in Rome: places less
+than 10 km from `near` come before those far away, stations too. With a word that
+is not typed to its end the large stations come first, wherever they are; a last
+word of one or two letters counts as typed to its end.
+
+`SearchStops` and `ListPlacesInBbox` also have the `unavailable_feeds` of `GetInfo`
+(`unavailable_graphs` in 3.2): a place that is missing can be in one of them.
 
 A place has no id, because its stops can change with the feeds. The first of its
 `stops` is the main one, which gives the position; `GetPlaces` finds the place of
@@ -1796,6 +1825,9 @@ HTTP/1.1. An HTTP/2 client that answers PINGs but does not read keeps its
 connection, and at most 16 answers in the memory of the core. Both limits hold
 for the JSON API too.
 
+A request message has at most 64 KiB, counted after decompression. A larger one
+answers `OUT_OF_RANGE`, or `RESOURCE_EXHAUSTED` when it is compressed.
+
 A call that is not finished within its `grpc-timeout` is stopped and answers
 `DEADLINE_EXCEEDED`.
 
@@ -1811,8 +1843,8 @@ Errors carry the `message` of the JSON API, and its `code` (1.1) in the
 | `UNAVAILABLE` | `not_ready`, `graph_unavailable` |
 | `INTERNAL` | `internal` |
 
-An error of the gRPC layer itself, such as `UNIMPLEMENTED` or a message that
-cannot be decoded, has no `tm-error-code`.
+An error of the gRPC layer itself, such as `UNIMPLEMENTED` or a message that is too
+large or cannot be decoded, has no `tm-error-code`.
 
 ## 4. How the core uses the graph (non-normative)
 
@@ -1874,7 +1906,7 @@ rides start.
 | Graph selection corridor | `d(o,s) + d(s,d) <= 1.5 d(o,d) + 2 km` |
 | Search window | 3 h after departure, per request: `search_window_s` (30 min to 12 h) |
 | Later arrival of an itinerary for each transfer it has less than the fastest | at most 30 min |
-| Other departures in a refresh | up to 2 h after the end of the ride |
+| Other departures in a refresh | up to 2 h after the end of the last ride asked about |
 | Next departure when nothing leaves in the search window | up to 24 h after the requested one |
 | Longest direct walk | 5 km |
 | Time to take and to return a shared vehicle | bicycle and kick scooter 60 s and 30 s, moped 90 s and 60 s, car 120 s and 240 s |

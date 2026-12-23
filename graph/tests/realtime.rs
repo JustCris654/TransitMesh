@@ -593,6 +593,58 @@ async fn next_departures_have_the_best_known_times() {
     assert_eq!(none, json!({"departures": [[]], "routes": [], "alerts": []}));
 }
 
+/// The trips on the board of `stop_id` from `from` to `to`, on the clock of
+/// [`DATE`], with their states.
+async fn board(app: &Router, stop_id: &str, from: i32, to: i32) -> Vec<String> {
+    let at = |time| MIDNIGHT + i64::from(time);
+    let request = json!({"stop_ids": [stop_id], "from": at(from), "to": at(to)});
+    let (_, body) = post(app, "/v1/departures", request).await;
+    let departures = body["departures"][0].as_array().unwrap().iter();
+    let line = |d: &Value| format!("{} {}", d["trip_id"], d["realtime_state"]).replace('"', "");
+    departures.map(line).collect()
+}
+
+#[tokio::test]
+async fn a_run_cut_short_does_not_leave_where_it_ends() {
+    let state = AppState::ready(load_fixture());
+    let app = app(state.clone());
+    let skip = |stop_sequence| CallUpdate { skipped: true, ..call(stop_sequence, None) };
+    let trips = vec![
+        update("R1_0800", Some(DATE), vec![call(1, Some(Prediction::Delay(60))), skip(3)]),
+        TripUpdate {
+            change: TripChange::Canceled,
+            ..update("R1_0805_SLOW", Some(DATE), vec![])
+        },
+    ];
+    apply(&state, hm(8, 0), Snapshot { trips, ..Snapshot::default() });
+    assert_departures_are_those_of_the_stops(&app, DATE, MIDNIGHT, &["A", "B", "C"]).await;
+    let from_a = board(&app, "A", hm(8, 0), hm(8, 6)).await;
+    assert_eq!(from_a, ["R1_0800 updated", "R1_0805_SLOW canceled"]);
+    let from_b = board(&app, "B", hm(8, 10), hm(8, 21)).await;
+    assert_eq!(from_b, ["R1_0810_FAST scheduled", "R1_0805_SLOW canceled"]);
+}
+
+#[tokio::test]
+async fn an_added_run_of_the_evening_before_is_still_to_come() {
+    let state = AppState::ready(load_fixture());
+    let app = app(state.clone());
+    // No trip of the timetable calls at F.
+    let calls = [("F", hm(0, 25)), ("C", hm(0, 40))].map(|(stop, time)| CallUpdate {
+        stop_id: Some(stop.into()),
+        arrival: at(time),
+        ..CallUpdate::default()
+    });
+    let mut extra = TripUpdate {
+        change: TripChange::Added,
+        ..update("EXTRA", Some("2026-12-01"), calls.to_vec())
+    };
+    extra.trip.route_id = Some("R1".into());
+    apply(&state, hm(0, 5), Snapshot { trips: vec![extra], ..Snapshot::default() });
+    for from in [-hm(0, 10), hm(0, 5)] {
+        assert_eq!(board(&app, "F", from, hm(1, 0)).await, ["EXTRA added"], "{from}");
+    }
+}
+
 #[tokio::test]
 async fn departures_have_the_number_of_a_train() {
     // The same trips as a train, a regional train of Trenord and a metro.
@@ -632,7 +684,7 @@ async fn departures_have_the_number_of_a_train() {
         assert_eq!(delayed["trip_short_name"], number, "{route_type}");
         assert_eq!(of("EXTRA")["trip_short_name"], Value::Null, "added");
         let (_, trip) = get(&app, "/v1/trips/R1_0800").await;
-        assert_eq!(trip["trip"]["short_name"], name);
+        assert_eq!(trip["trip"]["short_name"], number);
 
         let from = MIDNIGHT + i64::from(hm(8, 0));
         let request = json!({"stop_ids": ["A"], "from": from, "to": from + 1});

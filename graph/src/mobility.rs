@@ -436,11 +436,12 @@ fn calls_between<'a>(
         stops.map(|stop| (stop, Vec::new())).collect();
 
     // The first service day that can still have a departure in the window: by
-    // its last trip, the largest delay and an hour for a change of the clock.
+    // its last trip, the largest delay and an hour for a change of the clock. Always
+    // the one before: real time can bring runs that these patterns do not have.
     let patterns = calls.keys().flat_map(|&stop| &feed.boarding_patterns[stop as usize]);
     let ends = patterns.filter_map(|&p| feed.patterns[p as usize].max_last_arrival.last());
     let latest = i64::from(ends.max().copied().unwrap_or(0)) + MAX_OFFSET_S + 3600;
-    let days_before = Days::new((latest / i64::from(DAY)) as u64);
+    let days_before = Days::new((latest / i64::from(DAY)).max(1) as u64);
     let tz = feed.tz();
     let first = date_of(from, tz)?.checked_sub_days(days_before)?;
     // A service day can start an hour before midnight.
@@ -503,7 +504,7 @@ fn trip_summary(feed: &Feed, trip: &TripRec) -> Trip {
         trip_id: trip.trip_id.clone(),
         route_id: feed.routes[trip.route as usize].route_id.clone(),
         headsign: trip.headsign.clone(),
-        short_name: trip.short_name.clone(),
+        short_name: feed.train_number(trip).map(str::to_string),
         direction_id: trip.direction_id,
         service_id: feed.services[trip.service as usize].clone(),
         start_time: start_time(feed, trip),

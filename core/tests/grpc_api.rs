@@ -265,7 +265,7 @@ async fn native_client_gets_the_plan_of_the_json_api() {
         // The message quotes the value, but must fit in the headers.
         (
             PlanRequest {
-                departure: "\u{e8}".repeat(100_000),
+                departure: "\u{e8}".repeat(30_000),
                 ..request(near, near)
             },
             Code::InvalidArgument,

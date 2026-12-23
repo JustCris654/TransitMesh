@@ -122,7 +122,9 @@ export type PlanRequest = Message<"transitmesh.v1.PlanRequest"> & {
   /**
    * Start on this vehicle, where the traveller is at `departure`, instead of a
    * place. Every itinerary then begins with a leg on it, from the stop before the
-   * next one to where the traveller gets off: at a change, or to walk to `to`.
+   * next one to where the traveller gets off: at a change, or to walk to `to`. A
+   * train that goes on after the end of this trip, as a trip of another feed or
+   * version with the same `trip_short_name`, is no change: the leg is on that trip.
    * Not with `arrive_by`. `sharing_modes` has no effect.
    *
    * @generated from field: transitmesh.v1.OnBoard on_board = 14;
@@ -1419,9 +1421,10 @@ export type RideUpdate = Message<"transitmesh.v1.RideUpdate"> & {
 
   /**
    * Other departures of any line between the two stops or their stations, up to
-   * two hours after the end of this one, as in `Leg.alternatives`. For a ride that has not
-   * begun, also a canceled one, when it is known from when the traveller can take
-   * another: from `ready_at` or now, the later one, or after the ride before.
+   * two hours after the end of the last ride of the request, as in
+   * `Leg.alternatives`. For a ride that has not begun, also a canceled one, when it
+   * is known from when the traveller can take another: from `ready_at` or now, the
+   * later one, or after the ride before.
    *
    * @generated from field: repeated transitmesh.v1.LegAlternative alternatives = 10;
    */

@@ -155,6 +155,19 @@ async fn a_tight_change_is_marked() {
             .collect();
         assert_eq!(marks, if is_tight { vec![true] } else { vec![] });
     }
+
+    // Ten minutes before the requested arrival. The line 2 after it leaves in time
+    // too, and is there two hours later.
+    let mut data = station_fixture();
+    let line2 = &mut data.patterns[1].trips;
+    line2.truncate(4);
+    (line2[3].arrivals[1], line2[3].departures[1]) = (31_000, 31_000);
+    let (_mock, router) = ready_app_with(data).await;
+    request["departure"] = "2026-11-30T06:38:00+01:00".into();
+    request["arrive_by"] = true.into();
+    let plan = plan(&router, &request.to_string()).await;
+    let ride = &transit(&plan)[0].legs[2];
+    assert_eq!((ride.trip_id.as_deref(), ride.tight_change), (Some("U02"), true));
 }
 
 async fn plan(router: &axum::Router, body: &str) -> PlanResponse {
