@@ -97,7 +97,10 @@ function describeWalk(s: GuidanceState): Parts {
   const leg = getLeg(s)
   // The turns with the names of the streets go here, before the goal, once the core gives the steps of a walk.
   const distance = formatDistance(Math.round(getWalkLeft(s) / 10) * 10)
-  if (index < 0) return { context: 'A piedi', title: 'Vai a destinazione', figure: distance, details: [`Arrivo alle ${toClock(s, getArrivalMs(s))}`] }
+  if (index < 0) {
+    const taps = s.legIndex > 0 ? [{ ...ABOARD, label: 'Sono ancora a bordo' }] : []
+    return { context: 'A piedi', title: 'Vai a destinazione', figure: distance, details: [`Arrivo alle ${toClock(s, getArrivalMs(s))}`], taps }
+  }
   const ride = s.itinerary.legs[index]
   const departureMs = getDepartureMs(s, index)
   if (leg.mode !== 'walk') {

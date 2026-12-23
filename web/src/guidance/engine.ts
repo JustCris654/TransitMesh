@@ -66,8 +66,11 @@ export function step(previous: GuidanceState | null, event: GuidanceEvent): { st
   if (event.type === 'choose') choose(s, event.index)
   if (event.type === 'tap') correct(s, event.tap, say)
   if (event.type === 'place') settle(s, event.placement, getFix(s))
+  // The traveller knows better than any position.
+  if (event.type === 'tap' || event.type === 'place') s.guessedFrom = null
   if (event.type === 'hidden') s.hiddenMs = s.nowMs
   if (event.type === 'visible') comeBack(s)
+  if (s.guessedFrom && hasSignal(s)) Object.assign(s, s.guessedFrom, { guessedFrom: null, placingMs: s.nowMs })
   if (s.placingMs !== null) place(s, s.placingMs)
   if (s.question && isAnswered(s, s.question)) s.question = null
   if (s.placingMs === null && s.phase !== 'done') ADVANCE[s.phase](s, say)
@@ -122,6 +125,7 @@ function begin({ atMs, itinerary, request, timeZone, isResumed }: Extract<Guidan
     hiddenMs: null,
     placingMs: isUnderWay ? atMs : null,
     question: null,
+    guessedFrom: null,
     said: [],
   }
 }
@@ -764,7 +768,9 @@ function correct(s: GuidanceState, tap: Tap, say: Say) {
     lose(s, 'early', null)
     return searchJourney(s, null, Infinity)
   }
-  const index = tap === 'boarded' && s.phase === 'ready' ? findRideHere(s) : getRideIndex(s)
+  const next = getRideIndex(s)
+  // On the last walk, they are still on the ride before it.
+  const index = tap !== 'boarded' ? next : s.phase === 'ready' ? findRideHere(s) : next < 0 ? s.legIndex - 1 : next
   if (index < 0) return
   if (tap === 'at_stop') {
     const isGone = isRideUnknown(s)
@@ -793,7 +799,9 @@ function place(s: GuidanceState, sinceMs: number) {
   const isClear = likely.every(({ order }, at) => order === likely[0].order + at)
   const chosen = isClear ? likely[0] : placements.find(({ score }) => score === bestScore)
   if (!chosen) return
+  const { phase, legIndex, alongM, alongMs, furthestM, lagMs } = s
   settle(s, chosen, null)
+  if (!hasSignal(s)) s.guessedFrom ??= { phase, legIndex, alongM, alongMs, furthestM, lagMs }
   // Still where the journey starts: there is nothing to ask.
   if (chosen.phase === 'ready' && isClear) return
   s.question = { atMs: s.nowMs, options: likely.map(({ phase, legIndex }) => ({ phase, legIndex })), isClear }
@@ -830,8 +838,8 @@ function listPlacements(s: GuidanceState) {
   for (const [index, leg] of legs.entries()) {
     if (index < s.legIndex) continue
     const track = s.tracks[index]
-    const before = legs.slice(0, index).findLast(isTransitLeg)
-    const fromMs = before ? Date.parse(before.arrival) : -Infinity
+    const before = legs.findLastIndex((other, at) => at < index && isTransitLeg(other))
+    const fromMs = before < 0 ? -Infinity : getAlightMs(s, before)
     if (leg.mode === 'walk') {
       const next = legs.slice(index + 1).find(isTransitLeg)
       add('walk', index, fix ? projectOn({ path: track.path, point: fix }).besideM : 0, fromMs, next ? Date.parse(next.departure) : Infinity)
@@ -839,7 +847,7 @@ function listPlacements(s: GuidanceState) {
     }
     if (index > s.legIndex || !isAboard(s)) add('wait', index, fix ? haversineMetres(fix, leg.from) : 0, fromMs, Date.parse(leg.departure))
     if (!fix) {
-      add('ride', index, 0, Date.parse(leg.departure), Date.parse(leg.arrival))
+      add('ride', index, 0, Date.parse(leg.departure), getAlightMs(s, index))
       continue
     }
     const { alongM, besideM } = projectOn({ path: track.path, point: fix, fromM: getBoardM(track), toM: getAlightM(track), nearM: getAlongAt(track, s.nowMs) })

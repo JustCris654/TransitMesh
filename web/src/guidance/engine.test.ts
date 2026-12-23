@@ -506,6 +506,39 @@ describe('a page that was not there', () => {
     expect(step(state, { type: 'tick', atMs: at('17:04:11') }).state).toMatchObject({ phase: 'ride', legIndex: 1, question: { isClear: true } })
   })
 
+  // Two seconds after the first good position.
+  const comeBackAt = (time: string, { hidden, isLost = true }: { hidden: string; isLost?: boolean }) => ({
+    events: [{ type: 'hidden' as const, atMs: at(hidden) }, { type: 'visible' as const, atMs: at(time) }],
+    // Indoors, or in a bus: the first positions are too coarse to be used.
+    distort: (position: LatLon & { accuracyM: number }, atMs: number) => (isLost && atMs >= at(time) && atMs < at(time) + 12_000 ? { ...position, accuracyM: 1200 } : position),
+  })
+
+  it('looks again where the traveller is once a position follows a guess by the clock', () => {
+    // Four minutes late, on board, and after the time of the arrival.
+    const aboard = playTimetable({ lateS: 240, ...comeBackAt('16:57:30', { hidden: '16:36:00' }) })
+    expect(phases(aboard)).toContain('walk')
+    expect(ids(aboard).slice(-3)).toEqual(['next_off', 'off_here', 'arrived'])
+    // At the stop, after the time of the departure, and no bus comes.
+    const waiting = playTimetable({ lead: (traveller) => traveller.stay(150).walk(0).stay(900), ...comeBackAt('16:38:00', { hidden: '16:36:00' }) })
+    expect(ids(waiting)).toEqual(['leave_now', 'at_stop', 'arriving', 'gone'])
+  })
+
+  it('believes the traveller more than a position', () => {
+    const { events, distort } = comeBackAt('16:57:30', { hidden: '16:36:00' })
+    const played = playTimetable({ lateS: 240, events: [...events, { type: 'tap', tap: 'confirm', atMs: at('16:57:41') }], distort, untilMs: at('16:58:00') })
+    expect(played.state.phase).toBe('walk')
+    // And they can still say that they are on the bus.
+    const { taps } = describeScreen(played.state)
+    expect(taps).toEqual([{ tap: 'boarded', label: 'Sono ancora a bordo' }])
+    expect(step(played.state, { type: 'tap', tap: 'boarded', atMs: played.state.nowMs }).state).toMatchObject({ phase: 'ride', legIndex: 1 })
+  })
+
+  it('knows how late the vehicle was, without a position', () => {
+    // On board until 16:50, and then nothing any more.
+    const played = playTimetable({ lateS: 240, ...comeBackAt('16:57:30', { hidden: '16:50:00' }), untilMs: at('16:57:41') })
+    expect(played.state).toMatchObject({ legIndex: 1, question: { isClear: true } })
+  })
+
   it('asks where the traveller can as well be on foot as on board', () => {
     // The walk comes to the stop along the road that the bus takes from there.
     const road = bus.itinerary.legs[1].geometry.coordinates.slice(0, 12).reverse()
