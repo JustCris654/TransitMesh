@@ -452,7 +452,7 @@ cd web && npm run build           # tsc -b && vite build
 
 - **Fixed street network at runtime:** the OSM extract is loaded once when the core starts. A hot-registered graph whose stops fall outside the extract is accepted into the registry, but ends up with `0` linked stops.
 - **Public transit and walking only:** no cycling, micromobility, cars, fares or accessibility.
-- **Real time per feed:** only feeds whose publisher has open GTFS Realtime data get predictions, and their ids must match the static feed that is loaded.
+- **Real time per feed:** only feeds whose publisher has open GTFS Realtime data get predictions: ACTV, and Rome in the whole-Italy stack.
 - **Simplified transfer model:** walking speed is fixed at `1.3 m/s` and the minimum same-stop transfer time is fixed at `60 s`. `transfers.txt` and `levels.txt` are currently ignored.
 - **Corridor heuristic:** a `bridge` graph that is only useful via a detour longer than $1.5 \cdot d(O,D) + 2\text{ km}$ is not queried.
 - **No persistent pattern cache:** across separate requests, the core only caches `/v1/calendar` per `(graph, date)`.

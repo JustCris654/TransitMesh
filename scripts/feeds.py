@@ -17,14 +17,16 @@ downloads and scripts/clip-gtfs.py for clipping).
                                     file elsewhere
   feeds.py list                     tab-separated feeds (id, port, file, optional,
                                     feed_name, licence_name, licence_url,
-                                    attribution) for scripts/dev.sh
+                                    attribution, realtime) for scripts/dev.sh
 
 Common options: --catalog (default feeds/catalog.json), --data-dir (default
 the catalog's "compose.data_dir", else data/; catalog paths "data/..." are
 mapped into it), --only ID[,ID..].
 
 Every feed must have "usage": "open" (open licence stated by the publisher).
-Custom "request_headers" are not allowed.
+Custom "request_headers" are not allowed. An optional "realtime" list holds the
+real-time sources of a feed as tm-graph takes them ("gtfs-rt=https://..."): only
+public ones, under the licence of the feed.
 
 A feed is GTFS unless it says "format": "netex". A NeTEx feed is a zip of XML
 files or one XML file, plain or gzipped, and is used as published: it cannot be
@@ -86,6 +88,8 @@ def data_path(data_dir, catalog_path):
 
 
 USAGES = ("open",)
+# No "," (separates the sources in TM_REALTIME) and no "user:password@".
+REALTIME_SOURCE = re.compile(r"gtfs-rt=https?://[^\s,@]+")
 
 
 def usage(feed):
@@ -107,6 +111,14 @@ def check_feed(feed):
         raise SystemExit(f"{feed['id']}: format must be 'gtfs' or 'netex'")
     if is_netex(feed) and feed.get("clip"):
         raise SystemExit(f"{feed['id']}: a NeTEx feed cannot be clipped")
+    for source in feed.get("realtime", []):
+        if not REALTIME_SOURCE.fullmatch(source):
+            raise SystemExit(f"{feed['id']}: invalid realtime source {source!r}")
+
+
+def realtime(feed):
+    """The real-time sources as TM_REALTIME takes them."""
+    return ",".join(feed.get("realtime", []))
 
 
 def selected(catalog, only=None):
@@ -515,7 +527,7 @@ def smoke_feed(feed, binary, port, data_dir, timeout_s):
         TM_FEED_ATTRIBUTION=feed["attribution"],
         RUST_LOG=env.get("RUST_LOG", "info"),
     )
-    for k in ("TM_REGISTER_URL", "TM_REGISTER_TOKEN", "TM_ADVERTISE_URL"):
+    for k in ("TM_REGISTER_URL", "TM_REGISTER_TOKEN", "TM_ADVERTISE_URL", "TM_REALTIME"):
         env.pop(k, None)
     start = time.monotonic()
     proc = subprocess.Popen(
@@ -774,6 +786,8 @@ def compose_text(catalog, out_name=None, catalog_path=DEFAULT_CATALOG):
         w(f"      TM_FEED_LICENCE_NAME: {yq(f['licence_name'])}")
         w(f"      TM_FEED_LICENCE_URL: {yq(f['licence_url'])}")
         w(f"      TM_FEED_ATTRIBUTION: {yq(f['attribution'])}")
+        if realtime(f):
+            w(f"      TM_REALTIME: {yq(realtime(f))}")
         w("    ports:")
         w(f'      - "{port}:{port}"')
         w("    healthcheck:")
@@ -891,6 +905,7 @@ def cmd_list(args):
     cols = ("id", "port", "file", "optional", "feed_name", "licence_name", "licence_url", "attribution")
     for f in selected(catalog, args.only):
         values = [("1" if f.get("optional") else "0") if c == "optional" else str(f[c]) for c in cols]
+        values.append(realtime(f))
         if any(ch in v for v in values for ch in "\t\n\r"):
             raise SystemExit(f"{f['id']}: tab or newline in a catalog field")
         print("\t".join(values))

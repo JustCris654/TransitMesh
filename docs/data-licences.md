@@ -49,6 +49,17 @@ These are the exact `attribution` strings configured in `feeds/catalog.json` and
 
 For licences and attributions across all feeds in the full national stack, see [`docs/italy-feeds.md`](italy-feeds.md).
 
+### Real-time sources
+
+The `realtime` list of a feed in the catalogs names the GTFS Realtime sources that its publisher offers without credentials, under the licence and with the attribution of the feed (checked on 2026-12-23):
+
+| id | sources | where the publisher offers them |
+| --- | --- | --- |
+| `actv-aut`, `actv-nav` | trip updates, vehicle positions | "Open Data Real Time" in the [ACTV data catalogue](https://actv.avmspa.it/it/content/catalogo-dei-dati-metadati-e-banche-dati-actv), next to the GTFS files |
+| `roma` | trip updates, vehicle positions | Two resources of the [Roma Capitale dataset](https://dati.comune.roma.it/catalog/dataset/a7dadb4a-66ae-4eff-8ded-a102064702ba) (CC BY 4.0) that also has the GTFS file |
+
+Not in the catalogs: the service alerts of Rome, which the operator publishes but the dataset with the licence does not have; the real-time server of Cerignola, which the open-data page of the municipality does not name; and the BusOne proxies, which are for non-commercial use only.
+
 ## Shared vehicles (GBFS)
 
 The core reads the systems of [`feeds/sharing.json`](../feeds/sharing.json) live and forwards licence and attribution of each in `SharingService.ListSharingSystems`. No request carries credentials. Checked on 2026-12-23.
