@@ -182,7 +182,8 @@ export type SearchStopsResponse = Message<"transitmesh.v1.SearchStopsResponse"> 
    * two letters is half typed, and always counts as one), then those with the
    * words in their own name, or in the one that another railway gives them, and
    * not only in that of a bus stop merged into them, then those served by rail,
-   * then those whose whole name is the query, then those with more routes.
+   * then those whose whole name is the query, alone before with the town, then
+   * those with more routes.
    *
    * @generated from field: repeated transitmesh.v1.StopPlace places = 1;
    */
