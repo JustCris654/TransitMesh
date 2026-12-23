@@ -131,6 +131,7 @@ fn vehicle(entity_id: &str, v: &proto::VehiclePosition, published: i64) -> Optio
         bearing: position.bearing.filter(|b| b.is_finite()),
         trip: v.trip.as_ref().map(trip_ref),
         stop_id: v.stop_id.clone(),
+        stop_sequence: v.current_stop_sequence,
         measured_at: v.timestamp.map_or(published, |t| t as i64),
     })
 }

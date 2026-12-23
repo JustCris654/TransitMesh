@@ -317,17 +317,18 @@ async fn a_refresh_follows_the_journey() {
     let far = [rides[0].clone(), ride("rail", "Z1", [0, 1], 60)];
     assert_eq!(change(&stack.refresh("07:55", &far).await.rides[1]), Some((150, Tight)));
 
-    // On board after B: the stops behind are on the timetable again, and nothing
+    // On board after B: the stops behind keep their last prediction, and nothing
     // is to be caught before the train.
+    stack.set(vec![late_by("B1", 60)]);
     stack.set(vec![late("B1", DAY, "C", 300)]);
     let answer = stack.refresh("", &rides).await;
     let [bus, train] = &answer.rides[..] else { panic!("{answer:?}") };
-    assert_eq!(line(bus), (Live, "08:00 08:15".into()));
+    assert_eq!(line(bus), (Live, "08:01 08:15".into()));
     assert_eq!((change(bus), change(train)), (None, Some((180, Safe))));
     assert_eq!((others(bus), others(train)), (vec![], vec!["T2 09:20 true".into()]));
 
     // Too late for the bus: what comes next is there to be taken.
-    let missed = &stack.refresh("08:01", &rides).await.rides[0];
+    let missed = &stack.refresh("08:02", &rides).await.rides[0];
     assert_eq!(change(missed), Some((-60, Lost)));
     assert_eq!(others(missed), ["B2 08:30 false"]);
 }
@@ -429,6 +430,7 @@ async fn a_refresh_names_the_right_call_run_and_vehicle() {
         bearing: None,
         trip: Some(late("N1", DAY_BEFORE, "A", 0).trip),
         stop_id: None,
+        stop_sequence: None,
         measured_at: MIDNIGHT + 1800,
     };
     let alert = |alert_id: &str, from: i64, stop_id: &str| Alert {

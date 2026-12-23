@@ -128,6 +128,7 @@ fn busy_day() -> Snapshot {
                 ..TripRef::default()
             }),
             stop_id: Some("B".into()),
+            stop_sequence: None,
             measured_at: MIDNIGHT + i64::from(hm(8, 20)),
         }],
         alerts: vec![
@@ -343,6 +344,71 @@ async fn predictions_follow_the_specification() {
     assert_eq!(departures("R1_0805_SLOW"), &[hm(8, 30), hm(8, 42), hm(8, 42)]);
     assert_eq!(departures("R1_0900"), &[hm(9, 0), hm(9, 10), hm(9, 20)]);
     assert!(runs(&response, "R1_BACK_0830").is_empty());
+}
+
+/// The bus of `R1_0800`: A 8:00, B 8:10, C 8:20. `next` is the stop that its
+/// position names as the next one.
+#[tokio::test]
+async fn a_stop_that_was_passed_keeps_its_time() {
+    let answer = |calls: &[(u32, i32)], next: Option<u32>| {
+        let calls = calls.iter().map(|&(sequence, time)| call(sequence, at(time)));
+        let run = update("R1_0800", Some(DATE), calls.collect());
+        let vehicle = |sequence| Vehicle {
+            trip: Some(run.trip.clone()),
+            stop_id: None,
+            stop_sequence: Some(sequence),
+            ..busy_day().vehicles.remove(0)
+        };
+        Snapshot {
+            vehicles: next.map(vehicle).into_iter().collect(),
+            trips: vec![run],
+            ..Snapshot::default()
+        }
+    };
+    let graph = || {
+        let state = AppState::ready(load_fixture());
+        (state.clone(), app(state))
+    };
+    let departure = |app: &Router, stop: usize| {
+        let app = app.clone();
+        async move {
+            let response = patterns(&app, all_day()).await;
+            runs(&response, "R1_0800")[0].departures[stop]
+        }
+    };
+
+    // It leaves A early, and B comes later in every answer. One of them does not
+    // have the run.
+    let (state, app) = graph();
+    apply(&state, hm(7, 50), answer(&[(1, hm(7, 53)), (2, hm(7, 55))], Some(1)));
+    apply(&state, hm(7, 54), answer(&[(2, hm(7, 56))], Some(2)));
+    assert_eq!(departure(&app, 0).await, hm(7, 53));
+    apply(&state, hm(7, 55), Snapshot::default());
+    apply(&state, hm(7, 56), answer(&[(2, hm(7, 58))], Some(2)));
+    assert_eq!(departure(&app, 0).await, hm(7, 53));
+    // The source brings the stop back: it was not passed.
+    apply(&state, hm(7, 57), answer(&[(1, hm(7, 59)), (2, hm(8, 1))], Some(1)));
+    assert_eq!(departure(&app, 0).await, hm(7, 59));
+
+    // The graph has just started: only the position tells that it has left A.
+    let (state, app) = graph();
+    apply(&state, hm(7, 54), answer(&[(3, hm(8, 6))], Some(3)));
+    assert_eq!(departure(&app, 0).await, hm(7, 54));
+    apply(&state, hm(7, 56), answer(&[(3, hm(8, 9))], Some(3)));
+    assert_eq!(departure(&app, 0).await, hm(7, 54));
+
+    // The time predicted for A has gone by, but the bus still waits there.
+    for next in [None, Some(1)] {
+        let (state, app) = graph();
+        apply(&state, hm(7, 54), answer(&[(1, hm(7, 55)), (2, hm(8, 11))], next));
+        apply(&state, hm(7, 56), answer(&[(2, hm(8, 11))], next));
+        assert_eq!(departure(&app, 0).await, hm(8, 0));
+    }
+    // The same for B, with the bus on its way from A.
+    let (state, app) = graph();
+    apply(&state, hm(8, 4), answer(&[(2, hm(8, 5)), (3, hm(8, 21))], Some(1)));
+    apply(&state, hm(8, 6), answer(&[(3, hm(8, 21))], Some(1)));
+    assert_eq!(departure(&app, 1).await, hm(8, 10));
 }
 
 /// `R1_LATE` leaves A at 24:30.

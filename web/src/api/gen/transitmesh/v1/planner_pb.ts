@@ -1365,7 +1365,7 @@ export type RideUpdate = Message<"transitmesh.v1.RideUpdate"> & {
    * At the two stops of the ride, RFC 3339 with the offset of the feed timezone,
    * as every time of this message. Best known: predicted, else from the
    * timetable. The predictions for a stop usually end when the vehicle has left
-   * it, so `departure` can go back to the timetable during the ride.
+   * it: `departure` is then the last one.
    *
    * @generated from field: optional string departure = 2;
    */

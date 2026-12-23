@@ -93,6 +93,7 @@ possible, what was chosen and why. Numbers are medians on an Apple M4 Max with t
 | Trips with an unknown id | drop them; match by line and planned times (GTFS-RT: direction and first departure; SIRI: the times at the stops) | match when exactly one trip fits | ACTV and STA publish ids that are not in their GTFS |
 | SIRI | its own model; the model of GTFS-RT | the same model | the API and the search do not know which standard a feed speaks |
 | SIRI transport | subscriptions; SIRI Lite over HTTP | SIRI Lite, whole answers or changes | no public endpoint needed on our side |
+| Stop that a source no longer predicts | it was passed; it was passed when the vehicle is beyond it | the position decides | sources also leave out a stop whose predicted time has gone by: of those after the next stop of the vehicle a quarter was still to come in Rome, and half at ACTV |
 | Source that stops answering | keep the last state; drop it at once; drop it after a while | drop it after five minutes | old predictions are worse than the timetable |
 
 ## Street network for vehicles
