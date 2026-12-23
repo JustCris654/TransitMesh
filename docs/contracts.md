@@ -1106,8 +1106,12 @@ for.
 - Two itineraries that differ only by the feed or the version of their trains are
   one: every ride is on the same trip, or on a train with the same
   `trip_short_name` that by the timetable leaves within 2 minutes, from and to stops
-  at most 1 km apart. The one with more rides in real time is listed, then the one
-  with more headsigns, then the first by the `feed_id` and `trip_id` of its rides.
+  at most 1 km apart. Two rides in a row on trains with the same number, the second
+  from the station where the first one ends, count as one ride in this: nobody
+  changes from a train to itself. The one with fewer transfers is listed, then the
+  one with more rides in real time, then the one with less to walk, in steps of
+  100 m, then the one with more headsigns, then the first by the `feed_id` and
+  `trip_id` of its rides.
 - With `arrive_by` the same rules hold with time running back from the
   requested arrival: the latest departures come first (sorted by `departure`,
   latest first, then `transfers`), each itinerary has the earliest arrival for
@@ -1164,6 +1168,16 @@ for.
   can be left at every stop, because its restrictions (2.6) are not known then.
   There are no later departures and no direct walk, so the answer is the Pareto
   set over arrival and transfers.
+- A train can go on after the end of the trip of `on_board`, as a trip of another
+  feed or another version of it. Who gets off later than that has a first leg on
+  that trip and no change: nobody leaves the train. Its `from` and `from_index` are
+  those of the stop before the next one that both trips have, or of its first stop
+  when it starts farther ahead: such a trip is not taken when another one arrives
+  as early. Its `departure` is always that of a leg on the trip of `on_board`, and
+  it is at least as late as that trip. Both have the same `trip_short_name`, leave a
+  station (at most 1 km apart) within 2 minutes of each other, and one of them ends
+  where the other calls: the parts of a train that splits on the way stay two
+  trains, with a change between them.
 - With `leg_alternatives` a transit leg has `alternatives`, left out when there
   are none: other departures of any line between its two stops, or other stops
   of the same stations (`parent_station`), by `departure`. Those with
@@ -1744,10 +1758,10 @@ the JSON API has the three calls it had before the gRPC API, and no later one.
   taken and no change is lost.
 - **Alternatives.** The rules of 3.3, between the two stops of the ride and from
   the moment when the traveller can be there (for the first ride `ready_at`, or
-  now if that is later), for departures up to two hours after its end. For the
-  last ride `walk_after_s` goes from another platform by way of that of the
-  ride. A canceled or missed ride has them too. When the ride after it cannot be
-  taken or is not known, none of them has `keeps_connections`.
+  now if that is later), for departures up to two hours after the end of the last
+  ride asked about. For that one `walk_after_s` goes from another platform by way of
+  that of the ride. A canceled or missed ride has them too. When the ride after it
+  cannot be taken or is not known, none of them has `keeps_connections`.
 - **Options.** `avoid_modes` and `walk_speed_mps` have the rules of 3.3 and are for
   the other departures: none is of these modes, and the walks to another platform
   take as long as at this speed. `walk_after_s` and the rides stay as they are.
@@ -1887,7 +1901,7 @@ rides start.
 | Graph selection corridor | `d(o,s) + d(s,d) <= 1.5 d(o,d) + 2 km` |
 | Search window | 3 h after departure, per request: `search_window_s` (30 min to 12 h) |
 | Later arrival of an itinerary for each transfer it has less than the fastest | at most 30 min |
-| Other departures in a refresh | up to 2 h after the end of the ride |
+| Other departures in a refresh | up to 2 h after the end of the last ride asked about |
 | Next departure when nothing leaves in the search window | up to 24 h after the requested one |
 | Longest direct walk | 5 km |
 | Time to take and to return a shared vehicle | bicycle and kick scooter 60 s and 30 s, moped 90 s and 60 s, car 120 s and 240 s |
