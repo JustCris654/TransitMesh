@@ -73,7 +73,18 @@ const BUS: &[Row] = &[
     ("a2", "Autostrada A1", 15_020.0, 0.0, &["B1"]),
     ("in1", "Case I.N.A.", 14_000.0, 0.0, &["B1"]),
     ("in2", "Case I.N.A.", 14_020.0, 0.0, &["B1"]),
+    ("in3", "Bolzano Case I.N.A.", 19_000.0, 0.0, &["B1"]),
     ("vx", "Via Padova Incrocio Via Roma", 17_000.0, 0.0, &["B1", "B2"]),
+    ("lg", "Padova L.go L. Romanin", 18_000.0, 0.0, &["B1"]),
+];
+const BOLZANO: &[Row] = &[
+    // One station, as two railways call it.
+    ("BZ", "BOLZANO", 7_000.0, 0.0, &["R1", "R2"]),
+    ("BZC", "Bolzano Centrale", 7_000.0, 0.0, &["R3"]),
+    ("bvc", "Bolzano Via Centrale", 7_100.0, 0.0, &["B1"]),
+    ("BZO", "BOLZANO OSPEDALE", 9_000.0, 0.0, &["R3"]),
+    // More than 10 km from the others, and in the same town.
+    ("BZS", "BOLZANO SUD", 13_500.0, -9_000.0, &["R1", "R2"]),
 ];
 
 fn at(north_m: f64, east_m: f64) -> LatLon {
@@ -140,6 +151,7 @@ async fn client_with(feeds: &[&str], boundaries: Option<PathBuf>) -> MobilitySer
         let rows = match id {
             "rail" => RAIL,
             "other-rail" => OTHER_RAIL,
+            "bolzano" => BOLZANO,
             _ => BUS,
         };
         let graph = mock_graph::spawn(feed(id, rows), "127.0.0.1:0")
@@ -207,13 +219,15 @@ async fn finds_places_by_name() {
 
     let santa_lucia = "VENEZIA S.LUCIA: SL fe";
     let padova_stations = ["PADOVA: PD", "PADOVA S. LAZZARO: PDL"];
-    let padova = [&padova_stations[..], &["Via Padova Incrocio Via Roma: vx"]].concat();
+    let padova_stops = ["Via Padova Incrocio Via Roma: vx", "Padova L.go L. Romanin: lg"];
+    let padova = [padova_stations, padova_stops].concat();
     for (query, expected) in [
         ("mestre staz", &["VENEZIA MESTRE: ME1 ME9 M c4"][..]),
         ("Venezia Santa Lucia", &[santa_lucia]),
         // Rail before the stop with this very name and more routes.
         ("s lucia", &[santa_lucia, "S. Lucia: sl1 sl2"]),
         ("LUCIA, SANTA", &[santa_lucia, "S. Lucia: sl1 sl2"]),
+        ("lucia sa", &[santa_lucia, "S. Lucia: sl1 sl2"]),
         ("ferrovia", &[santa_lucia]),
         // Vicenza has more routes than Santa Lucia, but only its bus stop is
         // called Venezia.
@@ -222,8 +236,8 @@ async fn finds_places_by_name() {
             &[
                 "VENEZIA MESTRE: ME1 ME9 M c4",
                 santa_lucia,
-                "VICENZA: VI vv",
                 "Venezia Mestre Via Piave: pv",
+                "VICENZA: VI vv",
             ],
         ),
         ("autostrada", &["Autostrada A1: a1 a2"]),
@@ -232,6 +246,9 @@ async fn finds_places_by_name() {
         ("stazione di padova f.s.", &padova_stations),
         ("piazzale universita", &["P.le Università: un"]),
         ("P.LE UNIVERSITA\u{300}", &["P.le Università: un"]),
+        ("largo romanin padova", &["Padova L.go L. Romanin: lg"]),
+        // The `l` of a half typed Lazzaro is no whole word.
+        ("padova l", &["PADOVA S. LAZZARO: PDL", "Padova L.go L. Romanin: lg"]),
         ("via roma", &["Via Roma: vr3", "Via Roma: vr1 vr2", "Via Padova Incrocio Via Roma: vx"]),
         (
             "nazionale",
@@ -239,7 +256,7 @@ async fn finds_places_by_name() {
         ),
         ("ca nova", &["Cà\u{a0}Nova: ca1 ca2"]),
         // Initials are no platform code.
-        ("case", &["Case I.N.A.: in1 in2"]),
+        ("case", &["Case I.N.A.: in1 in2", "Bolzano Case I.N.A.: in3"]),
         ("deposito", &[]),
         ("mestre roma", &[]),
         (" .", &[]),
@@ -249,13 +266,16 @@ async fn finds_places_by_name() {
         assert_eq!(found, expected, "{query:?}");
     }
 
-    // `near` decides between places alike, and `limit` keeps the best.
-    let nearest = SearchStopsRequest {
-        near: Some(at(5_000.0, 0.0)),
-        limit: 1,
-        ..request("via roma")
-    };
-    assert_eq!(line(&search(nearest).await[0]), "Via Roma: vr1 vr2");
+    // `near` decides between places alike, and before a station that is far
+    // away. `limit` keeps the best.
+    for (query, north_m, expected) in [
+        ("via roma", 5_000.0, "Via Roma: vr1 vr2"),
+        ("santa lucia", 30_000.0, "S. Lucia: sl1 sl2"),
+    ] {
+        let near = Some(at(north_m, 0.0));
+        let nearest = SearchStopsRequest { near, limit: 1, ..request(query) };
+        assert_eq!(line(&search(nearest).await[0]), expected);
+    }
 
     for bad in [
         SearchStopsRequest {
@@ -282,9 +302,9 @@ async fn finds_places_by_name() {
 
 #[tokio::test]
 async fn finds_places_by_town() {
-    let client = client_with(&["rail", "bus"], Some(boundaries_path())).await;
-    let search = |query: &str| {
-        let (mut client, request) = (client.clone(), request(query));
+    let client = client_with(&["rail", "bus", "bolzano"], Some(boundaries_path())).await;
+    let search = |request: SearchStopsRequest| {
+        let mut client = client.clone();
         async move {
             let places = client.search_stops(request).await.unwrap().into_inner().places;
             let town = |p: &StopPlace| p.locality.clone().unwrap_or_default();
@@ -292,26 +312,38 @@ async fn finds_places_by_town() {
         }
     };
     let via_roma = "Via Roma: vr1 vr2 (Padova)";
+    let largo_romanin = "Padova L.go L. Romanin: lg ()";
     for (query, expected) in [
         // On both sides of a border.
         ("via roma", &["Via Roma: vr3 (Bolzano)", via_roma, "Via Padova Incrocio Via Roma: vx ()"][..]),
-        // The name of a town is first of all the name of its places. The
-        // university is in an enclave.
+        // First a place of the town, then all that has the name, then the rest
+        // of the town. The university is in an enclave.
         (
             "padova",
             &[
+                "P.le Università: un (Padova)",
                 "PADOVA: PD ()",
                 "PADOVA S. LAZZARO: PDL ()",
                 "Via Padova Incrocio Via Roma: vx ()",
-                "P.le Università: un (Padova)",
+                largo_romanin,
                 via_roma,
             ],
         ),
         // The whole name and the town, before a longer name that holds it all.
         ("via roma padova", &[via_roma, "Via Padova Incrocio Via Roma: vx ()"]),
-        ("padova rom", &["Via Padova Incrocio Via Roma: vx ()", via_roma]),
-        ("Case Bolzano", &["Case I.N.A.: in1 in2 (Bolzano)"]),
+        ("padova rom", &["Via Padova Incrocio Via Roma: vx ()", largo_romanin, via_roma]),
+        // The town in the name counts more than a word that happens to be whole.
+        ("padova roma", &["Via Padova Incrocio Via Roma: vx ()", largo_romanin, via_roma]),
+        // A name that has the town, before the same name in the town.
+        (
+            "Bolzano case I.N.A.",
+            &["Bolzano Case I.N.A.: in3 ()", "Case I.N.A.: in1 in2 (Bolzano)"],
+        ),
         ("roma bozen", &["Via Roma: vr3 (Bolzano)"]),
+        (
+            "bolzano centrale",
+            &["BOLZANO: BZ BZC (Bolzano)", "Bolzano Via Centrale: bvc (Bolzano)"],
+        ),
         // In a municipality that the extract cuts, in a province, and abroad.
         ("autostrada", &["Autostrada A1: a1 a2 ()"]),
         ("santa lucia", &["VENEZIA S.LUCIA: SL fe ()", "S. Lucia: sl1 sl2 ()"]),
@@ -319,8 +351,19 @@ async fn finds_places_by_town() {
         ("abroad", &[]),
         ("province", &[]),
     ] {
-        assert_eq!(search(query).await, expected, "{query:?}");
+        assert_eq!(search(request(query)).await, expected, "{query:?}");
     }
+
+    // The place of the town is there although others have the name, but for
+    // somebody next to a station of that name the station comes first.
+    let one = SearchStopsRequest { limit: 1, ..request("padova") };
+    assert_eq!(search(one.clone()).await, ["P.le Università: un (Padova)"]);
+    let at_station = SearchStopsRequest { near: Some(at(0.0, -20_000.0)), ..one };
+    assert_eq!(search(at_station).await, ["PADOVA: PD ()"]);
+    // All stations of the town, not only those near the first.
+    let stations = SearchStopsRequest { limit: 3, ..request("bolzano") };
+    let expected = ["BOLZANO: BZ BZC", "BOLZANO SUD: BZS", "BOLZANO OSPEDALE: BZO"];
+    assert_eq!(search(stations).await, expected.map(|place| format!("{place} (Bolzano)")));
 
     // Without the file there are no towns, and everything else is there.
     let missing = Some(PathBuf::from("no-such-file.osm.pbf"));
