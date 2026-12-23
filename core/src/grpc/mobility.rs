@@ -7,7 +7,7 @@ use base64::prelude::{Engine, BASE64_URL_SAFE_NO_PAD};
 use chrono::{NaiveDate, Utc};
 use tm_contract::graph::{Route, Stop};
 use tm_contract::mobility::{Trip, TripsQuery};
-use tm_contract::{check_bbox, ErrorCode};
+use tm_contract::{check_bbox, ErrorCode, LatLon};
 use tm_proto::v1;
 use tm_proto::v1::mobility_service_server::MobilityService;
 use tonic::{Request, Response, Status};
@@ -15,7 +15,7 @@ use tonic::{Request, Response, Status};
 use super::convert;
 use crate::graph_client::{CallStats, GraphError};
 use crate::graphs::RegionalGraph;
-use crate::plan::ServiceClock;
+use crate::plan::{check_point, ServiceClock};
 use crate::{ApiError, AppState, Planner};
 
 const DEFAULT_PAGE_SIZE: usize = 100;
@@ -68,6 +68,38 @@ impl MobilityService for Mobility {
             stops,
             next_page_token,
         }))
+    }
+
+    async fn search_stops(
+        &self,
+        request: Request<v1::SearchStopsRequest>,
+    ) -> Result<Response<v1::SearchStopsResponse>, Status> {
+        let r = request.into_inner();
+        let limit = match r.limit {
+            0 => 10,
+            1..=50 => r.limit as usize,
+            n => {
+                let message = format!("limit must be between 1 and 50, or 0 for 10, got {n}");
+                return Err(ApiError::invalid_request(message).into());
+            }
+        };
+        if r.query.chars().count() > 200 {
+            return Err(ApiError::invalid_request("query has more than 200 characters").into());
+        }
+        let near = r.near.map(|p| LatLon { lat: p.lat, lon: p.lon });
+        let near = near.map(|p| check_point(p, "near")).transpose()?;
+        let planner = self.0.planner()?;
+        let feed_id = |s| &planner.graphs[planner.stops.graph(s) as usize].id;
+        let places = planner.search.search(&r.query, near, limit).into_iter().map(|p| {
+            let stops = p.stops.iter().map(|&s| stop(feed_id(s), planner.stops.stop(s)));
+            v1::StopPlace {
+                name: p.name.to_string(),
+                position: Some(v1::LatLon { lat: p.point[1], lon: p.point[0] }),
+                modes: p.modes.iter().map(|&m| convert::mode(m) as i32).collect(),
+                stops: stops.collect(),
+            }
+        });
+        Ok(Response::new(v1::SearchStopsResponse { places: places.collect() }))
     }
 
     async fn get_stop(
