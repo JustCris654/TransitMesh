@@ -8,11 +8,17 @@ import { createApiError, describeError, isApiError } from './errors.ts'
 import { Mode, RealtimeState } from './gen/transitmesh/v1/common_pb.ts'
 import { MobilityService, type ListStopsInBboxRequest } from './gen/transitmesh/v1/mobility_pb.ts'
 import {
+  Change_Verdict,
   GraphTiming_Role,
   GraphTiming_Status,
   PlannerService,
   PlanWarning_Code,
+  RideUpdate_State,
+  WalkStep_Direction,
+  WalkStep_Maneuver,
+  WalkStep_NameSource,
   type PlanRequest as PlanRequestMessage,
+  type RefreshItineraryRequest,
 } from './gen/transitmesh/v1/planner_pb.ts'
 import { Alert_Effect, RealtimeService } from './gen/transitmesh/v1/realtime_pb.ts'
 import { SharingService } from './gen/transitmesh/v1/sharing_pb.ts'
@@ -132,6 +138,11 @@ describe('fetchPlan', () => {
                     to: station,
                     distanceM: 81,
                     geometry: { points: '' },
+                    steps: [
+                      { maneuver: WalkStep_Maneuver.CROSS, direction: WalkStep_Direction.SLIGHT_LEFT, startIndex: 3, distanceM: 40, name: 'Via Piave', nameSource: WalkStep_NameSource.STREET_ALONGSIDE, crossedStreet: 'Via Trento', trafficLights: true },
+                      // A value of a newer core.
+                      { maneuver: 99 as WalkStep_Maneuver, startIndex: 5, distanceM: 41 },
+                    ],
                   },
                   {
                     ...times,
@@ -143,6 +154,9 @@ describe('fetchPlan', () => {
                     route: { routeId: 'r', agencyName: 'TRENITALIA', shortName: '0083_RV', color: '#112233' },
                     tripId: 't',
                     serviceDate: '2026-12-01',
+                    tripShortName: '3571',
+                    fromIndex: 0,
+                    toIndex: 4,
                     realtimeState: RealtimeState.UPDATED,
                     scheduledDeparture: '2026-12-01T08:19:00+01:00',
                     scheduledArrival: '2026-12-01T08:34:00+01:00',
@@ -204,6 +218,8 @@ describe('fetchPlan', () => {
         avoid_modes: ['tram', 'ferry'],
         walk_speed_mps: 0.9,
         leg_alternatives: true,
+        walk_steps: true,
+        on_board: { feed_id: 'actv-aut', trip_id: 't', service_date: '2026-12-01', next_index: 3 },
       },
     })
     expect(received[0]).toMatchObject({
@@ -218,6 +234,8 @@ describe('fetchPlan', () => {
       avoidModes: [Mode.TRAM, Mode.FERRY],
       walkSpeedMps: 0.9,
       legAlternatives: true,
+      walkSteps: true,
+      onBoard: { feedId: 'actv-aut', tripId: 't', serviceDate: '2026-12-01', nextIndex: 3 },
     })
 
     const legTimes = { departure: times.departure, arrival: times.arrival, duration_s: 900 }
@@ -240,6 +258,9 @@ describe('fetchPlan', () => {
               route: null,
               trip_id: null,
               service_date: null,
+              trip_short_name: null,
+              from_index: null,
+              to_index: null,
               headsign: null,
               intermediate_stops: [],
               geometry: { type: 'LineString', coordinates: [] },
@@ -250,6 +271,10 @@ describe('fetchPlan', () => {
               rental: null,
               alternatives: [],
               tight_change: false,
+              steps: [
+                { maneuver: 'cross', direction: 'slight_left', start_index: 3, distance_m: 40, name: 'Via Piave', is_alongside: true, crossed_street: 'Via Trento', has_traffic_lights: true },
+                { maneuver: null, direction: null, start_index: 5, distance_m: 41, name: null, is_alongside: false, crossed_street: null, has_traffic_lights: false },
+              ],
             },
             {
               ...legTimes,
@@ -261,6 +286,9 @@ describe('fetchPlan', () => {
               route: { route_id: 'r', agency_name: 'TRENITALIA', short_name: '0083_RV', long_name: null, color: '#112233', text_color: null },
               trip_id: 't',
               service_date: '2026-12-01',
+              trip_short_name: '3571',
+              from_index: 0,
+              to_index: 4,
               headsign: null,
               intermediate_stops: [{ stop_id: '830002583', name: 'DOLO', lat: 45.45, lon: 12.08, departure: times.departure, arrival: times.arrival, is_skipped: true }],
               geometry: { type: 'LineString', coordinates: [[-120.2, 38.5], [-120.95, 40.7], [-126.453, 43.252]] },
@@ -291,11 +319,15 @@ describe('fetchPlan', () => {
                   route: { route_id: 'r2', agency_name: null, short_name: 'R', long_name: null, color: null, text_color: null },
                   trip_id: 't2',
                   service_date: null,
+                  trip_short_name: null,
+                  from_index: null,
+                  to_index: null,
                   headsign: 'PADOVA',
                   keeps_connections: false,
                 },
               ],
               tight_change: true,
+              steps: [],
             },
             {
               ...legTimes,
@@ -307,6 +339,9 @@ describe('fetchPlan', () => {
               route: null,
               trip_id: null,
               service_date: null,
+              trip_short_name: null,
+              from_index: null,
+              to_index: null,
               headsign: null,
               intermediate_stops: [],
               geometry: { type: 'LineString', coordinates: [] },
@@ -329,6 +364,7 @@ describe('fetchPlan', () => {
               },
               alternatives: [],
               tight_change: false,
+              steps: [],
             },
           ],
         },
@@ -393,6 +429,58 @@ describe('fetchPlan', () => {
       ['bridge', 'failed'],
     ])
     expect(warnings.map((warning) => warning.code)).toEqual(['graph_unavailable', 'graph_out_of_range'])
+  })
+})
+
+describe('refreshItinerary', () => {
+  const ride = { feed_id: 'actv-aut', trip_id: 't1', service_date: '2026-12-01', from_index: 1, to_index: 8, from_stop_id: 'a', to_stop_id: 'b', walk_after_s: 300 }
+  const request = { rides: [ride, { ...ride, trip_id: 't2' }], ready_at: '2026-12-01T08:00:00+01:00', alternatives: true, avoid_modes: ['ferry' as const], walk_speed_mps: 0.9 }
+
+  it('sends the rides and converts how they stand', async () => {
+    const received: RefreshItineraryRequest[] = []
+    const client = createTestClient(({ service }) => {
+      service(PlannerService, {
+        refreshItinerary: (message) => {
+          received.push(message)
+          return {
+            rides: [
+              {
+                state: RideUpdate_State.LIVE,
+                scheduledDeparture: '2026-12-01T08:10:00+01:00',
+                stops: [{ stopId: 'a', arrival: '2026-12-01T08:12:00+01:00', realtimeState: RealtimeState.UPDATED }, { stopId: 'b', arrival: '2026-12-01T08:30:00+01:00', realtimeState: RealtimeState.CANCELED }],
+                vehicle: { feedId: 'actv-aut', vehicleId: '7', lat: 45, lon: 12, tripId: 't1', measuredAt: '2026-12-01T08:01:00+01:00' },
+                change: { spareS: 720, verdict: Change_Verdict.SAFE },
+              },
+              { state: RideUpdate_State.UNAVAILABLE },
+            ],
+          }
+        },
+      })
+    })
+    const updates = await client.refreshItinerary({ request })
+    expect(received[0]).toMatchObject({
+      rides: [{ feedId: 'actv-aut', tripId: 't1', serviceDate: '2026-12-01', fromIndex: 1, toIndex: 8, walkAfterS: 300, fromStopId: 'a', toStopId: 'b' }, { tripId: 't2' }],
+      readyAt: '2026-12-01T08:00:00+01:00',
+      alternatives: true,
+      avoidModes: [Mode.FERRY],
+      walkSpeedMps: 0.9,
+    })
+    expect(updates).toMatchObject([
+      {
+        trip_id: 't1',
+        state: 'live',
+        scheduled_departure: '2026-12-01T08:10:00+01:00',
+        stops: [{ stop_id: 'a', arrival: '2026-12-01T08:12:00+01:00', departure: '2026-12-01T08:12:00+01:00', is_skipped: false, realtime_state: 'updated' }, { stop_id: 'b', is_skipped: true }],
+        vehicle: { vehicle_id: '7', trip_id: 't1' },
+        change: { spare_s: 720, verdict: 'safe' },
+      },
+      { trip_id: 't2', state: 'unavailable', stops: [], vehicle: null, change: null },
+    ])
+  })
+
+  it('answers not_found on a core without the call', async () => {
+    const client = createTestClient(({ service }) => service(PlannerService, {}))
+    await expect(client.refreshItinerary({ request })).rejects.toMatchObject({ code: 'not_found' })
   })
 })
 
