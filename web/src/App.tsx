@@ -49,8 +49,15 @@ const ARRIVE_BY_LEAD_MS = 3_600_000
 /** TransitMesh: full-screen map with the planner as a floating side panel. */
 export function App() {
   const { info, feeds, timeZone, validity, error: infoError, refreshIfUnknown } = useInfo()
+  /** The itinerary drawn on the map: the first one of a search, then the one the user picks. */
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  /** The panel shows the steps of the selected itinerary instead of the list. */
+  const [isDetailOpen, setIsDetailOpen] = useState(false)
   const handlePlanSuccess = useCallback(
     (response: PlanResponse) => {
+      const [first] = response.itineraries
+      // Earlier and later itineraries leave the selection alone.
+      if (first) setSelectedKey((key) => key ?? getItineraryKey(first))
       void refreshIfUnknown(collectPlanFeedIds(response))
     },
     [refreshIfUnknown],
@@ -76,7 +83,6 @@ export function App() {
   const [avoidModes, setAvoidModes] = useState<TransitMode[]>([])
   const sharingSystems = useSharingSystems()
   const [sharingModes, setSharingModes] = useState(loadSharingModes)
-  const [selectedKey, setSelectedKey] = useState<string | null>(null)
   /** Service date (`YYYY-MM-DD`) of the last search, the base of the `+1` day marks. */
   const [searchDate, setSearchDate] = useState<string | null>(null)
   const [isCoverageVisible, setIsCoverageVisible] = useState(true)
@@ -116,13 +122,18 @@ export function App() {
   }, [])
   const getMapCenter = useCallback(() => mapCenterRef.current, [])
 
+  const clearSelection = useCallback(() => {
+    setSelectedKey(null)
+    setIsDetailOpen(false)
+  }, [])
+
   const updateEndpoints = useCallback(
     (update: (pair: EndpointPair) => EndpointPair) => {
       setEndpoints(update)
-      setSelectedKey(null)
+      clearSelection()
       reset()
     },
-    [reset],
+    [clearSelection, reset],
   )
 
   const handleMapClick = useCallback(
@@ -201,8 +212,13 @@ export function App() {
     saveSharingModes(modes)
   }
 
+  function handleOpenItinerary(key: string) {
+    setSelectedKey(key)
+    setIsDetailOpen(true)
+  }
+
   function runSearch(request: PlanRequest) {
-    setSelectedKey(null)
+    clearSelection()
     void search(request)
     // The form can fill the panel and hide the results.
     requestAnimationFrame(() => resultsRef.current?.scrollIntoView())
@@ -308,6 +324,8 @@ export function App() {
           validity={validity}
           // The error box of a refused search already names the valid dates.
           showValidityWarning={planState.status !== 'error'}
+          // The warnings under the results name them too.
+          showMissingNetworks={planState.status !== 'success'}
           getMapCenter={getMapCenter}
           onPickPlace={handlePickPlace}
           onPickTrip={handlePickTrip}
@@ -328,13 +346,14 @@ export function App() {
           <ResultsPanel
             planState={planState}
             selectedItinerary={selectedItinerary}
+            isDetailOpen={isDetailOpen}
             origin={endpoints.origin}
             destination={endpoints.destination}
             referenceDate={searchDate}
             validity={validity}
             isMock={apiClient.config.isMockEnabled}
-            onSelect={setSelectedKey}
-            onBack={() => setSelectedKey(null)}
+            onOpen={handleOpenItinerary}
+            onBack={() => setIsDetailOpen(false)}
             onRetry={handleRetry}
           onMore={(direction) => void searchMore({ current: planState, direction, timeZone })}
           />

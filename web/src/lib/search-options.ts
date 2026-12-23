@@ -43,6 +43,10 @@ export const MAX_TRANSFERS_OPTIONS: readonly SearchOption[] = [
   { value: 0, label: 'Nessuno' },
   { value: 1, label: 'Al massimo 1' },
   { value: 2, label: 'Al massimo 2' },
+  { value: 3, label: 'Al massimo 3' },
+  { value: 5, label: 'Al massimo 5' },
+  { value: 7, label: 'Al massimo 7' },
+  { value: 9, label: 'Al massimo 9' },
 ]
 
 /** Contract bounds and default for `PlanRequest.walk_speed_mps`. */

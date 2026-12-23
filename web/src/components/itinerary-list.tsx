@@ -8,12 +8,15 @@ import { LegChips } from './leg-chips.tsx'
 /** Clickable itinerary cards: times, total duration, changes, walking and leg chips. */
 export function ItineraryList({
   itineraries,
+  selectedItinerary,
   referenceDate,
-  onSelect,
+  onOpen,
 }: {
   itineraries: Itinerary[]
+  /** The one drawn on the map. */
+  selectedItinerary: Itinerary | null
   referenceDate: string | null
-  onSelect: (key: string) => void
+  onOpen: (key: string) => void
 }) {
   return (
     <ul className="itineraries">
@@ -21,7 +24,7 @@ export function ItineraryList({
         const key = getItineraryKey(itinerary)
         return (
           <li key={key}>
-            <button type="button" className="itinerary-card" onClick={() => onSelect(key)}>
+            <button type="button" className="itinerary-card" aria-current={itinerary === selectedItinerary || undefined} onClick={() => onOpen(key)}>
               <ItinerarySummary itinerary={itinerary} referenceDate={referenceDate} />
               <LegChips legs={itinerary.legs} />
               <AlertCount count={collectAlerts(itinerary.legs).length} />

@@ -37,6 +37,8 @@ export interface PlannerFormProps {
   validity: Validity | null
   /** Warn under the time input when its date has no timetable. */
   showValidityWarning: boolean
+  /** Name the networks without a timetable on the chosen date. */
+  showMissingNetworks: boolean
   /** Where the map is, to find the nearest of places with the same name. */
   getMapCenter: () => LatLon | null
   onPickPlace: (options: { role: EndpointRole; place: StopPlace }) => void
@@ -87,6 +89,7 @@ export function PlannerForm({
   feeds,
   validity,
   showValidityWarning,
+  showMissingNetworks,
   getMapCenter,
   onPickPlace,
   onPickTrip,
@@ -108,7 +111,7 @@ export function PlannerForm({
   const hasAnyEndpoint = origin !== null || destination !== null
   const isDateWarned = showValidityWarning && validity !== null && !isDateInValidity({ dateTime: departureInput, validity })
   // Inside the accepted dates a network without a timetable is only left out of the plan.
-  const missingOperators = isDateWarned
+  const missingOperators = isDateWarned || !showMissingNetworks
     ? []
     : getFeedsWithoutTimetable({ feeds, dateTime: departureInput }).map((feed) => getOperatorName({ feedId: feed.feed_id }) ?? feed.name)
 

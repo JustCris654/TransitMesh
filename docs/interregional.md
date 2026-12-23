@@ -104,7 +104,7 @@ for about 2.5 GB free.
 | `TM_GRAPHS` | `id=url,id=url,...`; `id?=url` marks an optional graph. |
 | `TM_GRAPHS_FILE` | JSON `{"graphs": [{"id", "url", "optional"}]}`. Wins over `TM_GRAPHS`, which wins over `TM_GRAPH_URL`. |
 | `TM_CROSS_TRANSFER_M` | Max interchange walk between stops of different graphs, default 1000 m (same-graph transfers are also 1000 m). |
-| `TM_MAX_TRANSFERS` | Default 5 (6 RAPTOR rounds); 0..=10. |
+| `TM_MAX_TRANSFERS` | Default 10 (11 RAPTOR rounds); 0..=10. |
 | `TM_OPTIONAL_GRAPH_WAIT_S` | How long startup waits for an optional graph, default 30 s. |
 | `TM_REGISTER_TOKEN` | Enables graph self-registration (`/admin/graphs`, contract 3.5) with this bearer token; the static list may then be empty. |
 
