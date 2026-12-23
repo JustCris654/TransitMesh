@@ -244,6 +244,7 @@ select {
 .endpoint {
   display: flex;
   grid-column: 1;
+  position: relative;
   align-items: center;
   gap: 10px;
   min-height: 46px;
@@ -310,17 +311,111 @@ select {
 }
 
 .endpoint__label {
-  flex: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-weight: 600;
 }
 
-.endpoint__detail,
-.endpoint__placeholder {
+.endpoint__detail {
+  flex: 1 1 0;
+  min-width: 48px;
   overflow: hidden;
   font-size: 0.8rem;
   color: var(--ink-soft);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* Drawn as part of its box, which shows the focus. */
+.endpoint__input {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-overflow: ellipsis;
+}
+
+.endpoint__input::placeholder {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+  opacity: 1;
+}
+
+.endpoint__input:focus {
+  outline: none;
+}
+
+.endpoint:has(.endpoint__input:focus) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* What the search of a stop finds, under its field. */
+.places {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  z-index: 3;
+  max-height: 300px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+
+.places[hidden] {
+  display: none;
+}
+
+.places__message {
+  padding: 10px 12px;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.places__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.places__item[aria-selected='true'] {
+  background: #e6f0fb;
+}
+
+.places__modes {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  color: var(--ink-soft);
+}
+
+.places__modes span {
+  display: flex;
+}
+
+.places__name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.places__operators {
+  flex: none;
+  max-width: 45%;
+  font-size: 0.78rem;
+  color: var(--ink-soft);
 }
 
 .samples {

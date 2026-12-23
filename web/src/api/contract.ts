@@ -235,6 +235,14 @@ export interface StopDeparture {
   realtime_state: RealtimeState | null
 }
 
+/** A station, or a group of stops that a traveller sees as one. */
+export interface StopPlace extends LatLon {
+  name: string
+  modes: Mode[]
+  /** At least one; the main one first. */
+  stops: MapStop[]
+}
+
 export interface StopsResponse {
   /** Sorted by `feed_id`, then `stop_id`. */
   stops: MapStop[]

@@ -1,5 +1,5 @@
-import type { FormEvent } from 'react'
-import type { FeedSummary, SharingMode } from '../api/contract.ts'
+import { useRef, type FormEvent } from 'react'
+import type { FeedSummary, LatLon, SharingMode, StopPlace } from '../api/contract.ts'
 import type { Endpoint, EndpointRole } from '../lib/endpoints.ts'
 import { getFeedsWithoutTimetable, isDateInValidity, type Validity } from '../lib/feeds.ts'
 import { formatDate } from '../lib/format.ts'
@@ -7,6 +7,7 @@ import { MODE_LABELS } from '../lib/legs.ts'
 import { formatOperatorList, getOperatorName } from '../lib/networks.ts'
 import { describeSampleTrip, type SampleTrip } from '../lib/sample-trips.ts'
 import { MAX_ACCESS_OPTIONS, SEARCH_WINDOW_OPTIONS } from '../lib/search-options.ts'
+import { EndpointSearch } from './endpoint-search.tsx'
 import { ModeIcon } from './mode-icon.tsx'
 
 export interface PlannerFormProps {
@@ -31,6 +32,9 @@ export interface PlannerFormProps {
   validity: Validity | null
   /** Warn under the time input when its date has no timetable. */
   showValidityWarning: boolean
+  /** Where the map is, to find the nearest of places with the same name. */
+  getMapCenter: () => LatLon | null
+  onPickPlace: (options: { role: EndpointRole; place: StopPlace }) => void
   onPickTrip: (trip: SampleTrip) => void
   onClear: (role: EndpointRole | 'all') => void
   onSwap: () => void
@@ -71,6 +75,8 @@ export function PlannerForm({
   feeds,
   validity,
   showValidityWarning,
+  getMapCenter,
+  onPickPlace,
   onPickTrip,
   onClear,
   onSwap,
@@ -82,6 +88,7 @@ export function PlannerForm({
   onSharingModesChange,
   onSubmit,
 }: PlannerFormProps) {
+  const formRef = useRef<HTMLFormElement>(null)
   const canSearch = origin !== null && destination !== null && departureInput !== ''
   const hasAnyEndpoint = origin !== null || destination !== null
   const isDateWarned = showValidityWarning && validity !== null && !isDateInValidity({ dateTime: departureInput, validity })
@@ -95,11 +102,26 @@ export function PlannerForm({
     if (canSearch) onSubmit()
   }
 
+  /** The field just used is gone: go on with the other end, or with the search. */
+  function focusNext() {
+    requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('.endpoint__input, [type="submit"]')?.focus())
+  }
+
+  function handlePickPlace(options: { role: EndpointRole; place: StopPlace }) {
+    onPickPlace(options)
+    focusNext()
+  }
+
+  function handleClear(options: { role: EndpointRole; isKeyboard: boolean }) {
+    onClear(options.role)
+    if (options.isKeyboard) focusNext()
+  }
+
   return (
-    <form className="planner" onSubmit={handleSubmit} aria-label="Cerca un itinerario">
+    <form ref={formRef} className="planner" onSubmit={handleSubmit} aria-label="Cerca un itinerario">
       <div className="endpoints">
-        <EndpointRow role="origin" endpoint={origin} isNext={nextRole === 'origin' && !origin} onClear={onClear} />
-        <EndpointRow role="destination" endpoint={destination} isNext={nextRole === 'destination'} onClear={onClear} />
+        <EndpointRow role="origin" endpoint={origin} isNext={nextRole === 'origin' && !origin} getMapCenter={getMapCenter} onPick={handlePickPlace} onClear={handleClear} />
+        <EndpointRow role="destination" endpoint={destination} isNext={nextRole === 'destination'} getMapCenter={getMapCenter} onPick={handlePickPlace} onClear={handleClear} />
         <button
           type="button"
           className="icon-button endpoints__swap"
@@ -242,12 +264,16 @@ function EndpointRow({
   role,
   endpoint,
   isNext,
+  getMapCenter,
+  onPick,
   onClear,
 }: {
   role: EndpointRole
   endpoint: Endpoint | null
   isNext: boolean
-  onClear: (role: EndpointRole) => void
+  getMapCenter: () => LatLon | null
+  onPick: (options: { role: EndpointRole; place: StopPlace }) => void
+  onClear: (options: { role: EndpointRole; isKeyboard: boolean }) => void
 }) {
   const title = role === 'origin' ? 'Partenza' : 'Arrivo'
   return (
@@ -263,11 +289,16 @@ function EndpointRow({
             <span className="endpoint__detail">{endpoint.detail}</span>
           </span>
         ) : (
-          <span className="endpoint__placeholder">{isNext ? 'Clicca sulla mappa o scegli un esempio' : `Da scegliere, o ${POINT_MENU_HINT}`}</span>
+          <EndpointSearch
+            label={`${title}: cerca una fermata`}
+            placeholder={isNext ? 'Cerca una fermata o clicca la mappa' : `Cerca, o ${POINT_MENU_HINT}`}
+            getNear={getMapCenter}
+            onPick={(place) => onPick({ role, place })}
+          />
         )}
       </div>
       {endpoint && (
-        <button type="button" className="icon-button" onClick={() => onClear(role)} aria-label={`Cancella ${title.toLowerCase()}`}>
+        <button type="button" className="icon-button" onClick={(event) => onClear({ role, isKeyboard: event.detail === 0 })} aria-label={`Cancella ${title.toLowerCase()}`}>
           ×
         </button>
       )}

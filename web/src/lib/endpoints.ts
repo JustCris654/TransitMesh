@@ -1,4 +1,4 @@
-import type { LatLon, MapStop } from '../api/contract.ts'
+import type { LatLon, MapStop, StopPlace } from '../api/contract.ts'
 import { formatPoint } from './format.ts'
 import { getStopOperator } from './network-stops.ts'
 
@@ -46,6 +46,16 @@ export function toStopEndpoint(stop: MapStop): Endpoint {
     detail: `${getStopOperator(stop)} · ${stop.stop_id}`,
     isNamed: true,
   }
+}
+
+/** Endpoint found by name: `VENEZIA MESTRE`, `Trenitalia`. */
+export function toPlaceEndpoint(place: StopPlace): Endpoint {
+  return { point: { lat: place.lat, lon: place.lon }, label: place.name, detail: formatPlaceOperators(place), isNamed: true }
+}
+
+/** `ACTV, Trenitalia`: who stops at a place. */
+export function formatPlaceOperators({ stops }: StopPlace) {
+  return [...new Set(stops.map(getStopOperator))].join(', ')
 }
 
 /** Which slot the next map click fills. */

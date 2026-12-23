@@ -38,7 +38,7 @@ export function ResultsPanel({
   onRetry,
 }: ResultsPanelProps) {
   if (planState.status === 'idle')
-    return <p className="results__hint">Scegli partenza e arrivo sulla mappa, poi premi «Cerca».</p>
+    return <p className="results__hint">Scegli partenza e arrivo, per nome o sulla mappa, poi premi «Cerca».</p>
 
   if (planState.status === 'loading')
     return (
