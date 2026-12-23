@@ -1769,7 +1769,10 @@ other places with that name, and only then the rest of the town. A whole name wi
 the town counts as a whole name, so `duomo milano` gives the `Duomo` of Milan
 first. The whole name of a town gives first a place of that town, although other
 towns have stops with that name: `bologna` gives Bologna Centrale, not the metro
-station Bologna in Rome. That one comes first when `near` is in Rome.
+station Bologna in Rome. That one comes first when `near` is in Rome: places less
+than 10 km from `near` come before those far away, stations too. With a word that
+is not typed to its end the large stations come first, wherever they are; a last
+word of one or two letters counts as typed to its end.
 
 A place has no id, because its stops can change with the feeds. The first of its
 `stops` is the main one, which gives the position; `GetPlaces` finds the place of

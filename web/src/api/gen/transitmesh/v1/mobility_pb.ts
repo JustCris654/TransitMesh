@@ -149,8 +149,10 @@ export type SearchStopsRequest = Message<"transitmesh.v1.SearchStopsRequest"> & 
   query: string;
 
   /**
-   * Where the traveller is, or the map shows: of places alike, the nearest one
-   * comes first.
+   * Where the traveller is, or the map shows. Places less than 10 km away come
+   * before the others, stations too, when every word of the query is a whole
+   * word: "ospedale" gives the hospital of the city. And of places alike, the
+   * nearest one comes first.
    *
    * @generated from field: optional transitmesh.v1.LatLon near = 2;
    */
@@ -186,9 +188,9 @@ export type SearchStopsResponse = Message<"transitmesh.v1.SearchStopsResponse"> 
    * those where every word of the query is a whole word (a last word of one or
    * two letters is half typed, and always counts as one), then those with the
    * words in their own name, or in the one that another railway gives them, and
-   * not only in that of a bus stop merged into them, then those served by rail,
-   * then those whose whole name is the query, alone before with the town, then
-   * those with more routes.
+   * not only in that of a bus stop merged into them, then those near `near`,
+   * then those served by rail, then those whose whole name is the query (without
+   * the town first, then with it), then those with more routes.
    *
    * @generated from field: repeated transitmesh.v1.StopPlace places = 1;
    */
