@@ -1,13 +1,15 @@
 import type { MapLibreMap } from 'maplibre-gl'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { apiClient } from './api/client.ts'
-import type { Itinerary, LatLon, MapStop, PlanRequest, PlanResponse, SharingMode, StopPlace, TransitMode } from './api/contract.ts'
+import type { Itinerary, LatLon, MapStop, PlanRequest, PlanResponse, SharingMode, TransitMode } from './api/contract.ts'
+import { geocoder } from './api/geocoder.ts'
 import { CoverageLegend } from './components/coverage-legend.tsx'
 import { Credits } from './components/credits.tsx'
 import { GuidanceBoundary } from './components/guidance/boundary.tsx'
 import { MapView } from './components/map-view.tsx'
 import { PlannerForm } from './components/planner-form.tsx'
 import { ResultsPanel } from './components/results-panel.tsx'
+import { useAddressNames } from './hooks/use-address-names.ts'
 import { useGuidedJourney } from './hooks/use-guided-journey.ts'
 import { useInfo } from './hooks/use-info.ts'
 import { usePlan } from './hooks/use-plan.ts'
@@ -17,9 +19,9 @@ import {
   getNextRole,
   setEndpoint,
   toMapEndpoint,
-  toPlaceEndpoint,
   toSampleEndpoint,
   toStopEndpoint,
+  type Endpoint,
   type EndpointPair,
   type EndpointRole,
 } from './lib/endpoints.ts'
@@ -70,6 +72,7 @@ export function App() {
   )
   const { state: planState, search, searchMore, reset } = usePlan({ onSuccess: handlePlanSuccess })
   const [endpoints, setEndpoints] = useState<EndpointPair>({ origin: null, destination: null })
+  useAddressNames(endpoints, setEndpoints)
   const resultsRef = useRef<HTMLElement>(null)
   const [isDepartureNow, setIsDepartureNow] = useState(true)
   const [departureInput, setDepartureInput] = useState(() => toDateTimeInputValue({ epochMs: Date.now(), timeZone }))
@@ -120,10 +123,10 @@ export function App() {
 
   /** Read by the search field, never drawn. */
   const mapCenterRef = useRef<LatLon | null>(null)
-  const handleMapMove = useCallback((center: LatLon) => {
+  const handleMapMove = useCallback((center: LatLon | null) => {
     mapCenterRef.current = center
   }, [])
-  const getMapCenter = useCallback(() => mapCenterRef.current, [])
+  const getSearchScope = useCallback(() => ({ near: mapCenterRef.current, area: info?.bbox ?? null }), [info])
 
   const clearSelection = useCallback(() => {
     setSelectedKey(null)
@@ -159,10 +162,10 @@ export function App() {
   )
 
   /** A place found by name can be anywhere: show it, together with the other end. */
-  function handlePickPlace({ role, place }: { role: EndpointRole; place: StopPlace }) {
-    const pair = setEndpoint({ pair: endpoints, role, endpoint: toPlaceEndpoint(place) })
+  function handlePickPlace({ role, endpoint }: { role: EndpointRole; endpoint: Endpoint }) {
+    const pair = setEndpoint({ pair: endpoints, role, endpoint })
     updateEndpoints(() => pair)
-    setPointsToShow([pair.origin, pair.destination].flatMap((endpoint) => endpoint?.point ?? []))
+    setPointsToShow([pair.origin, pair.destination].flatMap((end) => end?.point ?? []))
   }
 
   const handleToggleStopFeed = useCallback(
@@ -348,7 +351,7 @@ export function App() {
               showValidityWarning={planState.status !== 'error'}
               // The warnings under the results name them too.
               showMissingNetworks={planState.status !== 'success'}
-              getMapCenter={getMapCenter}
+              getSearchScope={getSearchScope}
               onPickPlace={handlePickPlace}
               onPickTrip={handlePickTrip}
               onClear={handleClear}
@@ -381,7 +384,7 @@ export function App() {
               onMore={(direction) => void searchMore({ current: planState, direction, timeZone })}
               />
             </section>
-            <Credits credits={credits} />
+            <Credits credits={credits} hasAddresses={geocoder !== null} />
           </aside>
         </>
       )}

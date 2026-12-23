@@ -39,6 +39,7 @@ Dependency updates must keep `Cargo.lock` compatible with Rust 1.83:
 npm ci
 npm run dev                             # :5173, proxies the gRPC-web calls to TM_CORE_URL (default http://127.0.0.1:8080)
 VITE_TM_MOCK=true npm run dev           # offline, answers from src/api/mock/, no Rust services
+TM_GEOCODER_URL=http://127.0.0.1:4000 npm run dev   # also addresses, from a Pelias geocoder
 npm test                                # vitest run
 npx vitest run src/lib/legs.test.ts     # one test file
 npm run lint                            # oxlint
@@ -84,7 +85,7 @@ Three kinds of process, with a strict split of responsibilities:
 - **`tm-graph`** (`graph/`, Axum, `:8081..`) is one process per GTFS or NeTEx feed. It loads the feed into memory (`gtfs.rs` and `netex.rs` fill the same `Tables` of `feed.rs`), builds FIFO (non-overtaking) patterns and answers read-only `/v1/*` queries. The loaded `Feed` never changes; with `--realtime` the graph polls GTFS Realtime and SIRI sources and lays them over it (see "Real time"). It holds no street data, computes no transfers and runs no search.
 - **`tm-contract`** (`contract/`) holds the wire types of both HTTP APIs and of `/admin/graphs`, and the JSON/rkyv negotiation of the graph API (`http.rs`, `wire.rs`).
 - **`tm-proto`** (`proto/`) holds the `.proto` files of the public gRPC API and the code generated from them.
-- **`web/`** talks only to `tm-core`, with gRPC-web (`PlannerService`, and what it needs of `MobilityService`, `RealtimeService` and `SharingService`). Of these only `GetInfo`, `Plan` and `ListStopsInBbox` are required: without the others the app leaves out what they show. `web/src/api/client.ts` is the only module that knows the wire format; the rest of the app uses the types of `web/src/api/contract.ts`.
+- **`web/`** talks to `tm-core` with gRPC-web (`PlannerService`, and what it needs of `MobilityService`, `RealtimeService` and `SharingService`). Of these only `GetInfo`, `Plan` and `ListStopsInBbox` are required: without the others the app leaves out what they show. `web/src/api/client.ts` is the only module that knows the wire format; the rest of the app uses the types of `web/src/api/contract.ts`. Addresses come from an optional Pelias geocoder, called by `web/src/api/geocoder.ts` alone: no geocoding goes into the core, and the search of stops must work without it.
 
 ### `/plan` flow (`core/src/planner.rs`, `raptor.rs`, `plan.rs`)
 
