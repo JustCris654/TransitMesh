@@ -158,8 +158,8 @@ fn timetable(departures: Vec<i32>) -> MockGraphData {
     let stops = vec![stop("A", "Centrale", at(1.0, 4.0)), stop("B", "Lontano", FAR_STOP)];
     let mut data = mock_graph::data_with_stops(stops);
     data.patterns = vec![line("there", ["A", "B"]), line("back", ["B", "A"])];
-    data.feed.valid_from = today - Duration::days(7);
-    data.feed.valid_to = today + Duration::days(7);
+    data.feed.valid_from = today - Duration::days(3650);
+    data.feed.valid_to = today + Duration::days(3650);
     data
 }
 
@@ -217,6 +217,9 @@ impl Stack {
             for leg in &i.legs {
                 let seconds = (time(&leg.arrival) - time(&leg.departure)).num_seconds();
                 assert_eq!(seconds, i64::from(leg.duration_s));
+                for t in [&leg.departure, &leg.arrival] {
+                    assert_eq!(time(t).with_timezone(&chrono_tz::Europe::Rome).to_rfc3339(), *t);
+                }
                 let is_shared = modes.contains(&leg.mode());
                 assert_eq!(leg.rental.is_some(), is_shared);
                 assert!(!is_shared || leg.rental.as_ref().unwrap().mode == leg.mode);
@@ -388,6 +391,21 @@ async fn feeds_public_transport() {
     let plan = stack.plan(arrive_by(latest, request)).await;
     assert_eq!(modes(&plan[0]), [Walk, Scooter]);
     assert_eq!(time(&plan[0].arrival).timestamp(), latest.timestamp());
+}
+
+/// `Stack::plan` checks the offset of every time.
+#[tokio::test]
+async fn rides_while_the_clocks_change() {
+    let stack = stack().await;
+    let home = at(0.0, 0.5);
+    for (from, to) in [(home, at(0.0, 7.0)), (home, FAR), (FAR, home)] {
+        // In March and in October, 10 minutes before.
+        for departure in ["2027-03-28T01:50:00+01:00", "2027-10-31T02:50:00+02:00"] {
+            let request = request(from, to, &[Mode::Bicycle]);
+            let plan = stack.plan(PlanRequest { departure: departure.into(), ..request }).await;
+            assert!(!rides(&plan).is_empty(), "{plan:#?}");
+        }
+    }
 }
 
 /// What is at a stop counts when the journey is there, not when it starts or

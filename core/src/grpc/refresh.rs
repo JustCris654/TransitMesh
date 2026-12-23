@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, FixedOffset, NaiveDate, TimeDelta, Utc};
+use chrono_tz::Tz;
 use tm_contract::graph::{Stop, MAX_WINDOW_SECONDS};
 use tm_contract::mobility::{TripDetail, TripStopTime};
 use tm_contract::plan::walk_speed;
@@ -58,7 +59,11 @@ impl Seen<'_> {
 
     /// With the offset at the stop `pos`.
     fn time(&self, t: ServiceTime, pos: usize) -> Time {
-        self.clock.at(t, self.planner.zone_of(self.graph, &self.stop(pos).stop_id))
+        self.clock.at(t, self.zone(pos))
+    }
+
+    fn zone(&self, pos: usize) -> Tz {
+        self.planner.zone_of(self.graph, &self.stop(pos).stop_id)
     }
 
     fn departure(&self) -> Time {
@@ -420,7 +425,9 @@ impl<'a> Journey<'a> {
         let last = self.rides.len() - 1;
         let is_caught = |i: usize| self.can_ride(i) && self.spare_s(i).is_none_or(|s| s >= 0);
         let seen = self.seen[last].as_ref().ok().filter(|_| (0..=last).all(is_caught))?;
-        Some(seen.arrival() + TimeDelta::seconds(self.walk_s(last)))
+        let arrival = seen.arrival() + TimeDelta::seconds(self.walk_s(last));
+        // The clocks can change during the walk.
+        Some(arrival.with_timezone(&seen.zone(seen.to)).fixed_offset())
     }
 
     /// Asks the graphs what else leaves from the stops of the rides, or their

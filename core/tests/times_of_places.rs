@@ -148,21 +148,26 @@ async fn timetables_and_alerts_across_timezones() {
     let expected = [("23:30+01:00", "2026-12-16"), ("23:05Z", "2026-12-16")];
     assert_eq!(departures, expected.map(|(time, date)| (time.to_string(), date)));
 
-    let ride = ItineraryRide {
-        feed_id: "coach".into(),
-        trip_id: "WINTER".into(),
-        service_date: "2026-12-16".into(),
-        from_index: 0,
-        to_index: 2,
-        walk_after_s: 60,
-        ..Default::default()
-    };
-    let request = RefreshItineraryRequest { rides: vec![ride], ..Default::default() };
-    let refreshed = PlannerServiceClient::new(channel.clone()).refresh_itinerary(request).await;
-    let refreshed = refreshed.unwrap().into_inner();
-    let ride = &refreshed.rides[0];
-    let times = [ride.departure(), &ride.stops[1].arrival, ride.arrival(), refreshed.arrival()];
-    assert_eq!(times.map(clock), ["23:30+01:00", "23:00Z", "23:30Z", "23:31Z"]);
+    // The clocks in London go forward during the second walk.
+    for (date, walk_after_s, end) in
+        [("2026-12-16", 60, "23:31Z"), ("2027-03-27", 7200, "02:30+01:00")]
+    {
+        let ride = ItineraryRide {
+            feed_id: "coach".into(),
+            trip_id: "WINTER".into(),
+            service_date: date.into(),
+            from_index: 0,
+            to_index: 2,
+            walk_after_s,
+            ..Default::default()
+        };
+        let request = RefreshItineraryRequest { rides: vec![ride], ..Default::default() };
+        let refreshed = PlannerServiceClient::new(channel.clone()).refresh_itinerary(request).await;
+        let refreshed = refreshed.unwrap().into_inner();
+        let ride = &refreshed.rides[0];
+        let times = [ride.departure(), &ride.stops[1].arrival, ride.arrival(), refreshed.arrival()];
+        assert_eq!(times.map(clock), ["23:30+01:00", "23:00Z", "23:30Z", end]);
+    }
 
     let request = ListAlertsRequest::default();
     let alerts = RealtimeServiceClient::new(channel).list_alerts(request).await.unwrap();

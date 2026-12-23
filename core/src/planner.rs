@@ -1934,7 +1934,8 @@ impl Planner {
             let street = request.walk_steps.then_some(&*self.street);
             itineraries.extend(prepared.rentals.iter().filter_map(|rental| {
                 let start = when.start(rental.ms());
-                itinerary(rental.legs(origin.clone(), destination.clone(), start, street))
+                let (from, to) = (origin.clone(), destination.clone());
+                itinerary(rental.legs(from, to, start, self.tz, street))
             }));
         }
         if request.arrive_by {
@@ -1974,16 +1975,17 @@ impl Planner {
                 JourneyLeg::Access { to, .. } if to == self.stops.vehicle() => continue,
                 JourneyLeg::Access { to, .. } if access.is_some() => {
                     let rental = access.as_ref()?;
-                    let start = clock.at(time, self.zone(to));
-                    legs.extend(rental.legs(origin.clone(), self.stop_place(to), start, street));
+                    let zone = self.zone(to);
+                    let (from, to) = (origin.clone(), self.stop_place(to));
+                    legs.extend(rental.legs(from, to, clock.at(time, zone), zone, street));
                     time += rental.duration_s() as ServiceTime;
                     continue;
                 }
                 JourneyLeg::Egress { from, .. } if egress.is_some() => {
                     let rental = egress.as_ref()?;
-                    let start = clock.at(time, self.zone(from));
+                    let zone = self.zone(from);
                     let (from, to) = (self.stop_place(from), destination.clone());
-                    legs.extend(rental.legs(from, to, start, street));
+                    legs.extend(rental.legs(from, to, clock.at(time, zone), zone, street));
                     continue;
                 }
                 JourneyLeg::Access { to, duration_s, .. } => {
