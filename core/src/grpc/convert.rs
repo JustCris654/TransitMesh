@@ -267,6 +267,8 @@ fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
         service_date: a.service_date.map(|d| d.to_string()),
         headsign: a.headsign,
         keeps_connections: a.keeps_connections,
+        from_index: a.from_index,
+        to_index: a.to_index,
     };
     v1::Leg {
         mode: mode(l.mode) as i32,
@@ -304,6 +306,9 @@ fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
         rental: l.rental.map(rental),
         alternatives: l.alternatives.into_iter().map(alternative).collect(),
         tight_change: l.tight_change,
+        from_index: l.from_index,
+        to_index: l.to_index,
+        geometry_follows_line: l.geometry_follows_line,
     }
 }
 

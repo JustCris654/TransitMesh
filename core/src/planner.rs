@@ -1745,6 +1745,8 @@ impl Planner {
             trip_id: p.trip_id(trip).to_string(),
             service_date: p.service_date(trip),
             headsign: p.headsign(trip).map(str::to_string),
+            from_index: ride.board_pos,
+            to_index: ride.alight_pos,
             keeps_connections,
         }
     }

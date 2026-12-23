@@ -119,6 +119,13 @@ message Leg {
   // Transit legs after a change: there is little time to spare, and the next
   // departure arrives more than 30 minutes later.
   bool tight_change = 21;
+  // Transit legs: positions of `from` and `to` in the stops of the trip, from 0,
+  // as in the `stop_times` of `GetTrip`. A trip can call at the same stop twice.
+  optional uint32 from_index = 23;
+  optional uint32 to_index = 24;
+  // Transit legs: `geometry` is the line that the vehicle follows. False: it goes
+  // straight from stop to stop, because the feed has no line for the trip.
+  bool geometry_follows_line = 25;
 }
 
 // Another vehicle for a transit leg.
@@ -136,6 +143,9 @@ message LegAlternative {
   // It fits between the legs before and after this one. False for the next
   // departure when it comes too late for the rest of the itinerary.
   bool keeps_connections = 9;
+  // Positions of `from` and `to` in the stops of the trip, as in the leg.
+  uint32 from_index = 11;
+  uint32 to_index = 12;
 }
 
 message Place {

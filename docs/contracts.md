@@ -1098,6 +1098,11 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
   = trip arrival at the alighting stop, `intermediate_stops` = stops strictly
   between them, `geometry` from `/v1/trip-segments`, `distance_m` = geometry
   length.
+- Transit legs only, left out of the others: `from_index` and `to_index` are the
+  0-based positions of `from` and `to` in the stops of the trip (2.7, 2.9). They
+  name one call where a trip stops twice at the same place.
+  `geometry_follows_line: true`, left out when false, says that `geometry` is the
+  line of the vehicle (`from_shape` in 2.7) and not straight from stop to stop.
 - Real time (2.11): the search uses the best known times, so a delayed trip is
   found at its new time and a canceled one is not. `realtime_state` of a
   transit leg is `scheduled`, `updated` or `added`; when `updated`,
@@ -1222,6 +1227,8 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
           "trip_id": "AUT_ACTV_798_2534",
           "service_date": "2026-11-30",
           "headsign": "VENEZIA CORSIA C",
+          "from_index": 13,
+          "to_index": 22,
           "intermediate_stops": [
             { "stop_id": "6055", "name": "San Marco Manuzio", "lat": 45.492332, "lon": 12.24823, "arrival": "2026-11-30T06:25:00+01:00", "departure": "2026-11-30T06:25:00+01:00", "realtime_state": "updated" },
             { "stop_id": "6057", "name": "San Marco Cattaneo", "lat": 45.490131, "lon": 12.251319, "arrival": "2026-11-30T06:26:00+01:00", "departure": "2026-11-30T06:26:00+01:00", "realtime_state": "canceled" },
@@ -1236,6 +1243,7 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
             "type": "LineString",
             "coordinates": [[12.245396, 45.49316], [12.24823, 45.492332], [12.257099, 45.485058], [12.265535, 45.478283], [12.268441, 45.473347], [12.31911, 45.437992]]
           },
+          "geometry_follows_line": true,
           "realtime_state": "updated",
           "scheduled_departure": "2026-11-30T06:23:00+01:00",
           "scheduled_arrival": "2026-11-30T06:41:00+01:00",
@@ -1272,6 +1280,8 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
               "trip_id": "AUT_ACTV_798_2604",
               "service_date": "2026-11-30",
               "headsign": "VENEZIA CORSIA C",
+              "from_index": 13,
+              "to_index": 22,
               "keeps_connections": true
             }
           ]
