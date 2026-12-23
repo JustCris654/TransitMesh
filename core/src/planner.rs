@@ -1110,13 +1110,13 @@ impl Planner {
                 tokio::spawn(async move {
                     let mut s = CallStats::default();
                     let r = client.patterns_by_stops(&request, &mut s).await;
-                    (g, stops, r, s)
+                    (g, stops, request, r, s)
                 })
             })
             .collect();
         let waited = Instant::now();
         for task in tasks {
-            let (g, stops, result, s) =
+            let (g, stops, request, result, s) =
                 task.await.map_err(|e| ApiError::internal(e.to_string()))?;
             stats.merge(s);
             let graph = &self.graphs[g as usize];
@@ -1131,7 +1131,7 @@ impl Planner {
                     graph.calendar.lock().expect("calendar lock").clear();
                 }
                 store
-                    .add(&self.stops, g, &stops, response)
+                    .add(&self.stops, g, &stops, request, response)
                     .map_err(|e| graph.client.bad_body("/v1/patterns-by-stops", e))
             });
             if let Err(e) = added {

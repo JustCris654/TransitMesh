@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use tm_contract::graph::{PatternsByStopsRequest, PatternsByStopsResponse};
+use tm_contract::graph::PatternsByStopsResponse;
 use tm_contract::wire::{encode, AlignedVec, ValidatedArchive};
 use tm_core::planner::load_street_graph;
 use tm_core::raptor::{PatternStore, Search};
@@ -42,17 +42,8 @@ fn main() {
         let step = linked.stops.len() / count;
         let stops: Vec<StopIdx> = (0..count).map(|i| (i * step) as StopIdx).collect();
         let access: Vec<StopWalk> = stops.iter().take(10).map(|&s| walk(s)).collect();
-        let request = PatternsByStopsRequest {
-            stop_ids: stops
-                .iter()
-                .map(|&s| linked.stop(s).stop_id.clone())
-                .collect(),
-            date,
-            from_time: FROM,
-            to_time: TO,
-            exclude_pattern_ids: Vec::new(),
-            alighting: false,
-        };
+        let new_store = || PatternStore::new(&linked, date, false, FROM, TO);
+        let request = new_store().request(&linked, 0, &stops, None);
         let answer = query::patterns_by_stops(&feed, &request).unwrap();
         let (rkyv, json) = (
             encode(&answer).unwrap(),
@@ -61,11 +52,12 @@ fn main() {
         let ingest = |read: &dyn Fn() -> ValidatedArchive<PatternsByStopsResponse>| {
             let mut times: [Vec<f64>; 3] = Default::default();
             for _ in 0..ITERATIONS {
-                let mut store = PatternStore::new(&linked, date, false, FROM, TO);
+                let mut store = new_store();
+                let request = request.clone();
                 let started = Instant::now();
                 let response = read();
                 let read = started.elapsed();
-                store.add(&linked, 0, &stops, response).unwrap();
+                store.add(&linked, 0, &stops, request, response).unwrap();
                 let added = started.elapsed();
                 let mut search = Search::new(&linked, 60, false, &access, &[]);
                 search.begin(FROM, 6, i32::MAX, None);
