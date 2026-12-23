@@ -286,6 +286,12 @@ it('stays on a train that goes on as another ride', () => {
   const { state } = play({ journey, traveller, startMs, untilMs: find(played, 'boarded').atMs })
   expect(describeScreen(state)).toMatchObject({ title: 'Scendi a Rovereto', figure: 'tra 2 fermate' })
   expect(listRideStops(state).stops.map(({ name }) => name)).toEqual(stops.slice(1, 4).map(({ name }) => name))
+  // Also on one of the last coaches, some 90 m behind, and without a position as the train leaves.
+  const distort = (position: LatLon & { accuracyM: number }, atMs: number) => {
+    if (haversineMetres(position, stops[2]) > 100) return position
+    return atMs < Date.parse(stops[2].departure) ? { ...position, lat: position.lat + 0.0008 } : null
+  }
+  expect(ids(play({ journey, traveller, startMs, untilMs: traveller.atMs, distort }))).toEqual(ids(played))
 })
 
 describe('a long platform', () => {
