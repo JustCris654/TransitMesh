@@ -515,7 +515,10 @@ function checkChange(s: GuidanceState, updates: RideUpdate[], say: Say) {
     if (isAlmostThere(s)) say('change_risk', getTripKey(s, index), TEXTS.change_risk(getChangeTime(s, index)))
     return
   }
-  if (isToldGivenUp(s, index)) return
+  if (isToldGivenUp(s, index)) {
+    if (!s.search && !s.proposals) searchJourney(s, Infinity)
+    return
+  }
   const hasNext = takeNext(s, index, kind === 'canceled' ? 'canceled' : 'change_lost', getReadyMs(s, index), say)
   if (hasNext) s.change = null
   searchJourney(s, hasNext ? getArrivalMs(s) - set.BETTER_S * 1000 : Infinity)
@@ -687,9 +690,8 @@ function isOnBoat(s: GuidanceState) {
 function getOnBoard(s: GuidanceState, say: Say | null) {
   takeLateOne(s)
   enter(s, 'ride')
-  Object.assign(s, NOT_LOST, { givenUp: null, vehicle: null })
-  const fix = getFix(s)
-  if (fix && hasSignal(s)) follow(s, fix)
+  Object.assign(s, { givenUp: null, vehicle: null })
+  startHere(s)
   const { name, stopsLeft } = getExit(s)
   say?.('boarded', getTripKey(s, s.legIndex), TEXTS.boarded({ vehicle: nameVehicle(s, s.legIndex), stop: name, count: formatStopCount(stopsLeft) }))
 }
@@ -823,9 +825,8 @@ function getOff(s: GuidanceState, say: Say) {
   const next = s.itinerary.legs[s.legIndex + 1]
   if (!next) return finish(s, say)
   enter(s, isTransitLeg(next) ? 'wait' : 'walk', s.legIndex + 1)
-  Object.assign(s, NOT_LOST, { toldDepartureMs: null, waitingAt: next.from, atStopMs: s.nowMs })
-  const fix = getFix(s)
-  if (fix && hasSignal(s)) follow(s, fix)
+  Object.assign(s, { toldDepartureMs: null, waitingAt: next.from, atStopMs: s.nowMs })
+  startHere(s)
 }
 
 /** Still on the vehicle past the stop to get off at. On foot too: getting off can be seen where it did not happen. */
@@ -889,6 +890,15 @@ function searchJourney(s: GuidanceState, mustArriveBeforeMs: number) {
     on_board: canStartOnBoard ? { feed_id, trip_id, service_date, next_index: next.tripIndex! } : undefined,
   }
   Object.assign(s, { proposals: null, isWayNeeded: mustArriveBeforeMs === Infinity, search: { kind: 'journey', request, mustArriveBeforeMs } })
+}
+
+/** On another part of the journey, where nobody is lost any more. Another way that was found, or looked for, began before it: it is looked for anew from here. */
+function startHere(s: GuidanceState) {
+  const fix = getFix(s)
+  if (fix && hasSignal(s)) follow(s, fix)
+  const isWanted = !s.lost && (s.proposals !== null || s.search?.kind === 'journey')
+  Object.assign(s, NOT_LOST)
+  if (isWanted) searchJourney(s, s.isWayNeeded ? Infinity : getArrivalMs(s) - set.BETTER_S * 1000)
 }
 
 /** A search that nobody could answer for a while starts again from here and now: the first one offers vehicles that have left. */
@@ -1073,13 +1083,13 @@ function isAnswered(s: GuidanceState, { isClear, atMs }: NonNullable<GuidanceSta
 function settle(s: GuidanceState, { phase, legIndex }: Placement, waitingAt: LatLon | null) {
   // Still on the same vehicle: how far it was and how late tell two passes on the same road apart.
   const isSameRide = phase === 'ride' && isAboard(s) && legIndex === s.legIndex && s.alongM !== null
-  const { alongM, alongMs, furthestM, lagMs } = s
+  const { alongM, alongMs, furthestM, lagMs, lost, search, proposals } = s
   enter(s, phase, legIndex)
-  Object.assign(s, NEW_LEG, NOT_LOST, { placingMs: null }, isSameRide && { alongM, alongMs, furthestM, lagMs })
+  Object.assign(s, NEW_LEG, { placingMs: null }, isSameRide && { alongM, alongMs, furthestM, lagMs })
   if (phase === 'wait') Object.assign(s, { waitingAt: waitingAt ?? getLeg(s).from, atStopMs: s.nowMs })
-  const fix = getFix(s)
   if (phase === 'ride') getOnBoard(s, null)
-  else if (fix && hasSignal(s)) follow(s, fix)
+  else startHere(s)
+  if (isSameRide && !lost) Object.assign(s, { search, proposals })
 }
 
 /** Every phase of every leg to come, in order. One point for each `PLACE_POINT_M` from its line and `PLACE_POINT_S` from its time. */

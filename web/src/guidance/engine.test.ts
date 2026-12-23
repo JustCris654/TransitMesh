@@ -733,7 +733,9 @@ describe('the next change', () => {
     const [, ride, , , last] = change.itinerary.legs
     const stop = trip.stops[7]
     const other: Itinerary = { ...change.itinerary, legs: [{ ...ride, from_index: 4, to_index: 7, from: { ...ride.from, ...trip.stops[4] }, to: { ...ride.to, ...stop }, arrival: stop.arrival, intermediate_stops: trip.stops.slice(5, 7) }, last] }
-    const played = playBus({ journey, lead: lead(420), answer: late(420), plan: plan([other]), untilMs: at('17:12:00') })
+    // To unlock the phone is what one does to read the proposals.
+    const events: GuidanceEvent[] = [{ type: 'hidden', atMs: at('17:11:00') }, { type: 'visible', atMs: at('17:11:30') }]
+    const played = playBus({ journey, lead: lead(420), answer: late(420), plan: plan([other]), events, untilMs: at('17:12:00') })
     expect(find(played, 'change_lost').text).toBe('Perdi il battello 2 delle 17:22. Cerco un altro percorso')
     expect(searches).toHaveLength(1)
     expect(searches[0].on_board).toMatchObject({ trip_id: trip.trip_id, service_date: ride.service_date })
@@ -747,6 +749,14 @@ describe('the next change', () => {
     expect(chosen).toMatchObject({ phase: 'ride', legIndex: 0, alongM: played.state.alongM, proposals: null, question: null })
     expect(chosen.tracks[0]).toMatchObject({ isWhole: true, alight: 7 })
     expect(describeScreen(chosen).title).toBe(`Scendi a ${stop.name}`)
+  })
+
+  it('that is lost before boarding: a better way is looked for again on board, and after getting off', () => {
+    const better = { ...change.itinerary, arrival: '2026-12-23T17:30:00+01:00' }
+    const played = playBus({ journey: change, lead: (traveller) => lead(900)(traveller).walk(2, { untilM: 100 }), answer: () => ({ trips: change.trips.map((trip, index) => (index === 0 ? predict(trip, 900) : trip)) }), plan: plan([better]) })
+    expect(played.phases.at(-1)).toMatchObject({ phase: 'walk', legIndex: 2 })
+    expect(searches.map(({ on_board }) => on_board !== undefined)).toEqual([false, true, false])
+    expect(played.state).toMatchObject({ isWayNeeded: false, proposals: [better] })
   })
 
   it('is looked for from the next stop on an older core', () => {
