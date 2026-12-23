@@ -202,7 +202,8 @@ impl Stack {
     }
 
     /// The itineraries, after the checks that hold for all of them.
-    async fn plan(&self, request: PlanRequest) -> Vec<Itinerary> {
+    async fn plan(&self, mut request: PlanRequest) -> Vec<Itinerary> {
+        request.walk_steps = true;
         let modes: Vec<Mode> = request.sharing_modes().collect();
         let itineraries = self.try_plan(request).await.unwrap();
         let time = |t: &str| DateTime::parse_from_rfc3339(t).unwrap();
@@ -219,6 +220,17 @@ impl Stack {
                 let is_shared = modes.contains(&leg.mode());
                 assert_eq!(leg.rental.is_some(), is_shared);
                 assert!(!is_shared || leg.rental.as_ref().unwrap().mode == leg.mode);
+                let steps = &leg.steps;
+                assert_eq!(!steps.is_empty(), leg.mode() == Mode::Walk);
+                if let Some(last) = steps.last() {
+                    assert_eq!(steps.iter().map(|s| s.distance_m).sum::<u32>(), leg.distance_m);
+                    // The last byte of every coordinate has no continuation bit.
+                    let line = &leg.geometry.as_ref().unwrap().points;
+                    let points = line.bytes().filter(|b| b - 63 < 0x20).count() / 2;
+                    // At most one point follows: the place, off the street.
+                    let end = last.start_index as usize;
+                    assert!(points == end + 1 || points == end + 2, "{leg:#?}");
+                }
             }
             let walks = i.legs.iter().filter(|l| l.mode() == Mode::Walk);
             assert_eq!(i.walk_distance_m, walks.map(|l| l.distance_m).sum::<u32>());

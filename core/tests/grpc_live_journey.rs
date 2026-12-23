@@ -193,9 +193,13 @@ impl Stack {
             on_board: Some(on_board),
             to: point(to),
             leg_alternatives: true,
+            walk_steps: true,
             ..Default::default()
         };
         let plan = self.client.clone().plan(request).await.unwrap().into_inner();
+        for leg in plan.itineraries.iter().flat_map(|it| &it.legs) {
+            assert_eq!(leg.steps.is_empty(), leg.trip_id.is_some(), "{leg:#?}");
+        }
         plan.itineraries.iter().map(|it| rides(&it.legs)).collect()
     }
 }
