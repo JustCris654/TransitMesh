@@ -61,7 +61,8 @@ export interface MapViewProps {
   onStopsFeedIds?: (feedIds: string[]) => void
   onEndpointDrag: (options: { role: EndpointRole; point: LatLon }) => void
   /** Called with the centre of the map after each move. */
-  onMove: (center: LatLon) => void
+  /** `null` while the map shows so much that its centre says nothing of where the user looks. */
+  onMove: (center: LatLon | null) => void
   /** Points to bring into view, each time a new array comes. */
   pointsToShow: LatLon[]
   /** Guidance draws on the map and moves it: clicks set nothing. */
@@ -217,7 +218,7 @@ export function MapView({
     })
     const reportCenter = () => {
       const { lat, lng } = map.getCenter()
-      callbacksRef.current.onMove({ lat, lon: lng })
+      callbacksRef.current.onMove(map.getZoom() < CENTER_MIN_ZOOM ? null : { lat, lon: lng })
     }
     reportCenter()
     map.on('moveend', reportCenter)
@@ -507,6 +508,8 @@ const STOP_LAYERS = ['stops-intermediate', 'stops-main']
 const LIFT_CLICK_MS = 500
 /** The 30 px pin rotated by 45° has its tip ~6 px below its layout box. */
 const PIN_TIP_OFFSET: [number, number] = [0, -6]
+/** About 100 km across a phone. */
+const CENTER_MIN_ZOOM = 8
 
 const TILE_URL = import.meta.env.VITE_TM_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 
