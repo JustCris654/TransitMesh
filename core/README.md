@@ -39,10 +39,13 @@ stops by default, or the stops of a `GET /v1/stops`-shaped JSON file given in
 
 | Module | What |
 | --- | --- |
-| `osm` | PBF reading (parallel blob decoding, a batch of blobs at a time) and the rules that turn the tags of a way into its `Access`. |
+| `osm` | PBF reading (parallel blob decoding, a batch of blobs at a time) and the rules that turn the tags of a way into its `Access` and its `Way`. |
 | `access` | `Access`, who may use a street and how fast in 10 bits, and the `Profile`s of vehicles. |
+| `way` | `Way`, what a street is and the index of its name in 4 bytes, and the table of `Names`. |
 | `street` | Street graph, "Street network" below: junctions, edges with their shape and `Access`, CSR adjacency, components, grid index, snapping to the nearest edge on foot or for a vehicle (prefers large components). |
-| `walk` | Bounded Dijkstra (one-to-many) and A* with geometry. |
+| `sidewalks` | Names for the sidewalks that have none, from the street next to them, once when the network is loaded. |
+| `walk` | Bounded Dijkstra (one-to-many) and A* with geometry and the edges it follows. |
+| `steps` | The instructions of a walk, "Steps of a walk" below. |
 | `ride` | Searches by time on foot, on a vehicle, or on a vehicle that is left to walk on: `Router` (from several places at once, forward or backward, A* with geometry), `Places` to be found, `VertexSet` for zones. |
 | `rental` | Journeys on shared vehicles, "Journeys on shared vehicles" below: `Fleet` with `trip`, `access` and `egress`. |
 | `fleets` | The vehicles of every sharing system linked to the streets, kept up to date by one task, and the trips on them that `/plan` offers. |
@@ -159,6 +162,55 @@ than 2^32 way references or bytes of shapes.
 The extract must be sorted by type and id, as the Geofabrik extracts and the
 outputs of osmium and osmconvert are (`osmium sort` does it otherwise): way
 references are resolved while the file is read.
+
+### Steps of a walk
+
+Next to the edges, where no search reads it, the network keeps what every edge
+is in 4 bytes (`way`): a kind (street, square, footway, stairs, crossing and so
+on), whether it is a bridge or an underpass, and the index of its name. The
+nodes that are a crossing with traffic lights or a lift are in a list of their
+own.
+
+Most sidewalks in OpenStreetMap are ways without a name, and nothing says to
+which street they belong. When the network is loaded, `sidewalks` gives each
+one the name of the closest named street that is at most 20 m away, at an angle
+of at most 30 degrees, along at least 85 % of it. Such a name is marked, and
+the API tells it apart (`name_source`), so a client says "along" and not
+"into". Tried on the pedestrian ways of the north-east that do have the name of
+a street nearby, about nine in ten get it back when that street is below 12 m
+away, and two in three above 15 m. So a name can be wrong, mostly around a
+corner.
+
+With `walk_steps` in a request, `steps` turns the edges of each walk into a few
+instructions (`docs/contracts.md` lists them):
+
+1. The path is cut into runs of the same class: crossing, stairs, lift, bridge,
+   underpass, roundabout, or a plain way. Two halves of a crossing with an
+   island are one run, and so are an underpass or a bridge and its stairs. A
+   run too short to notice is part of the plain way, and so is a crossing that
+   only leads from the middle of a street to its side.
+2. A run that is not plain starts a step. Only a crossing is left out, when the
+   walk goes straight over it along the same street, as over a side street.
+3. On plain ways a step starts where there is another way to take: at a turn of
+   more than 40 degrees, or of 15 when another way can be taken for the right
+   one. At the end of a street it is always told. A move to one side of less
+   than 10 m is left out, unless another way goes on straighter.
+4. A new name that lasts for 40 m or more is a step too, `continue`, also
+   straight ahead. So is the street after a bridge, stairs or an underpass,
+   which tells where they end.
+5. Turns to the same side closer than 15 m to each other become one, with the
+   angle of both. Two turns to opposite sides stay two.
+
+The direction of a step is the angle of the path at its place, measured over 12
+m, so that it agrees with the line on the map. It is a slight turn below 60
+degrees, halfway between the two words.
+
+The limits are constants at the top of `steps.rs`. They were tried on maps of
+Mestre, Venice, Trento, Rovereto, Milan and Rome, not on the street. In 18 000
+random walks there, 0.9 km long on average, no direction contradicts the line.
+In 0.1 % of them a traveller who takes the way closest to what is said, or goes
+straight on when nothing is said, leaves the path at least once. A zigzag over
+a forecourt gives as many steps as it has turns.
 
 ### Vehicles
 
@@ -278,12 +330,13 @@ with 14 cores, `examples/street_bench.rs`, best of 9 runs on a machine in use:
 
 | Step | Result |
 | --- | ---: |
-| Load | 0.8 s, 438 MB of heap at the peak |
-| Graph | 2.32 M vertices, 2.97 M edges, 218 MB |
+| Load | 1.0 s, 461 MB of heap at the peak |
+| Graph | 2.32 M vertices, 2.97 M edges, 232 MB |
 | Stop linking, 313 014 transfers | 65 ms |
 | Snap | p50 2 us, p95 6 us |
 | Access stops within 1 km / 5 km | p50 8 us / 0.1 ms, p95 0.1 ms / 1.1 ms |
 | Direct walk, 5 to 10 km / 15 to 19 km apart | p50 0.2 ms / 0.2 ms, p95 0.8 ms / 1.3 ms |
+| Steps of a direct walk, up to 2 km / 5 to 10 km apart | p50 17 us / 48 us, p95 46 us / 111 us |
 
 Shared vehicles in four towns (Bologna, Padova, Verona, Mestre), 1000 free
 vehicles or 100 stations in each, p50 / p95 in milliseconds, medians of 9 runs
@@ -319,11 +372,17 @@ A single plan can take more than twice as long. The worst one went from 0.4 to
 5.2 ms: only a vehicle reaches a station there, so without one there is nothing
 to search. Leaving now inside Milan went from 3.1 to 8.5 ms.
 
-The whole of Italy (651 MB PBF, 67.6 M nodes) takes 9.58 M vertices and 956 MB,
-with 3.0 GB of heap at the peak of the load. The load took 3.7 to 10.7 s in four
-runs on the same busy machine. The resident memory of the process is higher than
-the heap where the allocator keeps the freed load buffers, as on macOS: 1.0 GB
-for north-east Italy and 4.0 GB for the whole of Italy.
+`walk_steps` does not change the time of a `/plan` request by more than the
+noise (17 plans, 30 to 60 interleaved runs of each). It makes the answer
+larger: in ten plans in the north-east by 28 % over gRPC, from 5.2 to 6.6 kB on
+average, about 28 bytes per step, and by 36 % as JSON, from 20 to 27 kB. A walk
+has 6 to 10 steps per kilometre in most towns and 17 in Venice.
+
+The whole of Italy (651 MB PBF, 67.6 M nodes) takes 9.58 M vertices and 1.01
+GB, with 3.1 GB of heap at the peak of the load. The load took 3.9 to 6.9 s in
+eleven runs on the same busy machine. The resident memory of the process is
+higher than the heap where the allocator keeps the freed load buffers, as on
+macOS: 1.0 GB for north-east Italy and 4.2 GB for the whole of Italy.
 
 ## Startup and planner generations
 
@@ -562,6 +621,10 @@ them is down; `tests/stop_search.rs` finds places by name, town, area and stop;
 `tests/grpc_realtime.rs` plans before and after a delay;
 `tests/grpc_live_journey.rs` follows a journey through delays, canceled trips,
 skipped stops and a graph that is down, and plans from on board.
+`tests/walk_steps.rs` checks the steps of walks through a small quarter made by
+hand (`quarter.osm.pbf`): turns, also just before a bridge or where a path
+meets a street, a crossing with lights, bridges, underpasses with a lift or
+along the same street, a square and a roundabout.
 `tests/rental_trips.rs` checks the searches for shared vehicles in hand-made
 towns (oneways, cycleways, steps, zones, stations) and against an exhaustive
 search in random ones. `tests/plan_sharing.rs` runs `Plan` with shared vehicles
@@ -572,8 +635,8 @@ Dijkstra checks on the real extract, on foot and with every vehicle, are opt-in:
 `cargo test --release -p tm-core --test real_extract -- --ignored --nocapture`
 (`TM_OSM_PATH` names another extract), and so is the interregional end-to-end
 test above. `examples/street_bench.rs` times the street network alone, in
-process: load, stop linking, snaps, access searches, direct walks and journeys
-on shared vehicles, with the heap they use. It takes an extract and the
+process: load, stop linking, snaps, access searches, direct walks with their steps
+and journeys on shared vehicles, with the heap they use. It takes an extract and the
 `GET /v1/stops` answers of the graphs:
 
 ```bash
