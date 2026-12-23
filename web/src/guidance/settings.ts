@@ -98,6 +98,9 @@ export const TURN_JOIN_M = 20
 export const MAX_JOINED_TURNS = 3
 /** The turns this near the stop are told before getting off. */
 export const FIRST_TURNS_M = 50
+/** A new walk whose first metres go back by more than this begins behind the traveller, who has turned round after as many. */
+export const TURN_BACK_DEGREES = 135
+export const TURN_BACK_M = 15
 /** After so many new walks in so long, the traveller knows better: no more signals on foot. */
 export const QUIET_AFTER = 3
 export const QUIET_WITHIN_S = 600

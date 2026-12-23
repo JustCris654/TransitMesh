@@ -108,6 +108,8 @@ export interface GuidanceState {
   atStopMs: number | null
   /** The last step of the walk that was told. */
   toldTurn: number
+  /** The walk began behind the traveller. */
+  isBehind: boolean
   /** The most seconds to spare that there were on this walk. */
   bestMarginS: number
 
@@ -251,6 +253,11 @@ export function countStopsLeft(s: GuidanceState) {
 export function getGoal(s: GuidanceState) {
   const leg = getLeg(s)
   return leg.mode === 'walk' ? leg.to : leg.from
+}
+
+/** The first thing to do on a walk that begins behind, until there is progress on it. */
+export function isTurningBack(s: GuidanceState) {
+  return s.isBehind && s.furthestM - (s.entry?.alongM ?? 0) < set.TURN_BACK_M
 }
 
 /** Metres left of the current walk. */

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { Itinerary, LatLon, PlanRequest, TripDetail, VehiclePosition } from '../api/contract.ts'
-import { haversineMetres, toLonLat } from '../lib/geo.ts'
+import type { Direction, Itinerary, LatLon, PlanRequest, TripDetail, VehiclePosition } from '../api/contract.ts'
+import { haversineMetres, toLatLon, toLonLat } from '../lib/geo.ts'
 import { getDepartureTime, getLiveStatus } from '../lib/realtime.ts'
 import { formatRfc3339 } from '../lib/time.ts'
 import { step } from './engine.ts'
@@ -548,13 +548,29 @@ describe('the turns of a walk', () => {
     expect(shown).toEqual(shown.toSorted((a, b) => a - b))
   })
 
-  it('are those ahead where the path comes back beside itself', () => {
-    // 110 m to the east, and back on the other side of the road.
+  /** Points in metres to the east and north of the start, and the turn at each corner. */
+  const draw = (points: [number, number][], turns: Direction[]) => {
     const leg = walk.itinerary.legs[0]
-    const coordinates = [[0, 0], [110, 0], [110, 10], [30, 10], [30, 200]].map(([eastM, northM]): [number, number] => [leg.from.lon + eastM / 77_400, leg.from.lat + northM / 111_195])
-    const steps = (['left', 'left', 'right'] as const).map((direction, index) => ({ ...leg.steps[0], maneuver: 'turn' as const, direction, name: `Via ${index + 1}`, start_index: index + 1 }))
-    const journey = withLeg(walk, 0, { steps, distance_m: 390, duration_s: 300, geometry: { type: 'LineString', coordinates } })
-    expect(playWalk({ noiseM: 10 }, journey).messages.map(({ text }) => text)).toEqual(['Tra 30 m gira a sinistra in Via 1, poi subito a sinistra', 'Tra 30 m gira a destra in Via 3'])
+    const coordinates = points.map(([eastM, northM]): [number, number] => [leg.from.lon + eastM / 77_400, leg.from.lat + northM / 111_195])
+    const steps = turns.map((direction, index) => ({ ...leg.steps[0], maneuver: 'turn' as const, direction, name: `Via ${index + 1}`, start_index: index + 1 }))
+    return withLeg(walk, 0, { steps, to: { ...leg.to, ...toLatLon(coordinates.at(-1)!) }, geometry: { type: 'LineString', coordinates } })
+  }
+
+  it('are those ahead where the path comes back beside itself', () => {
+    const journey = draw([[0, 0], [110, 0], [110, 10], [30, 10], [30, 200]], ['left', 'left', 'right'])
+    expect(playWalk({ noiseM: 10 }, journey).messages.map(({ text }) => text)).toEqual(['Tra 30 m gira a sinistra in Via 1, poi subito a sinistra', 'Tra 30 m gira a destra in Via 3', 'Sei arrivato'])
+  })
+
+  it('begin with the way back when a new walk is behind the traveller', () => {
+    const journey = draw([[0, 0], [100, 0], [100, 200]], ['left'])
+    const [, corner, end] = journey.itinerary.legs[0].geometry.coordinates.map(toLatLon)
+    const startMs = Date.parse(journey.itinerary.departure)
+    const traveller = new Traveller({ journey, startMs }).walk(0, { untilM: 100 }).walkTo({ ...corner, lon: corner.lon + 0.0009 }).walkTo(corner).walkTo(end).stay(30)
+    const [leg] = draw([[170, 0], [100, 0], [100, 200]], ['right']).itinerary.legs
+    const options = { journey, traveller, startMs, untilMs: traveller.atMs, noiseM: 3, plan: () => [{ ...journey.itinerary, legs: [leg] }] }
+    const played = play(options)
+    expect(played.messages.map(({ text }) => text)).toEqual(['Tra 30 m gira a sinistra in Via 1', 'Nuovo percorso: torna indietro', 'Tra 30 m gira a destra in Via 1', 'Sei arrivato'])
+    expect(describeScreen(play({ ...options, untilMs: find(played, 'rerouted').atMs }).state)).toMatchObject({ title: 'Torna indietro', figure: null })
   })
 
   it('show only the name of the street for a step that this app does not know', () => {

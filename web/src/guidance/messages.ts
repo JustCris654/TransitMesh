@@ -79,7 +79,7 @@ export const TEXTS = {
   missed: ({ vehicle, time, next }: Replaced) => `Non prendi il ${vehicle} delle ${time}. ${describeNext(next)}`,
   gone: ({ vehicle, time, next }: Replaced) => `Il ${vehicle} delle ${time} risulta passato. ${describeNext(next)}`,
   canceled: ({ vehicle, time, next }: Replaced) => `Il ${vehicle} delle ${time} è soppresso. ${describeNext(next)}`,
-  rerouted: () => 'Nuovo percorso a piedi',
+  rerouted: ({ isBehind }: { isBehind: boolean }) => (isBehind ? 'Nuovo percorso: torna indietro' : 'Nuovo percorso a piedi'),
   at_stop: ({ stop, vehicle, headsign }: { stop: string; vehicle: string; headsign: string | null }) =>
     `Sei alla fermata ${stop}. Aspetta il ${vehicle}${headsign ? ` per ${headsign}` : ''}`,
   arriving: ({ vehicle }: { vehicle: string }) => `Il ${vehicle} sta arrivando`,
