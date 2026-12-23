@@ -114,7 +114,8 @@ describes none. A file that cannot be read stops the core at startup.
 `TM_REALTIME` is a comma-separated list of real-time sources of the graph, each
 `kind=url` (`http` or `https`), read every `TM_REALTIME_INTERVAL_S` seconds
 (default 30). The kind `gtfs-rt` is a GTFS Realtime feed with any mix of trip
-updates, vehicle positions and alerts. Example:
+updates, vehicle positions and alerts; `siri-et`, `siri-vm` and `siri-sx` are
+SIRI Lite services ([siri.md](siri.md)). Example:
 
 ```
 TM_REALTIME=gtfs-rt=https://tpl.actv.it/aut/GTFSRT/tripUpdates,gtfs-rt=https://tpl.actv.it/aut/GTFSRT/vehiclePositions
@@ -751,8 +752,9 @@ source, or while no source answers, every endpoint answers from it alone.
   with a known `trip_id` for the same run wins. Some sources give a run that
   starts after 24:00 the date of the next day: when the run of the day before is
   less than an hour from now, it is that one. Predictions for a run that starts
-  more than 12 h from now are ignored, and so is an added run more than 3 days
-  from now.
+  more than 12 h from now are ignored. The times in a SIRI timetable tell the
+  service date, so neither rule is for them. An added run more than 3 days from
+  now is ignored.
 - **Patterns** of real-time runs keep every rule of 2.6. Their ids are never
   used again for other runs.
 - **Predictions.** A stop without a prediction has the delay of the last one

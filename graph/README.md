@@ -134,11 +134,12 @@ cargo run --release -p tm-graph -- \
 ```
 
 Each source is a URL with its kind. `gtfs-rt` is a GTFS Realtime message with
-any mix of trip updates, vehicle positions and alerts. All sources are read at
-start and then every interval, with a conditional request when the server sends
-an `ETag` or a `Last-Modified`. A source that fails, or whose message is older
-than 5 minutes, is logged once; its last state counts for 5 more minutes, then
-its trips have the timetable again.
+any mix of trip updates, vehicle positions and alerts; `siri-et`, `siri-vm` and
+`siri-sx` are SIRI Lite services ([`docs/siri.md`](../docs/siri.md)). All sources
+are read at start and then every interval, with a conditional request when the
+server sends an `ETag` or a `Last-Modified`. A source that fails, or whose GTFS
+Realtime message is older than 5 minutes, is logged once; its last state counts
+for 5 more minutes, then its trips have the timetable again.
 
 A source must be of the feed that is loaded. A trip whose id the feed does not
 have is still found when its route, direction, date and first departure name one

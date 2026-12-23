@@ -13,13 +13,16 @@ use std::collections::BTreeMap;
 
 use chrono::{NaiveDate, Utc};
 use hyper::Uri;
+use serde_json::Value;
 
 pub use self::mapping::Index;
-use super::{Alert, Snapshot, TripUpdate, Vehicle};
+use super::{Snapshot, TripUpdate, Vehicle};
 use crate::feed::Feed;
 
 /// The query parameter by which a server knows its client.
 const REQUESTOR: &str = "requestorId=";
+/// More would only run into the limit of the server.
+const MAX_PARTS: u32 = 5;
 
 /// The state of one source, which delivers any of the three services.
 #[derive(Default)]
@@ -27,6 +30,8 @@ pub struct Siri {
     uri: Uri,
     /// Whether the next answer holds only what changed since the last one.
     is_continued: bool,
+    /// Parts of the current answer so far.
+    parts: u32,
     state: State,
 }
 
@@ -34,7 +39,9 @@ pub struct Siri {
 struct State {
     trips: Part<(String, NaiveDate), TripUpdate>,
     vehicles: Part<String, Vehicle>,
-    alerts: Part<String, Alert>,
+    /// As they came: they can name a journey that the timetable service explains
+    /// later.
+    situations: Part<String, Value>,
 }
 
 /// The last word on each thing.
@@ -67,6 +74,7 @@ impl Siri {
     /// again: the next one must be whole. The state stays until then.
     pub fn restart(&mut self) {
         self.is_continued = false;
+        self.parts = 0;
         if let Some((before, after)) = self.uri.to_string().split_once(REQUESTOR) {
             let rest = after.find('&').map_or("", |end| &after[end..]);
             let (process, time) = (std::process::id(), Utc::now().timestamp_micros());
@@ -90,7 +98,7 @@ impl Siri {
             let is_known = match name {
                 "EstimatedVehicleJourney" => put(&mut read.trips, index.journey(feed, item, now)),
                 "VehicleActivity" => put(&mut read.vehicles, index.vehicle(feed, item, now)),
-                _ => put(&mut read.alerts, index.situation(feed, item, now)),
+                _ => put(&mut read.situations, index.situation(item, now)),
             };
             items += 1;
             unknown += u32::from(!is_known);
@@ -99,11 +107,15 @@ impl Siri {
         if more_data && !has_changes {
             return Err("the answer is only a part (MoreData): add requestorId= to the URL".into());
         }
+        self.parts = if more_data { self.parts + 1 } else { 0 };
+        if self.parts >= MAX_PARTS {
+            return Err(format!("the answer has more than {MAX_PARTS} parts"));
+        }
         tracing::debug!(items, unknown, more_data, "SIRI answer");
         if self.is_continued {
             merge(&mut self.state.trips, read.trips);
             merge(&mut self.state.vehicles, read.vehicles);
-            merge(&mut self.state.alerts, read.alerts);
+            merge(&mut self.state.situations, read.situations);
         } else {
             self.state = read;
         }
@@ -113,11 +125,13 @@ impl Siri {
     }
 
     /// All that holds at `now`; what is over is forgotten.
-    pub fn snapshot(&mut self, now: i64) -> Snapshot {
+    pub fn snapshot(&mut self, feed: &Feed, index: &Index, now: i64) -> Snapshot {
         Snapshot {
-            trips: current(&mut self.state.trips, now),
-            vehicles: current(&mut self.state.vehicles, now),
-            alerts: current(&mut self.state.alerts, now),
+            trips: current(&mut self.state.trips, now).cloned().collect(),
+            vehicles: current(&mut self.state.vehicles, now).cloned().collect(),
+            alerts: current(&mut self.state.situations, now)
+                .filter_map(|situation| index.alert(feed, situation))
+                .collect(),
         }
     }
 }
@@ -140,7 +154,7 @@ fn merge<K: Ord, T>(state: &mut Part<K, T>, read: Part<K, T>) {
     read.into_iter().for_each(|e| _ = put(state, Some(e)));
 }
 
-fn current<K: Ord, T: Clone>(part: &mut Part<K, T>, now: i64) -> Vec<T> {
+fn current<K: Ord, T>(part: &mut Part<K, T>, now: i64) -> impl Iterator<Item = &T> {
     part.retain(|_, entry| entry.expires_at > now);
-    part.values().filter_map(|e| e.value.clone()).collect()
+    part.values().filter_map(|e| e.value.as_ref())
 }
