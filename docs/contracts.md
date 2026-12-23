@@ -1432,8 +1432,9 @@ which is normative for this API:
 - [`mobility.proto`](../proto/transitmesh/v1/mobility.proto): `MobilityService`,
   the timetable data of the feeds. The core answers the lists of stops and
   routes from memory; trips and the timetable of a stop are one or more calls to
-  the graphs (2.8 to 2.10). `SearchStops` finds stations and stops by name, also
-  from memory.
+  the graphs (2.8 to 2.10). `SearchStops`, `ListPlacesInBbox` and `GetPlaces`
+  find stations and stops by name, by area and by one of their stops, also from
+  memory.
 - [`sharing.proto`](../proto/transitmesh/v1/sharing.proto): `SharingService`,
   the shared vehicles of the systems in `TM_SHARING_FILE` (1.2). The core answers
   from memory, also while its planner is loading.
@@ -1457,7 +1458,8 @@ the first page. When a graph that the page needs does not answer, the call is
 later. Only in `RealtimeService` a call for all feeds leaves out the graphs that
 do not answer. An unknown `feed_id` is `INVALID_ARGUMENT` in every call; an unknown
 stop, route or trip is `NOT_FOUND`, and an id that is empty or longer than 1024
-bytes is `INVALID_ARGUMENT`.
+bytes is `INVALID_ARGUMENT`. Calls that take a list of stops do not fail for an
+unknown feed or stop: a client can have saved it long ago.
 
 Lists of shared vehicles work in the same way by `system_id`: an unknown one is
 `INVALID_ARGUMENT`, and so is a mode that is not of a shared vehicle. Without a
@@ -1469,8 +1471,9 @@ are only counted there. When a system does not answer, its last state is served
 for ten minutes (three times the `ttl` of the document, if that is longer); then
 it is listed without vehicles and stations.
 
-`SearchStops` answers with places, not stops. Stops become one place when they
-have the same `parent_station` in one feed, or, in any feed:
+`SearchStops`, `ListPlacesInBbox` and `GetPlaces` answer with places, not stops.
+Stops become one place when they have the same `parent_station` in one feed, or,
+in any feed:
 
 - the same name, at most 300 m from the main stop of the place;
 - or a name that contains the other, at most 400 m from it, if both are stations:
@@ -1478,6 +1481,15 @@ have the same `parent_station` in one feed, or, in any feed:
 
 Names are compared without case, accents, the order of the words, the marks of a
 station and a platform code at the end (`C4`, `"B"`).
+
+A place has no id, because its stops can change with the feeds. The first of its
+`stops` is the main one, which gives the position; `GetPlaces` finds the place of
+any of them again. `ListPlacesInBbox` does not go by `feed_id`: places served by
+rail or metro come first, then the others, each group by number of routes, the
+highest first, then by main stop. So the first page of a large area has the large
+stations, and not only the bus stations with many lines. A `page_token` holds that
+order, so it stays valid too, but a place that gets another number of routes, or
+its first or last train, between two pages can come twice or be missing.
 
 | Client | Protocol |
 | --- | --- |

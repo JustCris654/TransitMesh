@@ -527,7 +527,8 @@ impl Planner {
         );
         let adjacency = adjacency(&stops);
         let started = Instant::now();
-        let search = StopSearch::build(&stops, &routes_of);
+        let feed_ids: Vec<&str> = regional.iter().map(|g| g.id.as_str()).collect();
+        let search = StopSearch::build(&stops, &feed_ids, &routes_of);
         tracing::info!(
             places = search.place_count(),
             heap_kb = search.approx_heap_bytes() / 1000,
