@@ -100,7 +100,8 @@ export interface GuidanceState {
   toldDepartureMs: number | null
   refreshedMs: number
 
-  lost: { reason: LostReason; nextStop: string | null } | null
+  /** `nextM`: where on the line `nextStop` is. */
+  lost: { reason: LostReason; nextStop: string | null; nextM: number } | null
   search: { kind: 'journey' | 'walk'; request: PlanRequest; mustArriveBeforeMs: number } | null
   proposals: Itinerary[] | null
   lastRerouteMs: number

@@ -275,18 +275,40 @@ describe('late or lost', () => {
   it('says to get off at the next stop after a missed one, and searches from there', () => {
     const searches: PlanRequest[] = []
     const played = playTimetable({
-      lead: (traveller) => traveller.stay(80).walk(0).ride(1, { stopsMore: 3 }),
+      lead: (traveller) => traveller.stay(80).walk(0).ride(1, { stopsMore: 2 }),
       plan: (request) => {
         searches.push(request)
         return [timetable.itinerary]
       },
     })
     const alight = timetable.trips[0].stops.findIndex(({ stop_id }) => stop_id === timetable.itinerary.legs[1].to.stop_id)
-    const next = timetable.trips[0].stops[alight + 1]
+    // The next one is some metres away: too late to press the button.
+    const next = timetable.trips[0].stops[alight + 2]
     expect(ids(played).slice(-2)).toEqual(['off_here', 'passed'])
-    expect(find(played, 'passed').text).toBe(`Hai passato la tua fermata. Scendi alla prossima: ${next.name}`)
+    expect(find(played, 'passed').text).toBe(`Hai passato la tua fermata. Scendi a ${next.name}`)
     expect(searches.at(-1)?.from).toEqual({ lat: next.lat, lon: next.lon })
     expect(played.state).toMatchObject({ lost: { reason: 'passed', nextStop: next.name }, proposals: [timetable.itinerary] })
+  })
+
+  it('names the stop after that one once the vehicle has passed it too, and searches from there', () => {
+    const { stops } = timetable.trips[0]
+    const { from } = timetable.itinerary.legs[1]
+    const alight = stops.findIndex(({ stop_id }) => stop_id === from.stop_id) + 5
+    const journey = withLeg(timetable, 1, { to: { ...timetable.itinerary.legs[1].to, ...stops[alight] }, arrival: stops[alight].arrival, intermediate_stops: stops.slice(alight - 4, alight) })
+    const searches: PlanRequest[] = []
+    const played = playTimetable({
+      journey,
+      lead: (traveller) => traveller.stay(150).walk(0).ride(1, { stopsMore: 5 }),
+      plan: (request) => {
+        searches.push(request)
+        return [timetable.itinerary]
+      },
+    })
+    const named = searches.map((search) => stops.findIndex(({ lat, lon }) => lat === search.from.lat && lon === search.from.lon))
+    expect(named.length).toBeGreaterThan(2)
+    expect(named).toEqual([...new Set(named)].toSorted((a, b) => a - b))
+    expect(ids(played).filter((id) => id === 'passed')).toHaveLength(1)
+    expect(played.state.lost).toMatchObject({ reason: 'passed', nextStop: stops[alight + 5].name })
   })
 
   it('says it when the vehicle takes another road, and forgets it when it comes back', () => {

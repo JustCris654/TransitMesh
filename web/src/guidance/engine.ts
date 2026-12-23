@@ -607,6 +607,8 @@ function isTimeToGetOff(s: GuidanceState) {
 
 function advanceOff(s: GuidanceState, say: Say) {
   const fix = getFix(s)
+  // Still on board after the stop that was named instead.
+  if (s.lost?.reason === 'passed' && isOnLine(s) && s.fastCount >= 2 && (s.alongM ?? 0) >= s.lost.nextM + set.PASSED_STOP_M) loseStop(s, s.alongM ?? 0)
   if (!fix || !hasSignal(s) || s.lost || checkPassed(s, say)) return
   // The alert came by the clock: from now on the position says when it is time.
   if (s.since.guessed !== undefined && isOnLine(s)) return enter(s, 'ride')
@@ -665,18 +667,25 @@ function checkPassed(s: GuidanceState, say: Say) {
   const isSure = fix.accuracyM <= set.GOOD_ACCURACY_M || (!isBoat(s, index) && isFast(s, 30))
   const isUnderWay = isPast && !isBefore && isSure && s.fastCount >= 2 && haversineMetres(fix, leg.to) >= set.PASSED_M
   if (!holds(s, 'passed', isUnderWay, isBoat(s, index) ? set.BOAT_PASSED_S : set.PASSED_S)) return false
-  const next = stops.slice(alight + 1).find((stop) => !stop.isSkipped && stop.alongM > alongM) ?? null
   if (s.phase === 'walk') enter(s, 'off', index)
-  say('passed', null, TEXTS.passed({ next: next?.name ?? null }))
-  lose(s, 'passed', next && { name: next.name, lat: next.lat, lon: next.lon, atMs: Math.max(s.nowMs, next.arrivalMs + s.lagMs) })
+  Object.assign(s, { alongM, alongMs: fix.atMs, furthestM: alongM })
+  say('passed', null, TEXTS.passed({ next: loseStop(s, alongM) }))
   return true
+}
+
+/** Past the stop: the name of the next one where there is still time to press the button, and the way from there. */
+function loseStop(s: GuidanceState, alongM: number) {
+  const { stops, alight } = s.tracks[s.legIndex]
+  const next = stops.slice(alight + 1).find((stop) => !stop.isSkipped && stop.alongM > alongM + set.BUTTON_M)
+  lose(s, 'passed', next ? { ...next, atMs: Math.max(s.nowMs, next.arrivalMs + s.lagMs) } : null)
+  return next?.name ?? null
 }
 
 // Without the ride of the plan.
 
 /** The journey cannot go on as planned. Where the traveller can do nothing else, a new one is looked for at once. */
-function lose(s: GuidanceState, reason: LostReason, next: (LatLon & { name: string; atMs: number }) | null) {
-  Object.assign(s, NOT_LOST, { lost: { reason, nextStop: next?.name ?? null } })
+function lose(s: GuidanceState, reason: LostReason, next: (LatLon & { name: string; atMs: number; alongM: number }) | null) {
+  Object.assign(s, NOT_LOST, { lost: { reason, nextStop: next?.name ?? null, nextM: next?.alongM ?? Infinity } })
   if (reason === 'missed' || reason === 'passed') searchJourney(s, next, Infinity)
 }
 
