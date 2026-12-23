@@ -551,9 +551,9 @@ get the next page, send the last `trip_id` as `after` with the other parameters
 unchanged. With `route_id`, `after` must be a trip of that route, else 400.
 `start_time` (departure from the first stop) and `end_time` (arrival at the
 last stop) are graph times of the trip's own service day. `short_name` is the
-GTFS `trip_short_name`, such as a train number. Trips the graph cannot use
-(fewer than two stop times, a repeated `stop_sequence`, no time at the first or
-last stop, times that go back by more than 5 minutes) are not listed.
+number of the train, by the rule of `trip_short_name` in 2.10. Trips the graph
+cannot use (fewer than two stop times, a repeated `stop_sequence`, no time at the
+first or last stop, times that go back by more than 5 minutes) are not listed.
 
 `GET /v1/trips?date=2026-12-16&limit=2`
 
@@ -683,14 +683,15 @@ of a station or entrance: 404.
 - `routes`: the routes with at least one trip at the stop, on any day, sorted
   by `route_id`.
 - `departures`: the trips of service date `date` (no other service date) that
-  take passengers at the stop, so not those that end there. Times are graph
-  times of `date`, sorted by `departure`, then `trip_id`. A trip that passes
-  twice is listed twice. Empty on a date without service.
+  take passengers at the stop, so not those that end there, also when real time
+  cuts them short. Times are graph times of `date`, sorted by `departure`, then
+  `trip_id`. A trip that passes twice is listed twice, but one that has the stop
+  several times in a row stands there and is listed once, when it leaves. Empty on
+  a date without service.
 - `trip_short_name`: the number of the train (`route_type` 2 or 100 to 199),
   without the line that some feeds write before it (`RE_80 - 25528`).
   `null` for any other vehicle, metro included, where the feeds have codes of the
-  operator (2.8 and 2.9 return these as they are), and for an added trip. A
-  changed run keeps the number of its trip.
+  operator, and for an added trip. A changed run keeps the number of its trip.
 - Real time (2.11): `arrival` and `departure` are the best known times,
   `scheduled_arrival` and `scheduled_departure` the timetable (`null` for an
   added trip). A trip that is canceled, or skips the stop, is listed with its
@@ -793,8 +794,8 @@ source, or while no source answers, every endpoint answers from it alone.
 
 The alerts in force now, sorted by `alert_id`. No parameters.
 
-- `header`, `description`: Italian or English first, when the source has more
-  languages.
+- `header`, `description`, `url`: Italian or English first, when the source has
+  more languages.
 - `effect`: `no_service`, `reduced_service`, `significant_delays`, `detour`,
   `additional_service`, `modified_service`, `stop_moved` or `other`.
 - `starts_at`, `ends_at`: unix times of the current period; `null`: no known
@@ -871,8 +872,8 @@ has one there, in one request.
   canceled one is listed at the time of the timetable. A list is sorted by the
   moment of departure, then `trip_id`.
 - `onward_stop_ids`: of a train with a `trip_short_name`, its stops after this
-  one, in order. Left out for every other departure. The core compares trains of
-  different feeds with it (3.6).
+  one, in order, also those that it skips. Left out for every other departure. The
+  core compares trains of different feeds with it (3.6).
 - `routes`: every route of `departures`, once each, sorted by `route_id`.
 - `alerts` (2.12): those about one of the stops (also for one route only), their
   stations, one of `routes`, its agency or the whole feed that are in force at
@@ -1660,14 +1661,16 @@ the feed no longer has the last trip of the page on that route: start again from
 the first page. When a graph that the page needs does not answer, the call is
 `UNAVAILABLE`: a page never skips a graph. The same request can be sent again
 later. Only in `RealtimeService` a call for all feeds leaves out the graphs that
-do not answer. An unknown `feed_id` is `INVALID_ARGUMENT` in every call; an unknown
-stop, route or trip is `NOT_FOUND`, and an id that is empty or longer than 1024
-bytes is `INVALID_ARGUMENT`. Calls that take a list of stops do not fail for an
+do not answer. An unknown stop, route or trip is `NOT_FOUND`, and so is an unknown
+`feed_id` in `GetStop`, `GetTrip` and `ListRouteTrips`; in every other call it is
+`INVALID_ARGUMENT`. An id that is empty or longer than 1024 bytes is
+`INVALID_ARGUMENT`. Calls that take a list of stops do not fail for an
 unknown feed or stop: a client can have saved it long ago. `ListDepartures` does
 not fail when a graph does not answer either: like `Plan`, it has a `warnings`
 entry for each feed that is missing, and for each feed whose timetable does not
 cover the day of `from`. Such a feed is still asked: the last night goes on into
-the next day.
+the next day. A stop that is repeated in its request has departures only at its
+first place.
 
 **A train is listed once** in `ListDepartures`, also when several feeds have it, or
 one feed has it in several versions. Two departures are one train when all of this
@@ -1680,7 +1683,11 @@ is true:
 - their stops are at most 1 km apart;
 - one of them ends where the other calls later, also at most 1 km apart. So a
   feed that ends at a border has the same train, but the parts of a train that
-  splits on the way are both listed, each with its own destination.
+  splits on the way are both listed, each with its own destination;
+- not just one of them is canceled, unless they are of two feeds and the other one
+  is known only from the timetable. So a feed that cancels a version of a train and
+  runs another has both listed, and so has a train that one feed cancels and
+  another predicts.
 
 The one that tells more is listed, at its own stop: first the one that real time
 says something about (`REALTIME_STATE_UPDATED` or `_CANCELED`), then the one with
@@ -1769,6 +1776,9 @@ other places with that name, and only then the rest of the town. A whole name wi
 the town counts as a whole name, so `duomo milano` gives the `Duomo` of Milan
 first.
 
+`SearchStops` and `ListPlacesInBbox` also have the `unavailable_feeds` of `GetInfo`
+(`unavailable_graphs` in 3.2): a place that is missing can be in one of them.
+
 A place has no id, because its stops can change with the feeds. The first of its
 `stops` is the main one, which gives the position; `GetPlaces` finds the place of
 any of them again. `ListPlacesInBbox` does not go by `feed_id`: places served by
@@ -1796,6 +1806,9 @@ HTTP/1.1. An HTTP/2 client that answers PINGs but does not read keeps its
 connection, and at most 16 answers in the memory of the core. Both limits hold
 for the JSON API too.
 
+A request message has at most 64 KiB, counted after decompression. A larger one
+answers `OUT_OF_RANGE`, or `RESOURCE_EXHAUSTED` when it is compressed.
+
 A call that is not finished within its `grpc-timeout` is stopped and answers
 `DEADLINE_EXCEEDED`.
 
@@ -1811,8 +1824,8 @@ Errors carry the `message` of the JSON API, and its `code` (1.1) in the
 | `UNAVAILABLE` | `not_ready`, `graph_unavailable` |
 | `INTERNAL` | `internal` |
 
-An error of the gRPC layer itself, such as `UNIMPLEMENTED` or a message that
-cannot be decoded, has no `tm-error-code`.
+An error of the gRPC layer itself, such as `UNIMPLEMENTED` or a message that is too
+large or cannot be decoded, has no `tm-error-code`.
 
 ## 4. How the core uses the graph (non-normative)
 

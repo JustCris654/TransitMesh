@@ -102,6 +102,7 @@ impl MobilityService for Mobility {
         let places = planner.search.search(&r.query, near, limit).into_iter();
         Ok(Response::new(v1::SearchStopsResponse {
             places: places.map(|p| stop_place(&planner, p)).collect(),
+            unavailable_feeds: planner.unavailable.clone(),
         }))
     }
 
@@ -138,6 +139,7 @@ impl MobilityService for Mobility {
         Ok(Response::new(v1::ListPlacesInBboxResponse {
             places: places.into_iter().map(|p| stop_place(&planner, p)).collect(),
             next_page_token,
+            unavailable_feeds: planner.unavailable.clone(),
         }))
     }
 
@@ -162,6 +164,7 @@ impl MobilityService for Mobility {
         request: Request<v1::GetStopRequest>,
     ) -> Result<Response<v1::GetStopResponse>, Status> {
         let r = request.into_inner();
+        check_id("feed_id", &r.feed_id)?;
         check_id("stop_id", &r.stop_id)?;
         let date = parse_date(&r.date)?;
         let planner = self.0.planner()?;
@@ -209,10 +212,14 @@ impl MobilityService for Mobility {
         })?;
         let (date, from) = (from.date_naive(), from.timestamp());
 
-        // Positions in the request.
+        // Positions in the request. Only the first one of a stop that is repeated:
+        // the day of a large station 200 times over would be more than 20 MB.
         let mut by_feed: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+        let mut asked = HashSet::new();
         for (i, stop) in r.stops.iter().enumerate() {
-            by_feed.entry(&stop.feed_id).or_default().push(i);
+            if asked.insert((&stop.feed_id, &stop.stop_id)) {
+                by_feed.entry(&stop.feed_id).or_default().push(i);
+            }
         }
         let mut answer = v1::ListDeparturesResponse {
             stops: r
@@ -351,6 +358,7 @@ impl MobilityService for Mobility {
         request: Request<v1::GetTripRequest>,
     ) -> Result<Response<v1::GetTripResponse>, Status> {
         let r = request.into_inner();
+        check_id("feed_id", &r.feed_id)?;
         check_id("trip_id", &r.trip_id)?;
         let date = parse_date(&r.date)?;
         let planner = self.0.planner()?;
@@ -392,6 +400,8 @@ impl MobilityService for Mobility {
         request: Request<v1::ListRouteTripsRequest>,
     ) -> Result<Response<v1::ListRouteTripsResponse>, Status> {
         let r = request.into_inner();
+        // Empty means all feeds only in the calls on the mesh.
+        check_id("feed_id", &r.feed_id)?;
         check_id("route_id", &r.route_id)?;
         let size = page_size(r.page_size, MAX_TRIPS_PER_PAGE)?;
         let date = parse_date(&r.date)?;
@@ -405,7 +415,6 @@ impl MobilityService for Mobility {
         };
         let token = PageToken::decode(&r.page_token)?;
         let planner = self.0.planner()?;
-        // An empty `feed_id` means all feeds only in the calls on the mesh.
         let graph = graph(&planner, &r.feed_id)?;
         let after = graphs_from(&planner, &r.feed_id, token.as_ref())?[0].1;
         let known = graph.routes.get(&r.route_id).ok_or_else(|| {
@@ -525,7 +534,9 @@ fn graph<'a>(planner: &'a Planner, feed_id: &str) -> Result<&'a RegionalGraph, A
     planner
         .graph_idx(feed_id)
         .map(|g| &planner.graphs[g as usize])
-        .ok_or_else(|| ApiError::invalid_request(format!("unknown feed_id {feed_id:?}")))
+        .ok_or_else(|| {
+            ApiError::new(ErrorCode::NotFound, format!("unknown feed_id {feed_id:?}"))
+        })
 }
 
 /// The graphs a page can take items from, by `feed_id`: all of them, or the
@@ -539,7 +550,7 @@ pub(super) fn graphs_from<'a>(
     let mut graphs: Vec<&RegionalGraph> = if feed_id.is_empty() {
         planner.graphs.iter().collect()
     } else {
-        vec![graph(planner, feed_id)?]
+        vec![graph(planner, feed_id).map_err(|e| ApiError::invalid_request(e.message))?]
     };
     graphs.sort_by(|a, b| a.id.cmp(&b.id));
     if let Some(token) = token {
@@ -667,10 +678,21 @@ fn list_trains_once(planner: &Planner, stops: &[v1::StopRef], answers: &mut [Ans
         let mut calls = b.dated.onward_stop_ids.iter().filter_map(|id| point(b.graph, id));
         end.is_some_and(|end| calls.any(|call| is_same_station(end, call)))
     };
+    // A feed can cancel one version of a train and run another. A second feed says
+    // that the train runs only with a prediction, not with its timetable.
+    let only_one_runs = |a: &Listed, b: &Listed| {
+        let states = [a, b].map(|l| l.dated.departure.realtime_state);
+        let canceled = states.map(|state| state == RealtimeState::Canceled);
+        canceled[0] != canceled[1]
+            && (a.graph.idx == b.graph.idx || states.contains(&RealtimeState::Updated))
+    };
     let is_same = |a: &Listed, b: &Listed| {
-        // A stop can be twice in the request.
+        // One train can call at two of the stops.
         let run = |l: &Listed| (l.graph.idx, l.dated.departure.trip_id.clone());
-        a.call.agrees_with(&b.call) && run(a) != run(b) && (ends_on(a, b) || ends_on(b, a))
+        a.call.agrees_with(&b.call)
+            && run(a) != run(b)
+            && (ends_on(a, b) || ends_on(b, a))
+            && !only_one_runs(a, b)
     };
     let mut copies: HashSet<[usize; 3]> = HashSet::new();
     for trains in by_number.values().filter(|trains| trains.len() > 1) {

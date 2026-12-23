@@ -27,6 +27,10 @@ use tonic_web::GrpcWebLayer;
 
 use crate::AppState;
 
+/// Of a request message after decompression, so that a few bytes do not become
+/// millions of objects. The largest valid ones in use are below 16 KiB.
+const MAX_REQUEST_BYTES: usize = 64 * 1024;
+
 /// Every gRPC service. A path that is not one of their methods answers
 /// `UNIMPLEMENTED`.
 pub fn router(state: AppState) -> Router {
@@ -39,21 +43,25 @@ pub fn router(state: AppState) -> Router {
     Routes::new(reflection)
         .add_service(
             PlannerServiceServer::new(planner::Planner { state: state.clone(), live: live.clone() })
+                .max_decoding_message_size(MAX_REQUEST_BYTES)
                 .accept_compressed(Gzip)
                 .send_compressed(Gzip),
         )
         .add_service(
             MobilityServiceServer::new(mobility::Mobility(state.clone()))
+                .max_decoding_message_size(MAX_REQUEST_BYTES)
                 .accept_compressed(Gzip)
                 .send_compressed(Gzip),
         )
         .add_service(
             RealtimeServiceServer::from_arc(live)
+                .max_decoding_message_size(MAX_REQUEST_BYTES)
                 .accept_compressed(Gzip)
                 .send_compressed(Gzip),
         )
         .add_service(
             SharingServiceServer::new(sharing::SharedVehicles(state))
+                .max_decoding_message_size(MAX_REQUEST_BYTES)
                 .accept_compressed(Gzip)
                 .send_compressed(Gzip),
         )

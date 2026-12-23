@@ -18,7 +18,8 @@ use super::{
 };
 use crate::{AppState, Feed};
 
-const TIMEOUT: Duration = Duration::from_secs(10);
+/// For a whole answer: 14 MB at 6 Mbit/s. The other sources of the graph wait for it.
+const TIMEOUT: Duration = Duration::from_secs(20);
 /// Before the next part of an answer that a server sends in parts.
 const PART_PAUSE: Duration = Duration::from_secs(1);
 

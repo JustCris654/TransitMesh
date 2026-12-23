@@ -104,7 +104,8 @@ fn is_position(lat: f64, lon: f64) -> bool {
 /// The first link in a text: where one belongs some sources write a whole
 /// sentence, with one or more of them inside.
 fn link(text: &str) -> Option<String> {
-    let is_link = |word: &&str| word.starts_with("https://") || word.starts_with("http://");
+    let is_web = |scheme: &str| ["http", "https"].iter().any(|s| s.eq_ignore_ascii_case(scheme));
+    let is_link = |word: &&str| word.split_once("://").is_some_and(|(scheme, _)| is_web(scheme));
     text.split_whitespace().find(is_link).map(str::to_string)
 }
 

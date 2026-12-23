@@ -112,7 +112,7 @@ async fn trips_are_listed_in_pages_with_filters() {
     assert_eq!(
         body["trips"],
         json!([{
-            "trip_id": ODD_TRIP, "route_id": "X9", "headsign": "Loop", "short_name": "9001",
+            "trip_id": ODD_TRIP, "route_id": "X9", "headsign": "Loop", "short_name": null,
             "direction_id": null, "service_id": "WK", "start_time": hm(7, 1), "end_time": hm(7, 20)
         }])
     );
@@ -241,6 +241,31 @@ async fn stop_detail_has_routes_and_departures_of_the_day() {
         let (got, body) = get(&app, path).await;
         assert_eq!((got.as_u16(), error_code(&body)), (status, code), "{path}");
     }
+}
+
+#[tokio::test]
+async fn a_bus_that_stands_at_a_stop_leaves_it_once() {
+    let dir = copy_fixture("standing");
+    let path = dir.join("stop_times.txt");
+    let text = std::fs::read_to_string(&path).unwrap();
+    // After B at 08:10, B twice again, then B only to get off. C, the end, twice.
+    let end = "R1_SA_0800,08:20:00,08:20:00,C,3,\n";
+    let stands = "R1_SA_0800,08:11:00,08:11:00,B,3,\nR1_SA_0800,08:12:00,08:12:00,B,4,\n\
+                  R1_SA_0800,08:13:00,08:13:00,B,5,,1\nR1_SA_0800,08:20:00,08:20:00,C,6,\n\
+                  R1_SA_0800,08:20:00,08:20:00,C,7,\n";
+    assert!(text.contains(end));
+    std::fs::write(&path, text.replace(end, stands)).unwrap();
+    let feed = Feed::load(&dir, FeedMeta::actv("tiny"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    let app = app(AppState::ready(feed.unwrap()));
+
+    for (stop, expected) in [("B", vec![hm(8, 12)]), ("C", vec![])] {
+        let (_, body) = get(&app, &format!("/v1/stops/{stop}?date=2026-12-05")).await;
+        let departures = body["departures"].as_array().unwrap().iter();
+        let times: Vec<_> = departures.map(|d| &d["departure"]).collect();
+        assert_eq!(times, expected, "{stop}");
+    }
+    assert_departures_are_those_of_the_stops(&app, "2026-12-05", 1_796_425_200, &["B", "C"]).await;
 }
 
 #[tokio::test]
