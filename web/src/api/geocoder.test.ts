@@ -17,7 +17,7 @@ function answer(body: string, init?: ResponseInit) {
 }
 
 function search() {
-  return geocoder.search({ text: 'via piave 12', near: { lat: 45.49316, lon: 12.245396 }, limit: 10, signal })
+  return geocoder.search({ text: 'via piave 12', near: { lat: 45.49316, lon: 12.245396 }, area: [10, 44, 13.5, 47], limit: 10, signal })
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -26,10 +26,10 @@ it('is off without an address', () => {
   expect(createGeocoder({ ...config, geocoderUrl: '' })).toBeNull()
 })
 
-it('does not say exactly where the map is', async () => {
+it('asks for the area of the core, and does not say exactly where the map is', async () => {
   const fetch = answer(JSON.stringify({ features: [] }))
   await search()
-  expect(fetch.mock.calls[0][0]).toBe('/geocoder/v1/autocomplete?text=via+piave+12&size=10&focus.point.lat=45.49&focus.point.lon=12.25')
+  expect(fetch.mock.calls[0][0]).toBe('/geocoder/v1/autocomplete?text=via+piave+12&size=10&focus.point.lat=45.49&focus.point.lon=12.25&boundary.rect.min_lon=10&boundary.rect.min_lat=44&boundary.rect.max_lon=13.5&boundary.rect.max_lat=47')
 })
 
 it('reads what a feature is and where, and says when only the street was found', async () => {

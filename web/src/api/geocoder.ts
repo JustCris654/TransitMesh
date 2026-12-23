@@ -1,6 +1,6 @@
 import { wait } from './client.ts'
 import { readApiConfig, type ApiConfig } from './config.ts'
-import type { LatLon } from './contract.ts'
+import type { Bbox, LatLon } from './contract.ts'
 import { createApiError } from './errors.ts'
 
 export type AddressKind = 'address' | 'place' | 'town'
@@ -16,13 +16,15 @@ export interface FoundAddress extends LatLon {
 }
 
 export interface Geocoder {
-  /** What a text that is still being typed can mean, the best first; `near` counts, and is sent rounded to about 1 km. */
-  search: (options: { text: string; near: LatLon | null; limit: number; signal: AbortSignal }) => Promise<FoundAddress[]>
+  /** What a text that is still being typed can mean inside `area`, the best first; `near` counts, and is sent rounded to about 1 km. */
+  search: (options: { text: string; near: LatLon | null; area: Bbox | null; limit: number; signal: AbortSignal }) => Promise<FoundAddress[]>
   /** The address or street nearest to a point, which can be far. */
   findNearest: (options: { point: LatLon; signal: AbortSignal }) => Promise<FoundAddress | null>
 }
 
 const TIMEOUT_MS = 5000
+/** Of a `Bbox`, in its order. */
+const SIDES = ['min_lon', 'min_lat', 'max_lon', 'max_lat']
 
 /**
  * Client of a Pelias geocoder, the only module that knows its answers; `null`
@@ -50,9 +52,10 @@ export function createGeocoder(config: ApiConfig): Geocoder | null {
   }
 
   return {
-    search: ({ text, near, limit, signal }) => {
+    search: ({ text, near, area, limit, signal }) => {
       const focus = near && { 'focus.point.lat': near.lat.toFixed(2), 'focus.point.lon': near.lon.toFixed(2) }
-      return fetchAddresses('autocomplete', { text, size: String(limit), ...focus }, signal)
+      const bounds = area?.map((side, index) => [`boundary.rect.${SIDES[index]}`, String(side)]) ?? []
+      return fetchAddresses('autocomplete', { text, size: String(limit), ...focus, ...Object.fromEntries(bounds) }, signal)
     },
     findNearest: async ({ point, signal }) => {
       const params = { 'point.lat': String(point.lat), 'point.lon': String(point.lon), layers: 'address,street', size: '1' }
