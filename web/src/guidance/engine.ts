@@ -132,6 +132,7 @@ function begin({ atMs, itinerary, request, timeZone, isResumed }: Extract<Guidan
     atStopMs: null,
     isWayNeeded: false,
     change: null,
+    hasRefresh: false,
     rerouteMs: [],
     hiddenMs: null,
     placingMs: isUnderWay ? atMs : null,
@@ -800,12 +801,17 @@ function lose(s: GuidanceState, reason: LostReason, next: { name: string; alongM
   if (reason === 'missed' || reason === 'passed') searchJourney(s, Infinity)
 }
 
-/** From the next stop of the vehicle that the traveller is on, else from here and now. */
+/**
+ * From the vehicle that the traveller is on, else from here and now. For a core
+ * that cannot start on a vehicle: from its next stop, when it is there.
+ */
 function searchJourney(s: GuidanceState, mustArriveBeforeMs: number) {
+  const { feed_id, trip_id, service_date } = getLeg(s)
   const isOnVehicle = isAboard(s) && s.lost?.reason !== 'off_route' && s.lost?.reason !== 'early'
   const next = isOnVehicle ? getNextStop(s) : null
+  const canStartOnBoard = s.hasRefresh && next !== null && next.tripIndex !== null && feed_id && trip_id && service_date
   const { lat, lon } = next ?? getFix(s) ?? s.waitingAt ?? getLeg(s).from
-  const atMs = next ? Math.max(s.nowMs, next.arrivalMs + s.lagMs) : s.nowMs
+  const atMs = next && !canStartOnBoard ? Math.max(s.nowMs, next.arrivalMs + s.lagMs) : s.nowMs
   const request = {
     ...s.request,
     from: { lat, lon },
@@ -814,6 +820,7 @@ function searchJourney(s: GuidanceState, mustArriveBeforeMs: number) {
     sharing_modes: undefined,
     leg_alternatives: true,
     walk_steps: true,
+    on_board: canStartOnBoard ? { feed_id, trip_id, service_date, next_index: next.tripIndex! } : undefined,
   }
   Object.assign(s, { proposals: null, isWayNeeded: mustArriveBeforeMs === Infinity, search: { kind: 'journey', request, mustArriveBeforeMs } })
 }
@@ -850,15 +857,28 @@ function choose(s: GuidanceState, index: number) {
   if (!itinerary) return
   // Who is still on a vehicle, or has just left one, is on the way to the new stop already.
   const isMoving = isAboard(s) || s.phase === 'board'
-  const { trail, nowMs, request, timeZone, rerouteMs } = s
-  Object.assign(s, begin({ type: 'start', atMs: nowMs, itinerary, request, timeZone, isResumed: false }), { trail, rerouteMs, origin: getFix(s) })
-  if (isMoving) enter(s, 'walk')
+  const ride = isAboard(s) && itinerary.legs[0].trip_id === getLeg(s).trip_id ? { ...s, track: s.tracks[s.legIndex] } : null
+  const { trail, nowMs, request, timeZone, hasRefresh, rerouteMs } = s
+  Object.assign(s, begin({ type: 'start', atMs: nowMs, itinerary, request, timeZone, isResumed: false }), { trail, hasRefresh, rerouteMs, origin: getFix(s) })
+  if (ride) stayOnBoard(s, ride)
+  else if (isMoving) enter(s, 'walk')
+}
+
+/** The new journey begins on the vehicle that the traveller is on: its line and the way done so far stay, only the stop to get off at can be another. */
+function stayOnBoard(s: GuidanceState, { track, said, alongM, alongMs, furthestM, besideM, lagMs }: Pick<GuidanceState, 'said' | 'alongM' | 'alongMs' | 'furthestM' | 'besideM' | 'lagMs'> & { track: Track }) {
+  const { from_index: board, to_index: alight } = getLeg(s)
+  enter(s, 'ride')
+  Object.assign(s, { said, placingMs: null })
+  if (!track.isWhole || board == null || alight == null) return
+  s.tracks = s.tracks.with(0, { ...track, board, alight })
+  Object.assign(s, { alongM, alongMs, furthestM, besideM, lagMs })
 }
 
 // Answers of the core.
 
 function readRefresh(s: GuidanceState, { trips, vehicles, updates, isFailed }: Extract<GuidanceEvent, { type: 'refresh' }>, say: Say) {
   if (!isFailed) s.refreshedMs = s.nowMs
+  if (updates) s.hasRefresh = true
   for (const index of s.itinerary.legs.keys()) {
     const trip = trips.find((other) => isOfRide(other, s.itinerary.legs[index]))
     const update = updates?.find((other) => isOfRide(other, s.itinerary.legs[index]))

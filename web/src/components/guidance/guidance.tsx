@@ -145,6 +145,7 @@ function Instruction({ view, screen, send }: { view: SessionView; screen: View; 
               <button key={`${index}-${itinerary.departure}`} type="button" className="itinerary-card" onClick={() => send({ type: 'choose', index })}>
                 <ItinerarySummary itinerary={itinerary} referenceDate={null} />
                 <LegChips legs={itinerary.legs} />
+                {isAboard(state) && itinerary.legs[0].trip_id === state.itinerary.legs[state.legIndex].trip_id && <span className="guidance__detail">Resta a bordo e scendi a {itinerary.legs[0].to.name}</span>}
               </button>
             ))}
           </div>

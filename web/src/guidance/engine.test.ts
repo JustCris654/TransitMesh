@@ -361,7 +361,8 @@ describe('late or lost', () => {
     const next = timetable.trips[0].stops[alight + 2]
     expect(ids(played).slice(-2)).toEqual(['off_here', 'passed'])
     expect(find(played, 'passed').text).toBe(`Hai passato la tua fermata. Scendi a ${next.name}`)
-    expect(searches.at(-1)?.from).toEqual({ lat: next.lat, lon: next.lon })
+    // The core starts from the vehicle, one that cannot from the place of its next stop.
+    expect(searches.at(-1)).toMatchObject({ from: { lat: next.lat, lon: next.lon }, on_board: { trip_id: timetable.trips[0].trip_id, next_index: alight + 2 } })
     expect(played.state).toMatchObject({ lost: { reason: 'passed', nextStop: next.name }, proposals: [timetable.itinerary] })
   })
 
@@ -572,13 +573,34 @@ describe('the next change', () => {
     expect(ids(played)).not.toContain('change_lost')
   })
 
-  it('that cannot be made any more looks for another way from the next stop', () => {
-    const played = playBus({ journey: withLeg(change, 3, { alternatives: [] }), lead: lead(420), answer: late(420), plan: plan([change.itinerary]), untilMs: at('17:12:00') })
+  it('that cannot be made any more looks for another way from the vehicle, and stays on it when chosen', () => {
+    const journey = withLeg(change, 3, { alternatives: [] })
+    // Off at the third stop, and on foot from there.
+    const trip = change.trips[0]
+    const [, ride, , , last] = change.itinerary.legs
+    const stop = trip.stops[7]
+    const other: Itinerary = { ...change.itinerary, legs: [{ ...ride, from_index: 4, to_index: 7, from: { ...ride.from, ...trip.stops[4] }, to: { ...ride.to, ...stop }, arrival: stop.arrival, intermediate_stops: trip.stops.slice(5, 7) }, last] }
+    const played = playBus({ journey, lead: lead(420), answer: late(420), plan: plan([other]), untilMs: at('17:12:00') })
     expect(find(played, 'change_lost').text).toBe('Perdi il battello 2 delle 17:22. Cerco un altro percorso')
     expect(searches).toHaveLength(1)
-    expect(change.trips[0].stops.map(({ lat }) => lat)).toContain(searches[0].from.lat)
-    expect(played.state).toMatchObject({ phase: 'ride', lost: null, isWayNeeded: true, proposals: [change.itinerary] })
+    expect(searches[0].on_board).toMatchObject({ trip_id: trip.trip_id, service_date: ride.service_date })
+    const { stops } = played.state.tracks[1]
+    expect(stops[searches[0].on_board!.next_index].arrivalMs).toBeGreaterThanOrEqual(find(played, 'change_lost').atMs - 60_000)
+    expect(played.state).toMatchObject({ phase: 'ride', lost: null, isWayNeeded: true, proposals: [other] })
     expect(describeScreen(played.state).details.slice(-2)).toEqual(['Perdi il battello 2 delle 17:22.', 'Scegli come proseguire:'])
+
+    const chosen = step(played.state, { type: 'choose', index: 0, atMs: played.state.nowMs + 1000 }).state
+    // And nobody is asked where they are.
+    expect(chosen).toMatchObject({ phase: 'ride', legIndex: 0, alongM: played.state.alongM, proposals: null, question: null })
+    expect(chosen.tracks[0]).toMatchObject({ isWhole: true, alight: 7 })
+    expect(describeScreen(chosen).title).toBe(`Scendi a ${stop.name}`)
+  })
+
+  it('is looked for from the next stop on an older core', () => {
+    const played = playBus({ journey: withLeg(change, 3, { alternatives: [] }), lead: lead(420), answer: late(420), plan: plan([]), hasRefresh: false, untilMs: at('17:12:00') })
+    expect(ids(played)).toContain('change_lost')
+    expect(searches[0].on_board).toBeUndefined()
+    expect(change.trips[0].stops.map(({ lat }) => lat)).toContain(searches[0].from.lat)
   })
 })
 
