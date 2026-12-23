@@ -148,8 +148,9 @@ pub struct StopSearch {
     place_words: Lists<u32>,
     /// Place -> ids of the words of its town, ascending.
     town_words: Lists<u32>,
-    /// Place -> ids of the words of its own name, as its members write it,
-    /// without those that only a merged stop with another name has. Ascending.
+    /// Place -> ids of the words of its own name, as its members write it, and
+    /// of the names of all railway stations in it: two railways can call one
+    /// station differently. Ascending.
     place_own: Lists<u32>,
     /// Place -> [`key_hash`] of each of its names, with and without the town.
     place_names: Lists<u64>,
@@ -231,7 +232,8 @@ impl StopSearch {
             let words = all.iter().flat_map(|&s| &names[s as usize]);
             found_by.extend(words.flat_map(|w| spellings(w)).map(id));
             place_words.push(found_by);
-            let own = members.iter().filter(|&&u| units[u].key == leader.key);
+            let is_own = |u: &Unit| u.key == leader.key || u.has_rail;
+            let own = members.iter().filter(|&&u| is_own(&units[u]));
             let own = own.flat_map(|&u| &names[units[u].head as usize]);
             place_own.push(own.map(|w| id(w)).collect());
             let keys: BTreeSet<Vec<u32>> = all.iter().map(|&s| key(s)).collect();
@@ -289,10 +291,11 @@ impl StopSearch {
     /// 2. every word of the query is a whole word of the place. A last word of
     ///    one or two letters is half typed, and always counts as one: for
     ///    `roma t` Roma Termini comes before a `Via Roma T.`;
-    /// 3. rail;
-    /// 4. the fewest words of the query that are not in the own name of the
-    ///    place, but only in that of a stop merged into it: `venezia` is not
-    ///    first of all Vicenza, for its stop `Vicenza FS Viale Venezia`;
+    /// 3. the fewest words of the query that are not in the own name of the
+    ///    place, nor in one that another railway gives it, but only in that of a
+    ///    bus stop merged into it: `venezia` does not find Vicenza first, for
+    ///    its stop `Vicenza FS Viale Venezia`;
+    /// 4. rail;
     /// 5. the query is the whole name;
     /// 6. the number of routes, in steps (1 to 3, 4 to 15, 16 to 63, ...), so
     ///    that one route more does not hide a place much closer to `near`;
@@ -369,9 +372,10 @@ impl StopSearch {
                         continue;
                     };
                     is_whole &= is_typed(first);
-                    // Station marks and forms of "Saint" are not names.
-                    let is_name =
-                        !SAINTS.contains(wanted) && !is_station_mark(&self.words[first as usize]);
+                    // Station marks and forms of "Saint", also half typed, are
+                    // not names.
+                    let is_name = !SAINTS.iter().any(|s| s.starts_with(wanted))
+                        && !is_station_mark(&self.words[first as usize]);
                     foreign += u32::from(is_name && !own.iter().any(|w| (from..to).contains(w)));
                 }
                 let place = &self.places[i];
@@ -382,8 +386,8 @@ impl StopSearch {
                     (
                         if is_exact { 0 } else { by_town },
                         Reverse(is_whole),
-                        Reverse(place.has_rail()),
                         foreign,
+                        Reverse(place.has_rail()),
                         Reverse(is_exact),
                         Reverse(place.routes.ilog(4)),
                         distance_m,

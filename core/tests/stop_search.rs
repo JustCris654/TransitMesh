@@ -76,6 +76,12 @@ const BUS: &[Row] = &[
     ("vx", "Via Padova Incrocio Via Roma", 17_000.0, 0.0, &["B1", "B2"]),
     ("lg", "Padova L.go L. Romanin", 18_000.0, 0.0, &["B1"]),
 ];
+const BOLZANO: &[Row] = &[
+    // One station, as two railways call it.
+    ("BZ", "BOLZANO", 7_000.0, 0.0, &["R1", "R2"]),
+    ("BZC", "Bolzano Centrale", 7_000.0, 0.0, &["R3"]),
+    ("bvc", "Bolzano Via Centrale", 7_100.0, 0.0, &["B1"]),
+];
 
 fn at(north_m: f64, east_m: f64) -> LatLon {
     LatLon {
@@ -141,6 +147,7 @@ async fn client_with(feeds: &[&str], boundaries: Option<PathBuf>) -> MobilitySer
         let rows = match id {
             "rail" => RAIL,
             "other-rail" => OTHER_RAIL,
+            "bolzano" => BOLZANO,
             _ => BUS,
         };
         let graph = mock_graph::spawn(feed(id, rows), "127.0.0.1:0")
@@ -216,6 +223,7 @@ async fn finds_places_by_name() {
         // Rail before the stop with this very name and more routes.
         ("s lucia", &[santa_lucia, "S. Lucia: sl1 sl2"]),
         ("LUCIA, SANTA", &[santa_lucia, "S. Lucia: sl1 sl2"]),
+        ("lucia sa", &[santa_lucia, "S. Lucia: sl1 sl2"]),
         ("ferrovia", &[santa_lucia]),
         // Vicenza has more routes than Santa Lucia, but only its bus stop is
         // called Venezia.
@@ -224,8 +232,8 @@ async fn finds_places_by_name() {
             &[
                 "VENEZIA MESTRE: ME1 ME9 M c4",
                 santa_lucia,
-                "VICENZA: VI vv",
                 "Venezia Mestre Via Piave: pv",
+                "VICENZA: VI vv",
             ],
         ),
         ("autostrada", &["Autostrada A1: a1 a2"]),
@@ -287,7 +295,7 @@ async fn finds_places_by_name() {
 
 #[tokio::test]
 async fn finds_places_by_town() {
-    let client = client_with(&["rail", "bus"], Some(boundaries_path())).await;
+    let client = client_with(&["rail", "bus", "bolzano"], Some(boundaries_path())).await;
     let search = |query: &str| {
         let (mut client, request) = (client.clone(), request(query));
         async move {
@@ -321,6 +329,10 @@ async fn finds_places_by_town() {
         ("padova roma", &["Via Padova Incrocio Via Roma: vx ()", largo_romanin, via_roma]),
         ("Case Bolzano", &["Case I.N.A.: in1 in2 (Bolzano)"]),
         ("roma bozen", &["Via Roma: vr3 (Bolzano)"]),
+        (
+            "bolzano centrale",
+            &["BOLZANO: BZ BZC (Bolzano)", "Bolzano Via Centrale: bvc (Bolzano)"],
+        ),
         // In a municipality that the extract cuts, in a province, and abroad.
         ("autostrada", &["Autostrada A1: a1 a2 ()"]),
         ("santa lucia", &["VENEZIA S.LUCIA: SL fe ()", "S. Lucia: sl1 sl2 ()"]),
