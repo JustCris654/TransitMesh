@@ -6,16 +6,16 @@ import { DEFAULT_TIME_ZONE } from '../lib/time.ts'
 
 export interface InfoState {
   info: InfoResponse | null
-  /** The regional graphs of `/info`; `[]` until it answers. */
+  /** The regional graphs of `GetInfo`; `[]` until it answers. */
   feeds: FeedSummary[]
   timeZone: string
   attributions: string[]
-  /** Dates the core accepts (at least one feed has a timetable); `null` until `/info` answers. */
+  /** Dates the core accepts (at least one feed has a timetable); `null` until `GetInfo` answers. */
   validity: Validity | null
-  /** The last startup `/info` failure; `null` once it has answered. */
+  /** The last startup `GetInfo` failure; `null` once it has answered. */
   error: unknown
   /**
-   * Refetches `/info` when any of `feedIds` is missing from the current
+   * Refetches `GetInfo` when any of `feedIds` is missing from the current
    * `feeds` (for example a graph registered after startup). No-op when every
    * id is already known or was already tried without appearing.
    */
@@ -23,12 +23,12 @@ export interface InfoState {
 }
 
 export interface InfoRefresher {
-  /** Whether an `/info` fetch (startup or refresh) is currently in flight. */
+  /** Whether a `GetInfo` fetch (startup or refresh) is currently in flight. */
   isInFlight: () => boolean
-  /** Tracks an in-flight `/info` fetch (e.g. startup) so concurrent refreshes share it. */
+  /** Tracks an in-flight `GetInfo` fetch (e.g. startup) so concurrent refreshes share it. */
   trackInFlight: (promise: Promise<InfoResponse>) => void
   /**
-   * Refetches `/info` when `feedIds` has at least one id missing from the
+   * Refetches `GetInfo` when `feedIds` has at least one id missing from the
    * current `info.feeds` that has not already been tried without appearing.
    * At most one refetch runs at a time; concurrent calls share it.
    */
@@ -50,7 +50,7 @@ const FALLBACK_ATTRIBUTIONS = ['© OpenStreetMap contributors (ODbL)']
 const RETRY_DELAY_MS = 5000
 
 /**
- * Coordinates on-demand `/info` refetches when `/plan` or `/stops` returns a
+ * Coordinates on-demand `GetInfo` refetches when `Plan` or `ListStopsInBbox` returns a
  * `feed_id` not yet in `info.feeds`: at most one request in flight, remembers
  * ids that stayed unknown after a refetch, and keeps the previous info on error.
  */
@@ -132,7 +132,7 @@ export function createInfoRefresher({
         if (inFlightController === controller) inFlightController = null
         pendingRequestedIds.clear()
         if (isAborted || isAbortError(reason) || controller.signal.aborted) return
-        onWarn('GET /info refresh failed', reason)
+        onWarn('GetInfo refresh failed', reason)
       })
 
     inFlight = request
@@ -151,8 +151,8 @@ export function createInfoRefresher({
 }
 
 /**
- * `GET /info` at startup, retried every few seconds until it answers, plus
- * `refreshIfUnknown` to pick up graphs registered later. Until `/info` answers:
+ * `GetInfo` at startup, retried every few seconds until it answers, plus
+ * `refreshIfUnknown` to pick up graphs registered later. Until `GetInfo` answers:
  * OSM-only attribution, Europe/Rome and unknown validity.
  */
 export function useInfo(client: Pick<ApiClient, 'fetchInfo'> = apiClient): InfoState {
@@ -198,7 +198,7 @@ export function useInfo(client: Pick<ApiClient, 'fetchInfo'> = apiClient): InfoS
         })
         .catch((reason: unknown) => {
           if (isAbortError(reason) || controller.signal.aborted) return
-          if (!hasLoggedFailure) console.error('GET /info failed, retrying', reason)
+          if (!hasLoggedFailure) console.error('GetInfo failed, retrying', reason)
           hasLoggedFailure = true
           setError(reason)
           retryTimer = setTimeout(load, RETRY_DELAY_MS)

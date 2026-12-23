@@ -1,5 +1,5 @@
 /**
- * Search-window and access-walk options for `POST /plan` (`search_window_s`,
+ * Search-window and access-walk options for `Plan` (`search_window_s`,
  * `max_access_m`), shared by the planner form, the empty-result hint and the
  * mock core validation.
  */
@@ -37,7 +37,7 @@ const MAX_SEARCH_WINDOW_OPTION_S = Math.max(...SEARCH_WINDOW_OPTIONS.map((option
 const MAX_ACCESS_OPTION_M = Math.max(...MAX_ACCESS_OPTIONS.map((option) => option.value))
 
 /**
- * Italian hint shown when `POST /plan` returns no itineraries. Suggests
+ * Italian hint shown when `Plan` returns no itineraries. Suggests
  * widening the search window and/or access walk only when they are not already
  * at their maximum option.
  */

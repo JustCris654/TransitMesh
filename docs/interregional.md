@@ -8,7 +8,7 @@ stitched together.
 
 ```
                          +--> tm-graph actv-aut          (ACTV bus + tram)
-web --/plan--> tm-core --+--> tm-graph mom-treviso       (MOM Treviso buses)
+web --Plan---> tm-core --+--> tm-graph mom-treviso       (MOM Treviso buses)
                region OSM +--> tm-graph trenitalia-veneto (Trenitalia, nord-est clip)
                          +--> ... one tm-graph per feed of feeds/catalog.json
 ```

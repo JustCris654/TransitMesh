@@ -16,7 +16,7 @@ export interface ResultsPanelProps {
   destination: Endpoint | null
   /** Service date (`YYYY-MM-DD`) the current search started from. */
   referenceDate: string | null
-  /** Dates with a timetable, from `/info`. */
+  /** Dates with a timetable, from `GetInfo`. */
   validity: Validity | null
   isMock: boolean
   onSelect: (key: string) => void
@@ -121,7 +121,7 @@ export function ResultsPanel({
   )
 }
 
-/** Non-fatal `/plan` warnings: a network left out of this plan. */
+/** Non-fatal `Plan` warnings: a network left out of this plan. */
 function Warnings({ warnings }: { warnings: PlanWarning[] }) {
   if (warnings.length === 0) return null
   return (

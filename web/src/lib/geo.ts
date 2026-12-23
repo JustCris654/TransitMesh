@@ -36,6 +36,31 @@ export function isInsideBbox({ point, bbox }: { point: LatLon; bbox: Bbox }) {
   return point.lon >= bbox[0] && point.lat >= bbox[1] && point.lon <= bbox[2] && point.lat <= bbox[3]
 }
 
+/** Decodes an encoded polyline (precision 5) into GeoJSON `[lon, lat]` coordinates. */
+export function decodePolyline(points: string): [number, number][] {
+  const coordinates: [number, number][] = []
+  let index = 0
+  let lat = 0
+  let lon = 0
+  const nextDelta = () => {
+    let bits = 0
+    let shift = 0
+    let chunk: number
+    do {
+      chunk = points.charCodeAt(index++) - 63
+      bits |= (chunk & 0x1f) << shift
+      shift += 5
+    } while (chunk >= 0x20)
+    return bits & 1 ? ~(bits >> 1) : bits >> 1
+  }
+  while (index < points.length) {
+    lat += nextDelta()
+    lon += nextDelta()
+    coordinates.push([lon / 1e5, lat / 1e5])
+  }
+  return coordinates
+}
+
 export function toLatLon([lon, lat]: [number, number]): LatLon {
   return { lat, lon }
 }

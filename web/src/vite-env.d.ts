@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  /** `true` serves `/plan` and `/info` from the built-in fixture (see `src/api/mock/`). */
+  /** `true` answers every call from the built-in fixture (see `src/api/mock/`). */
   readonly VITE_TM_MOCK?: string
   /** Core base URL; empty means same origin (Vite dev proxy to `TM_CORE_URL`). */
   readonly VITE_TM_CORE_BASE_URL?: string

@@ -1,11 +1,7 @@
 /**
- * Core API types (`POST /plan`, `GET /info`, errors). Hand-kept mirror of
- * `contract/src/plan.rs` and `contract/src/common.rs`; `docs/contracts.md`
- * is normative.
- *
- * The fields marked M4a came with multi-graph (interregional) plans. The core
- * always sends them; a core older than M4a omits them, so the helpers in
- * `src/lib/` read them defensively (`?? null`, `?? []`).
+ * The types the app works with. `./client.ts` builds them from the messages of
+ * the public gRPC API (`proto/transitmesh/v1/`). A graph id is the `feed_id`
+ * of its GTFS feed.
  */
 
 /** ISO 8601 / RFC 3339 instant with offset, e.g. `2026-11-30T08:17:00+01:00`. */
@@ -46,7 +42,7 @@ export interface PlanRequest {
 export interface PlanResponse {
   itineraries: Itinerary[]
   timing: Timing
-  /** M4a. Non-fatal problems, e.g. a graph left out of this plan; `[]` normally. */
+  /** Non-fatal problems, e.g. a graph left out of this plan; `[]` normally. */
   warnings: PlanWarning[]
 }
 
@@ -70,7 +66,7 @@ export interface Itinerary {
 
 export interface Leg {
   mode: Mode
-  /** M4a. Graph (= GTFS feed) of a transit leg; `null` for walk legs. */
+  /** Graph (= GTFS feed) of a transit leg; `null` for walk legs. */
   feed_id: string | null
   from: Place
   to: Place
@@ -88,7 +84,7 @@ export interface Leg {
 
 export interface LegRoute {
   route_id: string
-  /** M4a. Operator, from the feed's `agency.txt`; `null` when unknown. */
+  /** Operator, from the feed's `agency.txt`; `null` when unknown. */
   agency_name: string | null
   short_name: string | null
   long_name: string | null
@@ -102,7 +98,7 @@ export interface Place {
   lat: number
   lon: number
   stop_id: string | null
-  /** M4a. Graph (= feed) of `stop_id` (ids are unique per feed only); `null` for request points. */
+  /** Graph (= feed) of `stop_id` (ids are unique per feed only); `null` for request points. */
   feed_id: string | null
 }
 
@@ -119,11 +115,11 @@ export interface Timing {
   total_ms: number
   graph_ms: number
   graph_calls: number
-  /** M4a. Wall time waiting on graphs; below `graph_ms` when calls overlapped. */
+  /** Wall time waiting on graphs; below `graph_ms` when calls overlapped. */
   graph_wall_ms: number
-  /** M4a. RAPTOR rounds scanned (0 when no transit search ran). */
+  /** RAPTOR rounds scanned (0 when no transit search ran). */
   rounds: number
-  /** M4a. The graphs selected for this plan; graphs not listed were not called. */
+  /** The graphs selected for this plan; graphs not listed were not called. */
   graphs: GraphTiming[]
 }
 
@@ -142,10 +138,7 @@ export interface GraphTiming {
   ms: number
 }
 
-/**
- * One stop of the core `GET /stops` list (map markers). Distinct from the
- * itinerary `StopCall`.
- */
+/** One stop of the network, for the map markers. Distinct from the itinerary `StopCall`. */
 export interface MapStop {
   stop_id: string
   name: string
@@ -166,7 +159,7 @@ export interface InfoResponse {
   /** One per regional graph that answered at startup (graph id = `feed_id`). */
   feeds: FeedSummary[]
   attributions: string[]
-  /** M4a. Optional graphs that did not answer at startup; unused until the core restarts. */
+  /** Optional graphs that did not answer at startup; unused until the core restarts. */
   unavailable_graphs: string[]
 }
 
@@ -176,13 +169,13 @@ export interface FeedSummary {
   valid_from: DateString
   valid_to: DateString
   licence: Licence
-  /** M4a. Coverage: bbox of the graph's stops linked to the street network, `null` if none. */
+  /** Coverage: bbox of the graph's stops linked to the street network, `null` if none. */
   bbox: Bbox | null
-  /** M4a. Stops of the graph linked to the street network. */
+  /** Stops of the graph linked to the street network. */
   stop_count: number
-  /** M4a. Modes of the graph's routes, sorted. */
+  /** Modes of the graph's routes, sorted. */
   modes: Mode[]
-  /** M4a. Graphs reachable from this one by an interchange walk. */
+  /** Graphs reachable from this one by an interchange walk. */
   connected_feeds: string[]
 }
 
@@ -192,6 +185,7 @@ export interface Licence {
   attribution: string
 }
 
+/** Error codes of the core, sent in the `tm-error-code` trailer. */
 export type ErrorCode =
   | 'invalid_request'
   | 'unauthorized'
@@ -203,10 +197,3 @@ export type ErrorCode =
   | 'not_ready'
   | 'graph_unavailable'
   | 'internal'
-
-export interface ErrorBody {
-  error: {
-    code: ErrorCode
-    message: string
-  }
-}
