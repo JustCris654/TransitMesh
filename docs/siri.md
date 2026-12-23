@@ -42,6 +42,11 @@ An answer is one of these:
   part as the server allows (`maxSize` at Entur). All the parts, and the requests
   of the other sources on the same server, must fit its rate limit.
 
+A whole answer must arrive within 20 seconds, else it counts as lost. The other
+sources of the same graph wait for it. The timetable of STA has up to 14 MB and is
+not compressed, so its graph needs about 6 Mbit/s; the largest answer that the graph
+accepts, 64 MiB, needs 27 Mbit/s.
+
 An answer that is not SIRI, is cut off or has `Status` false leaves the state as
 it was. One answer must be about the operators of the feed: ask a national
 endpoint for one data set (`datasetId` at Entur), because vehicle numbers and
@@ -101,6 +106,7 @@ What does not match anything is left out.
 | Times without an offset | local time of the feed |
 | `Occupancy`, `Delay` of VM, `PredictionInaccurate` | ignored |
 | `Summary`, `Description` | in Italian, else English, else the first one; also from the SIRI 2.1 `PublishingActions` |
+| `InfoLink` | the link in its `Uri`, by the language of its `Label` as for the texts; one whose `Uri` has no `http` or `https` link is left out |
 | `Affects` | operators and networks (as agencies), lines, journeys, stop points, stop places with their platforms. A line or a journey that lists stops is meant at those stops only, and left out when the feed has none of them. A network with lines means those lines. None, or `AllLines` of no named network: the whole feed. Those of the consequences count before that of the situation, which can be wider: a stop instead of a line at that stop |
 | First `Condition` of the consequences | effect of the alert; without a known one, `Severity` `severe` or `verySevere` gives significant delays |
 

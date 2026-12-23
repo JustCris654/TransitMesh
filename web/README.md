@@ -120,11 +120,10 @@ the core has such data):
 the interval, one request at a time, never while the tab is hidden or the map
 is too far out. A core that answers `UNIMPLEMENTED` is not asked again.
 
-Attribution: the map control and the panel footer credit every source in
-use, built from the `GetInfo` feeds and the licences of the sharing systems
-(`src/lib/networks.ts`): "Dati: ACTV S.p.A.
-/ Comune di Venezia (CC BY), MOM Mobilità di Marca (CC BY 4.0), Trenitalia
-via deryclem/trenitalia-gtfs (CC BY 4.0), © OpenStreetMap contributors". If a
+Attribution: the map always shows that of OpenStreetMap, unfolded, as the policy
+of its tiles wants. The panel footer credits every source in use, each with a
+link to its licence, built from the `GetInfo` feeds and the licences of the
+sharing systems (`getCredits` in `src/lib/networks.ts`). If a
 plan or a stop list mentions a `feed_id` not yet in `GetInfo` (for example a
 graph registered after startup), the app calls `GetInfo` again once and
 updates credits, legend and timetable validity.
@@ -159,14 +158,20 @@ hours, have no "Avvia".
 - The alert to get off follows the position on the line, not the clock: it comes
   when the vehicle leaves the stop before, or one stop earlier when the last hop
   is short. Sound and vibration come with few messages
-  (`src/guidance/messages.ts`).
+  (`src/guidance/messages.ts`). On an iPhone only the tones of an alert ignore
+  the silent switch, because what ignores it stops the music.
+- For a train the whole platform is the station, 300 m from its point. Where a
+  feed only sketches a railway with a few points, the line goes straight from
+  stop to stop, and nobody can leave it.
 - A ride that is missed, canceled or still not there 5 minutes after its time
   gives way to the next departure of the same line. The app proposes other
   journeys when nothing else leaves, when one arrives 5 minutes earlier, when
-  the stop was missed or when the traveller asks.
+  the stop was missed or when the traveller asks. After a missed stop it names
+  the next one where there is still time to press the button.
 - Without a signal the clock goes on: the alert says "dovrebbe essere", and comes
   again, sure, once the position is back. No ride is given up then, nor in the
   first seconds after a pause: the traveller can be on board, so the app asks.
+  Where the clock alone placed the traveller, the first position looks again.
 - The boats of the Grand Canal are little faster than a walker: "Sei a bordo"
   comes after a minute on the way, and before their time only at a speed that
   nobody walks.

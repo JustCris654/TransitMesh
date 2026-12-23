@@ -80,7 +80,7 @@ export const TEXTS = {
     return `Scendi ${place}: ${stop}`
   },
   off_here: ({ stop }: { stop: string }) => `Scendi qui: ${stop}`,
-  passed: ({ next }: { next: string | null }) => `Hai passato la tua fermata. Scendi alla prossima${next ? `: ${next}` : ''}`,
+  passed: ({ next }: { next: string | null }) => `Hai passato la tua fermata. Scendi ${next ? `a ${next}` : 'alla prossima'}`,
   off_route: () => 'Non sei più sul percorso previsto',
   arrived: () => 'Sei arrivato',
 }
