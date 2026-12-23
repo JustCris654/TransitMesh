@@ -185,7 +185,8 @@ Each `tm-graph` instance is a standalone process serving **exactly one dataset**
 3. **FIFO pattern construction** (`feed.rs`): groups trips by `(route_id, stop sequence, boarding and alighting restrictions)` and splits them into non-overtaking lanes (see the [`split_overtaking` algorithm](#3-non-overtaking-fifo-patterns-and-patterns-by-stops-queries)).
 4. **Calendar resolution** (`calendar.rs`): combines weekly rules from `calendar.txt` with exceptions (additions and removals) from `calendar_dates.txt` (both optional) and computes `valid_from..=valid_to` over services that have at least one trip, ignoring dates before `feed_start_date`.
 5. **Read-only query execution** (`query.rs`, `geometry.rs`): answers HTTP requests from the core for metadata, stops, routes, calendar, patterns by stops in a time window, and geometry clipping.
-6. **Optional self-registration** (`register.rs`): when started with `--register-url` and `TM_REGISTER_TOKEN`, once loading finishes it spawns a task for each configured core to handle initial registration (exponential backoff on network/5xx errors), periodic heartbeats, and `DELETE` on `SIGINT`/`SIGTERM`.
+6. **Real time** (`realtime/`, optional): with `--realtime gtfs-rt=URL` a background task polls GTFS Realtime feeds and lays delays, cancellations, skipped stops and added trips over the timetable. `Feed` stays immutable: a trip that differs from its timetable on a service date is hidden from its pattern and listed in a pattern of its own overlay, which is built off the request path, swapped atomically, and pinned by its version for all calls of one `/plan`. The search therefore needs no special case for real time.
+7. **Optional self-registration** (`register.rs`): when started with `--register-url` and `TM_REGISTER_TOKEN`, once loading finishes it spawns a task for each configured core to handle initial registration (exponential backoff on network/5xx errors), periodic heartbeats, and `DELETE` on `SIGINT`/`SIGTERM`.
 
 > **What does NOT run on the graph:** no OpenStreetMap data, no walk or transfer calculations, no knowledge of other graphs, and no route search algorithms.
 
@@ -219,7 +220,7 @@ All communication between `tm-core` and `tm-graph` uses HTTP/1.1 (`docs/contract
 | **Registration verification** | `GET /v1/feed` | — | Confirms reachability and matching `feed_id` / `feed_version` (and checks conflicts on the old URL) | Synchronous on `POST /admin/graphs` |
 | **Service check for `/plan`** | `GET /v1/calendar` | `from=D-1&to=D` (or `D+1` if the search can go on after midnight; max 31 days) | For each date: `in_feed_range`, active `service_ids`, `trip_count` | Once per `(graph, date)`, then served from the core's `CalendarCache` |
 | **RAPTOR search (round $k$)** | `POST /v1/patterns-by-stops` | `stop_ids` (only newly marked stops in that graph not yet queried, max 10 000), `date`, `[from_time, to_time]` (max 36 h), `exclude_pattern_ids` (patterns the core already holds) | Every non-excluded pattern that can be boarded at one or more of those stops, with **all** active trips on `D-1`, `D`, `D+1` intersecting the window (times already shifted onto `D`'s clock), plus referenced `routes` and `unknown_stop_ids` | 1 call per graph per round that reaches new stops (typically 2–5 rounds) |
-| **Final itinerary assembly** | `POST /v1/trip-segments` | List of `(trip_id, from_index, to_index)` only for trips actually used in the selected itineraries (batches of max 200) | Segment `stop_ids` sequence and GeoJSON `LineString` geometry clipped from the GTFS shape (`from_shape: true/false`) | 1 call per graph appearing in the final itineraries |
+| **Final itinerary assembly** | `POST /v1/trip-segments` | List of `(trip_id, service_date, from_index, to_index)` only for trips actually used in the selected itineraries (batches of max 200) | Segment `stop_ids` sequence, GeoJSON `LineString` geometry clipped from the GTFS shape (`from_shape: true/false`), real-time state with the timetable, and alerts | 1 call per graph appearing in the final itineraries |
 
 > **Why call counts stay low:** in `POST /v1/patterns-by-stops`, trip selection depends on the **pattern** and the time window, not on the individual queried stop. A pattern fetched in round 1 is therefore complete for all subsequent rounds and for the searches of later departures. With `exclude_pattern_ids` and per-stop `fetched` tracking, the core never downloads the same pattern twice or queries the same stop twice during a `/plan` request, except to add the hours that are missing when the window grows.
 
@@ -427,6 +428,8 @@ cd web && npm run generate
 | `tm-graph` | `TM_FEED_PATH` / `--feed` | `data/gtfs/actv_aut.zip` | Path to the GTFS zip or directory, or to the NeTEx file or directory. `TM_GTFS_PATH` and `--gtfs` mean the same |
 | `tm-graph` | `TM_FEED_ID` / `--feed-id` | — | Unique graph identifier |
 | `tm-graph` | `TM_FEED_NAME`, `TM_FEED_LICENCE_*`, `TM_FEED_ATTRIBUTION` | — | Metadata and attribution exposed on `/v1/feed` |
+| `tm-graph` | `TM_REALTIME` / `--realtime` | none | Real-time sources, `gtfs-rt=URL`, comma-separated or repeated |
+| `tm-graph` | `TM_REALTIME_INTERVAL_S` / `--realtime-interval-s` | `30` (`1..=300`) | Seconds between two requests to the real-time sources |
 | `tm-graph` | `TM_REGISTER_URL` / `--register-url` | disabled | One or more comma-separated core URLs for self-registration |
 | `tm-graph` | `TM_ADVERTISE_URL` / `--advertise-url` | from `--addr` | URL sent to the core for calling back into the graph |
 | `tm-graph` | `TM_REGISTER_INTERVAL_S` / `--register-interval-s` | `30` (`1..=3600`) | Heartbeat interval to the core (s) |
@@ -448,7 +451,8 @@ cd web && npm run build           # tsc -b && vite build
 ## Current limitations
 
 - **Fixed street network at runtime:** the OSM extract is loaded once when the core starts. A hot-registered graph whose stops fall outside the extract is accepted into the registry, but ends up with `0` linked stops.
-- **Public transit and walking only:** no cycling, micromobility, cars, fares, accessibility or real-time data (GTFS-RT).
+- **Public transit and walking only:** no cycling, micromobility, cars, fares or accessibility.
+- **Real time per feed:** only feeds whose publisher has open GTFS Realtime data get predictions, and their ids must match the static feed that is loaded.
 - **Simplified transfer model:** walking speed is fixed at `1.3 m/s` and the minimum same-stop transfer time is fixed at `60 s`. `transfers.txt` and `levels.txt` are currently ignored.
 - **Corridor heuristic:** a `bridge` graph that is only useful via a detour longer than $1.5 \cdot d(O,D) + 2\text{ km}$ is not queried.
 - **No persistent pattern cache:** across separate requests, the core only caches `/v1/calendar` per `(graph, date)`.

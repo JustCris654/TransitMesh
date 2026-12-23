@@ -7,6 +7,7 @@ use base64::prelude::{Engine, BASE64_URL_SAFE_NO_PAD};
 use chrono::{NaiveDate, Utc};
 use tm_contract::graph::{Route, Stop};
 use tm_contract::mobility::{Trip, TripsQuery};
+use tm_contract::realtime::Alert;
 use tm_contract::{check_bbox, ErrorCode, LatLon};
 use tm_proto::v1;
 use tm_proto::v1::mobility_service_server::MobilityService;
@@ -118,6 +119,7 @@ impl MobilityService for Mobility {
             .await
             .map_err(graph_error)?;
         let clock = ServiceClock::new(date, graph.tz);
+        let time = |t| convert::time(clock.at(t));
         Ok(Response::new(v1::GetStopResponse {
             stop: Some(stop(&graph.id, &detail.stop)),
             routes: detail.routes.iter().map(|r| route(&graph.id, r)).collect(),
@@ -129,12 +131,14 @@ impl MobilityService for Mobility {
                     trip_id: d.trip_id,
                     route_id: d.route_id,
                     headsign: d.headsign,
-                    arrival: convert::time(clock.at(d.arrival)),
-                    departure: convert::time(clock.at(d.departure)),
-                    ..Default::default()
+                    arrival: time(d.arrival),
+                    departure: time(d.departure),
+                    scheduled_arrival: d.scheduled_arrival.map(time),
+                    scheduled_departure: d.scheduled_departure.map(time),
+                    realtime_state: convert::realtime_state(d.realtime_state),
                 })
                 .collect(),
-            ..Default::default()
+            alerts: alerts(graph, detail.alerts),
         }))
     }
 
@@ -222,13 +226,14 @@ impl MobilityService for Mobility {
                     stop: Some(stop(&graph.id, &s.stop)),
                     arrival_s: s.arrival,
                     departure_s: s.departure,
-                    arrival: time(s.arrival),
-                    departure: time(s.departure),
-                    ..Default::default()
+                    arrival: time(s.realtime_arrival.unwrap_or(s.arrival)),
+                    departure: time(s.realtime_departure.unwrap_or(s.departure)),
+                    realtime_state: convert::realtime_state(s.realtime_state),
                 })
                 .collect(),
             geometry: Some(convert::polyline(&detail.geometry)),
-            ..Default::default()
+            realtime_state: convert::realtime_state(detail.realtime_state),
+            alerts: alerts(graph, detail.alerts),
         }))
     }
 
@@ -423,6 +428,11 @@ fn graph_error(e: GraphError) -> ApiError {
         }
         _ => e.into(),
     }
+}
+
+fn alerts(graph: &RegionalGraph, alerts: Vec<Alert>) -> Vec<v1::Alert> {
+    let alerts = alerts.into_iter();
+    alerts.map(|a| convert::alert(&graph.id, graph.tz, a)).collect()
 }
 
 fn stop(feed_id: &str, s: &Stop) -> v1::Stop {
