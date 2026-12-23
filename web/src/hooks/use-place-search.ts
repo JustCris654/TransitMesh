@@ -1,13 +1,20 @@
 import { useEffect, useState } from 'react'
 import { apiClient } from '../api/client.ts'
-import type { LatLon } from '../api/contract.ts'
+import type { Bbox, LatLon } from '../api/contract.ts'
 import { isApiError } from '../api/errors.ts'
 import { geocoder, type Geocoder } from '../api/geocoder.ts'
 import { toAddressEndpoint, toPlaceEndpoint } from '../lib/endpoints.ts'
 import { haversineMetres } from '../lib/geo.ts'
 import type { FoundPlace, PlaceSearch, PlaceSearches } from '../lib/place-search.ts'
 
-type Find = (options: { text: string; near: LatLon | null; signal: AbortSignal }) => Promise<FoundPlace[]>
+export interface SearchScope {
+  /** Where the map is: of places alike the nearest one comes first. */
+  near: LatLon | null
+  /** Where a journey can be planned: no address outside it is of use. */
+  area: Bbox | null
+}
+
+type Find = (options: SearchScope & { text: string; signal: AbortSignal }) => Promise<FoundPlace[]>
 
 const MIN_LETTERS = 2
 /** Wait for a pause in the typing. */
@@ -23,8 +30,8 @@ const findStops: Find = async ({ text, near, signal }) => {
 const findAddresses = geocoder && withGeocoder(geocoder)
 
 function withGeocoder({ search }: Geocoder): Find {
-  return async ({ text, near, signal }) => {
-    const addresses = await search({ text, near, limit: MAX_PLACES, signal })
+  return async ({ text, near, area, signal }) => {
+    const addresses = await search({ text, near, area, limit: MAX_PLACES, signal })
     return addresses.map((address) => {
       // Two shops of a chain in the same town: only the distance tells them apart.
       const isAlike = addresses.some((other) => other !== address && other.name === address.name && other.town === address.town)
@@ -34,13 +41,13 @@ function withGeocoder({ search }: Geocoder): Find {
 }
 
 /** What matches the text of a field: stations and stops and, with a geocoder, addresses and places. Neither waits for the other. */
-export function usePlaceSearch({ query, getNear }: { query: string; getNear: () => LatLon | null }): PlaceSearches {
-  const stops = useSearch({ query, getNear, find: findStops })
-  const addresses = useSearch({ query, getNear, find: findAddresses })
+export function usePlaceSearch({ query, getScope }: { query: string; getScope: () => SearchScope }): PlaceSearches {
+  const stops = useSearch({ query, getScope, find: findStops })
+  const addresses = useSearch({ query, getScope, find: findAddresses })
   return { stops, addresses: findAddresses && addresses }
 }
 
-function useSearch({ query, getNear, find }: { query: string; getNear: () => LatLon | null; find: Find | null }) {
+function useSearch({ query, getScope, find }: { query: string; getScope: () => SearchScope; find: Find | null }) {
   const [search, setSearch] = useState<PlaceSearch>(IDLE)
   const text = query.trim()
   const isLongEnough = text.length >= MIN_LETTERS
@@ -50,7 +57,7 @@ function useSearch({ query, getNear, find }: { query: string; getNear: () => Lat
     const controller = new AbortController()
     const timer = setTimeout(async () => {
       try {
-        const places = await find({ text, near: getNear(), signal: controller.signal })
+        const places = await find({ text, ...getScope(), signal: controller.signal })
         if (!controller.signal.aborted) setSearch({ status: 'success', query: text, places })
       } catch (error) {
         if (controller.signal.aborted) return
@@ -61,7 +68,7 @@ function useSearch({ query, getNear, find }: { query: string; getNear: () => Lat
       clearTimeout(timer)
       controller.abort()
     }
-  }, [text, isLongEnough, getNear, find])
+  }, [text, isLongEnough, getScope, find])
 
   return isLongEnough ? search : IDLE
 }

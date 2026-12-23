@@ -226,6 +226,7 @@ not mention addresses.
   on rows that say the same.
 - A point chosen on the map takes the name of the nearest address, when there is
   one within 50 m. The point does not move, and a search under way goes on.
+- Only the `GetInfo` bbox is searched: elsewhere no journey can be planned.
 - The calls are `/v1/autocomplete`, with the centre of the map rounded to two
   decimals, and `/v1/reverse`, which needs the point itself. The app neither logs
   nor stores them, and keeps them out of the cache of the browser.

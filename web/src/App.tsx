@@ -126,7 +126,7 @@ export function App() {
   const handleMapMove = useCallback((center: LatLon | null) => {
     mapCenterRef.current = center
   }, [])
-  const getMapCenter = useCallback(() => mapCenterRef.current, [])
+  const getSearchScope = useCallback(() => ({ near: mapCenterRef.current, area: info?.bbox ?? null }), [info])
 
   const clearSelection = useCallback(() => {
     setSelectedKey(null)
@@ -350,7 +350,7 @@ export function App() {
               showValidityWarning={planState.status !== 'error'}
               // The warnings under the results name them too.
               showMissingNetworks={planState.status !== 'success'}
-              getMapCenter={getMapCenter}
+              getSearchScope={getSearchScope}
               onPickPlace={handlePickPlace}
               onPickTrip={handlePickTrip}
               onClear={handleClear}

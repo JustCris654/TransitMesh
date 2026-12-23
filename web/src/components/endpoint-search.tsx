@@ -1,6 +1,5 @@
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react'
-import type { LatLon } from '../api/contract.ts'
-import { usePlaceSearch } from '../hooks/use-place-search.ts'
+import { usePlaceSearch, type SearchScope } from '../hooks/use-place-search.ts'
 import type { Endpoint } from '../lib/endpoints.ts'
 import { formatDistance } from '../lib/format.ts'
 import { MODE_LABELS } from '../lib/legs.ts'
@@ -16,13 +15,12 @@ import { ModeIcon } from './mode-icon.tsx'
 export function EndpointSearch({
   label,
   placeholder,
-  getNear,
+  getScope,
   onPick,
 }: {
   label: string
   placeholder: string
-  /** Of places alike, the nearest one to this point comes first. */
-  getNear: () => LatLon | null
+  getScope: () => SearchScope
   onPick: (endpoint: Endpoint) => void
 }) {
   const id = useId()
@@ -30,7 +28,7 @@ export function EndpointSearch({
   const [isOpen, setIsOpen] = useState(false)
   const [markedId, setMarkedId] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Source[]>([])
-  const searches = usePlaceSearch({ query, getNear })
+  const searches = usePlaceSearch({ query, getScope })
   const { sections, message } = toSections({ query, searches, expanded })
   const rows = sections.flatMap((section) => section.rows)
   const active = Math.max(0, rows.findIndex((row) => row.id === markedId))

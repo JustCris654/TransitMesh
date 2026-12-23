@@ -1,6 +1,7 @@
 import { useRef, type FormEvent } from 'react'
-import type { FeedSummary, LatLon, Mode, SharingMode, TransitMode } from '../api/contract.ts'
+import type { FeedSummary, Mode, SharingMode, TransitMode } from '../api/contract.ts'
 import { geocoder } from '../api/geocoder.ts'
+import type { SearchScope } from '../hooks/use-place-search.ts'
 import type { Endpoint, EndpointRole } from '../lib/endpoints.ts'
 import { getFeedsWithoutTimetable, isDateInValidity, type Validity } from '../lib/feeds.ts'
 import { formatDate } from '../lib/format.ts'
@@ -40,8 +41,7 @@ export interface PlannerFormProps {
   showValidityWarning: boolean
   /** Name the networks without a timetable on the chosen date. */
   showMissingNetworks: boolean
-  /** Where the map is, to find the nearest of places with the same name. */
-  getMapCenter: () => LatLon | null
+  getSearchScope: () => SearchScope
   onPickPlace: (options: { role: EndpointRole; endpoint: Endpoint }) => void
   onPickTrip: (trip: SampleTrip) => void
   onClear: (role: EndpointRole | 'all') => void
@@ -94,7 +94,7 @@ export function PlannerForm({
   validity,
   showValidityWarning,
   showMissingNetworks,
-  getMapCenter,
+  getSearchScope,
   onPickPlace,
   onPickTrip,
   onClear,
@@ -142,8 +142,8 @@ export function PlannerForm({
   return (
     <form ref={formRef} className="planner" onSubmit={handleSubmit} aria-label="Cerca un itinerario">
       <div className="endpoints">
-        <EndpointRow role="origin" endpoint={origin} isNext={nextRole === 'origin' && !origin} getMapCenter={getMapCenter} onPick={handlePickPlace} onClear={handleClear} />
-        <EndpointRow role="destination" endpoint={destination} isNext={nextRole === 'destination'} getMapCenter={getMapCenter} onPick={handlePickPlace} onClear={handleClear} />
+        <EndpointRow role="origin" endpoint={origin} isNext={nextRole === 'origin' && !origin} getSearchScope={getSearchScope} onPick={handlePickPlace} onClear={handleClear} />
+        <EndpointRow role="destination" endpoint={destination} isNext={nextRole === 'destination'} getSearchScope={getSearchScope} onPick={handlePickPlace} onClear={handleClear} />
         <button
           type="button"
           className="icon-button endpoints__swap"
@@ -312,14 +312,14 @@ function EndpointRow({
   role,
   endpoint,
   isNext,
-  getMapCenter,
+  getSearchScope,
   onPick,
   onClear,
 }: {
   role: EndpointRole
   endpoint: Endpoint | null
   isNext: boolean
-  getMapCenter: () => LatLon | null
+  getSearchScope: () => SearchScope
   onPick: (options: { role: EndpointRole; endpoint: Endpoint }) => void
   onClear: (options: { role: EndpointRole; isKeyboard: boolean }) => void
 }) {
@@ -340,7 +340,7 @@ function EndpointRow({
           <EndpointSearch
             label={`${title}: ${SEARCH_LABEL}`}
             placeholder={isNext ? SEARCH_HINT : `Cerca, o ${POINT_MENU_HINT}`}
-            getNear={getMapCenter}
+            getScope={getSearchScope}
             onPick={(found) => onPick({ role, endpoint: found })}
           />
         )}
