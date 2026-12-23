@@ -162,7 +162,7 @@ impl Overlay {
             .into_values()
             .map(|v| wire_vehicle(feed, &clock, &by_trip, &runs, v))
             .collect();
-        let alerts = Alerts::new(feed, snapshots.iter().flat_map(|s| &s.alerts));
+        let alerts = Alerts::new(feed, &clock, snapshots.iter().flat_map(|s| &s.alerts));
         tracing::debug!(
             version,
             runs = runs.len(),
@@ -230,13 +230,13 @@ impl Overlay {
 }
 
 /// Service days and unix times in the timezone of the feed.
-struct Clock {
+pub(super) struct Clock {
     tz: Tz,
     now: DateTime<Utc>,
 }
 
 impl Clock {
-    fn start_of(&self, date: NaiveDate) -> i64 {
+    pub(super) fn start_of(&self, date: NaiveDate) -> i64 {
         day_start(date, self.tz)
     }
 
@@ -572,6 +572,10 @@ fn added_run(feed: &Feed, clock: &Clock, update: &TripUpdate) -> Option<Run> {
     }
     for i in 1..times.len() {
         times[i] = times[i].max(times[i - 1]);
+    }
+    // Every service date with a changed run costs memory.
+    if (times[0] - clock.now.timestamp()).abs() > i64::from(3 * DAY) {
+        return None;
     }
     // It can stand in for a run of the timetable, which has its date.
     let date = find_run(feed, clock, &update.trip)
