@@ -499,6 +499,15 @@ describe('on foot', () => {
     expect(secondsBefore).toBeLessThan(90)
   })
 
+  it('is at the stop also where the path goes on to a crossing and comes back', () => {
+    const { from } = bus.itinerary.legs[1]
+    const coordinates = [[-0.004, 0.0001], [0.0008, 0.0001], [0.0008, 0], [0, 0]].map(([lon, lat]): [number, number] => [from.lon + lon, from.lat + lat])
+    const journey = withLeg(bus, 0, { steps: [], distance_m: 450, duration_s: 346, geometry: { type: 'LineString', coordinates } })
+    const played = playBus({ journey, start: '16:50:00', noiseM: 8, lead: (traveller) => traveller.walk(0, { untilM: 312 }).walkTo(from).stay(200), untilMs: at('16:57:50') })
+    expect(ids(played)).not.toContain('late_risk')
+    expect(find(played, 'at_stop').atMs).toBeLessThan(at('16:54:30'))
+  })
+
   it('lets the traveller leave the stop for a while', () => {
     const { from } = bus.itinerary.legs[1]
     const played = playBus({ start: '16:40:00', lead: (traveller) => traveller.walk(0).stay(60).walkTo({ lat: from.lat + 0.0012, lon: from.lon + 0.0012 }).stay(120).walkTo(from).ride(1).walk(2).stay(60) })

@@ -380,7 +380,9 @@ function checkAtStop(s: GuidanceState, index: number, say: Say) {
   const { from } = s.itinerary.legs[index]
   const lastTwo = s.trail.slice(-2)
   const atM = Math.min(set.NEAR_STOP_M, Math.max(set.AT_STOP_M, fix.accuracyM))
-  const isAt = lastTwo.length === 2 && lastTwo.every((position) => haversineMetres(position, from) <= atM) && !hasWayRound(s, atM)
+  const isWithin = (metres: number) => lastTwo.length === 2 && lastTwo.every((position) => haversineMetres(position, from) <= metres)
+  // The path can pass the stop and come back to it from a crossing.
+  const isAt = isWithin(set.AT_STOP_SURE_M) || (isWithin(atM) && !hasWayRound(s, atM))
   if (!isAt && !holds(s, 'at_stop', haversineMetres(fix, from) <= set.NEAR_STOP_M && isStill(s), set.NEAR_STOP_STILL_S)) return false
   arriveAtStop(s, index, from, say)
   return true
