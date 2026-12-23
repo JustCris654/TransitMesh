@@ -65,6 +65,8 @@ export const LATE_RISK_FOR_S = 30
 export const MISSED_GRACE_S = 30
 export const MISSED_AFTER_S = 180
 export const MISSED_FROM_M = 100
+/** From the point of a station to the far end of its platforms: who waits there is at the station. */
+export const PLATFORM_M = 300
 export const ARRIVED_M = 25
 export const ARRIVED_STILL_M = 40
 export const ARRIVED_STILL_S = 20

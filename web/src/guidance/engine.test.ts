@@ -51,6 +51,13 @@ function playBus({ journey = bus, start = '16:49:00', lead = (traveller: Travell
 const playTimetable = (options: Parameters<typeof playBus>[0] & { lateS?: number } = {}) =>
   playBus({ journey: timetable, start: '16:28:00', lead: (traveller) => traveller.stay(150).walk(0).ride(1, { lateS: options.lateS }).walk(2).stay(60), ...options })
 
+const on24 = (time: string) => Date.parse(`2026-12-24T${time}+01:00`)
+const playTrain = ({ lead, ...options }: Partial<PlayOptions> & { lead: (traveller: Traveller) => Traveller }) => {
+  const startMs = on24('09:20:00')
+  const traveller = lead(new Traveller({ journey: train, startMs }))
+  return play({ journey: train, traveller, startMs, untilMs: traveller.atMs, ...options })
+}
+
 describe('a whole journey', () => {
   it('goes by bus from the door to the door, with three signals on board', () => {
     const played = playBus()
@@ -203,13 +210,6 @@ describe('real-time data', () => {
 })
 
 describe('a train', () => {
-  const on24 = (time: string) => Date.parse(`2026-12-24T${time}+01:00`)
-  const playTrain = ({ lead, ...options }: Partial<PlayOptions> & { lead: (traveller: Traveller) => Traveller }) => {
-    const startMs = on24('09:20:00')
-    const traveller = lead(new Traveller({ journey: train, startMs }))
-    return play({ journey: train, traveller, startMs, untilMs: traveller.atMs, ...options })
-  }
-
   it('is followed also where its line is only a sketch, kilometres away from the railway', () => {
     // What Trenitalia publishes for its trains between the same stations.
     const sketch: [number, number][] = [[11.11895, 46.0724], [11.12532, 46.00744], [11.09508, 45.93701], [11.03353, 45.89097]]
@@ -222,6 +222,25 @@ describe('a train', () => {
     expect(find(played, 'boarded').atMs).toBeLessThan(on24('09:38:00'))
     expect(find(played, 'next_off')).toMatchObject({ text: 'Scendi alla prossima: Rovereto' })
     expect(find(played, 'off_here').atMs - find(played, 'next_off').atMs).toBeGreaterThan(60_000)
+  })
+})
+
+describe('a long platform', () => {
+  it('is all at the station, for who waits far from its point', () => {
+    const played = playTrain({ lead: (traveller) => traveller.stay(150).walk(0).walkAlong(1, 150).ride(1).walk(2).stay(60) })
+    expect(ids(played)).toEqual(['leave_now', 'at_stop', 'arriving', 'boarded', 'next_off', 'off_here', 'arrived'])
+  })
+
+  it('is so also for who never comes near that point', () => {
+    const played = playTrain({ lead: (traveller) => traveller.stay(150).walk(0, { untilM: 690 }).stay(420), untilMs: on24('09:38:00') })
+    const { from } = train.itinerary.legs[1]
+    expect(haversineMetres(played.state.trail.at(-1)!, from)).toBeGreaterThan(100)
+    expect(ids(played)).not.toContain('missed')
+  })
+
+  it('does not hide that the train has gone', () => {
+    const played = playTrain({ lead: (traveller) => traveller.stay(150).walk(0).walkAlong(1, 150).stay(900) })
+    expect(find(played, 'gone')).toMatchObject({ atMs: on24('09:42:00') })
   })
 })
 

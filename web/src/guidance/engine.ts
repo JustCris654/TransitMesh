@@ -342,9 +342,10 @@ function advanceWait(s: GuidanceState, say: Say) {
   if (checkBoarding(s, index)) return
   const fix = getFix(s)
   const awayM = fix && s.waitingAt && hasSignal(s) ? haversineMetres(fix, s.waitingAt) : 0
-  if (holds(s, 'away', awayM > set.AWAY_M && !isFast(s), set.AWAY_S)) return enter(s, 'walk')
+  const isAway = awayM > (getLeg(s).mode === 'rail' ? set.PLATFORM_M : set.AWAY_M)
+  if (holds(s, 'away', isAway && !isFast(s), set.AWAY_S)) return enter(s, 'walk')
   tellArrival(s, index, say)
-  if (!fix || awayM > set.AWAY_M || mayBeAboard(s)) return
+  if (!fix || isAway || mayBeAboard(s)) return
   const isLeftBehind = hasVehiclePassed(s, index) && fix.atMs > (s.vehicle?.measuredMs ?? 0)
   const isStillComing = s.vehicle !== null && s.vehicle.alongM < getBoardM(s.tracks[index])
   if (isLeftBehind || (!isStillComing && s.nowMs >= getDepartureMs(s, index) + set.GONE_AFTER_S * 1000)) replaceRide(s, index, 'gone', say)
@@ -385,7 +386,8 @@ function checkMissed(s: GuidanceState, index: number, say: Say) {
   const fix = getFix(s)
   if (!fix || mayBeAboard(s) || isGoingAlong(s, index, fix)) return false
   const leftS = (getDepartureMs(s, index) - s.nowMs) / 1000
-  const isFar = haversineMetres(fix, s.itinerary.legs[index].from) > set.MISSED_FROM_M
+  const { from, mode } = s.itinerary.legs[index]
+  const isFar = haversineMetres(fix, from) > (mode === 'rail' ? set.PLATFORM_M : set.MISSED_FROM_M)
   const isTooFar = isFar && getWalkLeft(s) / set.HURRY_MPS > leftS + set.MISSED_GRACE_S
   const isLongGone = leftS < -(isFar ? set.MISSED_AFTER_S : set.GONE_AFTER_S)
   if (!isTooFar && !isLongGone && !hasVehiclePassed(s, index)) return false
