@@ -678,6 +678,7 @@ DEFAULT_CATALOG = "feeds/catalog.json"
 DEFAULT_DATA_DIR = "data"
 GRAPH_IMAGE = "transitmesh-graph"
 CORE_OSM_PATH = "data/osm/region-walk.osm.pbf"
+CORE_BOUNDARIES_PATH = "data/osm/boundaries.osm.pbf"
 # GBFS systems of the core (shared vehicles), the same for every catalog.
 SHARING_CATALOG = "feeds/sharing.json"
 
@@ -807,6 +808,8 @@ def compose_text(catalog, out_name=None, catalog_path=DEFAULT_CATALOG):
     w("    environment:")
     w('      TM_CORE_ADDR: "0.0.0.0:8080"')
     w(f"      TM_OSM_PATH: {yq(CORE_OSM_PATH)}")
+    w("      # Municipalities, for the town of every place; without the file there is none.")
+    w(f"      TM_BOUNDARIES_PATH: {yq(CORE_BOUNDARIES_PATH)}")
     w("      # Shared vehicles, read live from public GBFS feeds; empty turns them off.")
     w(f"      TM_SHARING_FILE: {yq(SHARING_CATALOG)}")
     w("      # id=url per graph; id?=url marks a graph flagged optional in the catalog.")
