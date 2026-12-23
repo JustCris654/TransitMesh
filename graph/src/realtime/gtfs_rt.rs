@@ -4,8 +4,8 @@ use chrono::{DateTime, Utc};
 use prost::Message;
 
 use super::{
-    is_position, Alert, AlertTarget, CallUpdate, Effect, Prediction, Snapshot, TripChange, TripRef,
-    TripUpdate, Vehicle, MAX_AGE,
+    is_position, link, Alert, AlertTarget, CallUpdate, Effect, Prediction, Snapshot, TripChange,
+    TripRef, TripUpdate, Vehicle, MAX_AGE,
 };
 use crate::gtfs::{non_empty, parse_date, parse_time};
 
@@ -150,7 +150,7 @@ fn alert(entity_id: &str, a: &proto::Alert) -> Option<Alert> {
         alert_id: entity_id.to_string(),
         header: text(&a.header_text).unwrap_or_default(),
         description: text(&a.description_text).unwrap_or_default(),
-        url: text(&a.url),
+        url: text(&a.url).and_then(|url| link(&url)),
         effect: match a.effect() {
             E::NoService => Effect::NoService,
             E::ReducedService => Effect::ReducedService,

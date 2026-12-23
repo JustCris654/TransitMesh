@@ -387,7 +387,9 @@ fn situations_become_alerts_on_what_they_affect() {
                <Summary xml:lang="IT">Deviazione &amp; ritardi</Summary>
                <Description xml:lang="NO">Omkjøring</Description>
                <Description xml:lang="EN"><![CDATA[Detour <b>1</b>]]></Description>
-               <InfoLinks><InfoLink><Uri>https://tiny.example/s1?a=1&amp;b=2</Uri></InfoLink></InfoLinks>
+               <InfoLinks><InfoLink><Uri>Fahrplan:
+               https://tiny.example/s1?a=1&amp;b=2
+               Bus: https://tiny.example/bus</Uri></InfoLink></InfoLinks>
                <Affects>{}</Affects><Consequences><Consequence>
                  <Condition>diverted</Condition>{}</Consequence></Consequences>"#,
             stops(&["A", "B", "C"]),
