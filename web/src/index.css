@@ -1539,7 +1539,8 @@ select {
     grid-template-columns: 1fr;
   }
 
-  .maplibregl-ctrl-bottom-right {
+  /* `.map` beats the stylesheet of MapLibre, which comes later. */
+  .map .maplibregl-ctrl-bottom-right {
     bottom: calc(55vh + 8px);
   }
 
