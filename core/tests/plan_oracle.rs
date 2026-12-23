@@ -823,7 +823,8 @@ fn worth_offering(case: &Case) -> Result<(), String> {
 
 /// The alternatives of a ride are other trips between its two stops, up to four,
 /// which say whether they miss what comes next. No trip after the ride arrives
-/// before those listed after it.
+/// before those listed after it. A tight change has little time to spare and
+/// nothing to fall back on.
 fn alternatives(case: &Case) -> Result<(), String> {
     let (net, options) = (&case.net, &case.options);
     let runs = net.runs(-1..=3, options.avoid);
@@ -887,6 +888,13 @@ fn alternatives(case: &Case) -> Result<(), String> {
             }
             if ride.alternatives.len() > 4 {
                 return Err(format!("too many alternatives of {ride:?}"));
+            }
+            if ride.tight_change {
+                let spare_s = shown.0 - ready + CHANGE_S;
+                let next = trips.iter().filter(|t| t.1 > shown.0).map(|t| t.2).min();
+                if i == 0 || spare_s >= 300 || next.is_some_and(|next| next <= shown.1 + 1800) {
+                    return Err(format!("not a tight change to {ride:?}"));
+                }
             }
             let known = trips.iter().filter(|t| t.0 && t.1 > shown.0);
             let best = known.map(|t| t.2).min();

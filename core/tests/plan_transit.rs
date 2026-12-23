@@ -7,7 +7,7 @@ use chrono::{DateTime, FixedOffset};
 use common::{grid, post_json, ready_app, ready_app_with, send};
 use tm_contract::plan::{Itinerary, Leg, PlanResponse};
 use tm_contract::{ErrorBody, ErrorCode, Geometry, Mode};
-use tm_core::mock_graph;
+use tm_core::mock_graph::{self, MockGraphData};
 
 /// Near stop S1 (NW corner) and S3 (SE corner), S4 (NE corner).
 const NEAR_S1: [f64; 2] = [12.2400, 45.4930];
@@ -24,10 +24,8 @@ fn body(from: [f64; 2], to: [f64; 2], departure: &str, max: u8) -> String {
     .to_string()
 }
 
-/// Line 3 joins the fixture: from S1 to S5, which now is one station with S3.
-/// Line 2 leaves S5 a minute later.
-#[tokio::test]
-async fn alternatives_of_a_ride() {
+/// The fixture with a line 3 from S1 to S5, which now is one station with S3.
+fn station_fixture() -> MockGraphData {
     let mut data = mock_graph::fixture();
     for stop in &mut data.stops {
         if ["S3", "S5"].contains(&stop.stop_id.as_str()) {
@@ -47,15 +45,22 @@ async fn alternatives_of_a_ride() {
         trip.arrivals.clone_from(&trip.departures);
     }
     data.patterns.push(line3);
+    let mut route3 = data.routes[0].clone();
+    (route3.route_id, route3.short_name) = ("R3".into(), Some("3".into()));
+    data.routes.push(route3);
+    data.with_derived_feed_fields()
+}
+
+#[tokio::test]
+async fn alternatives_of_a_ride() {
+    let mut data = station_fixture();
+    // Line 2 leaves S5 a minute later.
     for trip in &mut data.patterns[1].trips {
         for time in trip.arrivals.iter_mut().chain(&mut trip.departures) {
             *time += 60;
         }
     }
-    let mut route3 = data.routes[0].clone();
-    (route3.route_id, route3.short_name) = ("R3".into(), Some("3".into()));
-    data.routes.push(route3);
-    let (_mock, router) = ready_app_with(data.with_derived_feed_fields()).await;
+    let (_mock, router) = ready_app_with(data).await;
 
     let mut request: serde_json::Value =
         serde_json::from_str(&body(NEAR_S1, NEAR_S4, "2026-11-30T06:15:00+01:00", 3)).unwrap();
@@ -106,6 +111,47 @@ async fn alternatives_of_a_ride() {
         .iter()
         .flat_map(|i| &i.legs)
         .all(|l| l.alternatives.is_empty()));
+}
+
+#[tokio::test]
+async fn a_tight_change_is_marked() {
+    let departure = "2026-11-30T06:15:00+01:00";
+    let mut request: serde_json::Value =
+        serde_json::from_str(&body(NEAR_S1, NEAR_S4, departure, 3)).unwrap();
+    request["max_access_m"] = 100.into();
+    // Line 3 is at S5 at 06:25, 100 s before a line 2. Without the three after
+    // it the next one is 40 minutes later.
+    for (left_out, is_tight) in [(0, false), (3, true)] {
+        let mut data = station_fixture();
+        data.patterns[1].trips.drain(3..3 + left_out);
+        let (_mock, router) = ready_app_with(data).await;
+        let plan = plan(&router, &request.to_string()).await;
+        let legs = &transit(&plan)[0].legs;
+        let marks: Vec<_> = legs
+            .iter()
+            .map(|l| (l.trip_id.as_deref(), l.tight_change))
+            .collect();
+        let expected = [
+            (None, false),
+            (Some("X02"), false),
+            (Some("U02"), is_tight),
+            (None, false),
+        ];
+        assert_eq!(marks, expected);
+
+        // Also when the search goes back in time and on to earlier departures.
+        let mut back = request.clone();
+        back["departure"] = "2026-11-30T07:15:00+01:00".into();
+        back["arrive_by"] = true.into();
+        back["max_itineraries"] = 4.into();
+        let plan = self::plan(&router, &back.to_string()).await;
+        let legs = transit(&plan).into_iter().flat_map(|i| &i.legs);
+        let marks: Vec<_> = legs
+            .filter(|l| l.trip_id.as_deref() == Some("U02"))
+            .map(|l| l.tight_change)
+            .collect();
+        assert_eq!(marks, if is_tight { vec![true] } else { vec![] });
+    }
 }
 
 async fn plan(router: &axum::Router, body: &str) -> PlanResponse {

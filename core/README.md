@@ -403,8 +403,9 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    A* for the walk legs (timed with the search's walk durations, so legs
    stay contiguous).
    With `leg_alternatives`, `alternatives.rs` lists for each ride the other trips
-   of the `PatternStore` between the same stops or stations: no graph call, and
-   nothing is computed without it.
+   of the `PatternStore` between the same stops or stations, without a graph
+   call. It also marks a `tight_change`, with or without the option: only a
+   change with little time to spare looks for the next departure.
 
 With `sharing_modes`, step 1 also finds the fastest trip from door to door on a
 shared vehicle of each mode, and the stops that one feeds ("Journeys on shared

@@ -116,6 +116,9 @@ message Leg {
   // the two stops or their stations, by departure. Up to 3 that fit between the
   // legs before and after this one, and the next one after this leg's.
   repeated LegAlternative alternatives = 20;
+  // Transit legs after a change: there is little time to spare, and the next
+  // departure arrives more than 30 minutes later.
+  bool tight_change = 21;
 }
 
 // Another vehicle for a transit leg.

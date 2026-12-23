@@ -1576,7 +1576,7 @@ impl Planner {
                 false => [requested, ServiceTime::MAX / 2],
                 true => [ServiceTime::MIN / 2, requested],
             };
-            let alternatives = request.leg_alternatives.then_some(Alternatives {
+            let alternatives = Alternatives {
                 linked: &self.stops,
                 store,
                 change_s: self.params.min_transfer_s as ServiceTime,
@@ -1584,7 +1584,7 @@ impl Planner {
                 access: &prepared.access,
                 egress: &prepared.egress,
                 bounds,
-            });
+            };
             let walked = selection.journeys.iter().map(|j| (j, &[None, None]));
             for (journey, ends) in walked.chain(fed.iter().map(|f| (&f.journey, &f.ends))) {
                 let legs = self.journey_legs(
@@ -1596,7 +1596,8 @@ impl Planner {
                     &origin,
                     &destination,
                     segments,
-                    alternatives.as_ref(),
+                    &alternatives,
+                    request.leg_alternatives,
                 );
                 match legs.and_then(itinerary) {
                     Some(it) => itineraries.push(it),
@@ -1629,7 +1630,8 @@ impl Planner {
         origin: &Place,
         destination: &Place,
         segments: &HashMap<(GraphIdx, TripSegmentRef), TripSegment>,
-        alternatives: Option<&Alternatives>,
+        alternatives: &Alternatives,
+        lists_alternatives: bool,
     ) -> Option<Vec<Leg>> {
         let mut legs: Vec<Leg> = Vec::with_capacity(journey.legs.len());
         let mut time = clock.at(journey.departure);
@@ -1700,12 +1702,13 @@ impl Planner {
                         segment,
                         self.graphs[p.graph as usize].tz,
                     )?;
-                    let others = alternatives.map(|a| a.of(journey, i));
-                    leg.alternatives = others
-                        .into_iter()
-                        .flatten()
-                        .map(|(ride, fits)| self.leg_alternative(store, clock, ride, fits))
-                        .collect();
+                    leg.tight_change = alternatives.is_tight(journey, i);
+                    if lists_alternatives {
+                        let others = alternatives.of(journey, i).into_iter();
+                        leg.alternatives = others
+                            .map(|(ride, fits)| self.leg_alternative(store, clock, ride, fits))
+                            .collect();
+                    }
                     leg
                 }
             };
