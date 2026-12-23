@@ -4,7 +4,7 @@ This file provides guidance to coding agents when working with code in this repo
 
 ## Project
 
-TransitMesh is a prototype interregional journey planner: a Rust workspace (`contract/`, `core/`, `graph/`, MSRV 1.83) plus a Vite + React + MapLibre frontend (`web/`, Node 22+). There is no CI configuration in the repo; the checks below are run by hand.
+TransitMesh is a prototype interregional journey planner: a Rust workspace (`contract/`, `proto/`, `core/`, `graph/`, MSRV 1.83) plus a Vite + React + MapLibre frontend (`web/`, Node 22+). There is no CI configuration in the repo; the checks below are run by hand.
 
 `README.md` describes the algorithms and in-memory data in depth. `docs/contracts.md` is the normative API specification. `core/README.md`, `graph/README.md` and `web/README.md` hold component details and measured numbers.
 
@@ -80,9 +80,10 @@ The whole-Italy stack uses `CATALOG=feeds/italy.json scripts/fetch-data.sh` and 
 
 Three kinds of process, with a strict split of responsibilities:
 
-- **`tm-core`** (`core/`, Axum, `:8080`) owns the OSM walk network and runs the search. It links the stops of every graph into one index space, precomputes walk transfers inside and between graphs, selects the graphs relevant to a request, and runs one RAPTOR search over all of them. It never reads GTFS or NeTEx. `tm-graph` appears in its `dev-dependencies` only for tests that run real graph services in process (`tests/grpc_mobility.rs` and the ignored real-data tests) and the `ingest` example.
+- **`tm-core`** (`core/`, Axum, `:8080`) owns the OSM street network and runs the search. It links the stops of every graph into one index space, precomputes walk transfers inside and between graphs, selects the graphs relevant to a request, and runs one RAPTOR search over all of them. It never reads GTFS or NeTEx. `tm-graph` appears in its `dev-dependencies` only for tests that run real graph services in process (`tests/grpc_mobility.rs`, `tests/grpc_realtime.rs` and the ignored real-data tests) and the `ingest` example.
 - **`tm-graph`** (`graph/`, Axum, `:8081..`) is one process per GTFS or NeTEx feed. It loads the feed into memory (`gtfs.rs` and `netex.rs` fill the same `Tables` of `feed.rs`), builds FIFO (non-overtaking) patterns and answers read-only `/v1/*` queries. The loaded `Feed` never changes; with `--realtime` the graph polls GTFS Realtime and SIRI sources and lays them over it (see "Real time"). It holds no street data, computes no transfers and runs no search.
 - **`tm-contract`** (`contract/`) holds the wire types of both HTTP APIs and of `/admin/graphs`, and the JSON/rkyv negotiation of the graph API (`http.rs`, `wire.rs`).
+- **`tm-proto`** (`proto/`) holds the `.proto` files of the public gRPC API and the code generated from them.
 - **`web/`** talks only to `tm-core`, with gRPC-web (`PlannerService`, and what it needs of `MobilityService`, `RealtimeService` and `SharingService`). Of these only `GetInfo`, `Plan` and `ListStopsInBbox` are required: without the others the app leaves out what they show. `web/src/api/client.ts` is the only module that knows the wire format; the rest of the app uses the types of `web/src/api/contract.ts`.
 
 ### `/plan` flow (`core/src/planner.rs`, `raptor.rs`, `plan.rs`)
