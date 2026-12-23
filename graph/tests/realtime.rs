@@ -311,6 +311,7 @@ async fn predictions_follow_the_specification() {
                         direction_id: Some(1),
                         start_date: Some(date(DATE)),
                         start_time: Some(hm(8, 30)),
+                        ..TripRef::default()
                     },
                     change: TripChange::Updated,
                     calls: ["B", "A"]
@@ -366,6 +367,12 @@ async fn a_run_after_midnight_keeps_its_service_date() {
     apply(&state, hm(0, 40), late.clone());
     let response = patterns(&app, all_day()).await;
     assert_eq!(departures(&response), nights(hm(0, 31), hm(24, 30)));
+    // The next night, when the source is sure of its date.
+    let mut next = late.clone();
+    next.trips[0].trip.is_date_exact = true;
+    apply(&state, hm(0, 40), next);
+    let response = patterns(&app, all_day()).await;
+    assert_eq!(departures(&response), nights(hm(0, 30), hm(24, 31)));
     // Still published in the morning, it is not about the next night. In the
     // evening it is.
     apply(&state, hm(8, 0), late.clone());
@@ -402,6 +409,7 @@ async fn sources_of_different_versions() {
             direction_id: Some(0),
             start_date: Some(date(DATE)),
             start_time: Some(hm(9, 0)),
+            ..TripRef::default()
         },
         change: TripChange::Canceled,
         calls: vec![],
