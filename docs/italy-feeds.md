@@ -24,7 +24,7 @@ docker compose -f docker-compose.italy.yml up --build   # 44 graphs :8081-:8156,
   `.fetch-state.json`, so it never mixes with or deletes the nord-est files in
   `data/`. The compose file mounts `./data/italy` as `/app/data`.
 - Memory: ~2.7 GB across the 44 open graphs (see [Measured](#measured-2026-12-02)),
-  plus the core: 3.4 GB with the walk network alone, not measured with the
+  plus the core: 4.0 GB with the street network alone, not measured with the
   graphs linked ([core/README.md](../core/README.md#street-network)). Disk: ~4 GB in `data/italy/`
   (2.6 GB extract, 0.8 GB walk network, open feeds including the raw Swiss
   feed).
@@ -169,8 +169,8 @@ timestamp 2026-12-01T02:38Z).
   Toscane (5 s, about 900 MB RSS), STA (4 s, 531 MB) and Roma (3 s, 308 MB).
   The 44 open feeds total 102 244 boarding stops and ~2.7 GB RSS across their
   `tm-graph` processes.
-- Core, measured on 2026-12-23 on an Apple M4 Max with the walk network alone
-  (an extract of 651 MB, 67.6 M nodes): street graph 3.0 s, 3.4 GB RSS.
+- Core, measured on 2026-12-23 on an Apple M4 Max with the street network alone
+  (an extract of 651 MB, 67.6 M nodes): street graph 4.5 s, 4.0 GB RSS.
 - Tests: `python3 -m unittest discover -s scripts/tests` (both catalogs,
   compose files up to date, `docker compose config` of both files),
   `cd web && npm test`, `npm run lint`, `tsc -b`. The streaming change in
@@ -253,7 +253,7 @@ between graphs) and the request fields `search_window_s` and `max_access_m`.
   2026-12-13 timetable change set `swiss-crossborder` to
   `https://data.opentransportdata.swiss/en/dataset/timetable-2027-gtfs2020/permalink`
   (already published).
-- The core takes 3.4 GB for the whole-Italy walk network alone, compared with
+- The core takes 4.0 GB for the whole-Italy street network alone, compared with
   0.9 GB for the nord-est with its ten graphs. A smaller
   machine can use `REGION_WALK=cells` (walk network only around the stops, see
   [northeast-feeds.md](northeast-feeds.md#street-network)); it was not
