@@ -303,51 +303,49 @@ impl Index {
         Some((vehicle_id, entry))
     }
 
-    pub(super) fn situation(
-        &self,
-        feed: &Feed,
-        situation: &Value,
-        now: i64,
-    ) -> Option<(String, Entry<Alert>)> {
-        let alert_id = text(situation, "SituationNumber")?;
-        let active: Vec<(Option<i64>, Option<i64>)> = all(situation, "ValidityPeriod")
-            .into_iter()
-            .map(|p| (self.time(p, "StartTime"), self.time(p, "EndTime")))
-            .collect();
+    pub(super) fn situation(&self, situation: &Value, now: i64) -> Option<(String, Entry<Value>)> {
         // A period without an end lasts until the server closes the situation.
-        let ends: Option<Vec<i64>> = active.iter().map(|(_, end)| *end).collect();
+        let ends = self.validity(situation).into_iter().map(|(_, end)| end);
+        let ends: Option<Vec<i64>> = ends.collect();
         let recorded_at = self
             .time(situation, "VersionedAtTime")
             .or_else(|| self.time(situation, "CreationTime"));
         let is_closed =
             text(situation, "Progress").is_some_and(|p| p.eq_ignore_ascii_case("closed"));
-        let alert = || {
-            let texts =
-                "PublishingActions/PublishingAction/PassengerInformationAction/TextualContent";
-            let written = |plain: &str, action: &str| {
-                in_best_language(&all(situation, plain))
-                    .or_else(|| in_best_language(&all(situation, &format!("{texts}/{action}"))))
-            };
-            let description = written("Description", "DescriptionContent/DescriptionText");
-            let header = written("Summary", "SummaryContent/SummaryText");
-            let url = text(situation, "InfoLinks/InfoLink/Uri")
-                .or_else(|| text(situation, &format!("{texts}/InfoLink/Uri")));
-            Some(Alert {
-                alert_id: alert_id.clone(),
-                header: header.or_else(|| description.clone())?,
-                description: description.unwrap_or_default(),
-                url,
-                effect: effect(situation),
-                active: active.clone(),
-                targets: self.targets(feed, situation)?,
-            })
-        };
         let entry = Entry {
-            value: if is_closed { None } else { alert() },
+            value: (!is_closed).then(|| situation.clone()),
             recorded_at: recorded_at.unwrap_or(now),
             expires_at: ends.and_then(|e| e.into_iter().max()).unwrap_or(i64::MAX),
         };
-        Some((alert_id, entry))
+        Some((text(situation, "SituationNumber")?, entry))
+    }
+
+    fn validity(&self, situation: &Value) -> Vec<(Option<i64>, Option<i64>)> {
+        let periods = all(situation, "ValidityPeriod").into_iter();
+        let period = |p| (self.time(p, "StartTime"), self.time(p, "EndTime"));
+        periods.map(period).collect()
+    }
+
+    /// `None`: about nothing of this feed, as far as its journeys are known.
+    pub(super) fn alert(&self, feed: &Feed, situation: &Value) -> Option<Alert> {
+        let texts = "PublishingActions/PublishingAction/PassengerInformationAction/TextualContent";
+        let written = |plain: &str, action: &str| {
+            in_best_language(&all(situation, plain))
+                .or_else(|| in_best_language(&all(situation, &format!("{texts}/{action}"))))
+        };
+        let description = written("Description", "DescriptionContent/DescriptionText");
+        let header = written("Summary", "SummaryContent/SummaryText");
+        let url = text(situation, "InfoLinks/InfoLink/Uri")
+            .or_else(|| text(situation, &format!("{texts}/InfoLink/Uri")));
+        Some(Alert {
+            alert_id: text(situation, "SituationNumber")?,
+            header: header.or_else(|| description.clone())?,
+            description: description.unwrap_or_default(),
+            url,
+            effect: effect(situation),
+            active: self.validity(situation),
+            targets: self.targets(feed, situation)?,
+        })
     }
 
     /// What the situation affects. `None`: nothing of this feed.

@@ -10,7 +10,8 @@ Usage: tm-graph [--addr HOST:PORT] [--port PORT] [--feed PATH] [--feed-id ID]
                 [--realtime KIND=URL].. [--realtime-interval-s N]
 
   --realtime KIND=URL          real-time source of the feed, repeatable (env TM_REALTIME,
-                               comma-separated, default none); KIND is gtfs-rt
+                               comma-separated, default none); KIND is gtfs-rt, siri-et,
+                               siri-vm or siri-sx
   --realtime-interval-s N      seconds between two requests (env TM_REALTIME_INTERVAL_S, default 30)
   --register-url URL[,URL..]   core URLs (env TM_REGISTER_URL, default disabled)
   --advertise-url URL          graph URL (env TM_ADVERTISE_URL, default from bind address)
@@ -343,7 +344,7 @@ mod tests {
         };
         let env = [("TM_REALTIME", "gtfs-rt=http://a/tu?k=1, gtfs-rt=https://a/vp")];
         assert_eq!(sources(&[], &env), ["http://a/tu?k=1", "https://a/vp"]);
-        let args = ["--realtime", "gtfs-rt=http://b/?x=y", "--realtime=gtfs-rt=http://c/"];
+        let args = ["--realtime", "gtfs-rt=http://b/?x=y", "--realtime=siri-et=http://c/"];
         assert_eq!(sources(&args, &env), ["http://b/?x=y", "http://c/"]);
         for bad in ["http://a", "nope=http://a", "gtfs-rt=ftp://a", "gtfs-rt=a.pb"] {
             assert!(run(&["--realtime", bad], &[]).is_err(), "{bad}");

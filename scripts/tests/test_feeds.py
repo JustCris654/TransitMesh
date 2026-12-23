@@ -56,7 +56,7 @@ class UsageTest(unittest.TestCase):
                 feeds.check_feed(feed("x", **bad))
 
     def test_realtime_sources_are_checked(self):
-        feeds.check_feed(feed("a", realtime=["gtfs-rt=https://x.example/tu", "gtfs-rt=http://y.example/vp"]))
+        feeds.check_feed(feed("a", realtime=["gtfs-rt=https://x.example/tu", "siri-et=http://y.example/et"]))
         for bad in ("https://x.example/tu", "gtfs=https://x.example", "gtfs-rt=https://a,b", "gtfs-rt=https://u:p@x"):
             with self.assertRaises(SystemExit):
                 feeds.check_feed(feed("b", realtime=[bad]))

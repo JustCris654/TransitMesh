@@ -12,24 +12,22 @@ use tokio::{
 
 use super::{
     fetch::{Document, Http},
-    gtfs_rt, Snapshot, MAX_AGE,
+    gtfs_rt,
+    siri::{Index, Siri},
+    Snapshot, MAX_AGE,
 };
-use crate::AppState;
+use crate::{AppState, Feed};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// Before the next part of an answer that a server sends in parts.
+const PART_PAUSE: Duration = Duration::from_secs(1);
 
 /// What a document is and how it is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     GtfsRt,
-}
-
-impl Kind {
-    fn read(self, body: &[u8], now: DateTime<Utc>) -> Result<Snapshot, String> {
-        match self {
-            Kind::GtfsRt => gtfs_rt::read(body, now),
-        }
-    }
+    /// Any of the three services: the document says which.
+    Siri,
 }
 
 /// `--realtime KIND=URL`
@@ -48,6 +46,7 @@ impl std::str::FromStr for Source {
             .ok_or("a real-time source must be KIND=URL")?;
         let kind = match kind.trim() {
             "gtfs-rt" => Kind::GtfsRt,
+            "siri-et" | "siri-vm" | "siri-sx" => Kind::Siri,
             other => return Err(format!("unknown real-time source kind {other:?}")),
         };
         let uri: Uri = url.trim().parse().map_err(|_| "invalid real-time URL")?;
@@ -69,6 +68,10 @@ impl fmt::Display for Source {
 /// A source with its last good answer.
 struct Polled {
     source: Source,
+    /// The state of a SIRI source.
+    siri: Option<Siri>,
+    /// The last answer was not the last part.
+    has_more: bool,
     document: Document,
     snapshot: Arc<Snapshot>,
     answered: Instant,
@@ -76,15 +79,46 @@ struct Polled {
 }
 
 impl Polled {
+    fn new(source: Source) -> Polled {
+        Polled {
+            siri: (source.kind == Kind::Siri).then(|| Siri::new(source.uri.clone())),
+            source,
+            has_more: false,
+            document: Document::default(),
+            snapshot: Arc::default(),
+            answered: Instant::now(),
+            is_failing: false,
+        }
+    }
+
+    fn uri(&self) -> &Uri {
+        self.siri.as_ref().map_or(&self.source.uri, Siri::uri)
+    }
+
+    /// `None`: the answer has more parts. `index` is built for the first SIRI
+    /// answer.
+    fn read(
+        &mut self,
+        feed: &Feed,
+        index: &mut Option<Index>,
+        body: &[u8],
+        now: DateTime<Utc>,
+    ) -> Result<Option<Snapshot>, String> {
+        let Some(siri) = &mut self.siri else {
+            return gtfs_rt::read(body, now).map(Some);
+        };
+        let index = index.get_or_insert_with(|| Index::new(feed));
+        let has_more = siri.read(feed, index, body, now.timestamp())?;
+        Ok((!has_more).then(|| siri.snapshot(feed, index, now.timestamp())))
+    }
+
     /// Whether the state changed.
-    fn update(&mut self, answer: Result<Document, String>, now: DateTime<Utc>) -> bool {
+    fn update(&mut self, read: Result<(Document, Option<Snapshot>), String>) -> bool {
         let source = &self.source;
-        let read = answer.and_then(|document| {
-            let snapshot = source.kind.read(&document.body, now)?;
-            Ok((document, snapshot))
-        });
+        self.has_more = matches!(read, Ok((_, None)));
         let snapshot = match read {
-            Ok((document, snapshot)) => {
+            Ok((_, None)) => return false,
+            Ok((document, Some(snapshot))) => {
                 if self.is_failing {
                     tracing::info!(%source, "real-time source is back");
                 }
@@ -98,6 +132,9 @@ impl Polled {
                     tracing::warn!(%source, %error, "real-time source failed");
                 }
                 self.is_failing = true;
+                if let Some(siri) = &mut self.siri {
+                    siri.restart();
+                }
                 if self.answered.elapsed() <= MAX_AGE {
                     return false;
                 }
@@ -116,44 +153,52 @@ impl Polled {
 /// state for [`MAX_AGE`].
 pub async fn run(state: AppState, sources: Vec<Source>, period: Duration) {
     let http = Http::new();
-    let mut polled: Vec<Polled> = sources
-        .into_iter()
-        .map(|source| Polled {
-            source,
-            document: Document::default(),
-            snapshot: Arc::default(),
-            answered: Instant::now(),
-            is_failing: false,
-        })
-        .collect();
+    let mut polled: Vec<Polled> = sources.into_iter().map(Polled::new).collect();
+    let mut index = None;
     let mut ticks = interval(period);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
-        ticks.tick().await;
+        let is_tick = if polled.iter().any(|p| p.has_more) {
+            timeout(PART_PAUSE, ticks.tick()).await.is_ok()
+        } else {
+            ticks.tick().await;
+            true
+        };
         let mut requests = JoinSet::new();
-        for (index, p) in polled.iter().enumerate() {
-            let (http, uri, known) = (http.clone(), p.source.uri.clone(), p.document.clone());
+        for (i, p) in polled.iter().enumerate() {
+            if !is_tick && !p.has_more {
+                continue;
+            }
+            let (http, uri, known) = (http.clone(), p.uri().clone(), p.document.clone());
             requests.spawn(async move {
                 let answer = timeout(TIMEOUT, http.get(&uri, known)).await;
-                (index, answer.unwrap_or_else(|_| Err("timed out".into())))
+                (i, answer.unwrap_or_else(|_| Err("timed out".into())))
             });
         }
-        let answers = requests.join_all().await;
+        let mut answers = requests.join_all().await;
+        // A SIRI timetable names the journeys of the sources after it.
+        answers.sort_by_key(|(i, _)| *i);
         let target = state.clone();
         let applied = spawn_blocking(move || {
             let now = Utc::now();
             let mut is_changed = false;
-            for (index, answer) in answers {
-                is_changed |= polled[index].update(answer, now);
+            let feed = target.feed().expect("the feed is loaded before the first request");
+            for (i, answer) in answers {
+                let p = &mut polled[i];
+                let read = answer.and_then(|document| {
+                    let snapshot = p.read(feed, &mut index, &document.body, now)?;
+                    Ok((document, snapshot))
+                });
+                is_changed |= p.update(read);
             }
             if is_changed {
                 let snapshots: Vec<_> = polled.iter().map(|p| p.snapshot.clone()).collect();
                 target.set_realtime(&snapshots, now);
             }
-            polled
+            (polled, index)
         });
-        polled = match applied.await {
-            Ok(polled) => polled,
+        (polled, index) = match applied.await {
+            Ok(kept) => kept,
             Err(error) => {
                 tracing::error!(%error, "real time stopped");
                 // The last state must not stay for ever.
@@ -180,20 +225,15 @@ mod tests {
             stop_id: None,
             measured_at: 0,
         };
-        let mut polled = Polled {
-            source: "gtfs-rt=http://localhost/".parse().unwrap(),
-            document: Document::default(),
-            snapshot: Arc::new(Snapshot {
-                vehicles: vec![vehicle],
-                ..Snapshot::default()
-            }),
-            answered: Instant::now(),
-            is_failing: false,
-        };
-        assert!(!polled.update(Err("down".into()), Utc::now()));
+        let mut polled = Polled::new("gtfs-rt=http://localhost/".parse().unwrap());
+        polled.snapshot = Arc::new(Snapshot {
+            vehicles: vec![vehicle],
+            ..Snapshot::default()
+        });
+        assert!(!polled.update(Err("down".into())));
         polled.answered -= MAX_AGE + Duration::from_secs(1);
-        assert!(polled.update(Err("down".into()), Utc::now()));
+        assert!(polled.update(Err("down".into())));
         assert_eq!(*polled.snapshot, Snapshot::default());
-        assert!(!polled.update(Err("down".into()), Utc::now()));
+        assert!(!polled.update(Err("down".into())));
     }
 }
