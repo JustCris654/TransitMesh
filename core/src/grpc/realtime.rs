@@ -142,7 +142,7 @@ impl<T: WireType + Send + Sync + 'static> Answers<T> {
         for (graph, after, call) in calls {
             match call.await.map_err(|e| ApiError::internal(e.to_string()))? {
                 Ok(answer) => found.push((graph, after, answer)),
-                Err(e) if feed_id.is_empty() => tracing::debug!(error = %e, "left out"),
+                Err(e) if feed_id.is_empty() => tracing::debug!(error = e.for_log(), "left out"),
                 Err(e) => return Err(graph_error(e)),
             }
         }
