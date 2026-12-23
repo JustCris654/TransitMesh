@@ -8,6 +8,7 @@ import { GuidanceBoundary } from './components/guidance/boundary.tsx'
 import { MapView } from './components/map-view.tsx'
 import { PlannerForm } from './components/planner-form.tsx'
 import { ResultsPanel } from './components/results-panel.tsx'
+import { useAddressNames } from './hooks/use-address-names.ts'
 import { useGuidedJourney } from './hooks/use-guided-journey.ts'
 import { useInfo } from './hooks/use-info.ts'
 import { usePlan } from './hooks/use-plan.ts'
@@ -70,6 +71,7 @@ export function App() {
   )
   const { state: planState, search, searchMore, reset } = usePlan({ onSuccess: handlePlanSuccess })
   const [endpoints, setEndpoints] = useState<EndpointPair>({ origin: null, destination: null })
+  useAddressNames(endpoints, setEndpoints)
   const resultsRef = useRef<HTMLElement>(null)
   const [isDepartureNow, setIsDepartureNow] = useState(true)
   const [departureInput, setDepartureInput] = useState(() => toDateTimeInputValue({ epochMs: Date.now(), timeZone }))
