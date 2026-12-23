@@ -1,4 +1,4 @@
-import type { Alert, Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingMode, SharingSystem, StopsResponse } from '../contract.ts'
+import type { Alert, Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingArea, SharingMode, SharingSystem, StopsResponse, TransitRoute, VehiclePosition } from '../contract.ts'
 import { createApiError } from '../errors.ts'
 import { haversineMetres, isInsideBbox, lineLengthMetres, toLonLat } from '../../lib/geo.ts'
 import {
@@ -11,7 +11,7 @@ import {
 } from '../../lib/search-options.ts'
 import { formatRfc3339, getZoneOffsetMinutes, parseDeparture, toServiceDate } from '../../lib/time.ts'
 import { MOCK_ALERTS, MOCK_CLOSED_STOP_ID, MOCK_INFO, MOCK_PATTERNS, MOCK_TEMPLATES, MOCK_TIME_ZONE, type MockPattern, type MockStop, type MockTemplate } from './mock-network.ts'
-import { findMockRental, MOCK_SYSTEMS } from './mock-sharing.ts'
+import { findMockRental, MOCK_STATIONS, MOCK_SYSTEMS, MOCK_VEHICLES } from './mock-sharing.ts'
 
 /**
  * Fake core: answers `Plan` from the three-graph network in
@@ -54,6 +54,63 @@ export function buildMockSharingSystems({ nowMs }: { nowMs: number }): SharingSy
     licence: { name: 'CC0 1.0', url: 'https://creativecommons.org/publicdomain/zero/1.0/', attribution: `${name} (dati inventati)` },
     updated_at: formatTime(Math.floor(nowMs / 1000) - 25),
   }))
+}
+
+export function buildMockSharingArea({ bbox }: { bbox: Bbox }): SharingArea {
+  return {
+    vehicles: MOCK_VEHICLES.filter((point) => isInsideBbox({ point, bbox })),
+    stations: MOCK_STATIONS.filter((point) => isInsideBbox({ point, bbox })).map(({ counts, ...station }) => ({
+      ...station,
+      vehicles: Object.entries(counts).map(([mode, count]) => ({ mode: mode as SharingMode, count })),
+    })),
+  }
+}
+
+export function buildMockRoutes({ feedId }: { feedId: string }): TransitRoute[] {
+  return Object.values(MOCK_PATTERNS)
+    .filter((pattern) => pattern.feed_id === feedId)
+    .map(({ route, mode }) => ({ ...route, mode, feed_id: feedId }))
+}
+
+/** Where the trips under way are now: they run in both directions, straight from stop to stop, with the delay of their line. */
+export function buildMockVehiclePositions({ bbox, nowMs }: { bbox: Bbox; nowMs: number }): VehiclePosition[] {
+  const nowS = nowMs / 1000
+  return Object.values(MOCK_PATTERNS)
+    .filter((pattern) => pattern.realtime)
+    .flatMap((pattern) => [0, 1].flatMap((direction) => findTripsUnderWay({ pattern, direction, nowS })))
+    .filter((point) => isInsideBbox({ point, bbox }))
+}
+
+function findTripsUnderWay({ pattern, direction, nowS }: { pattern: MockPattern; direction: number; nowS: number }): VehiclePosition[] {
+  const stops = direction === 0 ? pattern.stops : [...pattern.stops].reverse()
+  const hops = direction === 0 ? pattern.hops_s : [...pattern.hops_s].reverse()
+  const tripS = hops.reduce((sum, hop) => sum + hop, 0)
+  const vehicles: VehiclePosition[] = []
+  const firstS = nextAlignedTime({ pattern, notBeforeS: nowS - tripS - REALTIME_MAX_DELAY_S })
+  for (let startS = firstS; startS <= nowS + REALTIME_MAX_DELAY_S; startS += pattern.headway_s) {
+    const live = getMockRealtime({ pattern, tripStartS: startS, nowS })
+    if (!live || live.state === 'canceled') continue
+    let sinceStopS = nowS - startS - live.delayS
+    if (sinceStopS < 0 || sinceStopS >= tripS) continue
+    let index = 0
+    while (sinceStopS >= hops[index]) sinceStopS -= hops[index++]
+    const [from, to] = [stops[index], stops[index + 1]]
+    const share = sinceStopS / hops[index]
+    const eastM = (to.lon - from.lon) * Math.cos((from.lat * Math.PI) / 180)
+    const number = 1000 + ((Math.floor(startS / pattern.headway_s) * 7 + direction * 31) % 400)
+    vehicles.push({
+      feed_id: pattern.feed_id,
+      vehicle_id: `${pattern.route.route_id}-${number}`,
+      label: String(number),
+      lat: from.lat + (to.lat - from.lat) * share,
+      lon: from.lon + (to.lon - from.lon) * share,
+      // Trains here send no heading, as many feeds.
+      bearing: pattern.mode === 'rail' ? null : ((Math.atan2(eastM, to.lat - from.lat) * 180) / Math.PI + 360) % 360,
+      route_id: pattern.route.route_id,
+      measured_at: formatTime(Math.floor(nowS) - (number % 20)),
+    })
+  }
+  return vehicles
 }
 
 /**
@@ -472,6 +529,8 @@ function buildRideLeg({ ride, earliestS, skippedTrips, nowS }: { ride: Ride; ear
 /** Predictions cover the trips under way and those of the next hour and a half. */
 const REALTIME_PAST_S = 7200
 const REALTIME_AHEAD_S = 5400
+/** The largest delay of `mock-network.ts`, rounded up. */
+const REALTIME_MAX_DELAY_S = 900
 
 /** Real-time data of one trip. */
 function getMockRealtime({ pattern, tripStartS, nowS }: { pattern: MockPattern; tripStartS: number; nowS: number }) {

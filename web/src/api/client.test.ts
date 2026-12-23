@@ -14,7 +14,7 @@ import {
   PlanWarning_Code,
   type PlanRequest as PlanRequestMessage,
 } from './gen/transitmesh/v1/planner_pb.ts'
-import { Alert_Effect } from './gen/transitmesh/v1/realtime_pb.ts'
+import { Alert_Effect, RealtimeService } from './gen/transitmesh/v1/realtime_pb.ts'
 import { SharingService } from './gen/transitmesh/v1/sharing_pb.ts'
 
 const config = { baseUrl: 'http://core.test', isMockEnabled: false, mockLatencyMs: 0 }
@@ -432,6 +432,55 @@ describe('fetchSharingSystems', () => {
 
   it('answers not_found on a core without the service', async () => {
     await expect(createTestClient(() => {}).fetchSharingSystems()).rejects.toMatchObject({ code: 'not_found' })
+  })
+})
+
+describe('live layers of the map', () => {
+  const bbox: Bbox = [12.2, 45.4, 12.3, 45.5]
+
+  it('converts the shared vehicles and the stations of a box', async () => {
+    const client = createTestClient(({ service }) => {
+      service(SharingService, {
+        listSharingVehicles: ({ pageToken }) =>
+          pageToken === ''
+            ? { vehicles: [{ lat: 45.49, lon: 12.24, rental: { systemId: 'saetta', systemName: 'Saetta', mode: Mode.SCOOTER, vehicleId: 'a', motorized: true, rangeM: 9000 } }], nextPageToken: 'more' }
+            : { vehicles: [{ lat: 45.48, lon: 12.23, rental: { systemId: 'saetta', systemName: 'Saetta', mode: Mode.BICYCLE, vehicleId: 'b' } }] },
+        listSharingStations: () => ({
+          stations: [{ systemId: 'bici', stationId: '1', name: 'Piazza Ferretto', lat: 45.491, lon: 12.242, vehicles: [{ mode: Mode.BICYCLE, count: 3 }], isRenting: true, isReturning: false }],
+        }),
+      })
+    })
+    const { vehicles, stations } = await client.fetchSharingArea({ bbox })
+    expect(vehicles.map(({ rental }) => [rental.vehicle_id, rental.mode, rental.range_m])).toEqual([['a', 'scooter', 9000], ['b', 'bicycle', null]])
+    expect(stations).toEqual([
+      {
+        system_id: 'bici', station_id: '1', name: 'Piazza Ferretto', lat: 45.491, lon: 12.242,
+        vehicles: [{ mode: 'bicycle', count: 3 }], free_docks: null, is_renting: true, is_returning: false,
+      },
+    ])
+  })
+
+  it('converts the live positions and the routes they name', async () => {
+    const client = createTestClient(({ service }) => {
+      service(RealtimeService, {
+        listVehiclePositions: ({ bbox: box }) => ({
+          vehicles: [{ feedId: 'actv-aut', vehicleId: '7', lat: box?.minLat, lon: box?.minLon, bearing: 0, routeId: '2', measuredAt: '2026-12-09T08:00:00+01:00' }],
+        }),
+      })
+      service(MobilityService, {
+        listRoutes: ({ feedId }) => ({ routes: [{ feedId, routeId: '2', shortName: '2', mode: Mode.BUS, agencyName: 'ACTV' }] }),
+      })
+    })
+    expect(await client.fetchVehiclePositions({ bbox })).toEqual([
+      { feed_id: 'actv-aut', vehicle_id: '7', label: null, lat: 45.4, lon: 12.2, bearing: 0, route_id: '2', measured_at: '2026-12-09T08:00:00+01:00' },
+    ])
+    expect(await client.fetchRoutes({ feedId: 'actv-aut' })).toMatchObject([{ feed_id: 'actv-aut', route_id: '2', short_name: '2', mode: 'bus' }])
+  })
+
+  it('answers not_found on a core without the services, so the layers stop asking', async () => {
+    const client = createTestClient(() => {})
+    await expect(client.fetchSharingArea({ bbox })).rejects.toMatchObject({ code: 'not_found' })
+    await expect(client.fetchVehiclePositions({ bbox })).rejects.toMatchObject({ code: 'not_found' })
   })
 })
 

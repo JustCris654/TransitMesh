@@ -79,6 +79,10 @@ export function App() {
   const [isStopsVisible, setIsStopsVisible] = useState(true)
   const [hiddenStopFeeds, setHiddenStopFeeds] = useState<string[]>(NO_GRAPHS)
   const [isStopsZoom, setIsStopsZoom] = useState(false)
+  const [isVehiclesVisible, setIsVehiclesVisible] = useState(true)
+  /** The switch of the live positions appears with the first one: most feeds have none. */
+  const [hasVehicles, setHasVehicles] = useState(false)
+  const [isSharingVisible, setIsSharingVisible] = useState(true)
 
   const coverage = useMemo(() => getCoverageEntries(feeds), [feeds])
   const regionBbox = useMemo(() => getRegionBbox(feeds), [feeds])
@@ -216,6 +220,10 @@ export function App() {
         isCoverageVisible={isCoverageVisible}
         regionBbox={regionBbox}
         visibleStopFeeds={visibleStopFeeds}
+        isVehiclesVisible={isVehiclesVisible}
+        onVehiclesSeen={() => setHasVehicles(true)}
+        isSharingVisible={isSharingVisible}
+        sharingSystems={sharingSystems}
         onMapClick={handleMapClick}
         onUseStop={handleUseStop}
         onUsePoint={handleUsePoint}
@@ -232,6 +240,10 @@ export function App() {
         visibleStopFeeds={visibleStopFeeds}
         isStopsZoom={isStopsZoom}
         onToggleStops={setIsStopsVisible}
+        liveLayers={[
+          ...(hasVehicles ? [{ label: 'Mezzi in tempo reale', isVisible: isVehiclesVisible, onToggle: setIsVehiclesVisible }] : []),
+          ...(sharingSystems.length > 0 ? [{ label: 'Mezzi condivisi', closeUpName: 'i mezzi condivisi', isVisible: isSharingVisible, onToggle: setIsSharingVisible }] : []),
+        ]}
         onToggleStopFeed={handleToggleStopFeed}
       />
       <aside className="panel" aria-label="Pianifica il viaggio">

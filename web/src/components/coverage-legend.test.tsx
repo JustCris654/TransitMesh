@@ -17,6 +17,7 @@ function renderLegend(props: Partial<CoverageLegendProps>) {
       visibleStopFeeds={[]}
       isStopsZoom
       onToggleStops={noop}
+      liveLayers={[]}
       onToggleStopFeed={noop}
       {...props}
     />,

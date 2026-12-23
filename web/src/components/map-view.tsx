@@ -14,12 +14,14 @@ import {
 import 'maplibre-gl/dist/maplibre-gl.css'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import type { Bbox, Itinerary, LatLon, MapStop, Mode } from '../api/contract.ts'
+import type { Bbox, Itinerary, LatLon, MapStop, Mode, SharingSystem } from '../api/contract.ts'
 import type { Endpoint, EndpointRole } from '../lib/endpoints.ts'
 import { TEST_AREA_BBOX } from '../lib/endpoints.ts'
 import { MODE_PATHS } from '../lib/mode-paths.ts'
 import { getItineraryBbox, toItineraryFeatures } from '../lib/map-features.ts'
 import { toCoverageFeatures, type CoverageEntry } from '../lib/networks.ts'
+import { addSharingLayers, addTransitVehicleLayers, useSharing, useTransitVehicles } from './live-layers.tsx'
+import { addMapImages } from './map-images.ts'
 import { createPointMenuPopup } from './map-point-menu.ts'
 import { addNetworkStopsLayer, createNetworkStopPopup, findNetworkStop, useNetworkStops } from './network-stops-layer.ts'
 
@@ -42,6 +44,13 @@ export interface MapViewProps {
   regionBbox: Bbox | null
   /** Networks whose stops are drawn (from zoom 14); `[]` hides the stops layer. */
   visibleStopFeeds: string[]
+  /** Live positions of buses and trains (from zoom 11). */
+  isVehiclesVisible: boolean
+  /** Called when a live position is on the map: this core has some. */
+  onVehiclesSeen: () => void
+  /** Shared vehicles and stations (from zoom 14) of these systems. */
+  isSharingVisible: boolean
+  sharingSystems: SharingSystem[]
   onMapClick: (point: LatLon) => void
   /** A button of a network stop's popup: set that stop as origin or destination. */
   onUseStop: (options: { role: EndpointRole; stop: MapStop }) => void
@@ -57,7 +66,8 @@ export interface MapViewProps {
 /**
  * Full-screen MapLibre map on OSM raster tiles: origin/destination markers
  * (draggable), the coverage of each regional graph (light outlines), the
- * stops of every network (from zoom 14, clickable) and, on top, the selected
+ * stops of every network (from zoom 14, clickable), the shared vehicles, the
+ * live positions of the transit vehicles and, between these two, the selected
  * itinerary (walk dashed, transit in line or operator colour, rail
  * with sleepers, shared vehicles dotted, stop circles, a marker where the
  * network changes and where a shared vehicle is picked up).
@@ -74,6 +84,10 @@ export function MapView({
   isCoverageVisible,
   regionBbox,
   visibleStopFeeds,
+  isVehiclesVisible,
+  onVehiclesSeen,
+  isSharingVisible,
+  sharingSystems,
   onMapClick,
   onUseStop,
   onUsePoint,
@@ -84,14 +98,16 @@ export function MapView({
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const [isStyleReady, setIsStyleReady] = useState(false)
-  const callbacksRef = useRef({ onMapClick, onEndpointDrag, onUseStop, onUsePoint })
+  const findVehiclePopup = useTransitVehicles({ mapRef, isStyleReady, isEnabled: isVehiclesVisible, onSeen: onVehiclesSeen })
+  const findSharingPopup = useSharing({ mapRef, isStyleReady, isEnabled: isSharingVisible, systems: sharingSystems })
+  const callbacksRef = useRef({ onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup })
   /** The open popup, if any: a network stop's or the right-click menu. */
   const popupRef = useRef<Popup | null>(null)
   /** Set once the user pans or zooms, or an itinerary is framed: the startup view is then left alone. */
   const hasMovedRef = useRef(false)
 
   useEffect(() => {
-    callbacksRef.current = { onMapClick, onEndpointDrag, onUseStop, onUsePoint }
+    callbacksRef.current = { onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup }
   })
 
   useEffect(() => {
@@ -108,10 +124,13 @@ export function MapView({
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right')
     map.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-right')
     map.on('load', () => {
-      // Bottom to top: coverage outlines, network stops, selected itinerary.
+      addMapImages(map)
+      // Bottom to top: coverage outlines, network stops, shared vehicles, selected itinerary, buses and trains.
       addCoverageLayers(map)
       addNetworkStopsLayer(map)
+      addSharingLayers(map)
       addItineraryLayers(map)
+      addTransitVehicleLayers(map)
       addStopPopups(map)
       setIsStyleReady(true)
     })
@@ -120,6 +139,7 @@ export function MapView({
       popup.on('close', () => {
         if (popupRef.current === popup) popupRef.current = null
       })
+      popup.setPadding(getPopupPadding())
       popupRef.current = popup.addTo(map)
     }
     /** A network stop under the pointer opens its popup; `false` when there is none. */
@@ -128,6 +148,12 @@ export function MapView({
       if (!stop) return false
       showPopup(createNetworkStopPopup({ stop, onUse: (options) => callbacksRef.current.onUseStop(options) }))
       return true
+    }
+    /** A live vehicle or a sharing station under the pointer; `false` when there is none. */
+    const showLivePopup = ({ point }: MapMouseEvent) => {
+      const popup = callbacksRef.current.findVehiclePopup(point) ?? callbacksRef.current.findSharingPopup(point)
+      if (popup && popup !== 'handled') showPopup(popup)
+      return popup !== null
     }
     // A long press opens the menu while the finger is still down; the browser may
     // then send a click for the lift, which must not dismiss the menu just opened.
@@ -153,6 +179,7 @@ export function MapView({
       if (isMarkerEvent(event)) return
       const openPopup = popupRef.current
       openPopup?.remove()
+      if (showLivePopup(event)) return
       // A network stop takes the click: its popup opens instead of a bare "Punto scelto".
       if (showStopPopup(event)) return
       // A click elsewhere with a popup open only dismisses it.
@@ -421,6 +448,12 @@ function isMarkerEvent(event: MapMouseEvent) {
 function getFitPadding(): PaddingOptions {
   if (window.innerWidth >= 768) return { top: 64, right: 64, bottom: 64, left: 448 }
   return { top: 48, right: 32, bottom: Math.round(window.innerHeight * 0.55), left: 32 }
+}
+
+/** Lets a popup open on the side where neither the panel nor, on a phone, the legend covers it. */
+function getPopupPadding(): PaddingOptions {
+  if (window.innerWidth >= 768) return { top: 8, right: 8, bottom: 8, left: 416 }
+  return { top: 136, right: 8, bottom: Math.round(window.innerHeight * 0.55), left: 8 }
 }
 
 const COVERAGE_SOURCE = 'coverage'

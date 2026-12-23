@@ -21,9 +21,12 @@ import type {
   PlanWarning,
   RealtimeState,
   RentalVehicle,
+  SharingArea,
   SharingMode,
   SharingSystem,
   StopsResponse,
+  TransitRoute,
+  VehiclePosition,
   WarningCode,
 } from './contract.ts'
 import { createApiError, isErrorCode, type ClientErrorCode } from './errors.ts'
@@ -44,10 +47,17 @@ export interface ApiClient {
   fetchStops: (options: { bbox: Bbox; signal?: AbortSignal }) => Promise<StopsResponse>
   /** `SharingService.ListSharingSystems`; `not_found` when the core has no such service. */
   fetchSharingSystems: (options?: { signal?: AbortSignal }) => Promise<SharingSystem[]>
+  /** All pages of `SharingService.ListSharingVehicles` and `ListSharingStations`. */
+  fetchSharingArea: (options: { bbox: Bbox; signal?: AbortSignal }) => Promise<SharingArea>
+  /** `RealtimeService.ListVehiclePositions`; `not_found` when the core has no such service. */
+  fetchVehiclePositions: (options: { bbox: Bbox; signal?: AbortSignal }) => Promise<VehiclePosition[]>
+  /** Every route of a feed: all pages of `MobilityService.ListRoutes`. */
+  fetchRoutes: (options: { feedId: string; signal?: AbortSignal }) => Promise<TransitRoute[]>
 }
 
-/** The largest page the contract allows. */
-const STOPS_PAGE_SIZE = 5000
+/** The largest pages the contract allows. */
+const PLACES_PAGE_SIZE = 5000
+const ROUTES_PAGE_SIZE = 1000
 
 /**
  * Core API client (gRPC-web), the only module that knows the wire format: the
@@ -64,6 +74,7 @@ export function createApiClient({
 }): ApiClient {
   const plannerClient = createClient(planner.PlannerService, transport)
   const mobilityClient = createClient(MobilityService, transport)
+  const realtimeClient = createClient(realtime.RealtimeService, transport)
   const sharingClient = createClient(sharing.SharingService, transport)
 
   async function fetchInfo({ signal }: { signal?: AbortSignal } = {}) {
@@ -100,16 +111,78 @@ export function createApiClient({
       await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
       return mock.buildMockStops({ bbox })
     }
-    const [minLon, minLat, maxLon, maxLat] = bbox
-    const stops: MapStop[] = []
-    let pageToken = ''
-    do {
-      const message = { bbox: { minLon, minLat, maxLon, maxLat }, pageSize: STOPS_PAGE_SIZE, pageToken }
-      const page = await call({ request: mobilityClient.listStopsInBbox(message, { signal }), signal })
-      for (const { stopId, name, lat, lon, feedId } of page.stops) stops.push({ stop_id: stopId, name, lat, lon, feed_id: feedId })
-      pageToken = page.nextPageToken
-    } while (pageToken)
-    return { stops }
+    const stops = await fetchPages(signal, async (pageToken) => {
+      const message = { bbox: toBoundingBox(bbox), pageSize: PLACES_PAGE_SIZE, pageToken }
+      const page = await mobilityClient.listStopsInBbox(message, { signal })
+      return { items: page.stops, nextPageToken: page.nextPageToken }
+    })
+    return { stops: stops.map(({ stopId, name, lat, lon, feedId }): MapStop => ({ stop_id: stopId, name, lat, lon, feed_id: feedId })) }
+  }
+
+  async function fetchSharingArea({ bbox, signal }: { bbox: Bbox; signal?: AbortSignal }) {
+    if (config.isMockEnabled) {
+      const mock = await import('./mock/mock-core.ts')
+      await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
+      return mock.buildMockSharingArea({ bbox })
+    }
+    const toMessage = (pageToken: string) => ({ bbox: toBoundingBox(bbox), pageSize: PLACES_PAGE_SIZE, pageToken })
+    const [vehicles, stations] = await Promise.all([
+      fetchPages(signal, async (pageToken) => {
+        const page = await sharingClient.listSharingVehicles(toMessage(pageToken), { signal })
+        return { items: page.vehicles, nextPageToken: page.nextPageToken }
+      }),
+      fetchPages(signal, async (pageToken) => {
+        const page = await sharingClient.listSharingStations(toMessage(pageToken), { signal })
+        return { items: page.stations, nextPageToken: page.nextPageToken }
+      }),
+    ])
+    return {
+      vehicles: vehicles.map(({ lat, lon, rental }) => ({ lat, lon, rental: toRentalVehicle(required(rental, 'rental')) })),
+      stations: stations.map((station) => ({
+        system_id: station.systemId,
+        station_id: station.stationId,
+        name: station.name,
+        lat: station.lat,
+        lon: station.lon,
+        vehicles: station.vehicles.map(({ mode, count }) => ({ mode: MODES[mode] as SharingMode, count })),
+        free_docks: station.freeDocks ?? null,
+        is_renting: station.isRenting,
+        is_returning: station.isReturning,
+      })),
+    }
+  }
+
+  async function fetchVehiclePositions({ bbox, signal }: { bbox: Bbox; signal?: AbortSignal }) {
+    if (config.isMockEnabled) {
+      const mock = await import('./mock/mock-core.ts')
+      await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
+      return mock.buildMockVehiclePositions({ bbox, nowMs: Date.now() })
+    }
+    const vehicles = await fetchPages(signal, async (pageToken) => {
+      const page = await realtimeClient.listVehiclePositions({ bbox: toBoundingBox(bbox), pageSize: PLACES_PAGE_SIZE, pageToken }, { signal })
+      return { items: page.vehicles, nextPageToken: page.nextPageToken }
+    })
+    return vehicles.map(
+      ({ feedId, vehicleId, label, lat, lon, bearing, routeId, measuredAt }): VehiclePosition => ({
+        feed_id: feedId,
+        vehicle_id: vehicleId,
+        label: label ?? null,
+        lat,
+        lon,
+        bearing: bearing ?? null,
+        route_id: routeId ?? null,
+        measured_at: measuredAt,
+      }),
+    )
+  }
+
+  async function fetchRoutes({ feedId, signal }: { feedId: string; signal?: AbortSignal }) {
+    if (config.isMockEnabled) return (await import('./mock/mock-core.ts')).buildMockRoutes({ feedId })
+    const routes = await fetchPages(signal, async (pageToken) => {
+      const page = await mobilityClient.listRoutes({ feedId, pageSize: ROUTES_PAGE_SIZE, pageToken }, { signal })
+      return { items: page.routes, nextPageToken: page.nextPageToken }
+    })
+    return routes.map(toTransitRoute)
   }
 
   async function fetchSharingSystems({ signal }: { signal?: AbortSignal } = {}) {
@@ -130,10 +203,22 @@ export function createApiClient({
     )
   }
 
-  return { config, fetchInfo, fetchPlan, fetchStops, fetchSharingSystems }
+  return { config, fetchInfo, fetchPlan, fetchStops, fetchSharingSystems, fetchSharingArea, fetchVehiclePositions, fetchRoutes }
 }
 
 export const apiClient = createApiClient({ config: readApiConfig(import.meta.env) })
+
+/** Reads a paginated list to its end. */
+async function fetchPages<T>(signal: AbortSignal | undefined, fetchPage: (pageToken: string) => Promise<{ items: T[]; nextPageToken: string }>) {
+  const all: T[] = []
+  let pageToken = ''
+  do {
+    const page = await call({ request: fetchPage(pageToken), signal })
+    all.push(...page.items)
+    pageToken = page.nextPageToken
+  } while (pageToken)
+  return all
+}
 
 /** Awaits a call and turns its failure into an `ApiError`, or an `AbortError` once `signal` is aborted. */
 async function call<T>({ request, signal }: { request: Promise<T>; signal?: AbortSignal }): Promise<T> {
@@ -248,6 +333,10 @@ function toBbox({ minLon, minLat, maxLon, maxLat }: common.BoundingBox): Bbox {
   return [minLon, minLat, maxLon, maxLat]
 }
 
+function toBoundingBox([minLon, minLat, maxLon, maxLat]: Bbox) {
+  return { minLon, minLat, maxLon, maxLat }
+}
+
 function toPlanResponse(plan: planner.PlanResponse): PlanResponse {
   const timing = required(plan.timing, 'timing')
   return {
@@ -350,6 +439,10 @@ function toLegRoute(route: common.Route): LegRoute {
     color: route.color ?? null,
     text_color: route.textColor ?? null,
   }
+}
+
+function toTransitRoute(route: common.Route): TransitRoute {
+  return { ...toLegRoute(route), feed_id: route.feedId, mode: MODES[route.mode] }
 }
 
 function toPlace({ name, lat, lon, stopId, feedId, stationId }: planner.Place): Place {

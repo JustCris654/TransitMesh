@@ -252,6 +252,49 @@ export interface Licence {
   attribution: string
 }
 
+/** A route as `MobilityService` gives it, outside an itinerary. */
+export interface TransitRoute extends LegRoute {
+  feed_id: string
+  mode: Mode
+}
+
+/** Last known position of a bus, tram, train or boat. */
+export interface VehiclePosition {
+  feed_id: string
+  vehicle_id: string
+  /** Name for passengers, such as the fleet number. */
+  label: string | null
+  lat: number
+  lon: number
+  /** Degrees clockwise from north. */
+  bearing: number | null
+  route_id: string | null
+  measured_at: DateTimeString
+}
+
+/** A vehicle outside stations that can be rented now. */
+export interface SharedVehicle extends LatLon {
+  rental: RentalVehicle
+}
+
+export interface SharingStation extends LatLon {
+  system_id: string
+  station_id: string
+  name: string
+  /** What can be rented here now; a mode with none may be missing. */
+  vehicles: { mode: SharingMode; count: number }[]
+  /** Free places to return a vehicle; `null` when the operator does not say. */
+  free_docks: number | null
+  is_renting: boolean
+  is_returning: boolean
+}
+
+/** The shared vehicles and stations of an area. */
+export interface SharingArea {
+  vehicles: SharedVehicle[]
+  stations: SharingStation[]
+}
+
 /** An operator of shared vehicles the core reads. */
 export interface SharingSystem {
   system_id: string

@@ -6,6 +6,18 @@ import { toAppUrl, toWebUrl } from './links.ts'
 
 export const SHARING_MODES: readonly SharingMode[] = ['bicycle', 'scooter', 'moped', 'car']
 
+export const SHARING_MODE_LABELS: Record<SharingMode, string> = {
+  bicycle: 'Bici',
+  scooter: 'Monopattino',
+  moped: 'Scooter',
+  car: 'Auto',
+}
+
+/** An assisted bicycle is the only shared vehicle whose motor is news. */
+export function getSharedModeLabel({ mode, motorized }: Pick<RentalVehicle, 'mode' | 'motorized'>) {
+  return mode === 'bicycle' && motorized ? 'Bici elettrica' : SHARING_MODE_LABELS[mode]
+}
+
 /** One colour for every shared vehicle, whoever rents it; the icon tells the kind. */
 export const SHARING_COLOR = '#C2185B'
 
