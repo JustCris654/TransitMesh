@@ -3,8 +3,9 @@
 use std::{
     fmt::{self, Write as _},
     fs::File,
-    io::{Cursor, Read},
+    io::{self, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
+    sync::Mutex,
 };
 
 use chrono::NaiveDate;
@@ -29,7 +30,7 @@ pub fn load_error(message: impl Into<String>) -> LoadError {
 /// Where the GTFS tables come from: a `.zip` (production) or a directory of
 /// `.txt` files (fixtures).
 pub enum Source {
-    Zip(Vec<u8>),
+    Zip(Mutex<File>),
     Dir(PathBuf),
 }
 
@@ -38,7 +39,7 @@ impl Source {
         if path.is_dir() {
             return Ok(Source::Dir(path.to_path_buf()));
         }
-        let bytes = std::fs::read(path).map_err(|e| {
+        let file = File::open(path).map_err(|e| {
             let hint = if e.kind() == std::io::ErrorKind::NotFound {
                 ". Run scripts/fetch-data.sh to download the feeds into data/"
             } else {
@@ -46,7 +47,7 @@ impl Source {
             };
             load_error(format!("cannot read GTFS {}: {e}{hint}", path.display()))
         })?;
-        Ok(Source::Zip(bytes))
+        Ok(Source::Zip(Mutex::new(file)))
     }
 
     /// First 12 hex chars of the SHA-256 of the zip; for a directory, of the
@@ -54,7 +55,10 @@ impl Source {
     pub fn version(&self) -> Result<String, LoadError> {
         let mut hasher = Sha256::new();
         match self {
-            Source::Zip(bytes) => hasher.update(bytes),
+            Source::Zip(file) => {
+                io::copy(&mut SharedFile::new(file), &mut hasher)
+                    .map_err(|e| load_error(format!("cannot read GTFS zip: {e}")))?;
+            }
             Source::Dir(dir) => {
                 let mut names: Vec<PathBuf> = std::fs::read_dir(dir)
                     .map_err(|e| load_error(format!("cannot list {}: {e}", dir.display())))?
@@ -94,8 +98,8 @@ impl Source {
                     .map_err(|e| load_error(format!("cannot open {}: {e}", path.display())))?;
                 read(&mut file).map(Some)
             }
-            Source::Zip(bytes) => {
-                let mut archive = zip::ZipArchive::new(Cursor::new(bytes.as_slice()))
+            Source::Zip(file) => {
+                let mut archive = zip::ZipArchive::new(BufReader::new(SharedFile::new(file)))
                     .map_err(|e| load_error(format!("invalid GTFS zip: {e}")))?;
                 let Some(index) = find_zip_entry(&archive, name) else {
                     return Ok(None);
@@ -109,8 +113,40 @@ impl Source {
     }
 }
 
+/// A reader with its own position in the zip, which stays open for the whole
+/// load: a file that takes its path meanwhile does not mix with it.
+struct SharedFile<'a> {
+    file: &'a Mutex<File>,
+    position: u64,
+}
+
+impl SharedFile<'_> {
+    fn new(file: &Mutex<File>) -> SharedFile<'_> {
+        SharedFile { file, position: 0 }
+    }
+}
+
+impl Read for SharedFile<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let mut file = self.file.lock().expect("no reader panics");
+        file.seek(SeekFrom::Start(self.position))?;
+        let count = file.read(buffer)?;
+        self.position += count as u64;
+        Ok(count)
+    }
+}
+
+impl Seek for SharedFile<'_> {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        let mut file = self.file.lock().expect("no reader panics");
+        file.seek(SeekFrom::Start(self.position))?;
+        self.position = file.seek(to)?;
+        Ok(self.position)
+    }
+}
+
 /// Accepts the table at the zip root or inside a single top-level folder.
-fn find_zip_entry(archive: &zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Option<usize> {
+fn find_zip_entry<R: Read + Seek>(archive: &zip::ZipArchive<R>, name: &str) -> Option<usize> {
     let names: Vec<&str> = archive.file_names().collect();
     let found = names
         .iter()
@@ -132,9 +168,10 @@ pub fn read_csv<const N: usize>(
     mut each: impl FnMut(u64, [&str; N]) -> Result<(), LoadError>,
 ) -> Result<bool, LoadError> {
     let found = source.with_table(name, |input| {
+        // The reader could trim whole records, but it copies each one to do so.
         let mut reader = csv::ReaderBuilder::new()
             .flexible(true)
-            .trim(csv::Trim::All)
+            .trim(csv::Trim::Headers)
             .from_reader(input);
         let headers = reader
             .headers()
@@ -161,7 +198,7 @@ pub fn read_csv<const N: usize>(
                 return Ok(());
             }
             line += 1;
-            let values = indices.map(|index| index.and_then(|i| record.get(i)).unwrap_or(""));
+            let values = indices.map(|index| index.and_then(|i| record.get(i)).unwrap_or("").trim());
             each(line, values).map_err(|e| load_error(format!("{name}: line {line}: {}", e.0)))?;
         }
     })?;

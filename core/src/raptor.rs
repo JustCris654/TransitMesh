@@ -70,6 +70,18 @@ impl<'a> StoredPattern<'a> {
         self.archived.trips[trip].headsign.as_deref()
     }
 
+    /// Whether no trip can be boarded at stop position `pos`.
+    #[inline]
+    pub fn no_pickup(&self, pos: usize) -> bool {
+        self.archived.no_pickup.iter().any(|&p| p == pos as u32)
+    }
+
+    /// Whether no trip can be left at stop position `pos`.
+    #[inline]
+    pub fn no_drop_off(&self, pos: usize) -> bool {
+        self.archived.no_drop_off.iter().any(|&p| p == pos as u32)
+    }
+
     #[inline]
     pub fn trip_count(&self) -> usize {
         self.archived.trips.len()
@@ -561,7 +573,7 @@ impl<'a> Search<'a> {
                     continue;
                 }
                 let su = s as usize;
-                if let Some((trip, board_pos, from)) = current {
+                if let Some((trip, board_pos, from)) = current.filter(|_| !pattern.no_drop_off(pos)) {
                     let arrival = pattern.arrival(trip, pos);
                     if arrival < self.best_ride[su] && arrival < self.target_best {
                         self.best_ride[su] = arrival;
@@ -583,6 +595,9 @@ impl<'a> Search<'a> {
                 let Some(ready) = self.ready[su] else {
                     continue;
                 };
+                if pattern.no_pickup(pos) {
+                    continue;
+                }
                 let can_board =
                     current.is_none_or(|(trip, _, _)| ready.time <= pattern.departure(trip, pos));
                 if !can_board {
@@ -783,6 +798,8 @@ mod tests {
             route_id: id.split(':').next().unwrap().into(),
             direction_id: Some(0),
             stop_ids: stops.iter().map(|s| s.to_string()).collect(),
+            no_pickup: vec![],
+            no_drop_off: vec![],
             trips,
         }
     }

@@ -1,11 +1,12 @@
 //! `/plan` against an exhaustive reference search on small random networks.
 //!
 //! Every seed gives two graphs with random bus lines over the fixture street
-//! grid, served by the mock graph and planned through the HTTP router. The
-//! separate footway of the fixture (nodes 301-302) is an island: no street
-//! leads there, so journeys to and from it need the lines. [`reference`]
-//! lists every possible boarding by brute force and shares no code with the
-//! planner. A failure prints the seed and the request.
+//! grid, served by the mock graph and planned through the HTTP router. At some
+//! stops of a line nobody may get on, or off. The separate footway of the
+//! fixture (nodes 301-302) is an island: no street leads there, so journeys to
+//! and from it need the lines. [`reference`] lists every possible boarding by
+//! brute force and shares no code with the planner. A failure prints the seed
+//! and the request.
 
 mod common;
 
@@ -22,7 +23,7 @@ use tm_core::geo::haversine_m;
 use tm_core::mock_graph::{self, MockGraph, MockGraphData};
 use tm_core::{app, AppState, Config, GraphSpec, Planner};
 
-const SEEDS: u64 = 60;
+const SEEDS: u64 = 80;
 const QUERIES: usize = 10;
 const MAX_ITINERARIES: usize = 5;
 const FEEDS: [&str; 2] = ["net-a", "net-b"];
@@ -116,6 +117,9 @@ struct Trip {
     pattern: String,
     id: String,
     nodes: Vec<usize>,
+    /// Positions in `nodes` where nobody gets on, or off.
+    no_pickup: Vec<u32>,
+    no_drop_off: Vec<u32>,
     arrivals: Vec<i64>,
     departures: Vec<i64>,
 }
@@ -158,6 +162,9 @@ impl Network {
                 if nodes.len() > 2 && rng.below(4) == 0 {
                     nodes.push(nodes[0]); // a loop line
                 }
+                let last = nodes.len() as u32 - 1;
+                let no_pickup: Vec<u32> = (0..last).filter(|_| rng.below(8) == 0).collect();
+                let no_drop_off: Vec<u32> = (1..=last).filter(|_| rng.below(8) == 0).collect();
                 let first = start + rng.between(0, 900);
                 let headway = rng.between(300, 1200);
                 let steps: Vec<(i64, i64)> = nodes[1..]
@@ -180,6 +187,8 @@ impl Network {
                             pattern: format!("{route}:{variant}"),
                             id: format!("{route}{variant}-{i}"),
                             nodes: nodes.clone(),
+                            no_pickup: no_pickup.clone(),
+                            no_drop_off: no_drop_off.clone(),
                             arrivals,
                             departures,
                         });
@@ -237,6 +246,8 @@ impl Network {
                     route_id: trip.route.clone(),
                     direction_id: None,
                     stop_ids: trip.nodes.iter().map(|&n| stop_id(n)).collect(),
+                    no_pickup: trip.no_pickup.clone(),
+                    no_drop_off: trip.no_drop_off.clone(),
                     trips: Vec::new(),
                 });
             }
@@ -317,8 +328,11 @@ fn reference(net: &Network, from: usize, to: usize, departure: i64) -> Vec<Best>
             // Latest origin departure among all the ways to be on board.
             let mut on_board: Option<i64> = None;
             for (i, &node) in trip.nodes.iter().enumerate() {
-                if let Some(left) = on_board {
+                if let Some(left) = on_board.filter(|_| !trip.no_drop_off.contains(&(i as u32))) {
                     next.push((midnight + trip.arrivals[i], node, left));
+                }
+                if trip.no_pickup.contains(&(i as u32)) {
+                    continue;
                 }
                 let boarding = midnight + trip.departures[i];
                 let way = if rides == 1 {
@@ -561,6 +575,8 @@ async fn walking_can_beat_riding_on() {
             pattern: id[..1].into(),
             id: id.into(),
             nodes: calls.iter().map(|&(n, _)| n).collect(),
+            no_pickup: vec![],
+            no_drop_off: vec![],
             arrivals: times.clone(),
             departures: times,
         }
@@ -663,7 +679,9 @@ fn feasible(case: &Case, it: &Itinerary) -> Result<(), String> {
                 && leg.feed_id.as_deref() == Some(FEEDS[trip.graph])
                 && (0..trip.nodes.len().saturating_sub(calls.len() - 1)).any(|board| {
                     let alight = board + calls.len() - 1;
-                    midnight + trip.departures[board] == left
+                    !trip.no_pickup.contains(&(board as u32))
+                        && !trip.no_drop_off.contains(&(alight as u32))
+                        && midnight + trip.departures[board] == left
                         && midnight + trip.arrivals[alight] == arrival
                         && trip.nodes[board..=alight]
                             .iter()

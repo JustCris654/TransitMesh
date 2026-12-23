@@ -190,6 +190,34 @@ async fn one_transfer_with_a_walk_between_lines() {
 }
 
 #[tokio::test]
+async fn boarding_and_alighting_restrictions() {
+    let dep = "2026-11-30T06:15:00+01:00";
+    // Without restrictions the rider boards line 1 at S1 and leaves it at S2
+    // (previous test).
+    let mut data = mock_graph::fixture();
+    data.patterns[0].no_drop_off = vec![1];
+    let (_mock, router) = ready_app_with(data).await;
+    let restricted = plan(&router, &body(NEAR_S1, NEAR_S4, dep, 3)).await;
+    check_invariants(&restricted, dep, 3);
+    let rides = transit(&restricted);
+    assert!(!rides.is_empty(), "{restricted:#?}");
+    for it in rides {
+        assert_eq!(it.legs[1].to.stop_id.as_deref(), Some("S3"), "{it:#?}");
+    }
+
+    let mut data = mock_graph::fixture();
+    data.patterns[0].no_pickup = vec![0];
+    let (_mock, router) = ready_app_with(data).await;
+    let restricted = plan(&router, &body(NEAR_S1, NEAR_S3, dep, 3)).await;
+    check_invariants(&restricted, dep, 3);
+    let rides = transit(&restricted);
+    assert!(!rides.is_empty(), "{restricted:#?}");
+    for it in rides {
+        assert_eq!(it.legs[1].from.stop_id.as_deref(), Some("S2"), "{it:#?}");
+    }
+}
+
+#[tokio::test]
 async fn no_service_day_is_walk_only() {
     let mut data = mock_graph::fixture();
     data.no_service_dates = vec!["2026-12-24".parse().unwrap(), "2026-12-25".parse().unwrap()];

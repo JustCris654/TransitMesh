@@ -35,7 +35,7 @@ web (React + MapLibre) --POST /plan--> core (Rust/Axum) -----HTTP----> graph (Ru
 | Dates | Service dates are `YYYY-MM-DD` in the feed timezone. |
 | Graph times | Integer seconds since "noon minus 12 h" of a reference service date (the GTFS service-day clock; equals local midnight except on DST change days). Values may be `>= 86400` (after-midnight service, ACTV goes up to 29:xx) and may be negative (see 2.6). |
 | Core times | RFC 3339 strings with the feed timezone offset, e.g. `2026-11-30T06:23:00+01:00`. Durations are integer seconds (`*_s`), distances integer metres (`*_m`). |
-| Mode | One of `walk`, `bus`, `tram`, `rail`, `ferry`. The graph maps GTFS `route_type` (`Mode::from_gtfs_route_type`): `0, 5, 900-999` tram; `1, 2, 12, 100-199, 400-499` rail; `4, 1000-1299` ferry; everything else bus. |
+| Mode | One of `walk`, `bus`, `tram`, `rail`, `ferry`. The graph maps GTFS `route_type` (`Mode::from_gtfs_route_type`): `0, 5, 900-999` tram; `1, 2, 7, 12, 100-199, 400-499, 1400-1499` rail; `4, 1000-1299` ferry; everything else bus. |
 | Colours | `"#RRGGBB"` upper-case, or `null`. |
 | Health | Both services expose `GET /health` (2.1 / 3.1). |
 
@@ -153,7 +153,8 @@ once queries can be answered. While loading, every `/v1` endpoint returns 503
 
 - `bbox`: bbox of all stops served by at least one trip.
 - `valid_from` / `valid_to`: first and last date (inclusive) on which any
-  service is active, from `calendar.txt` + `calendar_dates.txt`.
+  service is active, from `calendar.txt` + `calendar_dates.txt`, without the
+  dates before `feed_start_date` of `feed_info.txt`.
 - `feed_version`: first 12 hex chars of the SHA-256 of the GTFS zip. The core
   must drop cached patterns when it changes.
 - `feed_id`, `name` and `licence` are graph configuration (`TM_FEED_ID`,
@@ -294,9 +295,10 @@ in order. A date outside the feed validity is not an error: it has
 ### 2.6 `POST /v1/patterns-by-stops` (one call per RAPTOR round)
 
 **Patterns.** At load time the graph groups trips into patterns: trips with
-the same `route_id` and the exact same stop sequence, further split so that no
-trip overtakes another (for every stop index, departures are non-decreasing in
-trip order). This is exactly a RAPTOR "route". `pattern_id` is opaque.
+the same `route_id`, the exact same stop sequence and the same boarding and
+alighting restrictions, further split so that no trip overtakes another (for
+every stop index, departures are non-decreasing in trip order). This is exactly
+a RAPTOR "route". `pattern_id` is opaque.
 
 **Request.**
 
@@ -307,9 +309,10 @@ trip order). This is exactly a RAPTOR "route". `pattern_id` is opaque.
 | `from_time`, `to_time` | int | Inclusive window on the reference date. `to_time >= from_time` and `to_time - from_time <= 129600` (36 h), else 400. |
 | `exclude_pattern_ids` | string[] | Optional. Patterns the caller already holds; they are omitted from the response. |
 
-**Semantics.** The response contains every pattern that serves at least one
-of `stop_ids` (at any position), except excluded ones, with those trips of the
-pattern that
+**Semantics.** The response contains every pattern that can be boarded at one
+or more of `stop_ids`, except excluded ones: a pattern that only ends there, or
+only lets people off, is of no use to a search that stands at the stop. Each
+comes with those trips of the pattern that
 
 1. run on an active service of service date `date - 1`, `date` or `date + 1`, and
 2. after shifting their times onto the reference date (`+86400` for `date + 1`,
@@ -323,9 +326,15 @@ for every later round of the same search. Patterns with no selected trips are
 omitted. Each pattern lists its full stop sequence; `arrivals` and
 `departures` have the same length as `stop_ids`, and trips are sorted by
 `departures[0]`, then `trip_id`. The core refuses an answer that breaks either
-rule, as it does a failed call. GTFS `pickup_type` / `drop_off_type` are
-ignored in the MVP. `routes` holds every route referenced by
-the returned patterns, once each.
+rule, as it does a failed call. `routes` holds every route referenced by the
+returned patterns, once each.
+
+**Restrictions.** A pattern may carry two lists of 0-based positions in its
+`stop_ids`, ascending and left out when empty: at a `no_pickup` position no trip
+of the pattern can be boarded (GTFS `pickup_type` 1), at a `no_drop_off`
+position none can be left (`drop_off_type` 1). Stops on request (types 2 and 3)
+are ordinary stops. The last position is never in `no_pickup` and the first is
+never in `no_drop_off`, because there the restriction means nothing.
 
 <!-- example: graph.patterns_by_stops.request -->
 ```json
@@ -351,6 +360,8 @@ Response (one pattern and two of its trips shown):
       "route_id": "T1_UM",
       "direction_id": 0,
       "stop_ids": ["6001", "6003", "6005", "6007", "6009", "6011", "6013", "6015", "6017", "6019", "6021", "6023", "6025", "6027", "6055", "6057", "6059", "6061", "6063", "6065", "6067", "6071", "6084"],
+      "no_pickup": [21],
+      "no_drop_off": [1],
       "trips": [
         {
           "trip_id": "AUT_ACTV_798_2534",
@@ -939,6 +950,5 @@ hits must not be counted in `timing`.
 
 Realtime (GTFS-RT exists at
 `https://tpl.actv.it/aut/GTFSRT/`), the ACTV ferry feed (`actv_nav.zip`), bike
-sharing, bikes, cars, fares, accessibility, GTFS `transfers.txt`,
-pickup/drop-off restrictions, exact DST handling on change days, auth and
-deployment.
+sharing, bikes, cars, fares, accessibility, GTFS `transfers.txt`, exact DST
+handling on change days, auth and deployment.

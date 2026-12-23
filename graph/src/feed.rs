@@ -24,6 +24,9 @@ pub const DAY: i32 = 86_400;
 /// Shifts under which two trips of one pattern may be compared: trips of
 /// the previous, same and next service date all appear in one response.
 const DAY_SHIFTS: [i32; 3] = [-DAY, 0, DAY];
+/// A stop time earlier than the one before it is moved forward by at most
+/// this many seconds; a trip that needs more has no believable times.
+const MAX_TIME_REPAIR_S: i32 = 300;
 
 /// Operator configuration that the GTFS itself does not carry.
 #[derive(Debug, Clone, PartialEq)]
@@ -100,7 +103,7 @@ pub struct TripRec {
     /// contract's `trip_id` tie-breaker without string comparisons.
     pub id_rank: u32,
     /// `shape_dist_traveled` per stop, only when every stop has one.
-    pub stop_dists: Option<Vec<f64>>,
+    pub stop_dists: Option<Box<[f32]>>,
 }
 
 /// A RAPTOR route. Times are stored row-major: `trips.len()` rows of
@@ -111,6 +114,10 @@ pub struct PatternRec {
     pub route: u32,
     pub direction_id: Option<u8>,
     pub stops: Vec<u32>,
+    /// Positions where the trips cannot be boarded (`pickup_type` 1), ascending.
+    pub no_pickup: Vec<u32>,
+    /// Positions where the trips cannot be left (`drop_off_type` 1), ascending.
+    pub no_drop_off: Vec<u32>,
     /// Sorted by first departure, then `trip_id`.
     pub trips: Vec<u32>,
     pub arrivals: Vec<i32>,
@@ -140,20 +147,32 @@ impl PatternRec {
     }
 }
 
+/// Shapes are most of a loaded feed, so their numbers are kept small.
 #[derive(Debug, Clone)]
 pub struct Shape {
-    /// `[lon, lat]`.
-    pub points: Vec<[f64; 2]>,
+    /// `[lon, lat]` in 1e-7 degrees (1 cm).
+    points: Box<[[i32; 2]]>,
     /// `shape_dist_traveled` per point, only when every point has one and
     /// they never decrease.
-    pub dists: Option<Vec<f64>>,
+    pub dists: Option<Box<[f32]>>,
+}
+
+const UNITS_PER_DEGREE: f64 = 1e7;
+
+impl Shape {
+    /// `[lon, lat]` in degrees, in shape order.
+    pub fn points(&self) -> Vec<[f64; 2]> {
+        let degrees = |p: &[i32; 2]| p.map(|v| f64::from(v) / UNITS_PER_DEGREE);
+        self.points.iter().map(degrees).collect()
+    }
 }
 
 /// Counters for rows and trips the loader had to skip or repair.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LoadStats {
     pub load_ms: u64,
-    /// Distinct `(route_id, stop sequence)` groups before the overtaking split.
+    /// Distinct `(route_id, stop sequence, restrictions)` groups before the
+    /// overtaking split.
     pub stop_sequences: u32,
     pub skipped_rows: BTreeMap<String, u32>,
     pub dropped_trips: u32,
@@ -183,6 +202,9 @@ pub struct Feed {
     pub pattern_by_id: HashMap<String, u32>,
     /// Patterns serving each stop, ascending, each once.
     pub stop_patterns: Vec<Vec<u32>>,
+    /// Those that can also be boarded there: not only at their last stop or
+    /// where pickup is forbidden.
+    pub boarding_patterns: Vec<Vec<u32>>,
     pub shapes: Vec<Shape>,
     pub stats: LoadStats,
 }
@@ -224,15 +246,19 @@ struct Publisher {
     name: String,
     url: Option<String>,
     lang: Option<String>,
+    start_date: Option<chrono::NaiveDate>,
 }
 
-/// A `shapes.txt` row: sequence, `[lon, lat]`, `shape_dist_traveled`.
-type ShapePoint = (u32, [f64; 2], Option<f64>);
+/// A `shapes.txt` row: sequence, `[lon, lat]` as in [`Shape`],
+/// `shape_dist_traveled` (NaN: none).
+type ShapePoint = (u32, [i32; 2], f32);
 
 struct RawTrip {
     trip_id: String,
     route: u32,
     service: u32,
+    /// The `stop_headsign` of the trip, empty when it changes along the way.
+    stop_headsign: Option<String>,
     headsign: Option<String>,
     direction_id: Option<u8>,
     shape_id: Option<String>,
@@ -244,7 +270,9 @@ struct RawStopTime {
     stop: u32,
     arrival: Option<i32>,
     departure: Option<i32>,
-    dist: Option<f64>,
+    dist: Option<f32>,
+    no_pickup: bool,
+    no_drop_off: bool,
 }
 
 struct Tables {
@@ -264,7 +292,9 @@ struct TripTimes {
     stops: Vec<u32>,
     arrivals: Vec<i32>,
     departures: Vec<i32>,
-    dists: Option<Vec<f64>>,
+    dists: Option<Box<[f32]>>,
+    no_pickup: Vec<u32>,
+    no_drop_off: Vec<u32>,
 }
 
 fn read_tables(source: &Source) -> Result<Tables, LoadError> {
@@ -322,6 +352,7 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
                 trip_id: trip_id.to_string(),
                 route,
                 service,
+                stop_headsign: None,
                 headsign: non_empty(headsign),
                 direction_id: direction_id.parse().ok().filter(|d| *d <= 1),
                 shape_id: non_empty(shape_id),
@@ -344,8 +375,11 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
             ("stop_id", true),
             ("stop_sequence", true),
             ("shape_dist_traveled", false),
+            ("pickup_type", false),
+            ("drop_off_type", false),
+            ("stop_headsign", false),
         ],
-        |_, [trip_id, arrival, departure, stop_id, sequence, dist]| {
+        |_, [trip_id, arrival, departure, stop_id, sequence, dist, pickup, drop_off, headsign]| {
             let (Some(&trip), Some(&stop)) = (trip_by_id.get(trip_id), stop_by_id.get(stop_id))
             else {
                 stats.skip("stop_times.txt: unknown trip_id or stop_id");
@@ -357,12 +391,22 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
                 stats.skip("stop_times.txt: invalid stop_sequence or time");
                 return Ok(());
             };
-            trips[trip as usize].stop_times.push(RawStopTime {
+            let trip = &mut trips[trip as usize];
+            if trip.headsign.is_none() && !headsign.is_empty() {
+                match &mut trip.stop_headsign {
+                    None => trip.stop_headsign = Some(headsign.to_string()),
+                    Some(seen) if seen != headsign => seen.clear(),
+                    Some(_) => {}
+                }
+            }
+            trip.stop_times.push(RawStopTime {
                 sequence,
                 stop,
                 arrival,
                 departure,
-                dist: dist.parse().ok().filter(|d: &f64| d.is_finite()),
+                dist: dist.parse().ok().filter(|d: &f32| d.is_finite()),
+                no_pickup: pickup == "1",
+                no_drop_off: drop_off == "1",
             });
             Ok(())
         },
@@ -428,13 +472,15 @@ fn read_feed_info(source: &Source) -> Result<Option<Publisher>, LoadError> {
             ("feed_publisher_name", false),
             ("feed_publisher_url", false),
             ("feed_lang", false),
+            ("feed_start_date", false),
         ],
-        |_, [name, url, lang]| {
+        |_, [name, url, lang, start_date]| {
             if info.is_none() && !name.is_empty() {
                 info = Some(Publisher {
                     name: name.to_string(),
                     url: non_empty(url),
                     lang: non_empty(lang),
+                    start_date: parse_date(start_date).ok(),
                 });
             }
             Ok(())
@@ -620,11 +666,12 @@ fn read_shapes(source: &Source) -> Result<BTreeMap<String, Shape>, LoadError> {
             let sequence = sequence
                 .parse()
                 .map_err(|_| load_error(format!("invalid shape_pt_sequence {sequence:?}")))?;
-            let dist = dist.parse().ok().filter(|d: &f64| d.is_finite());
+            let point = [lon, lat].map(|v| (v * UNITS_PER_DEGREE).round() as i32);
+            let point = (sequence, point, dist.parse().unwrap_or(f32::NAN));
             if let Some(list) = points.get_mut(shape_id) {
-                list.push((sequence, [lon, lat], dist));
+                list.push(point);
             } else {
-                points.insert(shape_id.to_string(), vec![(sequence, [lon, lat], dist)]);
+                points.insert(shape_id.to_string(), vec![point]);
             }
             Ok(())
         },
@@ -633,11 +680,11 @@ fn read_shapes(source: &Source) -> Result<BTreeMap<String, Shape>, LoadError> {
         .into_iter()
         .map(|(id, mut list)| {
             list.sort_by_key(|p| p.0);
-            let dists: Option<Vec<f64>> = list.iter().map(|p| p.2).collect();
-            let dists = dists.filter(|d| d.windows(2).all(|w| w[0] <= w[1]));
+            let has_dists = list.iter().all(|p| p.2.is_finite())
+                && list.windows(2).all(|w| w[0].2 <= w[1].2);
             let shape = Shape {
-                points: list.into_iter().map(|p| p.1).collect(),
-                dists,
+                points: list.iter().map(|p| p.1).collect(),
+                dists: has_dists.then(|| list.iter().map(|p| p.2).collect()),
             };
             (id, shape)
         })
@@ -645,7 +692,7 @@ fn read_shapes(source: &Source) -> Result<BTreeMap<String, Shape>, LoadError> {
 }
 
 /// Sorts a trip's stop times, fills missing times by interpolation and
-/// repairs decreasing times. `Err` when the trip is unusable.
+/// repairs small steps back in time. `Err` when the trip is unusable.
 fn resolve_trip_times(
     raw: &mut [RawStopTime],
     stats: &mut LoadStats,
@@ -664,8 +711,8 @@ fn resolve_trip_times(
     if departures[0].is_none() || arrivals[last].is_none() {
         return Err("first or last stop has no time");
     }
-    let dists: Option<Vec<f64>> = raw.iter().map(|st| st.dist).collect();
-    let position = |i: usize| dists.as_ref().map_or(i as f64, |d| d[i]);
+    let dists: Option<Box<[f32]>> = raw.iter().map(|st| st.dist).collect();
+    let position = |i: usize| dists.as_ref().map_or(i as f64, |d| f64::from(d[i]));
     let mut previous = 0;
     for i in 1..=last {
         if departures[i].is_none() {
@@ -689,25 +736,38 @@ fn resolve_trip_times(
     }
     let mut arrivals: Vec<i32> = arrivals.into_iter().map(|t| t.unwrap_or(0)).collect();
     let mut departures: Vec<i32> = departures.into_iter().map(|t| t.unwrap_or(0)).collect();
-    let mut is_repaired = false;
+    let mut largest_repair = 0;
     for i in 0..=last {
         if i > 0 && arrivals[i] < departures[i - 1] {
+            largest_repair = largest_repair.max(departures[i - 1] - arrivals[i]);
             arrivals[i] = departures[i - 1];
-            is_repaired = true;
         }
         if departures[i] < arrivals[i] {
+            largest_repair = largest_repair.max(arrivals[i] - departures[i]);
             departures[i] = arrivals[i];
-            is_repaired = true;
         }
     }
-    if is_repaired {
+    if largest_repair > MAX_TIME_REPAIR_S {
+        return Err("times go back by more than 5 minutes");
+    }
+    if largest_repair > 0 {
         stats.repaired_times += 1;
     }
+    // Nobody boards at the last stop or gets off at the first one: a
+    // restriction there says nothing and must not split patterns.
+    let positions = |range: std::ops::Range<usize>, is_restricted: fn(&RawStopTime) -> bool| {
+        range
+            .filter(|&i| is_restricted(&raw[i]))
+            .map(|i| i as u32)
+            .collect()
+    };
     Ok(TripTimes {
         stops: raw.iter().map(|st| st.stop).collect(),
         arrivals,
         departures,
         dists,
+        no_pickup: positions(0..last, |st| st.no_pickup),
+        no_drop_off: positions(1..last + 1, |st| st.no_drop_off),
     })
 }
 
@@ -807,6 +867,8 @@ fn build_feed(
         match resolve_trip_times(&mut trip.stop_times, &mut stats) {
             Ok(times) => {
                 trip.stop_times = Vec::new();
+                let stop_headsign = trip.stop_headsign.take().filter(|h| !h.is_empty());
+                trip.headsign = trip.headsign.or(stop_headsign);
                 kept.push((trip, times));
             }
             Err(reason) => {
@@ -819,11 +881,11 @@ fn build_feed(
     let (trip_meta, times): (Vec<RawTrip>, Vec<TripTimes>) = kept.into_iter().unzip();
     let id_rank: Vec<u32> = (0..trip_meta.len() as u32).collect();
 
-    // Group by (route, exact stop sequence).
-    let mut groups: HashMap<(u32, &[u32]), Vec<u32>> = HashMap::new();
+    // Group by (route, exact stop sequence, restrictions).
+    let mut groups: HashMap<(u32, [&[u32]; 3]), Vec<u32>> = HashMap::new();
     for (i, (trip, t)) in trip_meta.iter().zip(&times).enumerate() {
         groups
-            .entry((trip.route, t.stops.as_slice()))
+            .entry((trip.route, [&t.stops, &t.no_pickup, &t.no_drop_off]))
             .or_default()
             .push(i as u32);
     }
@@ -880,6 +942,8 @@ fn build_feed(
                 route: *route,
                 direction_id,
                 stops: times[lane[0] as usize].stops.clone(),
+                no_pickup: times[lane[0] as usize].no_pickup.clone(),
+                no_drop_off: times[lane[0] as usize].no_drop_off.clone(),
                 trips: lane,
                 arrivals,
                 departures,
@@ -925,11 +989,19 @@ fn build_feed(
         .collect();
 
     let mut stop_patterns: Vec<Vec<u32>> = vec![Vec::new(); stops.len()];
+    let mut boarding_patterns = stop_patterns.clone();
     for (i, pattern) in patterns.iter().enumerate() {
-        for &stop in &pattern.stops {
-            let list = &mut stop_patterns[stop as usize];
+        let add = |list: &mut Vec<u32>| {
             if list.last() != Some(&(i as u32)) {
                 list.push(i as u32);
+            }
+        };
+        for (position, &stop) in pattern.stops.iter().enumerate() {
+            add(&mut stop_patterns[stop as usize]);
+            if position + 1 < pattern.stops.len()
+                && !pattern.no_pickup.contains(&(position as u32))
+            {
+                add(&mut boarding_patterns[stop as usize]);
             }
         }
     }
@@ -946,7 +1018,8 @@ fn build_feed(
         })
         .ok_or_else(|| load_error("no stop is served by any trip"))?;
 
-    let (valid_from, valid_to) = validity(&calendar, &trips_per_service)?;
+    let start_date = publisher.as_ref().and_then(|p| p.start_date);
+    let (valid_from, valid_to) = validity(&calendar, &trips_per_service, start_date)?;
 
     let mut boarding_stops: Vec<u32> = (0..stops.len() as u32)
         .filter(|&s| stops[s as usize].is_boarding)
@@ -962,6 +1035,7 @@ fn build_feed(
         name: agency.name.clone(),
         url: None,
         lang: None,
+        start_date: None,
     });
     let info = FeedInfo {
         feed_id: meta.feed_id,
@@ -997,15 +1071,18 @@ fn build_feed(
         patterns,
         pattern_by_id,
         stop_patterns,
+        boarding_patterns,
         shapes: shapes_by_id.into_values().collect(),
         stats,
     })
 }
 
-/// First and last date on which a service with at least one trip runs.
+/// First and last date on which a service with at least one trip runs. Dates
+/// before `feed_start_date` do not count: feeds park unused services in 1970.
 fn validity(
     calendar: &Calendar,
     trips_per_service: &[u32],
+    feed_start_date: Option<chrono::NaiveDate>,
 ) -> Result<(chrono::NaiveDate, chrono::NaiveDate), LoadError> {
     let no_service = || load_error("no service with trips is active on any date");
     let (first, last) = calendar.date_span().ok_or_else(no_service)?;
@@ -1016,14 +1093,16 @@ fn validity(
             .zip(trips_per_service)
             .any(|(is_active, &count)| *is_active && count > 0)
     };
-    let valid_from = first
-        .iter_days()
-        .take_while(|d| *d <= last)
-        .find(|d| is_active(*d))
-        .ok_or_else(no_service)?;
     let valid_to = (0..)
         .map_while(|n| last.checked_sub_days(chrono::Days::new(n)))
-        .take_while(|d| *d >= valid_from)
+        .take_while(|d| *d >= first)
+        .find(|d| is_active(*d))
+        .ok_or_else(no_service)?;
+    let valid_from = feed_start_date
+        .filter(|d| (first..=valid_to).contains(d))
+        .unwrap_or(first)
+        .iter_days()
+        .take_while(|d| *d <= valid_to)
         .find(|d| is_active(*d))
         .ok_or_else(no_service)?;
     Ok((valid_from, valid_to))
@@ -1039,6 +1118,8 @@ mod tests {
             arrivals: departures.to_vec(),
             departures: departures.to_vec(),
             dists: None,
+            no_pickup: vec![],
+            no_drop_off: vec![],
         }
     }
 
@@ -1071,6 +1152,8 @@ mod tests {
                 arrival: time,
                 departure: time,
                 dist: None,
+                no_pickup: false,
+                no_drop_off: false,
             })
             .collect();
         let mut stats = LoadStats::default();
