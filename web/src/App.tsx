@@ -3,6 +3,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { apiClient } from './api/client.ts'
 import type { Itinerary, LatLon, MapStop, PlanRequest, PlanResponse, SharingMode, StopPlace, TransitMode } from './api/contract.ts'
 import { CoverageLegend } from './components/coverage-legend.tsx'
+import { Credits } from './components/credits.tsx'
 import { GuidanceBoundary } from './components/guidance/boundary.tsx'
 import { MapView } from './components/map-view.tsx'
 import { PlannerForm } from './components/planner-form.tsx'
@@ -26,14 +27,10 @@ import { collectPlanFeedIds } from './lib/feeds.ts'
 import { getItineraryKey } from './lib/legs.ts'
 import { getVisibleStopFeeds, toggleHiddenFeed } from './lib/network-stops.ts'
 import {
-  formatAttribution,
-  formatDataCredits,
   formatNetworksSubtitle,
   getCoverageEntries,
-  getDataCredits,
+  getCredits,
   getRegionBbox,
-  isCompactCredits,
-  OSM_CREDIT,
 } from './lib/networks.ts'
 import { getAvailableTrips, type SampleTrip } from './lib/sample-trips.ts'
 import { ANY_TRANSFERS, DEFAULT_MAX_ACCESS_M, DEFAULT_SEARCH_WINDOW_S, DEFAULT_WALK_SPEED_MPS, TRANSIT_MODES } from './lib/search-options.ts'
@@ -106,8 +103,7 @@ export function App() {
 
   const coverage = useMemo(() => getCoverageEntries(feeds), [feeds])
   const regionBbox = useMemo(() => getRegionBbox(feeds), [feeds])
-  const dataCredits = useMemo(() => getDataCredits(feeds, sharingSystems), [feeds, sharingSystems])
-  const isCompactAttribution = isCompactCredits(feeds, sharingSystems)
+  const credits = useMemo(() => getCredits(feeds, sharingSystems), [feeds, sharingSystems])
   const availableTransitModes = useMemo(() => TRANSIT_MODES.filter((mode) => feeds.some((feed) => feed.modes.includes(mode))), [feeds])
   const availableSharingModes = useMemo(() => getAvailableSharingModes(sharingSystems), [sharingSystems])
   const sampleTrips = useMemo(() => getAvailableTrips(info?.bbox), [info])
@@ -271,8 +267,6 @@ export function App() {
         destination={guided ? null : endpoints.destination}
         itinerary={guided ? null : selectedItinerary}
         timeZone={timeZone}
-        dataCredits={formatDataCredits(feeds, sharingSystems)}
-        isCompactAttribution={isCompactAttribution}
         coverage={coverage}
         isCoverageVisible={isCoverageVisible && !guided}
         regionBbox={regionBbox}
@@ -386,21 +380,7 @@ export function App() {
               onMore={(direction) => void searchMore({ current: planState, direction, timeZone })}
               />
             </section>
-            {isCompactAttribution ? (
-              <footer className="panel__footer">
-                <details className="panel__credits">
-                  <summary>Dati e licenze ({dataCredits.length + 1} fonti)</summary>
-                  <ul>
-                    {dataCredits.map((credit) => (
-                      <li key={credit}>{credit}</li>
-                    ))}
-                    <li>{OSM_CREDIT}</li>
-                  </ul>
-                </details>
-              </footer>
-            ) : (
-              <footer className="panel__footer">{formatAttribution(info, sharingSystems)}</footer>
-            )}
+            <Credits credits={credits} />
           </aside>
         </>
       )}

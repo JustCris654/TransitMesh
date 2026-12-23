@@ -1531,6 +1531,10 @@ select {
   cursor: pointer;
 }
 
+.panel__credits a {
+  color: inherit;
+}
+
 .panel__credits ul {
   max-height: 160px;
   margin: 4px 0 0;

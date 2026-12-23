@@ -3,7 +3,6 @@ import type { InfoResponse, PlanResponse, StopsResponse } from '../api/contract.
 import { createApiError } from '../api/errors.ts'
 import { MOCK_INFO } from '../api/mock/mock-network.ts'
 import { collectPlanFeedIds, collectStopsFeedIds } from '../lib/feeds.ts'
-import { formatAttribution } from '../lib/networks.ts'
 import { createInfoRefresher } from './use-info.ts'
 
 const [ACTV, MOM, TRENITALIA] = MOCK_INFO.feeds
@@ -63,7 +62,6 @@ describe('createInfoRefresher', () => {
     await refresher.refreshIfUnknown(collectPlanFeedIds(plan))
     expect(fetchInfo).toHaveBeenCalledTimes(1)
     expect(current).toBe(updated)
-    expect(formatAttribution(current)).toContain('MOM Mobilità di Marca')
 
     // A later ListStopsInBbox response with the newly learned feed triggers no refetch.
     const stops: StopsResponse = {
