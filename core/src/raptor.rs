@@ -29,6 +29,7 @@ use tm_contract::graph::{
 use tm_contract::wire::{decode, ValidatedArchive};
 use tm_contract::{Mode, ServiceTime};
 
+use crate::same_train::{shared_calls, TrainCall};
 use crate::stops::{GraphIdx, LinkedStops, StopIdx, StopWalk};
 
 /// Pattern stop position whose `stop_id` the core does not know (never boarded).
@@ -59,6 +60,10 @@ impl<'a> StoredPattern<'a> {
 
     pub fn trip_id(&self, trip: usize) -> &'a str {
         &self.archived.trips[trip].trip_id
+    }
+
+    pub fn stop_id(&self, pos: usize) -> &'a str {
+        &self.archived.stop_ids[pos]
     }
 
     /// With the trip id it names one run.
@@ -153,36 +158,98 @@ pub struct RunOnBoard {
     pub graph: GraphIdx,
     pub trip_id: String,
     pub service_date: NaiveDate,
+    /// Position of its next stop.
+    pub next: usize,
+    /// Its departures and stations, by the timetable and as predicted.
+    pub calls: [Vec<(ServiceTime, [f64; 2])>; 2],
+    /// The number of the train, once a graph's answer had the run.
+    pub number: Option<String>,
     /// The run alone in its pattern, once a graph's answer had it, with the
     /// route.
     pub found: Option<(Pattern, Option<Route>)>,
+    /// The same train in other feeds and versions that have it going on after the end
+    /// of the run.
+    pub going_on: Vec<GoingOn>,
+}
+
+/// A run alone in its pattern, and what [`shared_calls`] says of it.
+#[derive(Debug)]
+pub struct GoingOn {
+    pub graph: GraphIdx,
+    pub run: Pattern,
+    pub route: Option<Route>,
+    pub ahead: [usize; 2],
+    pub end: usize,
 }
 
 impl RunOnBoard {
-    /// Takes the run out of an answer: in its pattern it would be a vehicle to
+    /// Takes the run out of an answer of graph `g`, whose times are `offset` behind,
+    /// and the other versions of its train: in their patterns they would be vehicles to
     /// change to.
     fn take(
         &mut self,
+        linked: &LinkedStops,
+        g: GraphIdx,
+        offset: ServiceTime,
         response: ValidatedArchive<PatternsByStopsResponse>,
     ) -> Result<ValidatedArchive<PatternsByStopsResponse>, String> {
-        let mut trips = response.patterns.iter().flat_map(|p| p.trips.iter());
-        if !trips.any(|t| t.trip_id == *self.trip_id) {
+        let trips = || response.patterns.iter().flat_map(|p| p.trips.iter());
+        let run = trips().find(|t| g == self.graph && t.trip_id == *self.trip_id);
+        if let Some(run) = run {
+            self.number = run.trip_short_name.as_deref().map(str::to_string);
+        }
+        let has_number = |n| trips().any(|t| t.trip_short_name.as_deref() == Some(n));
+        if run.is_none() && !self.number.as_deref().is_some_and(has_number) {
             return Ok(response);
         }
         let mut answer = response.to_value().map_err(|e| e.to_string())?;
-        let is_run =
-            |t: &PatternTrip| t.trip_id == self.trip_id && t.service_date == self.service_date;
         for pattern in &mut answer.patterns {
-            if let Some(i) = pattern.trips.iter().position(is_run) {
-                let run = pattern.trips.remove(i);
-                let others = std::mem::take(&mut pattern.trips);
-                let route = answer.routes.iter().find(|r| r.route_id == pattern.route_id);
-                let alone = Pattern { trips: vec![run], ..pattern.clone() };
-                self.found = Some((alone, route.cloned()));
-                pattern.trips = others;
+            let route = answer.routes.iter().find(|r| r.route_id == pattern.route_id);
+            let mut others = Vec::with_capacity(pattern.trips.len());
+            for trip in std::mem::take(&mut pattern.trips) {
+                let is_run = g == self.graph
+                    && trip.trip_id == self.trip_id
+                    && trip.service_date == self.service_date;
+                let shared = self.shared_calls(linked, g, offset, &pattern.stop_ids, &trip);
+                if !is_run && shared.is_none() {
+                    others.push(trip);
+                    continue;
+                }
+                let run = Pattern { trips: vec![trip], ..pattern.clone() };
+                let route = route.cloned();
+                if is_run {
+                    self.found = Some((run, route));
+                } else if let Some((ahead, end)) = shared.filter(|s| s.1 + 1 < run.stop_ids.len()) {
+                    self.going_on.push(GoingOn { graph: g, run, route, ahead, end });
+                }
             }
+            pattern.trips = others;
         }
         ValidatedArchive::from_value(&answer).map_err(|e| e.to_string())
+    }
+
+    /// [`shared_calls`] of the run and `trip`.
+    fn shared_calls(
+        &self,
+        linked: &LinkedStops,
+        g: GraphIdx,
+        offset: ServiceTime,
+        stop_ids: &[String],
+        trip: &PatternTrip,
+    ) -> Option<([usize; 2], usize)> {
+        let number = trip.trip_short_name.as_deref().filter(|n| self.number.as_deref() == Some(n))?;
+        let call = |departure: ServiceTime, station| {
+            TrainCall { number, departure: departure.into(), station }
+        };
+        let calls = stop_ids.iter().zip(&trip.departures).map(|(id, time)| {
+            let stop = linked.stop(linked.idx(g, id)?);
+            Some(call(time + offset, [stop.lon, stop.lat]))
+        });
+        let calls = calls.collect::<Option<Vec<_>>>()?;
+        self.calls.iter().find_map(|own| {
+            let own: Vec<_> = own.iter().map(|&(time, station)| call(time, station)).collect();
+            shared_calls(&own, self.next, &calls)
+        })
     }
 }
 
@@ -382,11 +449,11 @@ impl PatternStore {
         request: PatternsByStopsRequest,
         mut response: ValidatedArchive<PatternsByStopsResponse>,
     ) -> Result<(), String> {
-        if let Some(run) = self.on_board.as_mut().filter(|run| run.graph == g) {
-            response = run.take(response)?;
-        }
         for pattern in response.patterns.iter() {
             check_trips(pattern)?;
+        }
+        if let Some(run) = &mut self.on_board {
+            response = run.take(linked, g, self.offsets[g as usize], response)?;
         }
         self.mark_fetched(requested);
         let version = response.realtime_version.as_ref().map(|v| v.to_native());

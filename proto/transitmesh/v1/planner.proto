@@ -60,7 +60,9 @@ message PlanRequest {
   bool walk_steps = 13;
   // Start on this vehicle, where the traveller is at `departure`, instead of a
   // place. Every itinerary then begins with a leg on it, from the stop before the
-  // next one to where the traveller gets off: at a change, or to walk to `to`.
+  // next one to where the traveller gets off: at a change, or to walk to `to`. A
+  // train that goes on after the end of this trip, as a trip of another feed or
+  // version with the same `trip_short_name`, is no change: the leg is on that trip.
   // Not with `arrive_by`. `sharing_modes` has no effect.
   OnBoard on_board = 14;
 }

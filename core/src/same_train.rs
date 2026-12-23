@@ -44,6 +44,24 @@ pub fn is_same_station(a: [f64; 2], b: [f64; 2]) -> bool {
     haversine_m(a, b) <= SAME_STATION_M
 }
 
+/// Where a traveller on the train `a`, whose next call is `next`, is on `b` when both
+/// are one train: the first call ahead that both have, by its position in each, and
+/// the position in `b` where `a` ends. One of them ends where the other calls: the
+/// parts of a train that splits on the way have the same number.
+pub fn shared_calls(a: &[TrainCall], next: usize, b: &[TrainCall]) -> Option<([usize; 2], usize)> {
+    // The nearest: two stations of a town can be that close.
+    let position = |call: &TrainCall, calls: &[TrainCall]| {
+        let away = calls.iter().map(|c| haversine_m(c.station, call.station)).enumerate();
+        let near = away.filter(|&(_, m)| m <= SAME_STATION_M);
+        near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
+    };
+    let last = b.len().checked_sub(1)?;
+    let end = position(a.last()?, b).or_else(|| position(&b[last], a).map(|_| last))?;
+    let is_same = a.iter().any(|a| b.iter().any(|b| a.agrees_with(b)));
+    let mut ahead = (next..a.len()).filter_map(|i| Some([i, position(&a[i], b)?]));
+    Some((ahead.next().filter(|_| is_same)?, end))
+}
+
 /// Which of `items` to show: of those that are the same, the first by `rank`.
 pub fn first_copies<'a, T, K: Ord>(
     items: &'a [T],

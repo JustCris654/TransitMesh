@@ -104,7 +104,7 @@ pub fn post_json(uri: &str, body: &str) -> Request<Body> {
 }
 
 /// Rows of `trips.txt` (`route,service,trip,headsign,short name,direction`)
-/// with the stop times of each trip.
+/// with the stop times of each trip, `arrival/departure` where it stays.
 pub type Trips<'a> = &'a [(&'a str, &'a [(&'a str, &'a str)])];
 
 /// A feed for graph services in process: stops `(id, lat, lon)` and routes;
@@ -150,7 +150,8 @@ pub fn load_feed(id: &str, stops: &[(&str, f64, f64)], routes: &[&str], trips: T
     let times = trips.iter().flat_map(|(row, calls)| {
         let trip = row.split(',').nth(2).unwrap();
         let call = move |(i, (stop, time)): (usize, &(&str, &str))| {
-            format!("{trip},{time},{time},{stop},{i}")
+            let (arrival, departure) = time.split_once('/').unwrap_or((time, time));
+            format!("{trip},{arrival},{departure},{stop},{i}")
         };
         calls.iter().enumerate().map(call)
     });
