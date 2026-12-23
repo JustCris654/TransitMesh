@@ -1,4 +1,4 @@
-import type { Alert, InfoResponse, LegRoute, Mode } from '../contract.ts'
+import type { Alert, InfoResponse, LegRoute, TransitMode } from '../contract.ts'
 
 /**
  * A small hand-drawn slice of three regional networks (one graph each):
@@ -19,7 +19,7 @@ export interface MockStop {
 export interface MockPattern {
   /** The graph (= feed) this line belongs to. */
   feed_id: string
-  mode: Mode
+  mode: TransitMode
   route: LegRoute
   /** Headsign when riding in stop order / in reverse order. */
   headsigns: [string, string]
@@ -204,7 +204,7 @@ const RAIL_TREVISO: MockPattern = {
     { stop_id: 'IT::ScheduledStopPoint:otherTRENITALIA:830002712', name: 'TREVISO CENTRALE', lat: 45.659515, lon: 12.246144 },
   ],
   hops_s: [420, 300, 300, 240, 180],
-  headway_s: 1800,
+  headway_s: 3600,
   phase_s: 1500,
   realtime: [480, 300],
 }

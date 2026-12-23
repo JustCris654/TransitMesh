@@ -13,6 +13,7 @@ import type {
   Itinerary,
   LatLon,
   Leg,
+  LegAlternative,
   LegRoute,
   MapStop,
   Mode,
@@ -28,6 +29,7 @@ import type {
   StopPlace,
   StopTimetable,
   StopsResponse,
+  TransitMode,
   TransitRoute,
   VehiclePosition,
   WarningCode,
@@ -108,6 +110,10 @@ export function createApiClient({
       searchWindowS: request.search_window_s,
       maxAccessM: request.max_access_m,
       sharingModes: request.sharing_modes?.map((mode) => SHARING_MODES_ON_WIRE[mode]),
+      maxTransfers: request.max_transfers,
+      avoidModes: request.avoid_modes?.map((mode) => TRANSIT_MODES_ON_WIRE[mode]),
+      walkSpeedMps: request.walk_speed_mps,
+      legAlternatives: request.leg_alternatives,
     }
     return toPlanResponse(await call({ request: plannerClient.plan(message, { signal }), signal }))
   }
@@ -307,6 +313,13 @@ const SHARING_MODES_ON_WIRE: Record<SharingMode, common.Mode> = {
   car: common.Mode.CAR,
 }
 
+const TRANSIT_MODES_ON_WIRE: Record<TransitMode, common.Mode> = {
+  bus: common.Mode.BUS,
+  tram: common.Mode.TRAM,
+  rail: common.Mode.RAIL,
+  ferry: common.Mode.FERRY,
+}
+
 const REALTIME_STATES: Record<number, RealtimeState> = {
   [common.RealtimeState.UPDATED]: 'updated',
   [common.RealtimeState.CANCELED]: 'canceled',
@@ -444,6 +457,24 @@ function toLeg(leg: planner.Leg): Leg {
     scheduled_arrival: leg.scheduledArrival ?? null,
     alerts: leg.alerts.map(toAlert),
     rental: leg.rental ? toRentalVehicle(leg.rental) : null,
+    alternatives: leg.alternatives.map(toLegAlternative),
+    tight_change: leg.tightChange,
+  }
+}
+
+function toLegAlternative(alternative: planner.LegAlternative): LegAlternative {
+  const route = required(alternative.route, 'alternative route')
+  return {
+    mode: MODES[route.mode] as TransitMode,
+    feed_id: route.feedId,
+    from: toPlace(required(alternative.from, 'alternative from')),
+    to: toPlace(required(alternative.to, 'alternative to')),
+    departure: alternative.departure,
+    arrival: alternative.arrival,
+    route: toLegRoute(route),
+    trip_id: alternative.tripId,
+    headsign: alternative.headsign ?? null,
+    keeps_connections: alternative.keepsConnections,
   }
 }
 

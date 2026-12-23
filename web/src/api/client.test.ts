@@ -151,6 +151,18 @@ describe('fetchPlan', () => {
                     intermediateStops: [{ ...times, stopId: '830002583', name: 'DOLO', lat: 45.45, lon: 12.08, realtimeState: RealtimeState.CANCELED }],
                     // The example of the format's own documentation.
                     geometry: { points: '_p~iF~ps|U_ulLnnqC_mqNvxq`@' },
+                    alternatives: [
+                      {
+                        from: station,
+                        to: padova,
+                        departure: '2026-12-01T08:41:00+01:00',
+                        arrival: '2026-12-01T09:05:00+01:00',
+                        route: { routeId: 'r2', feedId: 'trenitalia-veneto', mode: Mode.RAIL, shortName: 'R' },
+                        tripId: 't2',
+                        headsign: 'PADOVA',
+                      },
+                    ],
+                    tightChange: true,
                   },
                   {
                     ...times,
@@ -187,12 +199,29 @@ describe('fetchPlan', () => {
         search_window_s: 21600,
         max_access_m: 500,
         sharing_modes: ['bicycle', 'moped'],
+        max_transfers: 0,
+        avoid_modes: ['tram', 'ferry'],
+        walk_speed_mps: 0.9,
+        leg_alternatives: true,
       },
     })
-    expect(received[0]).toMatchObject({ ...request, departure: '2026-12-01T08:00:00', arriveBy: true, maxItineraries: 5, searchWindowS: 21600, maxAccessM: 500, sharingModes: [Mode.BICYCLE, Mode.MOPED] })
+    expect(received[0]).toMatchObject({
+      ...request,
+      departure: '2026-12-01T08:00:00',
+      arriveBy: true,
+      maxItineraries: 5,
+      searchWindowS: 21600,
+      maxAccessM: 500,
+      sharingModes: [Mode.BICYCLE, Mode.MOPED],
+      maxTransfers: 0,
+      avoidModes: [Mode.TRAM, Mode.FERRY],
+      walkSpeedMps: 0.9,
+      legAlternatives: true,
+    })
 
     const legTimes = { departure: times.departure, arrival: times.arrival, duration_s: 900 }
     const from = { name: 'VENEZIA MESTRE', lat: 45.482031, lon: 12.23208, stop_id: '830002589', feed_id: 'trenitalia-veneto', station_id: null }
+    const to = { name: 'PADOVA', lat: 45.417791, lon: 11.880803, stop_id: '830002581', feed_id: 'trenitalia-veneto', station_id: null }
     expect(plan).toEqual({
       itineraries: [
         {
@@ -217,13 +246,15 @@ describe('fetchPlan', () => {
               scheduled_arrival: null,
               alerts: [],
               rental: null,
+              alternatives: [],
+              tight_change: false,
             },
             {
               ...legTimes,
               mode: 'rail',
               feed_id: 'trenitalia-veneto',
               from,
-              to: { name: 'PADOVA', lat: 45.417791, lon: 11.880803, stop_id: '830002581', feed_id: 'trenitalia-veneto', station_id: null },
+              to,
               distance_m: 28428,
               route: { route_id: 'r', agency_name: 'TRENITALIA', short_name: '0083_RV', long_name: null, color: '#112233', text_color: null },
               trip_id: 't',
@@ -246,6 +277,21 @@ describe('fetchPlan', () => {
                 },
               ],
               rental: null,
+              alternatives: [
+                {
+                  mode: 'rail',
+                  feed_id: 'trenitalia-veneto',
+                  from,
+                  to,
+                  departure: '2026-12-01T08:41:00+01:00',
+                  arrival: '2026-12-01T09:05:00+01:00',
+                  route: { route_id: 'r2', agency_name: null, short_name: 'R', long_name: null, color: null, text_color: null },
+                  trip_id: 't2',
+                  headsign: 'PADOVA',
+                  keeps_connections: false,
+                },
+              ],
+              tight_change: true,
             },
             {
               ...legTimes,
@@ -276,6 +322,8 @@ describe('fetchPlan', () => {
                 web_url: 'https://example.org/bici',
                 price: null,
               },
+              alternatives: [],
+              tight_change: false,
             },
           ],
         },
@@ -293,8 +341,10 @@ describe('fetchPlan', () => {
 
     // Options left out stay unset: the core applies its defaults.
     await client.fetchPlan({ request })
-    expect(received[1]).toMatchObject({ departure: '', arriveBy: false, sharingModes: [] })
+    expect(received[1]).toMatchObject({ departure: '', arriveBy: false, sharingModes: [], avoidModes: [], legAlternatives: false })
     expect(received[1].maxItineraries).toBeUndefined()
+    expect(received[1].maxTransfers).toBeUndefined()
+    expect(received[1].walkSpeedMps).toBeUndefined()
   })
 
   it('converts every enum value and optional text', async () => {
