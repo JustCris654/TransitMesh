@@ -6,6 +6,10 @@
 //! than showing it twice, so all of it has to agree, and what has no number is
 //! never compared: buses, coaches in place of a train, added trips.
 
+use tm_contract::plan::{Itinerary, Leg, Place};
+use tm_contract::realtime::RealtimeState;
+use tm_contract::Mode;
+
 use crate::geo::haversine_m;
 
 /// Feeds round times in their own way, and versions of a train differ a little.
@@ -54,4 +58,45 @@ pub fn first_copies<'a, T, K: Ord>(
         }
     }
     (0..items.len()).map(|i| shown.contains(&i)).collect()
+}
+
+/// Takes out of a plan the itineraries that are another one with the same trains
+/// from other feeds. The one with more rides in real time stays, then with more
+/// headsigns, then the first by the ids of its feeds and trips.
+pub fn drop_copies(itineraries: &mut Vec<Itinerary>) {
+    let rank = |it: &Itinerary| {
+        let without = |has: fn(&Leg) -> bool| rides(it).filter(|l| !has(l)).count();
+        let ids: Vec<_> = rides(it).map(|l| (l.feed_id.clone(), l.trip_id.clone())).collect();
+        let is_live = |l: &Leg| l.realtime_state != RealtimeState::Scheduled;
+        (without(is_live), without(|l| l.headsign.is_some()), ids)
+    };
+    let is_copy = |a: &Itinerary, b: &Itinerary| {
+        rides(a).count() == rides(b).count()
+            && rides(a).zip(rides(b)).any(|(a, b)| run(a) != run(b))
+            && rides(a).zip(rides(b)).all(|(a, b)| run(a) == run(b) || is_same_train(a, b))
+    };
+    let mut shown = first_copies(itineraries, rank, is_copy).into_iter();
+    itineraries.retain(|_| shown.next() == Some(true));
+}
+
+/// All but the walks.
+fn rides(it: &Itinerary) -> impl Iterator<Item = &Leg> {
+    it.legs.iter().filter(|l| l.mode != Mode::Walk)
+}
+
+/// The trip of a leg and the part of it, or the kind of shared vehicle.
+fn run(l: &Leg) -> impl PartialEq + '_ {
+    (l.mode, &l.feed_id, &l.trip_id, l.service_date, l.from_index, l.to_index)
+}
+
+fn is_same_train(a: &Leg, b: &Leg) -> bool {
+    let point = |p: &Place| [p.lon, p.lat];
+    let calls = [a, b].map(|l| {
+        Some(TrainCall {
+            number: l.trip_short_name.as_deref()?,
+            departure: l.scheduled_departure.unwrap_or(l.departure).timestamp(),
+            station: point(&l.from),
+        })
+    });
+    calls[0].zip(calls[1]).is_some_and(|(a, b)| a.agrees_with(&b)) && is_same_station(point(&a.to), point(&b.to))
 }
