@@ -1,0 +1,560 @@
+//! Search of stops and stations by name (`MobilityService.SearchStops`).
+//!
+//! The index belongs to a planner generation. It holds **places**: what a
+//! traveller sees as one station or stop, whatever the number of platforms,
+//! road sides and feeds behind it.
+//!
+//! Two stops can only share a place when their names agree and they are close.
+//! Names are compared as sets of words, without the marks that say "this is a
+//! station" (`Stazione`, `F.S.`, `Ferrovia`) and without a platform code at the end:
+//!
+//! - equal names, at most [`SAME_NAME_M`] apart: one place;
+//! - one name contained in the other (`Trento` and `Trento Stazione Centrale`),
+//!   at most [`STATION_M`] apart: one place only if both are stations, that is
+//!   served by rail or marked as one. `Trento Via Roma` next to the station of
+//!   Trento is another place.
+//!
+//! Distances are measured to the leading stop of the place and never from
+//! neighbour to neighbour, so stops of the same name along a road through two
+//! towns do not chain into one place. Stops with one `parent_station` always
+//! stay together.
+
+use std::cmp::Reverse;
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeSet, HashMap};
+use std::hash::{Hash, Hasher};
+
+use tm_contract::Mode;
+
+use crate::geo::haversine_m;
+use crate::stops::{LinkedStops, StopIdx};
+
+/// Farthest stop of the same name from the leading stop of its place.
+const SAME_NAME_M: f64 = 300.0;
+/// The same between two stations, whose forecourts are larger.
+const STATION_M: f64 = 400.0;
+/// Side of the cells that find the places near a stop, in degrees: more than
+/// [`STATION_M`] up to 68 degrees of latitude.
+const CELL_DEG: f64 = 0.01;
+
+/// Every form of "Saint", so that `S. Lucia` and `Santa Lucia` find each other.
+const SAINTS: [&str; 6] = ["s", "san", "sant", "santa", "santi", "santo"];
+/// Words that carry no name and that travellers leave out.
+const CONNECTIVES: [&str; 9] = [
+    "d", "degli", "dei", "del", "dell", "della", "delle", "dello", "di",
+];
+
+/// A station, or a group of stops that a traveller sees as one.
+#[derive(Debug)]
+pub struct Place {
+    pub name: Box<str>,
+    /// `[lon, lat]` of the leading stop.
+    pub point: [f64; 2],
+    /// Ascending, each once.
+    pub modes: Box<[Mode]>,
+    /// Routes of all its stops, each once per feed.
+    pub routes: u32,
+    /// Ascending.
+    pub stops: Box<[StopIdx]>,
+}
+
+impl Place {
+    fn has_rail(&self) -> bool {
+        self.modes.contains(&Mode::Rail)
+    }
+}
+
+/// Lists of numbers in one allocation.
+#[derive(Debug)]
+struct Lists<T> {
+    /// List `i` is `items[starts[i]..starts[i + 1]]`.
+    starts: Vec<u32>,
+    items: Vec<T>,
+}
+
+impl<T> Lists<T> {
+    fn new(lists: impl IntoIterator<Item = impl IntoIterator<Item = T>>) -> Lists<T> {
+        let (mut starts, mut items) = (vec![0], Vec::new());
+        for list in lists {
+            items.extend(list);
+            starts.push(items.len() as u32);
+        }
+        items.shrink_to_fit();
+        Lists { starts, items }
+    }
+
+    /// The items of lists `from..to`.
+    fn range(&self, from: usize, to: usize) -> &[T] {
+        &self.items[self.starts[from] as usize..self.starts[to] as usize]
+    }
+
+    fn heap_bytes(&self) -> usize {
+        self.starts.capacity() * 4 + self.items.capacity() * size_of::<T>()
+    }
+}
+
+#[derive(Debug)]
+pub struct StopSearch {
+    places: Vec<Place>,
+    /// Every word of the names, sorted; a word id is its position.
+    words: Vec<Box<str>>,
+    /// Word id -> places, ascending.
+    word_places: Lists<u32>,
+    /// Place -> word ids, ascending.
+    place_words: Lists<u32>,
+    /// Place -> ids of the words of its own name, as its members write it,
+    /// without those that only a merged stop with another name has. Ascending.
+    place_own: Lists<u32>,
+    /// Place -> [`key_hash`] of each of its names.
+    place_names: Lists<u64>,
+}
+
+/// Stops that belong together whatever their names: a stop alone, or all
+/// those of one `parent_station`.
+struct Unit {
+    /// The stop that gives the name and the position.
+    head: StopIdx,
+    stops: Vec<StopIdx>,
+    /// Word ids of [`name_key`].
+    key: Vec<u32>,
+    is_station: bool,
+    has_rail: bool,
+    routes: usize,
+}
+
+impl StopSearch {
+    /// `routes_of` gives, for each stop, the mode and the number of the routes
+    /// that serve it. Stops without a route or without a street are left out:
+    /// no journey can start or end there.
+    pub fn build(stops: &LinkedStops, routes_of: &[Vec<(Mode, u32)>]) -> StopSearch {
+        let names: Vec<Vec<String>> = stops.stops.iter().map(|s| split_words(&s.name)).collect();
+        let vocabulary: BTreeSet<&str> = names
+            .iter()
+            .flatten()
+            .map(String::as_str)
+            .chain(SAINTS)
+            .chain(["fs", "stazione"])
+            .collect();
+        let words: Vec<Box<str>> = vocabulary.into_iter().map(Box::from).collect();
+        let id = |word: &str| word_id(&words, word).expect("a word of the vocabulary");
+        let key = |stop: StopIdx| key_ids(&names[stop as usize], id);
+
+        let units = units(stops, routes_of, &names, key);
+        let groups = group(stops, &units);
+
+        let mut places = Vec::with_capacity(groups.len());
+        let mut place_words: Vec<BTreeSet<u32>> = Vec::with_capacity(groups.len());
+        let mut place_own: Vec<BTreeSet<u32>> = Vec::with_capacity(groups.len());
+        let mut place_names: Vec<BTreeSet<u64>> = Vec::with_capacity(groups.len());
+        for members in groups {
+            let leader = &units[members[0]];
+            let mut all: Vec<StopIdx> = members
+                .iter()
+                .flat_map(|&u| units[u].stops.iter().copied())
+                .collect();
+            all.sort_unstable();
+            let routes: BTreeSet<_> = all
+                .iter()
+                .flat_map(|&s| {
+                    routes_of[s as usize]
+                        .iter()
+                        .map(move |r| (stops.graph(s), r))
+                })
+                .collect();
+            let modes: BTreeSet<Mode> = routes.iter().map(|(_, (mode, _))| *mode).collect();
+            let mut found_by: BTreeSet<u32> = BTreeSet::new();
+            if leader.has_rail {
+                found_by.extend(["fs", "stazione"].map(id));
+            }
+            for word in all.iter().flat_map(|&s| &names[s as usize]) {
+                found_by.insert(id(word));
+                match word.as_str() {
+                    "fs" => found_by.extend([id("stazione")]),
+                    w if SAINTS.contains(&w) => found_by.extend(SAINTS.map(id)),
+                    _ => {}
+                }
+            }
+            place_words.push(found_by);
+            let own = members.iter().filter(|&&u| units[u].key == leader.key);
+            let own = own.flat_map(|&u| &names[units[u].head as usize]);
+            place_own.push(own.map(|w| id(w)).collect());
+            place_names.push(all.iter().map(|&s| key_hash(&key(s))).collect());
+            let head = stops.stop(leader.head);
+            places.push(Place {
+                name: place_name(stops, &units, &members).into(),
+                point: [head.lon, head.lat],
+                modes: modes.into_iter().collect(),
+                routes: routes.len() as u32,
+                stops: all.into(),
+            });
+        }
+        let mut word_places: Vec<Vec<u32>> = vec![Vec::new(); words.len()];
+        for (place, found_by) in place_words.iter().enumerate() {
+            for &word in found_by {
+                word_places[word as usize].push(place as u32);
+            }
+        }
+        StopSearch {
+            places,
+            word_places: Lists::new(word_places),
+            place_words: Lists::new(place_words),
+            place_own: Lists::new(place_own),
+            place_names: Lists::new(place_names),
+            words,
+        }
+    }
+
+    /// The best `limit` places with, for every word of `query`, a word that
+    /// starts with it. In order:
+    ///
+    /// 1. every word of the query is a whole word of the place;
+    /// 2. rail;
+    /// 3. the fewest words of the query that are not in the own name of the
+    ///    place, but only in that of a stop merged into it: `venezia` is not
+    ///    first of all Vicenza, for its stop `Vicenza FS Viale Venezia`;
+    /// 4. the query is the whole name;
+    /// 5. the number of routes, in steps (1 to 3, 4 to 15, 16 to 63, ...), so
+    ///    that one route more does not hide a place much closer to `near`;
+    /// 6. the distance to `near` (`[lon, lat]`);
+    /// 7. the number of routes.
+    pub fn search(&self, query: &str, near: Option<[f64; 2]>, limit: usize) -> Vec<&Place> {
+        let split = split_words(query);
+        let mut wanted: Vec<&str> = split.iter().map(String::as_str).collect();
+        if !wanted.iter().all(|w| CONNECTIVES.contains(w)) {
+            wanted.retain(|w| !CONNECTIVES.contains(w));
+        }
+        wanted.sort_unstable();
+        wanted.dedup();
+        // The ids of the words that start with each wanted word. The wanted
+        // word itself, when it is one, is the first of them.
+        let ranges: Vec<(u32, u32)> = wanted
+            .iter()
+            .map(|w| {
+                let from = self.words.partition_point(|x| **x < **w);
+                let count = self.words[from..].partition_point(|x| x.starts_with(w));
+                (from as u32, (from + count) as u32)
+            })
+            .collect();
+        let places_of =
+            |&(from, to): &(u32, u32)| self.word_places.range(from as usize, to as usize);
+        // No word at all finds nothing.
+        let Some(rarest) = ranges.iter().map(places_of).min_by_key(|p| p.len()) else {
+            return Vec::new();
+        };
+        let mut candidates = rarest.to_vec();
+        candidates.sort_unstable();
+        candidates.dedup();
+
+        let is_word = |w: &str| word_id(&self.words, w).is_some();
+        let name = split
+            .iter()
+            .all(|w| is_word(w) || CONNECTIVES.contains(&w.as_str()))
+            .then(|| {
+                key_hash(&key_ids(&split, |w| {
+                    word_id(&self.words, w).expect("checked above")
+                }))
+            });
+        let mut found: Vec<_> = candidates
+            .into_iter()
+            .filter_map(|p| {
+                let i = p as usize;
+                let words = self.place_words.range(i, i + 1);
+                let own = self.place_own.range(i, i + 1);
+                let (mut is_whole, mut foreign) = (true, 0);
+                for (&(from, to), wanted) in ranges.iter().zip(&wanted) {
+                    let first = *words.get(words.partition_point(|&w| w < from))?;
+                    if first >= to {
+                        return None;
+                    }
+                    is_whole &= first == from && *self.words[from as usize] == **wanted;
+                    // Station marks and forms of "Saint" are not names.
+                    let is_name =
+                        !SAINTS.contains(wanted) && !is_station_mark(&self.words[first as usize]);
+                    foreign += u32::from(is_name && !own.iter().any(|w| (from..to).contains(w)));
+                }
+                let place = &self.places[i];
+                let is_exact =
+                    is_whole && name.is_some_and(|n| self.place_names.range(i, i + 1).contains(&n));
+                let distance_m = near.map_or(0, |n| haversine_m(n, place.point) as u32);
+                Some((
+                    (
+                        Reverse(is_whole),
+                        Reverse(place.has_rail()),
+                        foreign,
+                        Reverse(is_exact),
+                        Reverse(place.routes.ilog(4)),
+                        distance_m,
+                        Reverse(place.routes),
+                        p,
+                    ),
+                    place,
+                ))
+            })
+            .collect();
+        if found.len() > limit {
+            found.select_nth_unstable_by_key(limit, |f| f.0);
+            found.truncate(limit);
+        }
+        found.sort_unstable_by_key(|f| f.0);
+        found.into_iter().map(|(_, place)| place).collect()
+    }
+
+    pub fn place_count(&self) -> usize {
+        self.places.len()
+    }
+
+    pub fn approx_heap_bytes(&self) -> usize {
+        let words = self.words.iter().map(|w| size_of::<Box<str>>() + w.len());
+        let places = self.places.iter().map(|p| {
+            size_of::<Place>()
+                + p.name.len()
+                + p.modes.len() * size_of::<Mode>()
+                + p.stops.len() * 4
+        });
+        words.sum::<usize>()
+            + places.sum::<usize>()
+            + self.word_places.heap_bytes()
+            + self.place_words.heap_bytes()
+            + self.place_own.heap_bytes()
+            + self.place_names.heap_bytes()
+    }
+}
+
+/// The units of all stops with a route and a street, those that lead a place first.
+fn units(
+    stops: &LinkedStops,
+    routes_of: &[Vec<(Mode, u32)>],
+    names: &[Vec<String>],
+    key: impl Fn(StopIdx) -> Vec<u32>,
+) -> Vec<Unit> {
+    let has_rail = |s: StopIdx| routes_of[s as usize].iter().any(|r| r.0 == Mode::Rail);
+    let mut units: Vec<Vec<StopIdx>> = Vec::new();
+    let mut by_parent: HashMap<(u16, &str), usize> = HashMap::new();
+    let is_usable =
+        |s: &StopIdx| !routes_of[*s as usize].is_empty() && stops.snaps[*s as usize].is_some();
+    for s in (0..stops.stops.len() as StopIdx).filter(is_usable) {
+        let parent = stops.stop(s).parent_station.as_deref();
+        match parent.map(|p| by_parent.entry((stops.graph(s), p)).or_insert(units.len())) {
+            Some(&mut unit) if unit < units.len() => units[unit].push(s),
+            _ => units.push(vec![s]),
+        }
+    }
+    let mut units: Vec<Unit> = units
+        .into_iter()
+        .map(|stops| {
+            let routes = |s: StopIdx| routes_of[s as usize].len();
+            let head = *stops
+                .iter()
+                .max_by_key(|&&s| (has_rail(s), routes(s), Reverse(s)))
+                .expect("a unit has a stop");
+            let is_marked = names[head as usize].iter().any(|w| is_station_mark(w));
+            let has_rail = stops.iter().any(|&s| has_rail(s));
+            Unit {
+                head,
+                key: key(head),
+                is_station: has_rail || is_marked,
+                has_rail,
+                routes: routes(head),
+                stops,
+            }
+        })
+        .collect();
+    units.sort_by_key(|u| (!u.has_rail, !u.is_station, Reverse(u.routes), u.head));
+    units
+}
+
+/// Positions in `units` of the members of each place, its leader first.
+fn group(stops: &LinkedStops, units: &[Unit]) -> Vec<Vec<usize>> {
+    let point = |u: &Unit| {
+        let s = stops.stop(u.head);
+        [s.lon, s.lat]
+    };
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    let mut by_cell: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    for (i, unit) in units.iter().enumerate() {
+        let at = point(unit);
+        let (x, y) = ((at[0] / CELL_DEG) as i32, (at[1] / CELL_DEG) as i32);
+        // The same name first, then rail, then the nearest.
+        let best = (x - 1..=x + 1)
+            .flat_map(|x| (y - 1..=y + 1).map(move |y| (x, y)))
+            .filter_map(|cell| by_cell.get(&cell))
+            .flatten()
+            .filter_map(|&g| {
+                let leader = &units[groups[g][0]];
+                let distance_m = haversine_m(point(leader), at);
+                let rank = (
+                    leader.key != unit.key,
+                    !leader.has_rail,
+                    distance_m as u32,
+                    g,
+                );
+                (distance_m <= reach_m(leader, unit)).then_some(rank)
+            })
+            .min();
+        match best {
+            Some((.., g)) => groups[g].push(i),
+            None => {
+                by_cell.entry((x, y)).or_default().push(groups.len());
+                groups.push(vec![i]);
+            }
+        }
+    }
+    groups
+}
+
+/// How far apart two units can be and still be one place, by their names.
+/// Negative: never one place.
+fn reach_m(a: &Unit, b: &Unit) -> f64 {
+    let are_stations = a.is_station && b.is_station;
+    let is_in = |a: &Unit, b: &Unit| a.key.iter().all(|w| b.key.contains(w));
+    if are_stations && (is_in(a, b) || is_in(b, a)) {
+        STATION_M
+    } else if a.key == b.key {
+        SAME_NAME_M
+    } else {
+        -1.0
+    }
+}
+
+/// The shortest of the names that say the same as the leader's, in mixed case
+/// if there is a choice. Without the platform code when there are more stops.
+fn place_name<'a>(stops: &'a LinkedStops, units: &[Unit], members: &[usize]) -> &'a str {
+    let leader = &units[members[0]];
+    let is_single = members.len() == 1 && leader.stops.len() == 1;
+    members
+        .iter()
+        .map(|&u| &units[u])
+        .filter(|u| u.key == leader.key)
+        .map(|u| {
+            let name = stops.stop(u.head).name.trim();
+            match is_single {
+                true => name,
+                false => without_platform(name),
+            }
+        })
+        .min_by_key(|name| (name.chars().count(), !name.contains(char::is_lowercase)))
+        .expect("the leader has its own name")
+}
+
+fn without_platform(name: &str) -> &str {
+    let is_mark = |c: char| !c.is_alphanumeric();
+    let end = name.trim_end_matches(is_mark);
+    match end.char_indices().rfind(|&(_, c)| is_mark(c)) {
+        // Not after a full stop: the `A` of "I.N.A." is an initial.
+        Some((at, c)) if c != '.' => {
+            let before = end[..at].trim_end_matches([' ', '-', ',', '(']);
+            let last_word = before.rsplit(is_mark).next().unwrap_or_default();
+            let code = &end[at + c.len_utf8()..];
+            match is_platform(&last_word.to_lowercase(), &code.to_lowercase()) {
+                true => before,
+                false => name,
+            }
+        }
+        _ => name,
+    }
+}
+
+/// `B`, `C4`, and the `R` of the stops for the return trip. Not `V` or `X`,
+/// which are numbers of popes, nor `A22`, which is a motorway, as is the `A1`
+/// of `Casello A1`.
+fn is_platform(word_before: &str, word: &str) -> bool {
+    if matches!(word_before, "autostrada" | "autostradale" | "casello") {
+        return false;
+    }
+    match word.as_bytes() {
+        [letter] => matches!(letter, b'a'..=b'h' | b'r'),
+        [letter, digit] => matches!(letter, b'a'..=b'h') && digit.is_ascii_digit(),
+        _ => false,
+    }
+}
+
+fn is_station_mark(word: &str) -> bool {
+    matches!(word, "ferrovia" | "fs" | "stazione")
+}
+
+fn word_id(words: &[Box<str>], word: &str) -> Option<u32> {
+    words
+        .binary_search_by(|w| (**w).cmp(word))
+        .ok()
+        .map(|i| i as u32)
+}
+
+/// What two names must share to be the same: ids of their words, sorted, each
+/// once, with one form of "Saint" and without connectives, station marks and a
+/// platform code at the end.
+fn key_ids(name: &[String], id: impl Fn(&str) -> u32) -> Vec<u32> {
+    let name = match name {
+        [first @ .., last] if first.last().is_some_and(|w| is_platform(w, last)) => first,
+        _ => name,
+    };
+    let mut key: Vec<u32> = name
+        .iter()
+        .map(String::as_str)
+        .filter(|w| !CONNECTIVES.contains(w) && !is_station_mark(w))
+        .map(|w| id(if SAINTS.contains(&w) { "s" } else { w }))
+        .collect();
+    key.sort_unstable();
+    key.dedup();
+    key
+}
+
+fn key_hash(key: &[u32]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    key.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The words of a name or of a query: lower case, without accents, with the
+/// usual abbreviations spelled out.
+fn split_words(text: &str) -> Vec<String> {
+    let mut plain = String::with_capacity(text.len());
+    for c in text.chars().flat_map(char::to_lowercase) {
+        match c {
+            'à'..='å' | 'ā' | 'ă' | 'ą' => plain.push('a'),
+            'æ' => plain.push_str("ae"),
+            'ç' | 'ć' | 'č' => plain.push('c'),
+            'đ' => plain.push('d'),
+            'è'..='ë' | 'ē' | 'ę' | 'ě' => plain.push('e'),
+            'ì'..='ï' | 'ī' => plain.push('i'),
+            'ł' => plain.push('l'),
+            'ñ' | 'ń' => plain.push('n'),
+            'ò'..='ö' | 'ø' | 'ō' | 'ő' => plain.push('o'),
+            'œ' => plain.push_str("oe"),
+            'ś' | 'š' => plain.push('s'),
+            'ß' => plain.push_str("ss"),
+            'ù'..='ü' | 'ū' | 'ű' => plain.push('u'),
+            'ý' | 'ÿ' => plain.push('y'),
+            'ź' | 'ż' | 'ž' => plain.push('z'),
+            // Accents written as characters of their own.
+            '\u{300}'..='\u{36f}' => {}
+            c if c.is_alphanumeric() => plain.push(c),
+            _ => plain.push(' '),
+        }
+    }
+    let mut words: Vec<String> = Vec::new();
+    let mut parts = plain.split_ascii_whitespace().peekable();
+    while let Some(part) = parts.next() {
+        let pair = match (part, parts.peek().copied()) {
+            ("f", Some("s")) | ("ff", Some("ss")) => Some("fs"),
+            ("c", Some("le")) => Some("centrale"),
+            ("c", Some("so")) => Some("corso"),
+            ("p", Some("le")) => Some("piazzale"),
+            ("p", Some("za" | "zza")) => Some("piazza"),
+            ("v", Some("le")) => Some("viale"),
+            _ => None,
+        };
+        if pair.is_some() {
+            parts.next();
+        }
+        let word = pair.unwrap_or(match part {
+            "ffss" => "fs",
+            "staz" => "stazione",
+            "autostaz" => "autostazione",
+            "pza" | "pzza" => "piazza",
+            "vle" => "viale",
+            word => word,
+        });
+        words.push(word.to_string());
+    }
+    words
+}

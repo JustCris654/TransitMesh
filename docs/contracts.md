@@ -1117,7 +1117,8 @@ which is normative for this API:
 - [`mobility.proto`](../proto/transitmesh/v1/mobility.proto): `MobilityService`,
   the timetable data of the feeds. The core answers the lists of stops and
   routes from memory; trips and the timetable of a stop are one or more calls to
-  the graphs (2.8 to 2.10).
+  the graphs (2.8 to 2.10). `SearchStops` finds stations and stops by name, also
+  from memory.
 - [`sharing.proto`](../proto/transitmesh/v1/sharing.proto): `SharingService`,
   the shared vehicles of the systems in `TM_SHARING_FILE` (1.2). The core answers
   from memory, also while its planner is loading.
@@ -1147,6 +1148,16 @@ listed, and vehicles at a station
 are only counted there. When a system does not answer, its last state is served
 for ten minutes (three times the `ttl` of the document, if that is longer); then
 it is listed without vehicles and stations.
+
+`SearchStops` answers with places, not stops. Stops become one place when they
+have the same `parent_station` in one feed, or, in any feed:
+
+- the same name, at most 300 m from the main stop of the place;
+- or a name that contains the other, at most 400 m from it, if both are stations:
+  served by rail, or named so (`Stazione`, `F.S.`, `Ferrovia`).
+
+Names are compared without case, accents, the order of the words, the marks of a
+station and a platform code at the end (`C4`, `"B"`).
 
 | Client | Protocol |
 | --- | --- |
