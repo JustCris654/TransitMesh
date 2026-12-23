@@ -13,7 +13,7 @@ use tm_contract::mobility::{
     DeparturesRequest, DeparturesResponse, StopDeparture, Trip, TripsQuery,
     MAX_STOPS_PER_DEPARTURES,
 };
-use tm_contract::realtime::Alert;
+use tm_contract::realtime::{Alert, RealtimeState};
 use tm_contract::{check_bbox, Bbox, ErrorCode, LatLon};
 use tm_proto::v1;
 use tm_proto::v1::departures_warning::Code;
@@ -356,6 +356,8 @@ impl MobilityService for Mobility {
             .map_err(graph_error)?;
         let clock = date.map(|date| ServiceClock::new(date, graph.tz));
         let time = |t| clock.map(|clock| convert::time(clock.at(t)));
+        let has_timetable = detail.realtime_state != RealtimeState::Added;
+        let scheduled = |t| time(t).filter(|_| has_timetable);
         Ok(Response::new(v1::GetTripResponse {
             trip: Some(trip(&graph.id, detail.trip)),
             route: Some(route(&graph.id, &detail.route)),
@@ -369,6 +371,8 @@ impl MobilityService for Mobility {
                     arrival: time(s.realtime_arrival.unwrap_or(s.arrival)),
                     departure: time(s.realtime_departure.unwrap_or(s.departure)),
                     realtime_state: convert::realtime_state(s.realtime_state),
+                    scheduled_arrival: scheduled(s.arrival),
+                    scheduled_departure: scheduled(s.departure),
                 })
                 .collect(),
             geometry: Some(convert::polyline(&detail.geometry)),
