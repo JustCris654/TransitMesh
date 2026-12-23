@@ -134,10 +134,9 @@ impl Departures<'_> {
         let later = self.rides(gap, departure + 1);
         let others = later.iter().filter(|(ride, _)| !is_shown(ride));
         let next = others.map(|&(_, there)| there).min();
-        // What the store does not hold leaves later still.
+        // Without one, what the store does not hold leaves later still.
         let known_until = self.store.known_until().min(self.latest);
-        let next = next.map_or(known_until, |there| there.min(known_until));
-        next - there > MIN_LOSS_S
+        next.unwrap_or(known_until) - there > MIN_LOSS_S
     }
 
     /// The rides for `gap` from `earliest` on: last departure first, each with

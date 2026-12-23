@@ -80,7 +80,7 @@ from there on. Ids pass through unchanged:
 | times | `TimetabledPassingTime` with its day offsets, matched to the stops by `StopPointInJourneyPatternRef`. They are local times, also when they end in `Z` or an offset. In files without day offsets, a time that goes back by more than 12 hours is on the next day |
 | service days | `DayTypeAssignment`s to an `OperatingPeriod` (on the `DaysOfWeek` of the `DayType`), a `UicOperatingPeriod` (`ValidDayBits`), an `OperatingDay` or a `Date`; a single day overrides a period and `isAvailable` false overrides true. Plus the `DatedServiceJourney`s of the journey, minus those with `ServiceAlteration` `cancellation` or `replaced`, whatever their version. A period of more than 10 years is cut to 5 years before and after the day of the load |
 | `headsign` | `DestinationDisplay` of the journey, of the first stop of the pattern or of the pattern, else the name of the last stop |
-| `short_name` | `PublicCode` of the journey; for trains also a numeric `PrivateCode` or `Name` |
+| `short_name` (trains) | `PublicCode` of the journey, else a numeric `PrivateCode` or `Name` |
 | `direction_id` | `DirectionType` of the journey, pattern or `Route`: outbound 0, inbound 1 |
 | shape | the `LineString`s of the `ServiceLink`s between the stops, straight lines where one has none |
 
@@ -137,9 +137,10 @@ Each source is a URL with its kind. `gtfs-rt` is a GTFS Realtime message with
 any mix of trip updates, vehicle positions and alerts; `siri-et`, `siri-vm` and
 `siri-sx` are SIRI Lite services ([`docs/siri.md`](../docs/siri.md)). All sources
 are read at start and then every interval, with a conditional request when the
-server sends an `ETag` or a `Last-Modified`. A source that fails, or whose GTFS
-Realtime message is older than 5 minutes, is logged once; its last state counts
-for 5 more minutes, then its trips have the timetable again.
+server sends an `ETag` or a `Last-Modified`. A source that fails, takes more than
+20 seconds for an answer, or whose GTFS Realtime message is older than 5 minutes,
+is logged once; its last state counts for 5 more minutes, then its trips have the
+timetable again.
 
 A source must be of the feed that is loaded. A trip whose id the feed does not
 have is still found when its route, direction, date and first departure name one
