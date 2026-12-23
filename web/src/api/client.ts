@@ -569,7 +569,8 @@ function toPlace({ name, lat, lon, stopId, feedId, stationId }: planner.Place): 
   return { name, lat, lon, stop_id: stopId ?? null, feed_id: feedId ?? null, station_id: stationId ?? null }
 }
 
-function wait({ ms, signal }: { ms: number; signal?: AbortSignal }) {
+/** The latency of a mocked call. */
+export function wait({ ms, signal }: { ms: number; signal?: AbortSignal }) {
   return new Promise<void>((resolve, reject) => {
     if (signal?.aborted) return reject(new DOMException('Aborted', 'AbortError'))
     const timer = setTimeout(resolve, ms)
