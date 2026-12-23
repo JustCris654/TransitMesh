@@ -39,9 +39,10 @@ export function toTrack(leg: Leg): Track {
 }
 
 /** A leg and its track with what `GetTrip` says now; `null` when it has nothing better than what is known. */
-export function applyTrip({ leg, track, trip, nowMs }: { leg: Leg; track: Track; trip: TripDetail; nowMs: number }): { leg: Leg; track: Track } | null {
+export function applyTrip({ leg, track, trip, nowMs, isAboard = false }: { leg: Leg; track: Track; trip: TripDetail; nowMs: number; isAboard?: boolean }): { leg: Leg; track: Track } | null {
   // A source can lose a trip for a moment, as ACTV does around the departure: a late bus would be on time again, and so gone.
-  if (trip.realtime_state === null && track.predictedMs !== null && nowMs - track.predictedMs <= KEEP_PREDICTION_S * 1000) return null
+  // On board, the timetable is never better than the last predictions.
+  if (trip.realtime_state === null && track.predictedMs !== null && (isAboard || nowMs - track.predictedMs <= KEEP_PREDICTION_S * 1000)) return null
   const calls = findCalls({ leg, stops: trip.stops })
   // It does not call at both stops.
   if (!calls) return null

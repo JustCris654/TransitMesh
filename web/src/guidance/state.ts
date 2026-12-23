@@ -68,9 +68,11 @@ export interface GuidanceState {
   phaseMs: number
   legIndex: number
 
-  /** Positions kept in the last minute, and jumps that wait for others to agree. */
+  /** The last positions, without a pause between them, and jumps that wait for others to agree. */
   trail: Fix[]
   doubtful: Fix[]
+  /** When a position last came that is too coarse to be used. */
+  coarseMs: number | null
   /** Where the traveller was at the start. */
   origin: Fix | null
   /** How many positions in a row were at the speed of a vehicle. */
@@ -143,6 +145,12 @@ export function getBesideLimit(s: GuidanceState) {
 /** On the line of the current leg, with a position that says so. */
 export function isOnLine(s: GuidanceState) {
   return hasSignal(s) && s.alongM !== null && s.besideM <= getBesideLimit(s)
+}
+
+/** Long after its departure and without a signal, only the traveller knows whether the ride was taken. */
+export function isRideUnknown(s: GuidanceState) {
+  const index = getRideIndex(s)
+  return index >= 0 && !isAboard(s) && !hasSignal(s) && s.nowMs >= getDepartureMs(s, index) + set.GONE_AFTER_S * 1000
 }
 
 /** Distance along the ride: measured, or without a signal where the vehicle is due. */
