@@ -75,6 +75,9 @@ interface Replaced {
 
 const describeNext = (next: string | null) => (next === null ? 'Cerco un altro percorso' : `Il prossimo passa alle ${next}`)
 
+/** The names of some feeds begin with the word. */
+export const nameStop = (name: string) => (/^fermata\b/i.test(name) ? name.replace(/^F/, 'f') : `fermata ${name}`)
+
 export const TEXTS = {
   leave_now: ({ vehicle, time }: { vehicle: string; time: string }) => `Parti ora per il ${vehicle} delle ${time}`,
   late_risk: ({ vehicle, wait, distance }: { vehicle: string; wait: string; distance: string }) => `Il ${vehicle} passa tra ${wait}, ti mancano ${distance}`,
@@ -83,7 +86,7 @@ export const TEXTS = {
   canceled: ({ vehicle, time, next }: Replaced) => `Il ${vehicle} delle ${time} è soppresso. ${describeNext(next)}`,
   rerouted: ({ isBehind }: { isBehind: boolean }) => (isBehind ? 'Nuovo percorso: torna indietro' : 'Nuovo percorso a piedi'),
   at_stop: ({ stop, vehicle, headsign }: { stop: string; vehicle: string; headsign: string | null }) =>
-    `Sei alla fermata ${stop}. Aspetta il ${vehicle}${headsign ? ` per ${headsign}` : ''}`,
+    `Sei alla ${nameStop(stop)}. Aspetta il ${vehicle}${headsign ? ` per ${headsign}` : ''}`,
   arriving: ({ vehicle }: { vehicle: string }) => `Il ${vehicle} sta arrivando`,
   delay: ({ vehicle, time }: { vehicle: string; time: string }) => `Il ${vehicle} ora passa alle ${time}`,
   boarded: ({ vehicle, stop, count }: { vehicle: string; stop: string; count: string }) => `Sei a bordo del ${vehicle}. Scendi a ${stop}, tra ${count}`,
