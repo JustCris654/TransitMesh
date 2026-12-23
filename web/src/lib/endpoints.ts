@@ -48,14 +48,15 @@ export function toStopEndpoint(stop: MapStop): Endpoint {
   }
 }
 
-/** Endpoint found by name: `VENEZIA MESTRE`, `Trenitalia`. */
+/** Endpoint found by name: `VENEZIA MESTRE`, `Venezia · Trenitalia`. */
 export function toPlaceEndpoint(place: StopPlace): Endpoint {
-  return { point: { lat: place.lat, lon: place.lon }, label: place.name, detail: formatPlaceOperators(place), isNamed: true }
+  return { point: { lat: place.lat, lon: place.lon }, label: place.name, detail: formatPlaceDetail(place), isNamed: true }
 }
 
-/** `ACTV, Trenitalia`: who stops at a place. */
-export function formatPlaceOperators({ stops }: StopPlace) {
-  return [...new Set(stops.map(getStopOperator))].join(', ')
+/** `Venezia · ACTV, Trenitalia`: the town of a place, as many have the same name, and who stops there. */
+export function formatPlaceDetail({ locality, stops }: StopPlace) {
+  const operators = [...new Set(stops.map(getStopOperator))].join(', ')
+  return locality ? `${locality} · ${operators}` : operators
 }
 
 /** Which slot the next map click fills. */

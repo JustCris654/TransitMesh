@@ -139,9 +139,9 @@ export function createApiClient({
       return mock.searchMockStops({ query, near, limit })
     }
     const { places } = await call({ request: mobilityClient.searchStops({ query, near: near ?? undefined, limit }, { signal }), signal })
-    return places.map(({ name, position, modes, stops }): StopPlace => {
+    return places.map(({ name, position, locality, modes, stops }): StopPlace => {
       const { lat, lon } = required(position, 'position')
-      return { name, lat, lon, modes: modes.map((mode) => MODES[mode]), stops: stops.map(toMapStop) }
+      return { name, locality: locality ?? null, lat, lon, modes: modes.map((mode) => MODES[mode]), stops: stops.map(toMapStop) }
     })
   }
 
