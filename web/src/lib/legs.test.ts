@@ -27,6 +27,9 @@ function makeLeg(overrides: Partial<Leg>): Leg {
     route: null,
     trip_id: null,
     service_date: null,
+    trip_short_name: null,
+    from_index: null,
+    to_index: null,
     headsign: null,
     intermediate_stops: [],
     geometry: { type: 'LineString', coordinates: [[12.243, 45.4915], [12.245396, 45.49316]] },
@@ -37,6 +40,7 @@ function makeLeg(overrides: Partial<Leg>): Leg {
     rental: null,
     alternatives: [],
     tight_change: false,
+    steps: [],
     ...overrides,
   }
 }

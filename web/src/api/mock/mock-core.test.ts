@@ -58,6 +58,16 @@ function expectContractInvariants(itinerary: Itinerary, requestedMs: number) {
   }
 }
 
+it('says the corners of a walk only when asked', () => {
+  const walks = (options: object) => plan(options).itineraries.flatMap(({ legs }) => legs.filter((leg) => leg.mode === 'walk'))
+  expect(walks({}).every(({ steps }) => steps.length === 0)).toBe(true)
+  for (const { steps, distance_m: distance } of walks({ walk_steps: true })) {
+    expect(steps[0].maneuver).toBe('depart')
+    expect(steps.at(-1)?.maneuver).toBe('arrive')
+    expect(Math.abs(steps.reduce((sum, step) => sum + step.distance_m, 0) - distance)).toBeLessThanOrEqual(2)
+  }
+})
+
 describe('buildMockTrip', () => {
   it('gives the runs of a plan and of its other departures, at the same times', () => {
     const rides = plan({ leg_alternatives: true }).itineraries.flatMap(({ legs }) => legs.filter((leg) => leg.trip_id !== null))

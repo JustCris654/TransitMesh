@@ -5,6 +5,7 @@ import type {
   Alert,
   AlertEffect,
   Bbox,
+  Direction,
   FeedSummary,
   GraphPlanStatus,
   GraphRole,
@@ -15,6 +16,7 @@ import type {
   Leg,
   LegAlternative,
   LegRoute,
+  Maneuver,
   MapStop,
   Mode,
   Place,
@@ -22,7 +24,9 @@ import type {
   PlanResponse,
   PlanWarning,
   RealtimeState,
+  RefreshRequest,
   RentalVehicle,
+  RideUpdate,
   SharingArea,
   SharingMode,
   SharingSystem,
@@ -33,6 +37,7 @@ import type {
   TransitRoute,
   TripDetail,
   VehiclePosition,
+  WalkStep,
   WarningCode,
 } from './contract.ts'
 import { createApiError, isErrorCode, type ClientErrorCode } from './errors.ts'
@@ -49,6 +54,8 @@ export interface ApiClient {
   fetchInfo: (options?: { signal?: AbortSignal }) => Promise<InfoResponse>
   /** `PlannerService.Plan` */
   fetchPlan: (options: { request: PlanRequest; signal?: AbortSignal }) => Promise<PlanResponse>
+  /** `PlannerService.RefreshItinerary`: the rides in the order of the request; `not_found` when the core has no such call. */
+  refreshItinerary: (options: { request: RefreshRequest; signal?: AbortSignal }) => Promise<RideUpdate[]>
   /** Every stop of the loaded graphs inside `bbox`: all pages of `MobilityService.ListStopsInBbox`. */
   fetchStops: (options: { bbox: Bbox; signal?: AbortSignal }) => Promise<StopsResponse>
   /** `MobilityService.SearchStops`: the best places first; `not_found` when the core has no such call. */
@@ -119,8 +126,38 @@ export function createApiClient({
       avoidModes: request.avoid_modes?.map((mode) => TRANSIT_MODES_ON_WIRE[mode]),
       walkSpeedMps: request.walk_speed_mps,
       legAlternatives: request.leg_alternatives,
+      walkSteps: request.walk_steps,
+      onBoard: request.on_board && {
+        feedId: request.on_board.feed_id,
+        tripId: request.on_board.trip_id,
+        serviceDate: request.on_board.service_date,
+        nextIndex: request.on_board.next_index,
+      },
     }
     return toPlanResponse(await call({ request: plannerClient.plan(message, { signal }), signal }))
+  }
+
+  async function refreshItinerary({ request, signal }: { request: RefreshRequest; signal?: AbortSignal }) {
+    // The fixture answers like a core without this call.
+    if (config.isMockEnabled) throw createApiError({ code: 'not_found', message: 'the mock has no RefreshItinerary' })
+    const message = {
+      rides: request.rides.map((ride) => ({
+        feedId: ride.feed_id,
+        tripId: ride.trip_id,
+        serviceDate: ride.service_date,
+        fromIndex: ride.from_index,
+        toIndex: ride.to_index,
+        walkAfterS: ride.walk_after_s,
+        fromStopId: ride.from_stop_id ?? undefined,
+        toStopId: ride.to_stop_id ?? undefined,
+      })),
+      readyAt: request.ready_at ?? undefined,
+      alternatives: request.alternatives,
+      avoidModes: request.avoid_modes?.map((mode) => TRANSIT_MODES_ON_WIRE[mode]),
+      walkSpeedMps: request.walk_speed_mps,
+    }
+    const { rides } = await call({ request: plannerClient.refreshItinerary(message, { signal }), signal })
+    return request.rides.map(({ feed_id, trip_id, service_date }, index) => ({ feed_id, trip_id, service_date, ...toRideUpdate(required(rides[index], 'ride')) }))
   }
 
   async function fetchStops({ bbox, signal }: { bbox: Bbox; signal?: AbortSignal }) {
@@ -248,20 +285,7 @@ export function createApiClient({
       const page = await realtimeClient.listVehiclePositions({ ...wanted, pageSize: PLACES_PAGE_SIZE, pageToken }, { signal })
       return { items: page.vehicles, nextPageToken: page.nextPageToken }
     })
-    return vehicles.map(
-      ({ feedId, vehicleId, label, lat, lon, bearing, routeId, tripId, serviceDate, measuredAt }): VehiclePosition => ({
-        feed_id: feedId,
-        vehicle_id: vehicleId,
-        label: label ?? null,
-        lat,
-        lon,
-        bearing: bearing ?? null,
-        route_id: routeId ?? null,
-        trip_id: tripId ?? null,
-        service_date: serviceDate ?? null,
-        measured_at: measuredAt,
-      }),
-    )
+    return vehicles.map(toVehiclePosition)
   }
 
   async function fetchRoutes({ feedId, signal }: { feedId: string; signal?: AbortSignal }) {
@@ -291,7 +315,7 @@ export function createApiClient({
     )
   }
 
-  return { config, fetchInfo, fetchPlan, fetchStops, searchStops, fetchStopTimetable, fetchTrip, fetchSharingSystems, fetchSharingArea, fetchVehiclePositions, fetchRoutes }
+  return { config, fetchInfo, fetchPlan, refreshItinerary, fetchStops, searchStops, fetchStopTimetable, fetchTrip, fetchSharingSystems, fetchSharingArea, fetchVehiclePositions, fetchRoutes }
 }
 
 export const apiClient = createApiClient({ config: readApiConfig(import.meta.env) })
@@ -394,6 +418,42 @@ const GRAPH_STATUSES: Record<number, GraphPlanStatus> = {
   [planner.GraphTiming_Status.FAILED]: 'failed',
 }
 
+const MANEUVERS: Record<number, Maneuver> = {
+  [planner.WalkStep_Maneuver.DEPART]: 'depart',
+  [planner.WalkStep_Maneuver.TURN]: 'turn',
+  [planner.WalkStep_Maneuver.CONTINUE]: 'continue',
+  [planner.WalkStep_Maneuver.CROSS]: 'cross',
+  [planner.WalkStep_Maneuver.ROUNDABOUT]: 'roundabout',
+  [planner.WalkStep_Maneuver.STAIRS]: 'stairs',
+  [planner.WalkStep_Maneuver.ELEVATOR]: 'elevator',
+  [planner.WalkStep_Maneuver.BRIDGE]: 'bridge',
+  [planner.WalkStep_Maneuver.UNDERPASS]: 'underpass',
+  [planner.WalkStep_Maneuver.ARRIVE]: 'arrive',
+}
+
+const DIRECTIONS: Record<number, Direction> = {
+  [planner.WalkStep_Direction.STRAIGHT]: 'straight',
+  [planner.WalkStep_Direction.SLIGHT_LEFT]: 'slight_left',
+  [planner.WalkStep_Direction.LEFT]: 'left',
+  [planner.WalkStep_Direction.SHARP_LEFT]: 'sharp_left',
+  [planner.WalkStep_Direction.SLIGHT_RIGHT]: 'slight_right',
+  [planner.WalkStep_Direction.RIGHT]: 'right',
+  [planner.WalkStep_Direction.SHARP_RIGHT]: 'sharp_right',
+}
+
+const RIDE_STATES: Record<number, RideUpdate['state']> = {
+  [planner.RideUpdate_State.SCHEDULED]: 'scheduled',
+  [planner.RideUpdate_State.LIVE]: 'live',
+  [planner.RideUpdate_State.CANCELED]: 'canceled',
+  [planner.RideUpdate_State.UNKNOWN]: 'unknown',
+}
+
+const VERDICTS: Record<number, 'safe' | 'tight' | 'lost'> = {
+  [planner.Change_Verdict.SAFE]: 'safe',
+  [planner.Change_Verdict.TIGHT]: 'tight',
+  [planner.Change_Verdict.LOST]: 'lost',
+}
+
 /** Protobuf has no required fields: a message the contract always sets can still be missing. */
 function required<T>(message: T | undefined, name: string): T {
   if (message === undefined) throw createApiError({ code: 'bad_response', message: `missing ${name}` })
@@ -483,6 +543,9 @@ function toLeg(leg: planner.Leg): Leg {
     route: leg.route ? toLegRoute(leg.route) : null,
     trip_id: leg.tripId ?? null,
     service_date: leg.serviceDate ?? null,
+    trip_short_name: leg.tripShortName ?? null,
+    from_index: leg.fromIndex ?? null,
+    to_index: leg.toIndex ?? null,
     headsign: leg.headsign ?? null,
     intermediate_stops: leg.intermediateStops.map(({ stopId, name, lat, lon, arrival, departure, realtimeState }) => ({
       stop_id: stopId,
@@ -501,11 +564,61 @@ function toLeg(leg: planner.Leg): Leg {
     rental: leg.rental ? toRentalVehicle(leg.rental) : null,
     alternatives: leg.alternatives.map(toLegAlternative),
     tight_change: leg.tightChange,
+    steps: leg.steps.map(toWalkStep),
+  }
+}
+
+function toWalkStep({ maneuver, direction, startIndex, distanceM, name, nameSource, crossedStreet, trafficLights }: planner.WalkStep): WalkStep {
+  return {
+    maneuver: MANEUVERS[maneuver] ?? null,
+    direction: DIRECTIONS[direction] ?? null,
+    start_index: startIndex,
+    distance_m: distanceM,
+    name: name ?? null,
+    is_alongside: nameSource === planner.WalkStep_NameSource.STREET_ALONGSIDE,
+    crossed_street: crossedStreet ?? null,
+    has_traffic_lights: trafficLights,
+  }
+}
+
+function toRideUpdate({ state, scheduledDeparture, scheduledArrival, stops, vehicle, change, alternatives }: planner.RideUpdate): Omit<RideUpdate, 'feed_id' | 'trip_id' | 'service_date'> {
+  const verdict = change && VERDICTS[change.verdict]
+  return {
+    state: RIDE_STATES[state] ?? 'unavailable',
+    scheduled_departure: scheduledDeparture ?? null,
+    scheduled_arrival: scheduledArrival ?? null,
+    stops: stops.map(({ stopId, arrival, departure, realtimeState }) => ({
+      stop_id: stopId,
+      arrival,
+      departure: departure ?? arrival,
+      is_skipped: realtimeState === common.RealtimeState.CANCELED,
+      realtime_state: REALTIME_STATES[realtimeState] ?? null,
+    })),
+    vehicle: vehicle ? toVehiclePosition(vehicle) : null,
+    change: verdict ? { spare_s: change.spareS, verdict } : null,
+    alternatives: alternatives.map(toLegAlternative),
+  }
+}
+
+function toVehiclePosition({ feedId, vehicleId, label, lat, lon, bearing, routeId, tripId, serviceDate, measuredAt }: realtime.VehiclePosition): VehiclePosition {
+  return {
+    feed_id: feedId,
+    vehicle_id: vehicleId,
+    label: label ?? null,
+    lat,
+    lon,
+    bearing: bearing ?? null,
+    route_id: routeId ?? null,
+    trip_id: tripId ?? null,
+    service_date: serviceDate ?? null,
+    measured_at: measuredAt,
   }
 }
 
 function toLegAlternative(alternative: planner.LegAlternative): LegAlternative {
   const route = required(alternative.route, 'alternative route')
+  // An older core leaves both at 0.
+  const hasIndexes = alternative.toIndex > alternative.fromIndex
   return {
     mode: MODES[route.mode] as TransitMode,
     feed_id: route.feedId,
@@ -516,6 +629,9 @@ function toLegAlternative(alternative: planner.LegAlternative): LegAlternative {
     route: toLegRoute(route),
     trip_id: alternative.tripId,
     service_date: alternative.serviceDate ?? null,
+    trip_short_name: alternative.tripShortName ?? null,
+    from_index: hasIndexes ? alternative.fromIndex : null,
+    to_index: hasIndexes ? alternative.toIndex : null,
     headsign: alternative.headsign ?? null,
     keeps_connections: alternative.keepsConnections,
   }
