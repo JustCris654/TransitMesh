@@ -218,16 +218,29 @@ export function isQuiet(s: GuidanceState) {
   return s.rerouteMs.filter((atMs) => s.nowMs - atMs <= set.QUIET_WITHIN_S * 1000).length >= set.QUIET_AFTER
 }
 
+/** Two feeds, or two versions of a timetable, can have a part each of one train. */
+function hasSameNumber(a: Leg | undefined, b: Leg | undefined) {
+  return a?.mode === 'rail' && b?.mode === 'rail' && a.trip_short_name !== null && a.trip_short_name === b.trip_short_name
+}
+
+/** Whether a journey that was found begins on the vehicle under way. */
+export function beginsAboard(s: GuidanceState, { legs: [first] }: Itinerary) {
+  return isAboard(s) && (first.trip_id === getLeg(s).trip_id || hasSameNumber(first, getLeg(s)))
+}
+
 /**
- * The ride after this one is the same train, of which two feeds have a part each:
- * nobody gets off between the two. By the timetable, because only one of them can
- * have real-time data.
+ * The ride after this one is the same train: nobody gets off between the two. By
+ * the timetable, because only one of them can have real-time data. Of a train that
+ * splits, the parts have the same number too, but none ends where the other calls.
  */
 export function goesOn(s: GuidanceState, index = s.legIndex) {
-  const [leg, next] = [s.itinerary.legs[index], s.itinerary.legs[index + 1]]
-  if (!leg?.trip_short_name || next?.mode !== 'rail' || next.trip_short_name !== leg.trip_short_name) return false
+  const [leg, next] = s.itinerary.legs.slice(index, index + 2)
+  if (!hasSameNumber(leg, next)) return false
   const gapMs = Date.parse(next.scheduled_departure ?? next.departure) - Date.parse(leg.scheduled_arrival ?? leg.arrival)
-  return Math.abs(gapMs) <= set.STAY_ON_S * 1000 && haversineMetres(leg.to, next.from) <= set.PLATFORM_M
+  if (Math.abs(gapMs) > set.STAY_ON_S * 1000 || haversineMetres(leg.to, next.from) > set.SAME_STATION_M) return false
+  const [{ stops }, { stops: others }] = s.tracks.slice(index, index + 2)
+  const callsAtEnd = (a: LatLon[], b: LatLon[]) => a.some((stop) => haversineMetres(stop, b[b.length - 1]) <= set.SAME_STATION_M)
+  return callsAtEnd(others, stops) || callsAtEnd(stops, others)
 }
 
 /** Where the traveller gets off the vehicle under way, and how many stops there are until then. */

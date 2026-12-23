@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { Direction, Itinerary, LatLon, PlanRequest, TripDetail, VehiclePosition } from '../api/contract.ts'
+import type { Direction, Itinerary, LatLon, Leg, PlanRequest, TripDetail, VehiclePosition } from '../api/contract.ts'
 import { haversineMetres, toLatLon, toLonLat } from '../lib/geo.ts'
 import { getDepartureTime, getLiveStatus } from '../lib/realtime.ts'
 import { formatRfc3339 } from '../lib/time.ts'
@@ -257,7 +257,7 @@ it('does not take the time that a train stands at a stop for a delay', () => {
   expect([30, 300, 420].map((seconds) => getLag(standing, alongM - 60, arrivalMs + seconds * 1000))).toEqual([0, 0, 60_000])
 })
 
-it('stays on a train that goes on as another ride', () => {
+describe('a train that goes on as another trip', () => {
   // As two feeds have it, each with a part of its line: one to Calliano, the other from there.
   const [trip] = train.trips
   const [walkThere, ride, walkOn] = train.itinerary.legs
@@ -278,20 +278,40 @@ it('stays on a train that goes on as another ride', () => {
   const journey = { ...train, itinerary: { ...train.itinerary, legs: [walkThere, first.leg, second.leg, walkOn] }, trips: [first.trip, second.trip] }
   const startMs = on24('09:20:00')
   const traveller = new Traveller({ journey, startMs }).stay(150).walk(0).ride(1).ride(2).walk(3).stay(60)
-  const played = play({ journey, traveller, startMs, untilMs: traveller.atMs })
-  expect(ids(played)).toEqual(['leave_now', 'at_stop', 'arriving', 'boarded', 'stay_on', 'next_off', 'off_here', 'arrived'])
-  expect(find(played, 'boarded').text).toBe('Sei a bordo del treno REG 16667. Scendi a Rovereto, tra 2 fermate')
-  expect(find(played, 'stay_on').text).toBe('Resta a bordo: il treno prosegue per Rovereto')
-  expect(phases(played).filter((phase) => phase === 'off')).toHaveLength(1)
-  const { state } = play({ journey, traveller, startMs, untilMs: find(played, 'boarded').atMs })
-  expect(describeScreen(state)).toMatchObject({ title: 'Scendi a Rovereto', figure: 'tra 2 fermate' })
-  expect(listRideStops(state).stops.map(({ name }) => name)).toEqual(stops.slice(1, 4).map(({ name }) => name))
-  // Also on one of the last coaches, some 90 m behind, and without a position as the train leaves.
-  const distort = (position: LatLon & { accuracyM: number }, atMs: number) => {
-    if (haversineMetres(position, stops[2]) > 100) return position
-    return atMs < Date.parse(stops[2].departure) ? { ...position, lat: position.lat + 0.0008 } : null
-  }
-  expect(ids(play({ journey, traveller, startMs, untilMs: traveller.atMs, distort }))).toEqual(ids(played))
+  const options = { journey, traveller, startMs, untilMs: traveller.atMs }
+  const TOLD = ['leave_now', 'at_stop', 'arriving', 'boarded', 'stay_on', 'next_off', 'off_here', 'arrived']
+
+  it('is one ride to the traveller, also when the plan has two', () => {
+    const played = play(options)
+    expect(ids(played)).toEqual(TOLD)
+    expect(find(played, 'boarded').text).toBe('Sei a bordo del treno REG 16667. Scendi a Rovereto, tra 2 fermate')
+    expect(find(played, 'stay_on').text).toBe('Resta a bordo: il treno prosegue per Rovereto')
+    expect(phases(played).filter((phase) => phase === 'off')).toHaveLength(1)
+    const { state } = play({ ...options, untilMs: find(played, 'boarded').atMs })
+    expect(describeScreen(state)).toMatchObject({ title: 'Scendi a Rovereto', figure: 'tra 2 fermate' })
+    expect(listRideStops(state).stops.map(({ name }) => name)).toEqual(stops.slice(1, 4).map(({ name }) => name))
+  })
+
+  it('is so for who sits at the end of the train, without a position as it leaves', () => {
+    // 90 m behind the point of the station.
+    const distort = (position: LatLon & { accuracyM: number }, atMs: number) => {
+      if (haversineMetres(position, stops[2]) > 100) return position
+      return atMs < Date.parse(stops[2].departure) ? { ...position, lat: position.lat + 0.0008 } : null
+    }
+    expect(ids(play({ ...options, distort }))).toEqual(TOLD)
+  })
+
+  it('is so when a search from on board finds the other trip', () => {
+    // It leaves where the vehicle is, or begins at a stop farther ahead: then the core has its departure now.
+    const whole = cut({ id: 'whole', first: 0, last: 4, board: 1, alight: 3 })
+    const start = { ...journey, itinerary: { ...journey.itinerary, legs: [walkThere, first.leg, walkOn] }, trips: [first.trip, second.trip, whole.trip] }
+    const events: GuidanceEvent[] = [{ type: 'tap', tap: 'search', atMs: on24('09:41:00') }, { type: 'choose', index: 0, atMs: on24('09:41:05') }]
+    const search = (leg: Leg) => play({ ...options, journey: start, events, plan: () => [{ ...train.itinerary, legs: [{ ...leg, departure: '2026-12-24T09:41:00+01:00' }, walkOn] }] })
+    expect(ids(search(whole.leg))).toEqual(TOLD.filter((id) => id !== 'stay_on'))
+    const played = search(second.leg)
+    expect(ids(played)).toEqual(TOLD)
+    expect(played.state.itinerary.legs.map(({ trip_id: id, to }) => [id, to.name])).toEqual([['north', stops[2].name], ['south', stops[3].name], [null, walkOn.to.name]])
+  })
 })
 
 describe('a long platform', () => {

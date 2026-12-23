@@ -1,9 +1,10 @@
-import type { LatLon, Leg, LegAlternative, RealtimeState, RideUpdate, TripDetail, TripStop } from '../api/contract.ts'
+import type { LatLon, Leg, LegAlternative, RealtimeState, RideUpdate, StopCall, TripDetail, TripStop } from '../api/contract.ts'
 import { toLonLat } from '../lib/geo.ts'
 import { getLength, getPointAt, placeStops, toPath, type Path } from './path.ts'
 import { KEEP_PREDICTION_S, SKETCH_M, STANDING_M } from './settings.ts'
 
 export interface TrackStop extends LatLon {
+  stopId: string | null
   name: string
   arrivalMs: number
   departureMs: number
@@ -134,6 +135,17 @@ export function takeAlternative({ leg, alternative }: { leg: Leg; alternative: L
   }
 }
 
+/** The part of a ride up to another stop of its line. */
+export function cutRide({ leg, track, alight }: { leg: Leg; track: Track; alight: number }): Leg {
+  const stops = track.stops.slice(track.board, alight + 1).map(({ stopId, name, lat, lon, arrivalMs, departureMs, isSkipped }) => ({
+    ...{ stop_id: stopId ?? '', name, lat, lon, is_skipped: isSkipped },
+    ...{ arrival: new Date(arrivalMs).toISOString(), departure: new Date(departureMs).toISOString() },
+  }))
+  const { stop_id, name, lat, lon, arrival } = stops[stops.length - 1]
+  const to_index = leg.from_index === null ? null : leg.from_index + alight - track.board
+  return { ...leg, to: { ...leg.to, stop_id, name, lat, lon }, to_index, arrival, scheduled_arrival: null, intermediate_stops: stops.slice(1, -1) }
+}
+
 export function getBoardM({ stops, board }: Track) {
   return stops[board].alongM
 }
@@ -190,11 +202,12 @@ function findCalls({ leg, stops }: { leg: Leg; stops: TripStop[] }) {
 }
 
 /** Some feeds give a few points for a whole railway, also kilometres away from it: straight from stop to stop is better. */
-function toRide({ path: given, calls }: { path: Path; calls: Omit<TripStop, 'realtime_state' | 'stop_id'>[] }) {
+function toRide({ path: given, calls }: { path: Path; calls: (Omit<StopCall, 'stop_id'> & { stop_id: string | null })[] }) {
   const isSketch = getLength(given) / given.points.length > SKETCH_M
   const path = isSketch ? toPath(calls.map(toLonLat)) : given
   const alongM = placeStops({ path, stops: calls })
-  const stops = calls.map(({ name, lat, lon, arrival, departure, is_skipped }, index): TrackStop => ({
+  const stops = calls.map(({ stop_id: stopId, name, lat, lon, arrival, departure, is_skipped }, index): TrackStop => ({
+    stopId,
     name,
     lat,
     lon,

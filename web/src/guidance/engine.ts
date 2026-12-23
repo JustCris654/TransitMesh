@@ -8,6 +8,7 @@ import { TEXTS, type Message, type MessageId } from './messages.ts'
 import { getLength, getPointAt, listPasses, projectOn } from './path.ts'
 import * as set from './settings.ts'
 import {
+  beginsAboard,
   countStopsLeft,
   getAlightMs,
   getArrivalMs,
@@ -46,7 +47,7 @@ import {
   type Tap,
   type Vehicle,
 } from './state.ts'
-import { applyTrip, applyUpdate, getAlightM, getAlongAt, getBoardM, getLag, getTimeAt, takeAlternative, toTrack, type Track } from './track.ts'
+import { applyTrip, applyUpdate, cutRide, getAlightM, getAlongAt, getBoardM, getLag, getTimeAt, takeAlternative, toTrack, type Track } from './track.ts'
 import { describeFirstTurns, describeJoined, describeTurn, getNextTurns } from './turns.ts'
 
 /**
@@ -915,21 +916,32 @@ function choose(s: GuidanceState, index: number) {
   if (!itinerary) return
   // Who is still on a vehicle, or has just left one, is on the way to the new stop already.
   const isMoving = isAboard(s) || s.phase === 'board'
-  const ride = isAboard(s) && itinerary.legs[0].trip_id === getLeg(s).trip_id ? { ...s, track: s.tracks[s.legIndex] } : null
+  const ride = beginsAboard(s, itinerary) ? { ...s, track: s.tracks[s.legIndex], tripId: getLeg(s).trip_id } : null
   const { trail, nowMs, request, timeZone, hasRefresh, rerouteMs } = s
-  Object.assign(s, begin({ type: 'start', atMs: nowMs, itinerary, request, timeZone, isResumed: false }), { trail, hasRefresh, rerouteMs, origin: getFix(s) })
+  Object.assign(s, begin({ type: 'start', atMs: nowMs, itinerary: ride ? joinRide(s, itinerary) : itinerary, request, timeZone, isResumed: false }), { trail, hasRefresh, rerouteMs, origin: getFix(s) })
   if (ride) stayOnBoard(s, ride)
   else if (isMoving) enter(s, 'walk')
 }
 
-/** The new journey begins on the vehicle that the traveller is on: its line and the way done so far stay, only the stop to get off at can be another. */
-function stayOnBoard(s: GuidanceState, { track, said, alongM, alongMs, furthestM, besideM, lagMs }: Pick<GuidanceState, 'said' | 'alongM' | 'alongMs' | 'furthestM' | 'besideM' | 'lagMs'> & { track: Track }) {
-  const { from_index: board, to_index: alight } = getLeg(s)
+/** The other trip that a train goes on as can start farther ahead: until there the ride under way goes on. */
+function joinRide(s: GuidanceState, itinerary: Itinerary): Itinerary {
+  const [leg, track] = [getLeg(s), s.tracks[s.legIndex]]
+  const [next, ...others] = itinerary.legs
+  const alight = track.stops.findIndex((stop, index) => index > track.board && stop.alongM > getRideAlong(s) && haversineMetres(stop, next.from) <= set.SAME_STATION_M)
+  if (next.trip_id === leg.trip_id || alight < 0) return itinerary
+  // The plan has them leave together, now.
+  const departure = new Date(track.stops[alight].departureMs).toISOString()
+  return { ...itinerary, legs: [cutRide({ leg, track, alight }), { ...next, departure, scheduled_departure: null }, ...others] }
+}
+
+/** The new journey begins on the vehicle that the traveller is on: on the same trip its line and the way done so far stay, only the stop to get off at can be another. */
+function stayOnBoard(s: GuidanceState, { track, tripId, said, alongM, alongMs, furthestM, besideM, lagMs }: Pick<GuidanceState, 'said' | 'alongM' | 'alongMs' | 'furthestM' | 'besideM' | 'lagMs'> & { track: Track; tripId: string | null }) {
+  const { trip_id, from_index: board, to_index: alight } = getLeg(s)
   enter(s, 'ride')
-  Object.assign(s, { said, placingMs: null })
-  if (!track.isWhole || board == null || alight == null) return
+  Object.assign(s, { said, placingMs: null, lagMs })
+  if (trip_id !== tripId || !track.isWhole || board == null || alight == null) return
   s.tracks = s.tracks.with(0, { ...track, board, alight })
-  Object.assign(s, { alongM, alongMs, furthestM, besideM, lagMs })
+  Object.assign(s, { alongM, alongMs, furthestM, besideM })
 }
 
 // Answers of the core.

@@ -6,7 +6,7 @@ import { SIGNALS } from '../../guidance/messages.ts'
 import { isRecordingWanted } from '../../guidance/recorder.ts'
 import type { SessionEvent, SessionView } from '../../guidance/session.ts'
 import { CLOSE_AFTER_S } from '../../guidance/settings.ts'
-import { hasSignal, isAboard, nameVehicle, type GuidanceState, type Placement } from '../../guidance/state.ts'
+import { beginsAboard, hasSignal, isAboard, nameVehicle, type GuidanceState, type Placement } from '../../guidance/state.ts'
 import { describe, describePlacement, listNotes, listRideStops, type View } from '../../guidance/view.ts'
 import { useGuidance } from '../../hooks/use-guidance.ts'
 import { useGuidanceMap } from '../../hooks/use-guidance-map.ts'
@@ -145,7 +145,7 @@ function Instruction({ view, screen, send }: { view: SessionView; screen: View; 
               <button key={`${index}-${itinerary.departure}`} type="button" className="itinerary-card" onClick={() => send({ type: 'choose', index })}>
                 <ItinerarySummary itinerary={itinerary} referenceDate={null} />
                 <LegChips legs={itinerary.legs} />
-                {isAboard(state) && itinerary.legs[0].trip_id === state.itinerary.legs[state.legIndex].trip_id && <span className="guidance__detail">Resta a bordo e scendi a {itinerary.legs[0].to.name}</span>}
+                {beginsAboard(state, itinerary) && <span className="guidance__detail">Resta a bordo e scendi a {itinerary.legs[0].to.name}</span>}
               </button>
             ))}
           </div>
