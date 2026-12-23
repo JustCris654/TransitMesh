@@ -183,7 +183,7 @@ export function play({ journey, traveller, startMs, untilMs, noiseM = 5, everyS 
     const found = answer(atMs)
     const { trips = [], vehicles = [] } = found ?? {}
     const pick = (legs: { trip_id: string | null }[]) => trips.filter((trip) => legs.some((leg) => leg.trip_id === trip.trip_id))
-    if (hasRefresh && needs.refresh && found) current = run({ type: 'refresh', atMs, trips: pick(needs.lines), vehicles: [], updates: refresh({ request: needs.refresh, trips, vehicles, timetable: journey.trips }), isFailed: false })
+    if (hasRefresh && needs.refresh && found) current = run({ type: 'refresh', atMs, trips: pick(needs.lines), vehicles: [], updates: refresh({ request: needs.refresh, trips, vehicles, journey }), isFailed: false })
     else current = run({ type: 'refresh', atMs, trips: pick(needs.rides), vehicles, isFailed: found === null })
     refreshMs = atMs + needs.refreshS * 1000
   }
@@ -191,10 +191,11 @@ export function play({ journey, traveller, startMs, untilMs, noiseM = 5, everyS 
 }
 
 /** `RefreshItinerary` of a core that knows these trips, with the verdicts of its contract but for the rule of rare departures. */
-function refresh({ request: { rides, ready_at }, trips, vehicles, timetable }: { request: RefreshRequest; trips: TripDetail[]; vehicles: VehiclePosition[]; timetable: TripDetail[] }): RideUpdate[] {
+function refresh({ request: { rides, ready_at, alternatives: hasOthers }, trips, vehicles, journey }: { request: RefreshRequest; trips: TripDetail[]; vehicles: VehiclePosition[]; journey: Journey }): RideUpdate[] {
+  const others = journey.itinerary.legs.flatMap(({ alternatives }) => alternatives).filter((other) => trips.find((trip) => trip.trip_id === other.trip_id)?.realtime_state !== 'canceled')
   let readyMs = ready_at === null ? null : Date.parse(ready_at)
-  return rides.map(({ feed_id, trip_id, service_date, from_index, to_index, walk_after_s: walkS }) => {
-    const scheduled = timetable.find((other) => other.trip_id === trip_id)?.stops
+  return rides.map(({ feed_id, trip_id, service_date, from_index, to_index, from_stop_id: fromId, walk_after_s: walkS }) => {
+    const scheduled = journey.trips.find((other) => other.trip_id === trip_id)?.stops
     const trip = trips.find((other) => other.trip_id === trip_id)
     const stops = trip?.stops.slice(from_index, to_index + 1) ?? []
     const canBeTaken = trip && trip.realtime_state !== 'canceled' && !stops[0].is_skipped && !stops[stops.length - 1].is_skipped
@@ -204,7 +205,7 @@ function refresh({ request: { rides, ready_at }, trips, vehicles, timetable }: {
       feed_id,
       trip_id,
       service_date,
-      alternatives: [],
+      alternatives: hasOthers ? others.filter((other) => other.from.stop_id === fromId && other.trip_id !== trip_id) : null,
       scheduled_departure: scheduled?.[from_index].departure ?? null,
       scheduled_arrival: scheduled?.[to_index].arrival ?? null,
       state: !trip ? 'unavailable' : trip.realtime_state === null ? 'scheduled' : trip.realtime_state === 'canceled' ? 'canceled' : 'live',

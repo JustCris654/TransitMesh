@@ -424,8 +424,8 @@ export interface RideUpdate {
   vehicle: VehiclePosition | null
   /** Whether the change before the ride works; `null` when the core cannot say. */
   change: { spare_s: number; verdict: 'safe' | 'tight' | 'lost' } | null
-  /** `[]` unless asked for. */
-  alternatives: LegAlternative[]
+  /** `[]`: nothing else leaves. `null`: not asked for. */
+  alternatives: LegAlternative[] | null
 }
 
 export interface StopUpdate {
