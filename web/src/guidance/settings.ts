@@ -113,6 +113,8 @@ export const OFF_POSITIONS = 3
 /** Nothing is said about the route so soon after boarding. */
 export const OFF_ROUTE_AFTER_S = 60
 export const BACKWARDS_M = 150
+/** Nearer than this to a stop, it is too late to press the button. */
+export const BUTTON_M = 100
 export const LEFT_EARLY_S = 45
 export const LEFT_EARLY_M = 60
 export const LEFT_EARLY_BESIDE_M = 25
