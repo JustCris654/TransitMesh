@@ -2,6 +2,8 @@ import { Code, ConnectError, createClient, type Transport } from '@connectrpc/co
 import { createGrpcWebTransport } from '@connectrpc/connect-web'
 import { readApiConfig, type ApiConfig } from './config.ts'
 import type {
+  Alert,
+  AlertEffect,
   Bbox,
   FeedSummary,
   GraphPlanStatus,
@@ -17,6 +19,7 @@ import type {
   PlanRequest,
   PlanResponse,
   PlanWarning,
+  RealtimeState,
   RentalVehicle,
   SharingMode,
   SharingSystem,
@@ -27,6 +30,7 @@ import { createApiError, isErrorCode, type ClientErrorCode } from './errors.ts'
 import * as common from './gen/transitmesh/v1/common_pb.ts'
 import { MobilityService } from './gen/transitmesh/v1/mobility_pb.ts'
 import * as planner from './gen/transitmesh/v1/planner_pb.ts'
+import * as realtime from './gen/transitmesh/v1/realtime_pb.ts'
 import * as sharing from './gen/transitmesh/v1/sharing_pb.ts'
 import { decodePolyline } from '../lib/geo.ts'
 
@@ -176,6 +180,22 @@ const SHARING_MODES_ON_WIRE: Record<SharingMode, common.Mode> = {
   car: common.Mode.CAR,
 }
 
+const REALTIME_STATES: Record<number, RealtimeState> = {
+  [common.RealtimeState.UPDATED]: 'updated',
+  [common.RealtimeState.CANCELED]: 'canceled',
+  [common.RealtimeState.ADDED]: 'added',
+}
+
+const ALERT_EFFECTS: Record<number, AlertEffect> = {
+  [realtime.Alert_Effect.NO_SERVICE]: 'no_service',
+  [realtime.Alert_Effect.REDUCED_SERVICE]: 'reduced_service',
+  [realtime.Alert_Effect.SIGNIFICANT_DELAYS]: 'significant_delays',
+  [realtime.Alert_Effect.DETOUR]: 'detour',
+  [realtime.Alert_Effect.ADDITIONAL_SERVICE]: 'additional_service',
+  [realtime.Alert_Effect.MODIFIED_SERVICE]: 'modified_service',
+  [realtime.Alert_Effect.STOP_MOVED]: 'stop_moved',
+}
+
 const WARNING_CODES: Record<number, WarningCode> = {
   [planner.PlanWarning_Code.GRAPH_UNAVAILABLE]: 'graph_unavailable',
   [planner.PlanWarning_Code.GRAPH_OUT_OF_RANGE]: 'graph_out_of_range',
@@ -274,16 +294,34 @@ function toLeg(leg: planner.Leg): Leg {
     route: leg.route ? toLegRoute(leg.route) : null,
     trip_id: leg.tripId ?? null,
     headsign: leg.headsign ?? null,
-    intermediate_stops: leg.intermediateStops.map(({ stopId, name, lat, lon, arrival, departure }) => ({
+    intermediate_stops: leg.intermediateStops.map(({ stopId, name, lat, lon, arrival, departure, realtimeState }) => ({
       stop_id: stopId,
       name,
       lat,
       lon,
       arrival,
       departure,
+      is_skipped: realtimeState === common.RealtimeState.CANCELED,
     })),
     geometry: { type: 'LineString', coordinates: decodePolyline(required(leg.geometry, 'leg geometry').points) },
+    realtime_state: REALTIME_STATES[leg.realtimeState] ?? null,
+    scheduled_departure: leg.scheduledDeparture ?? null,
+    scheduled_arrival: leg.scheduledArrival ?? null,
+    alerts: leg.alerts.map(toAlert),
     rental: leg.rental ? toRentalVehicle(leg.rental) : null,
+  }
+}
+
+function toAlert(alert: realtime.Alert): Alert {
+  return {
+    feed_id: alert.feedId,
+    alert_id: alert.alertId,
+    header: alert.header,
+    description: alert.description,
+    url: alert.url ?? null,
+    effect: ALERT_EFFECTS[alert.effect] ?? 'other',
+    starts_at: alert.startsAt ?? null,
+    ends_at: alert.endsAt ?? null,
   }
 }
 

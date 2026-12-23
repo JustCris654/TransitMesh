@@ -1,6 +1,7 @@
 import type { Itinerary } from '../api/contract.ts'
 import { formatChanges, formatClock, formatDistance, formatDuration, getDayOffset } from '../lib/format.ts'
 import { countNetworkChanges, getItineraryKey, isTransitLeg } from '../lib/legs.ts'
+import { collectAlerts } from '../lib/realtime.ts'
 import { describeSharedRides } from '../lib/sharing.ts'
 import { LegChips } from './leg-chips.tsx'
 
@@ -23,11 +24,22 @@ export function ItineraryList({
             <button type="button" className="itinerary-card" onClick={() => onSelect(key)}>
               <ItinerarySummary itinerary={itinerary} referenceDate={referenceDate} />
               <LegChips legs={itinerary.legs} />
+              <AlertCount count={collectAlerts(itinerary.legs).length} />
             </button>
           </li>
         )
       })}
     </ul>
+  )
+}
+
+/** The texts are in the detail: a card only says that there are some. */
+function AlertCount({ count }: { count: number }) {
+  if (count === 0) return null
+  return (
+    <span className="alert-count">
+      <span aria-hidden="true">⚠</span> {count === 1 ? '1 avviso' : `${count} avvisi`}
+    </span>
   )
 }
 

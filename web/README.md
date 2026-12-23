@@ -59,6 +59,10 @@ VITE_TM_MOCK=true npm run dev   # offline: no Rust services, see "Mock"
    line name on the line colour. A walk between two networks is a dashed
    amber "⇄ Cambio rete" chip. `+1` marks a time on the day after the
    searched date, `−1` one on the day before.
+   A line with real-time data carries the live mark and its delay in words:
+   `+4 min`, `in orario`, `2 min in anticipo`, `corsa aggiunta`;
+   the times are then the predicted ones. `⚠ 2 avvisi` counts the service
+   alerts of the journey.
 4. Clicking a card fits the map to the whole itinerary, draws its legs (walks
    dashed, rail in purple with white sleepers, other lines in their GTFS
    colour or the operator's, stops as circles with names on hover, a "⇄"
@@ -69,6 +73,8 @@ VITE_TM_MOCK=true npm run dev   # offline: no Rust services, see "Mock"
    marker. Its step names the operator, the vehicle and the stations of pick-up
    and return, the range left and the price when the operator gives them, and
    links to the rental: the operator's app on Android and iOS, else its site.
+   Under a predicted time the timetable's is struck through, and the alerts of
+   a line open on their full text, period and link.
 5. Under the results: the core's `timing` (total ms, graph ms, graph calls)
    and, with several graphs, calls and ms per graph. The plan's `warnings` (a
    network without a timetable on that date, or not answering) show above
@@ -140,7 +146,9 @@ running times from the contract examples), two Trenitalia regional lines
 Treviso, with the real feeds' stop ids, names and coordinates, and the
 three-graph `GetInfo` of the real stack. `mock-core.ts` plans over it for any
 origin/destination with the contract's rules: contiguous legs, delayed first
-walk, rides on the invented shared vehicles of `mock-sharing.ts`, `transfers`, `feed_id` / `agency_name`, per-graph `timing`, a walk-only
+walk, rides on the invented shared vehicles of `mock-sharing.ts`,
+delays, a canceled, an added trip and alerts for the lines near the current
+time (press "Adesso"; MOM has no real-time data), `transfers`, `feed_id` / `agency_name`, per-graph `timing`, a walk-only
 option up to 2 km, a `graph_out_of_range` warning, and the
 `outside_coverage`, `date_out_of_range` and `invalid_request` errors.
 The interregional fixture: "Mestre centro" → "Treviso centro" gives bus ACTV
@@ -154,6 +162,6 @@ separate chunk that is never fetched when `VITE_TM_MOCK` is off.
 | Path | What |
 | --- | --- |
 | `src/api/` | App types, config, gRPC-web client (errors → `ApiError`), generated messages, Italian error texts, mock. |
-| `src/lib/` | Pure helpers: time zones, formatting, legs/colours/network changes, shared vehicles, networks (operators, coverage, credits), geometry, map features, endpoints, search options, feed validity. |
+| `src/lib/` | Pure helpers: time zones, formatting, legs/colours/network changes, shared vehicles, real-time delays and alerts, networks (operators, coverage, credits), geometry, map features, endpoints, search options, feed validity. |
 | `src/hooks/` | `useInfo` (retried until the core answers, refetched on unknown `feed_id`), `usePlan` (abortable request state), `useSharingSystems`. |
 | `src/components/` | Map, coverage legend, planner form, itinerary list/detail, leg chips. |

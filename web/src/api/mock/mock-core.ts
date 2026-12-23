@@ -1,4 +1,4 @@
-import type { Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingMode, SharingSystem, StopsResponse } from '../contract.ts'
+import type { Alert, Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingMode, SharingSystem, StopsResponse } from '../contract.ts'
 import { createApiError } from '../errors.ts'
 import { haversineMetres, isInsideBbox, lineLengthMetres, toLonLat } from '../../lib/geo.ts'
 import {
@@ -10,7 +10,7 @@ import {
   SEARCH_WINDOW_MIN_S,
 } from '../../lib/search-options.ts'
 import { formatRfc3339, getZoneOffsetMinutes, parseDeparture, toServiceDate } from '../../lib/time.ts'
-import { MOCK_INFO, MOCK_PATTERNS, MOCK_TEMPLATES, MOCK_TIME_ZONE, type MockPattern, type MockStop, type MockTemplate } from './mock-network.ts'
+import { MOCK_ALERTS, MOCK_CLOSED_STOP_ID, MOCK_INFO, MOCK_PATTERNS, MOCK_TEMPLATES, MOCK_TIME_ZONE, type MockPattern, type MockStop, type MockTemplate } from './mock-network.ts'
 import { findMockRental, MOCK_SYSTEMS } from './mock-sharing.ts'
 
 /**
@@ -20,7 +20,7 @@ import { findMockRental, MOCK_SYSTEMS } from './mock-sharing.ts'
  * multi-graph fields: `feed_id`, `agency_name`, per-graph `timing`, a
  * `graph_out_of_range` warning) for any origin/destination. Mestre centro to
  * Treviso centro gives the interregional fixture: bus ACTV, train, bus MOM.
- * With `sharing_modes` it adds rides on the vehicles of `mock-sharing.ts`: for
+ * Trips near `nowMs` have the real-time data of their line. With `sharing_modes` it adds rides on the vehicles of `mock-sharing.ts`: for
  * the whole way, and from Mestre to the station and on by train.
  */
 
@@ -132,7 +132,7 @@ export function buildMockPlan({
 
   /** The answer to a departure at `fromS`: the first choices, and the runs after them. */
   const planFrom = (fromS: number) => {
-    const common = { templates, origin, destination, startS: fromS, searchWindowS, maxAccessM }
+    const common = { nowS: Math.floor(nowMs / 1000), templates, origin, destination, startS: fromS, searchWindowS, maxAccessM }
     const walkOnly = buildWalkLeg({ from: origin, to: destination, departureS: fromS })
     return {
       firstChoices: directM < MIN_TRANSIT_DIRECT_M ? [] : planTemplates({ ...common, skippedTrips: 0 }),
@@ -255,6 +255,7 @@ function planTemplates({
   searchWindowS,
   maxAccessM,
   skippedTrips,
+  nowS,
 }: {
   templates: MockTemplate[]
   origin: Place
@@ -263,9 +264,10 @@ function planTemplates({
   searchWindowS: number
   maxAccessM: number
   skippedTrips: number
+  nowS: number
 }) {
   return templates.flatMap((template) => {
-    const itinerary = planTemplate({ template, origin, destination, startS, searchWindowS, maxAccessM, skippedTrips })
+    const itinerary = planTemplate({ template, origin, destination, startS, searchWindowS, maxAccessM, skippedTrips, nowS })
     return itinerary ? [itinerary] : []
   })
 }
@@ -278,6 +280,7 @@ function planTemplate({
   searchWindowS,
   maxAccessM,
   skippedTrips,
+  nowS,
 }: {
   template: MockTemplate
   origin: Place
@@ -286,6 +289,7 @@ function planTemplate({
   searchWindowS: number
   maxAccessM: number
   skippedTrips: number
+  nowS: number
 }): Itinerary | null {
   const rides = resolveRides({ template, origin, destination })
   if (!rides) return null
@@ -301,7 +305,7 @@ function planTemplate({
   let earliestS = startS + accessProbe.duration_s
   let firstBoardS = 0
   for (const [index, ride] of rides.entries()) {
-    const leg = buildRideLeg({ ride, earliestS, skippedTrips: index === 0 ? skippedTrips : 0 })
+    const leg = buildRideLeg({ ride, earliestS, skippedTrips: index === 0 ? skippedTrips : 0, nowS })
     const boardS = toEpochS(leg.departure)
     // Every ride is boarded inside the window; it may arrive after it.
     if (boardS - startS > searchWindowS) return null
@@ -329,6 +333,7 @@ function planShared({
   startS,
   searchWindowS,
   maxAccessM,
+  nowS,
 }: {
   mode: SharingMode
   templates: MockTemplate[]
@@ -337,6 +342,7 @@ function planShared({
   startS: number
   searchWindowS: number
   maxAccessM: number
+  nowS: number
 }): Itinerary[] {
   const direct = buildSharedLegs({ mode, from: origin, to: destination, departureS: startS, maxAccessM })
   const withTrain = templates.flatMap((template): Itinerary[] => {
@@ -346,7 +352,7 @@ function planShared({
     const station = toPlace(pattern.stops[boardIndex], pattern.feed_id)
     const probe = buildSharedLegs({ mode, from: origin, to: station, departureS: startS, maxAccessM })
     if (!probe) return []
-    const train = buildRideLeg({ ride: rides[0], earliestS: toEpochS(probe[probe.length - 1].arrival), skippedTrips: 0 })
+    const train = buildRideLeg({ ride: rides[0], earliestS: toEpochS(probe[probe.length - 1].arrival), skippedTrips: 0, nowS })
     const slackS = toEpochS(train.departure) - toEpochS(probe[probe.length - 1].arrival)
     const access = buildSharedLegs({ mode, from: origin, to: station, departureS: startS + slackS, maxAccessM })
     const egress = buildWalkLeg({ from: toPlace(pattern.stops[alightIndex], pattern.feed_id), to: destination, departureS: toEpochS(train.arrival) })
@@ -411,7 +417,7 @@ function resolveRides({
   return isValid ? rides : null
 }
 
-function buildRideLeg({ ride, earliestS, skippedTrips }: { ride: Ride; earliestS: number; skippedTrips: number }): Leg {
+function buildRideLeg({ ride, earliestS, skippedTrips, nowS }: { ride: Ride; earliestS: number; skippedTrips: number; nowS: number }): Leg {
   const { pattern } = ride
   const isForward = ride.boardIndex < ride.alightIndex
   const stops = isForward ? pattern.stops : [...pattern.stops].reverse()
@@ -420,8 +426,18 @@ function buildRideLeg({ ride, earliestS, skippedTrips }: { ride: Ride; earliestS
   const alight = isForward ? ride.alightIndex : pattern.stops.length - 1 - ride.alightIndex
   const offsets = hops.reduce<number[]>((acc, hop) => [...acc, acc[acc.length - 1] + hop], [0])
 
-  const tripStartS = nextAlignedTime({ pattern, notBeforeS: earliestS - offsets[board] }) + skippedTrips * pattern.headway_s
-  const timeAt = (index: number) => formatTime(tripStartS + offsets[index])
+  let tripStartS = nextAlignedTime({ pattern, notBeforeS: earliestS - offsets[board] })
+  let live = getMockRealtime({ pattern, tripStartS, nowS })
+  // The trip before may be late enough to catch, and an early one may have gone.
+  const previous = getMockRealtime({ pattern, tripStartS: tripStartS - pattern.headway_s, nowS })
+  if (tripStartS - pattern.headway_s + offsets[board] + (previous?.delayS ?? 0) >= earliestS) tripStartS -= pattern.headway_s
+  else if (tripStartS + offsets[board] + (live?.delayS ?? 0) < earliestS) tripStartS += pattern.headway_s
+  // Canceled trips are not in a plan.
+  const isCanceled = () => getMockRealtime({ pattern, tripStartS, nowS })?.state === 'canceled'
+  for (let toSkip = skippedTrips; toSkip > 0 || isCanceled(); tripStartS += pattern.headway_s) if (!isCanceled()) toSkip -= 1
+  live = getMockRealtime({ pattern, tripStartS, nowS })
+  const timeAt = (index: number) => formatTime(tripStartS + offsets[index] + (live?.delayS ?? 0))
+  const hasSchedule = live !== null && live.state !== 'added'
   const ridden = stops.slice(board, alight + 1)
   const coordinates = ridden.map(toLonLat)
 
@@ -441,10 +457,38 @@ function buildRideLeg({ ride, earliestS, skippedTrips }: { ride: Ride; earliestS
       ...stop,
       arrival: timeAt(board + 1 + i),
       departure: timeAt(board + 1 + i),
+      // As the alert of the line says.
+      is_skipped: live !== null && stop.stop_id === MOCK_CLOSED_STOP_ID,
     })),
     geometry: { type: 'LineString', coordinates },
+    realtime_state: live?.state ?? null,
+    scheduled_departure: hasSchedule ? formatTime(tripStartS + offsets[board]) : null,
+    scheduled_arrival: hasSchedule ? formatTime(tripStartS + offsets[alight]) : null,
+    alerts: findMockAlerts({ feedId: pattern.feed_id, routeId: pattern.route.route_id, stopIds: [stops[board].stop_id, stops[alight].stop_id], nowS }),
     rental: null,
   }
+}
+
+/** Predictions cover the trips under way and those of the next hour and a half. */
+const REALTIME_PAST_S = 7200
+const REALTIME_AHEAD_S = 5400
+
+/** Real-time data of one trip. */
+function getMockRealtime({ pattern, tripStartS, nowS }: { pattern: MockPattern; tripStartS: number; nowS: number }) {
+  if (!pattern.realtime || tripStartS < nowS - REALTIME_PAST_S || tripStartS > nowS + REALTIME_AHEAD_S) return null
+  const value = pattern.realtime[Math.floor(tripStartS / pattern.headway_s) % pattern.realtime.length]
+  if (typeof value !== 'number') return { state: value, delayS: 0 }
+  return { state: 'updated' as const, delayS: value }
+}
+
+function findMockAlerts({ feedId, routeId, stopIds, nowS }: { feedId: string; routeId: string | null; stopIds: string[]; nowS: number }): Alert[] {
+  return MOCK_ALERTS.filter(
+    (alert) => alert.feed_id === feedId && ((routeId !== null && alert.route_ids.includes(routeId)) || alert.stop_ids.some((id) => stopIds.includes(id))),
+  ).map(({ route_ids: _routes, stop_ids: _stops, since_s, until_s, ...alert }) => ({
+    ...alert,
+    starts_at: since_s === null ? null : formatTime(nowS - since_s),
+    ends_at: until_s === null ? null : formatTime(nowS + until_s),
+  }))
 }
 
 /** First trip start `>= notBeforeS` on the pattern's local-clock grid. */
@@ -473,6 +517,10 @@ function buildWalkLeg({ from, to, departureS }: { from: Place; to: Place; depart
     headsign: null,
     intermediate_stops: [],
     geometry: { type: 'LineString', coordinates },
+    realtime_state: null,
+    scheduled_departure: null,
+    scheduled_arrival: null,
+    alerts: [],
     rental: null,
   }
 }
