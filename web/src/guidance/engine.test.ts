@@ -13,7 +13,7 @@ import { replay } from './replay.ts'
 import { play, predict, toWalk, Traveller, type Journey, type Played, type PlayOptions } from './simulation.ts'
 import { getAlightMs, getNeeds, hasSignal, type GuidanceEvent, type GuidanceState } from './state.ts'
 import { applyTrip, toTrack } from './track.ts'
-import { describe as describeScreen } from './view.ts'
+import { describe as describeScreen, listNotes } from './view.ts'
 
 // Real answers of the core for 23 December 2026.
 /** Mestre centre to Piazzale Roma: 447 m on foot, 4L at 16:58, 7 stops, arrival at 17:11, 106 m on foot. */
@@ -628,6 +628,12 @@ it('finds the right call of a trip that comes to the same stop twice', () => {
   const earlier = { ...board, arrival: '2026-12-23T16:20:00+01:00', departure: '2026-12-23T16:20:00+01:00' }
   const loop: TripDetail = { ...bus.trips[0], stops: [earlier, first, board, ...rest] }
   expect(applyTrip({ leg, track: toTrack(leg), trip: loop, nowMs: 0 })?.track).toMatchObject({ board: 2, alight: loop.stops.length - 1 })
+})
+
+it('looks for the position once it is allowed, and asks for it before', () => {
+  const { state } = playBus({ distort: () => null, untilMs: at('16:49:30') })
+  expect(listNotes(state, true)).toEqual(['Cerco la tua posizione…'])
+  expect(listNotes(state, false)[0]).toMatch(/^Consenti la posizione/)
 })
 
 it('goes on without the core, with the last times', () => {

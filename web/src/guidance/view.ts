@@ -215,7 +215,7 @@ export function describePlacement(s: GuidanceState, { phase, legIndex }: Placeme
 }
 
 /** What the app does not know, or cannot do now. */
-export function listNotes(s: GuidanceState): string[] {
+export function listNotes(s: GuidanceState, isPositionAllowed: boolean): string[] {
   const fix = getFix(s)
   const staleS = (s.nowMs - s.refreshedMs) / 1000
   const isDataUsed = s.phase !== 'done' && getRideIndex(s) >= 0
@@ -226,7 +226,9 @@ export function listNotes(s: GuidanceState): string[] {
       ? "Senza segnale: seguo l'orario."
       : fix
         ? "Senza segnale: la mappa mostra l'ultima posizione."
-        : 'Consenti la posizione: serve per seguirti e per dirti dove scendere.'
+        : isPositionAllowed
+          ? 'Cerco la tua posizione…'
+          : 'Consenti la posizione: serve per seguirti e per dirti dove scendere.'
   return [
     ...(hasSignal(s) || s.phase === 'done' || s.placingMs !== null ? [] : [noSignal]),
     ...(hasSignal(s) && fix && fix.accuracyM > set.GOOD_ACCURACY_M ? ['Posizione incerta.'] : []),
