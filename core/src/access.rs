@@ -99,13 +99,22 @@ impl Access {
         Access(self.0 & !(Self::CLOSED | Self::CLOSED_BACK) | swapped)
     }
 
+    /// The same street, closed to motor traffic.
+    pub fn without_road(self) -> Access {
+        Access(self.0 & !(15 << 3))
+    }
+
+    pub fn is_road(self) -> bool {
+        self.road() != Road::CLOSED
+    }
+
     pub fn is_walkable(self) -> bool {
         self.0 & 1 != 0
     }
 
     /// Whether anybody can use the street, in any direction.
     pub fn is_open(self) -> bool {
-        self.is_walkable() || self.cycling() != Cycling::No || self.road() != Road::CLOSED
+        self.is_walkable() || self.cycling() != Cycling::No || self.is_road()
     }
 
     fn cycling(self) -> Cycling {
