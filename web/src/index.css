@@ -1697,6 +1697,14 @@ select {
   background: inherit;
 }
 
+/* Beside each other also with a large text: they would cover the instruction. */
+.guidance__taps--fixed .guidance__tap {
+  flex-basis: 0;
+  min-width: 0;
+  padding: 4px 8px;
+  font-size: min(1.05rem, 22px);
+}
+
 /* It stays for the screen readers, without the gap around it. */
 .guidance__answers:empty {
   margin-top: -12px;
@@ -1862,7 +1870,8 @@ select {
     bottom: 8px;
     left: 8px;
     width: auto;
-    max-height: 55vh;
+    /* More for a large text. */
+    max-height: max(55vh, min(85vh, 19rem));
   }
 
   /* Also with a large text, the name of the stop stays above the button. */
