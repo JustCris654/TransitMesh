@@ -282,6 +282,16 @@ impl Feed {
         self.info.timezone.parse().unwrap_or(Tz::UTC)
     }
 
+    /// The number of `trip` that passengers know: only of trains. On other
+    /// vehicles, metro included, `trip_short_name` is a code of the operator.
+    /// Trenord writes the line before it: `RE_80 - 25528`.
+    pub fn train_number<'a>(&self, trip: &'a TripRec) -> Option<&'a str> {
+        let route = &self.routes[trip.route as usize];
+        let is_train = matches!(route.route_type, 2 | 100..=199);
+        let name = trip.short_name.as_deref().filter(|_| is_train)?;
+        Some(name.rsplit_once(" - ").map_or(name, |(_, number)| number))
+    }
+
     pub fn agency_name(&self, agency_id: &str) -> Option<&str> {
         agency_name(&self.agency_names, Some(agency_id)).map(String::as_str)
     }

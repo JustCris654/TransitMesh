@@ -189,6 +189,10 @@ message StopDeparture {
   // Service day of the trip, "YYYY-MM-DD", which `GetTrip` takes as `date`. A
   // trip after midnight can belong to the day before.
   optional string service_date = 9;
+  // Number of the train, as on the board of a station: "3571". Not set for an
+  // added trip, nor for any other vehicle, metro included: there it is a code of
+  // the operator, which only `Trip.short_name` has.
+  optional string trip_short_name = 10;
 }
 
 message ListDeparturesRequest {

@@ -119,6 +119,9 @@ pub struct StopDeparture {
     pub trip_id: TripId,
     pub route_id: RouteId,
     pub headsign: Option<String>,
+    /// Number of the train; `null` for any other vehicle and for an added trip.
+    #[serde(default)]
+    pub trip_short_name: Option<String>,
     /// Best known times; those of the timetable when canceled.
     pub arrival: ServiceTime,
     pub departure: ServiceTime,

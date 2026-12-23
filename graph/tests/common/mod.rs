@@ -20,6 +20,17 @@ pub fn load_fixture() -> Feed {
     Feed::load(&fixture_dir(), FeedMeta::actv("tiny")).expect("fixture loads")
 }
 
+/// A copy of the fixture to change; the test removes it.
+pub fn copy_fixture(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("tm-graph-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for entry in std::fs::read_dir(fixture_dir()).unwrap() {
+        let entry = entry.unwrap();
+        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+    dir
+}
+
 pub fn fixture_app() -> Router {
     app(AppState::ready(load_fixture()))
 }

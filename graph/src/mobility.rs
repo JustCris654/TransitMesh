@@ -321,6 +321,7 @@ fn departure_at(feed: &Feed, ride: &Ride, position: usize) -> StopDeparture {
         trip_id: ride.trip_id.to_string(),
         route_id: feed.routes[ride.route as usize].route_id.clone(),
         headsign: ride.headsign.cloned(),
+        trip_short_name: ride.trip.and_then(|trip| feed.train_number(trip)).map(str::to_string),
         arrival,
         departure,
         scheduled_arrival,
