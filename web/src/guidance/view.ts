@@ -2,6 +2,7 @@ import type { Direction, LatLon } from '../api/contract.ts'
 import { formatAge, formatClock, formatDistance, formatDuration, formatStopCount } from '../lib/format.ts'
 import { getBearing, haversineMetres } from '../lib/geo.ts'
 import { isTransitLeg } from '../lib/legs.ts'
+import { nameStop } from './messages.ts'
 import * as set from './settings.ts'
 import {
   countStopsLeft,
@@ -122,8 +123,8 @@ function describeWalk(s: GuidanceState): Parts {
   const isChange = s.itinerary.legs.slice(0, s.legIndex).some(isTransitLeg)
   return {
     ...describeWay(s, {
-      goal: `Vai alla fermata ${ride.from.name}`,
-      place: `Fermata ${ride.from.name}`,
+      goal: `Vai alla ${nameStop(ride.from.name)}`,
+      place: capitalize(nameStop(ride.from.name)),
       distance,
       context: isChange ? `Cambio: hai ${formatDuration((departureMs - s.nowMs) / 1000)}` : null,
       details: [`${capitalize(nameVehicle(s, index))} tra ${formatDuration((departureMs - s.nowMs) / 1000)}, ${spare}`, ...describeBoards(s, index)],
@@ -160,7 +161,7 @@ function describeWait(s: GuidanceState): Parts {
   const others = leg.alternatives.filter((other) => Date.parse(other.departure) > departureMs).slice(0, 3)
   const before = countStopsToVehicle(s)
   return {
-    context: `Fermata ${leg.from.name}`,
+    context: capitalize(nameStop(leg.from.name)),
     title: 'Aspetta',
     figure: waitS >= 45 ? `tra ${formatDuration(waitS)}` : 'in arrivo',
     details: [
@@ -266,9 +267,9 @@ function describeLost(s: GuidanceState): Parts {
 export function describePlacement(s: GuidanceState, { phase, legIndex }: Placement): { question: string; answer: string } {
   if (phase === 'ride' || phase === 'off') return { question: `Sei a bordo del ${nameVehicle(s, legIndex)}?`, answer: `Sono a bordo del ${nameVehicle(s, legIndex)}` }
   const { from, to } = s.itinerary.legs[legIndex]
-  if (phase === 'wait' || phase === 'board') return { question: `Sei alla fermata ${from.name}?`, answer: `Sono alla fermata ${from.name}` }
+  if (phase === 'wait' || phase === 'board') return { question: `Sei alla ${nameStop(from.name)}?`, answer: `Sono alla ${nameStop(from.name)}` }
   if (phase === 'ready') return { question: 'Devi ancora partire?', answer: 'Devo ancora partire' }
-  const goal = to.stop_id === null ? 'verso la destinazione' : `verso la fermata ${to.name}`
+  const goal = to.stop_id === null ? 'verso la destinazione' : `verso la ${nameStop(to.name)}`
   return { question: `Stai andando a piedi ${goal}?`, answer: `Vado a piedi ${goal}` }
 }
 
