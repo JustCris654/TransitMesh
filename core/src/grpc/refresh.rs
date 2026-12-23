@@ -30,7 +30,7 @@ use crate::{ApiError, Planner};
 
 const MAX_RIDES: usize = 20;
 const MAX_WALK_S: u32 = 86_400;
-/// Other departures are looked for until this long after the end of the ride.
+/// Other departures are looked for until this long after the end of the last ride.
 const LATER_S: ServiceTime = 7200;
 /// For a ride farther than this from the traveller nothing else is looked for.
 const MAX_SPARE_S: i64 = 86_400;
