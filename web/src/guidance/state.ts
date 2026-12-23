@@ -124,6 +124,8 @@ export interface GuidanceState {
   /** Without one of the `proposals` the journey cannot go on as planned; else they are only better. */
   isWayNeeded: boolean
   change: ChangeProblem | null
+  /** The core has `RefreshItinerary`, and with it plans from on board. */
+  hasRefresh: boolean
   /** When a new walk took the place of the one before. */
   rerouteMs: number[]
 
@@ -184,11 +186,14 @@ export function getRideAlong(s: GuidanceState) {
   return Math.max(s.alongM ?? getBoardM(track), Math.min(getAlightM(track), getAlongAt(track, s.nowMs - s.lagMs)))
 }
 
-/** The next stop of the vehicle under way where there is time to press the button, `null` when there is none. */
+/** The next stop of the vehicle under way where there is time to press the button, with its position in the trip; `null` when there is none. */
 export function getNextStop(s: GuidanceState) {
-  const { stops, board } = s.tracks[s.legIndex]
+  const { stops, board, isWhole } = s.tracks[s.legIndex]
   const alongM = getRideAlong(s)
-  return stops.find((stop, index) => index > board && !stop.isSkipped && stop.alongM > alongM + set.BUTTON_M) ?? null
+  const next = stops.findIndex((stop, index) => index > board && !stop.isSkipped && stop.alongM > alongM + set.BUTTON_M)
+  if (next < 0) return null
+  const first = isWhole ? 0 : (getLeg(s).from_index ?? null)
+  return { ...stops[next], tripIndex: first === null ? null : first + next }
 }
 
 /** Seconds from getting off the ride `index` to being at the stop of the one after it. */
