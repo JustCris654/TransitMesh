@@ -36,10 +36,10 @@ VITE_TM_MOCK=true npm run dev   # offline: no Rust services, see "Mock"
 
 ## Click path
 
-1. Type the name of a station or a stop in the origin (A) and destination (B)
-   fields (`SearchStops`; arrows, Enter and Escape work, and of places alike
-   the nearest to the centre of the map comes first), or click the map for the
-   origin, then the destination, or pick one of
+1. Type the name of a station or a stop, also with its town ("duomo milano"), in
+   the origin (A) and destination (B) fields (`SearchStops`; arrows, Enter and
+   Escape work, and of places alike the nearest to the centre of the map comes
+   first), or click the map for the origin, then the destination, or pick one of
    the "Esempi": ready-made trips across Italy (`src/lib/sample-trips.ts`:
    Milano → Brindisi, Trento → Napoli, Campione d'Italia → Firenze, Genova →
    Napoli, ...) that set origin, destination, date and time, search window and

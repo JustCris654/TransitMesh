@@ -266,6 +266,8 @@ export interface StopDeparture {
 /** A station, or a group of stops that a traveller sees as one. */
 export interface StopPlace extends LatLon {
   name: string
+  /** The municipality; `null` abroad, and when the core does not know it. */
+  locality: string | null
   modes: Mode[]
   /** At least one; the main one first. */
   stops: MapStop[]
