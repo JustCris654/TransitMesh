@@ -46,7 +46,13 @@ async fn stack() -> (Channel, tm_graph::AppState, tm_core::AppState) {
             ("R,ALL,N3,D,103,", &[("A", "08:30:00"), ("D", "08:45:00")]),
             ("R,ALL,N5,C,105,", &[("A", "08:40:00"), ("B", "08:45:00"), ("C", "08:50:00")]),
             ("R,ALL,N5-bis,C,105,", &[("A", "08:40:00"), ("B", "08:45:00"), ("C", "08:50:00")]),
-            ("R,ALL,N7,C,107,", &[("E", "09:00:00"), ("B", "09:10:00"), ("C", "09:18:00")]),
+            // Two minutes at B.
+            (
+                "R,ALL,N7,C,107,",
+                &[("E", "09:00:00"), ("B", "09:10:00"), ("B", "09:12:00"), ("C", "09:18:00")],
+            ),
+            ("R,ALL,N9,C,109,", &[("E", "09:30:00"), ("C", "09:48:00")]),
+            ("R,ALL,N11,C,111,", &[("E", "10:00:00"), ("C", "10:18:00")]),
         ],
     );
     let local = load_feed(
@@ -198,4 +204,12 @@ async fn the_nearer_copy_stays() {
     // The destination is next to B of `local-rail`: its train 107 is there first.
     let [lon, lat] = town(0, 3);
     assert_eq!(plan(&channel, town(2, 0), [lon + 0.0005, lat]).await, [["N7"]]);
+}
+
+/// `local-rail` has the nearer point of E, but its train 107 ends at B.
+#[tokio::test]
+async fn nobody_changes_from_a_train_to_itself() {
+    let (channel, ..) = stack().await;
+    // The place in the list goes to the train after it.
+    assert_eq!(plan(&channel, town(1, 0), town(0, 6)).await, [["N7"], ["N9"], ["N11"]]);
 }

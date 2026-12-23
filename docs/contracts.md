@@ -1105,9 +1105,12 @@ for.
 - Two itineraries that differ only by the feed or the version of their trains are
   one: every ride is on the same trip, or on a train with the same
   `trip_short_name` that by the timetable leaves within 2 minutes, from and to stops
-  at most 1 km apart. The one with more rides in real time is listed, then the one
-  with less to walk, in steps of 100 m, then the one with more headsigns, then the
-  first by the `feed_id` and `trip_id` of its rides.
+  at most 1 km apart. Two rides in a row on trains with the same number, the second
+  from the station where the first one ends, count as one ride in this: nobody
+  changes from a train to itself. The one with fewer transfers is listed, then the
+  one with more rides in real time, then the one with less to walk, in steps of
+  100 m, then the one with more headsigns, then the first by the `feed_id` and
+  `trip_id` of its rides.
 - With `arrive_by` the same rules hold with time running back from the
   requested arrival: the latest departures come first (sorted by `departure`,
   latest first, then `transfers`), each itinerary has the earliest arrival for
