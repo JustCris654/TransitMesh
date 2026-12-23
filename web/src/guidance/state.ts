@@ -46,6 +46,13 @@ export type GuidanceEvent = { atMs: number } & (
   | { type: 'visible' }
 )
 
+export interface Vehicle extends LatLon {
+  /** Where on its line it is, and the least that it can be: on a road that the line uses twice nobody can say which. */
+  alongM: number
+  leastM: number
+  measuredMs: number
+}
+
 export type LostReason = 'missed' | 'passed' | 'early' | 'off_route'
 
 export interface GuidanceState {
@@ -84,7 +91,7 @@ export interface GuidanceState {
   waitingAt: LatLon | null
 
   /** The vehicle of the ride to come, on its line. */
-  vehicle: (LatLon & { alongM: number; measuredMs: number }) | null
+  vehicle: Vehicle | null
   /** The ride given up as missed: it can still come, late. */
   givenUp: { leg: Leg; track: Track } | null
   /** The departure last told to the traveller. */

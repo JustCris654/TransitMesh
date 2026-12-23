@@ -16,6 +16,8 @@ export const NO_SIGNAL_S = 20
 /** A position is looked for on the line this far before and after the last one, and further after a pause. */
 export const FOLLOW_M = 300
 export const FOLLOW_VEHICLE_MPS = 40
+/** Farther back than this from the furthest point, a road that the line uses twice is the later one. */
+export const FOLLOW_BACK_M = 80
 
 // Speeds.
 export const SPEED_WINDOW_S = 10
@@ -74,6 +76,8 @@ export const MAX_VEHICLE_AGE_S = 120
 /** The vehicle is looked for on its line where it is due, or behind and ahead of that by so much. */
 export const VEHICLE_LATE_S = 1200
 export const VEHICLE_EARLY_S = 300
+/** Farther than this from the line, the vehicle is not on its way: at the depot, or a wrong position. */
+export const VEHICLE_BESIDE_M = 100
 /** A vehicle does not leave this early: until then the one that comes is the ride given up as gone. */
 export const EARLY_DEPARTURE_S = 60
 

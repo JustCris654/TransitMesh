@@ -7,6 +7,7 @@ import { step } from './engine.ts'
 import changeFixture from './fixtures/mestre-rialto-4l-boat.json'
 import busFixture from './fixtures/mestre-venezia-4l.json'
 import timetableFixture from './fixtures/rovereto-marco-1.json'
+import { getPointAt, slicePath, toPath } from './path.ts'
 import { replay } from './replay.ts'
 import { play, predict, toWalk, Traveller, type Journey, type Played, type PlayOptions } from './simulation.ts'
 import { getAlightMs, getNeeds, hasSignal, type GuidanceEvent } from './state.ts'
@@ -122,13 +123,13 @@ describe('a late bus without real-time data', () => {
   })
 })
 
-describe('real-time data', () => {
-  const vehicleAt = (journey: Journey, stopIndex: number, atMs: number): VehiclePosition => {
-    const leg = journey.itinerary.legs[1]
-    const { lat, lon } = journey.trips[0].stops[stopIndex]
-    return { feed_id: leg.feed_id!, vehicle_id: '1', label: null, lat, lon, bearing: null, route_id: leg.route!.route_id, trip_id: leg.trip_id, service_date: leg.service_date, measured_at: new Date(atMs - 25_000).toISOString() }
-  }
+const vehicleAt = (journey: Journey, stopIndex: number, atMs: number): VehiclePosition => {
+  const leg = journey.itinerary.legs[1]
+  const { lat, lon } = journey.trips[0].stops[stopIndex]
+  return { feed_id: leg.feed_id!, vehicle_id: '1', label: null, lat, lon, bearing: null, route_id: leg.route!.route_id, trip_id: leg.trip_id, service_date: leg.service_date, measured_at: new Date(atMs - 25_000).toISOString() }
+}
 
+describe('real-time data', () => {
   it('tells a delay once, and that the bus arrives only when it was seen at the stop before', () => {
     const late = bus.trips.map((trip) => predict(trip, 240))
     const played = playBus({
@@ -325,6 +326,42 @@ describe('bad positions', () => {
     const played = playBus({ distort: () => null, events: [tap('16:56:00', 'at_stop'), tap('16:58:20', 'boarded'), tap('17:11:30', 'got_off')] })
     expect(ids(played)).toEqual(['leave_now', 'at_stop', 'arriving', 'boarded', 'next_off'])
     expect(played.state).toMatchObject({ phase: 'walk', legIndex: 2 })
+  })
+})
+
+/** The time as far after `middleMs` as `time` is before it, and the other way round. */
+const mirror = (time: string, middleMs: number) => new Date(2 * middleMs - Date.parse(time)).toISOString()
+
+describe('a road that the line uses twice', () => {
+  it('does not take the way to the stop for the way back from it', () => {
+    const [trip, ...others] = bus.trips
+    const { coordinates } = trip.geometry
+    const endMs = Date.parse(trip.stops.at(-1)!.arrival)
+    const back = trip.stops.slice(0, -1).reverse().map((stop) => ({ ...stop, stop_id: `${stop.stop_id} back`, arrival: mirror(stop.departure, endMs), departure: mirror(stop.arrival, endMs) }))
+    const thereAndBack: TripDetail = { ...trip, stops: [...trip.stops, ...back], geometry: { type: 'LineString', coordinates: [...coordinates, ...coordinates.toReversed()] } }
+    expect(ids(playBus({ journey: { ...bus, trips: [thereAndBack, ...others] }, everyS: 5 }))).toEqual(WHOLE)
+  })
+
+  it('does not take the bus that arrives for one that has passed', () => {
+    // Before the stop, the bus comes from the third one after it, on the other side of the same road.
+    const [trip, ...others] = bus.trips
+    const [, board, , , third] = trip.stops
+    const { path, stops } = applyTrip({ leg: bus.itinerary.legs[1], track: toTrack(bus.itinerary.legs[1]), trip, nowMs: 0 })!.track
+    const otherSide = slicePath({ path, fromM: stops[1].alongM, toM: stops[4].alongM }).reverse().map(([lon, lat]): [number, number] => [lon, lat + 0.0001])
+    const startMs = at('16:53:00')
+    const first = { ...third, stop_id: 'first', arrival: new Date(startMs).toISOString(), departure: new Date(startMs).toISOString() }
+    const around: TripDetail = { ...trip, stops: [first, board, ...trip.stops.slice(2)], geometry: { type: 'LineString', coordinates: [...otherSide, ...slicePath({ path, fromM: stops[1].alongM, toM: Infinity })] } }
+    const way = toPath(otherSide)
+    const played = playBus({
+      journey: { ...bus, trips: [around, ...others] },
+      answer: (atMs) => {
+        const share = Math.min(1, Math.max(0, (atMs - startMs) / (at('16:58:00') - startMs)))
+        const [lon, lat] = getPointAt({ path: way, alongM: share * way.alongM.at(-1)! })
+        // Its position is a little off, towards the lane of the way back.
+        return { trips: [around, ...others], vehicles: atMs > at('16:58:00') ? [] : [{ ...vehicleAt(bus, 0, atMs), lon, lat: lat - 0.00008, measured_at: new Date(atMs).toISOString() }] }
+      },
+    })
+    expect(ids(played)).toEqual(WHOLE)
   })
 })
 

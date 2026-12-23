@@ -20,6 +20,11 @@ export interface Projection {
 const STOP_BESIDE_M = 60
 const STOP_AGAIN_M = 150
 
+/** Parts of a line whose distances from a point differ by less than this are about as near: the two directions of a road. */
+const SAME_ROAD_M = 20
+/** Closer than this along the line, they are one part. */
+const SAME_PART_M = 100
+
 const METRES_PER_DEGREE = 111_195
 
 export function toPath(points: Coordinates): Path {
@@ -32,16 +37,31 @@ export function getLength(path: Path) {
   return path.alongM[path.alongM.length - 1]
 }
 
-/** The nearest point of the part of `path` between `fromM` and `toM`, which keeps loops in order. */
-export function projectOn({ path, point, fromM = 0, toM = Infinity }: { path: Path; point: LatLon; fromM?: number; toM?: number }): Projection {
-  let best: Projection = { alongM: fromM, besideM: Infinity }
+/** Where the part of `path` between `fromM` and `toM` passes a point, in order: more than once on a road that the line uses twice. */
+export function listPasses({ path, point, fromM = 0, toM = Infinity }: { path: Path; point: LatLon; fromM?: number; toM?: number }): Projection[] {
+  const found: Projection[] = []
   for (let i = 1; i < path.points.length; i++) {
     if (path.alongM[i] < fromM) continue
     if (path.alongM[i - 1] > toM) break
-    const found = projectOnSegment({ path, index: i, point, fromM, toM })
-    if (found.besideM < best.besideM) best = found
+    found.push(projectOnSegment({ path, index: i, point, fromM, toM }))
   }
-  return best
+  const nearestM = found.reduce((least, { besideM }) => Math.min(least, besideM), Infinity)
+  const passes: Projection[] = []
+  for (const part of found) {
+    if (part.besideM > nearestM + SAME_ROAD_M) continue
+    const last = passes[passes.length - 1]
+    if (!last || part.alongM - last.alongM > SAME_PART_M) passes.push(part)
+    else if (part.besideM < last.besideM) passes[passes.length - 1] = part
+  }
+  return passes
+}
+
+/** The nearest point of the part of `path` between `fromM` and `toM`; on a road used twice the pass closest to `nearM`, if given. */
+export function projectOn({ nearM, ...part }: { path: Path; point: LatLon; fromM?: number; toM?: number; nearM?: number }): Projection {
+  const passes = listPasses(part)
+  if (passes.length === 0) return { alongM: part.fromM ?? 0, besideM: Infinity }
+  const getCost = ({ alongM, besideM }: Projection) => (nearM === undefined ? besideM : Math.abs(alongM - nearM))
+  return passes.reduce((best, pass) => (getCost(pass) < getCost(best) ? pass : best))
 }
 
 /** Where the stops of a trip are on its line. A stop can come twice: each one is looked for after the one before it. */
