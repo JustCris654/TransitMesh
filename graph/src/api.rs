@@ -67,8 +67,10 @@ impl AppState {
     /// arrive from now on. `now` tells which run an update without a date means.
     pub fn set_realtime(&self, snapshots: &[Arc<Snapshot>], now: DateTime<Utc>) {
         let Ok(feed) = self.feed() else { return };
-        let version = self.overlay(None).map_or(1, |o| o.version.wrapping_add(1));
-        let overlay = Arc::new(Overlay::build(feed, snapshots, version, now));
+        let before = self.overlays.read().expect("overlays lock").clone();
+        let version = before.first().map_or(1, |o| o.version.wrapping_add(1));
+        let overlay = Arc::new(Overlay::build(feed, snapshots, &before, version, now));
+        drop(before);
         let mut kept = self.overlays.write().expect("overlays lock");
         kept.insert(0, overlay);
         // Freed after the lock.

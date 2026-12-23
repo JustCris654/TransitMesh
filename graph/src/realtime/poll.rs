@@ -224,6 +224,7 @@ mod tests {
             bearing: None,
             trip: None,
             stop_id: None,
+            stop_sequence: None,
             measured_at: 0,
         };
         let mut polled = Polled::new("gtfs-rt=http://localhost/".parse().unwrap());
