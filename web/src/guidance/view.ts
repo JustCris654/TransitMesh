@@ -1,0 +1,259 @@
+import type { LatLon } from '../api/contract.ts'
+import { formatAge, formatClock, formatDistance, formatDuration, formatStopCount } from '../lib/format.ts'
+import { haversineMetres } from '../lib/geo.ts'
+import { isTransitLeg } from '../lib/legs.ts'
+import * as set from './settings.ts'
+import {
+  countStopsLeft,
+  getAlightMs,
+  getArrivalMs,
+  getDepartureMs,
+  getFix,
+  getLeaveMs,
+  getLeg,
+  getMarginS,
+  getRideAlong,
+  getRideIndex,
+  getWalkLeft,
+  hasSignal,
+  isAboard,
+  isOnLine,
+  nameVehicle,
+  toClock,
+  type GuidanceState,
+  type Placement,
+  type Tap,
+} from './state.ts'
+import { getBoardM, getTrackPoint } from './track.ts'
+
+/** What stands on the screen: one instruction, and what helps to follow it. */
+export interface View {
+  /** Small, above the instruction. */
+  context: string | null
+  /** The one thing to do now. */
+  title: string
+  /** The number or the name that counts, larger than the rest. */
+  figure: string | null
+  details: string[]
+  /** The ride whose line and headsign are shown as they are written on the vehicle. */
+  rideIndex: number | null
+  /** The traveller has to act now. */
+  isAlert: boolean
+  taps: { tap: Tap; label: string }[]
+}
+
+type Parts = Partial<View> & Pick<View, 'title'>
+
+export function describe(s: GuidanceState): View {
+  return { context: null, figure: null, details: [], rideIndex: null, isAlert: false, taps: [], ...describeParts(s) }
+}
+
+function describeParts(s: GuidanceState): Parts {
+  if (s.placingMs !== null) return { title: 'Cerco dove sei…' }
+  if (s.lost) return describeLost(s)
+  if (s.phase === 'done') return { title: 'Sei arrivato' }
+  if (s.phase === 'ready' && getRideIndex(s) >= 0) return describeReady(s)
+  if (s.phase === 'wait' || s.phase === 'board') return describeWait(s)
+  if (s.phase === 'ride') return describeRide(s)
+  if (s.phase === 'off') return describeOff(s)
+  return describeWalk(s)
+}
+
+const ALREADY_ABOARD = { tap: 'boarded', label: 'Sono già a bordo' } as const
+const ABOARD = { tap: 'boarded', label: 'Sono a bordo' } as const
+const AT_STOP = { tap: 'at_stop', label: 'Sono alla fermata' } as const
+const GOT_OFF = { tap: 'got_off', label: 'Sono sceso' } as const
+const SEARCH = { tap: 'search', label: 'Cerca da qui' } as const
+
+function describeReady(s: GuidanceState): Parts {
+  const index = getRideIndex(s)
+  const leftS = Math.max(0, (getLeaveMs(s) - s.nowMs) / 1000)
+  const walkS = s.itinerary.legs.slice(0, index).reduce((sum, leg) => sum + leg.duration_s, 0)
+  const spareS = (getDepartureMs(s, index) - s.nowMs) / 1000 - walkS
+  const walk = walkS > 0 ? `, la fermata è a ${formatDuration(walkS)} a piedi` : ''
+  return {
+    context: `Arrivo alle ${toClock(s, getArrivalMs(s))}`,
+    title: leftS > 0 ? 'Parti tra' : 'Parti ora',
+    figure: leftS > 0 ? formatDuration(leftS) : null,
+    details: [`Il ${nameVehicle(s, index)} passa alle ${toClock(s, getDepartureMs(s, index))}${walk}.`, ...(spareS < set.LATE_RISK_S ? ['Arrivi giusto in tempo.'] : [])],
+    taps: [ALREADY_ABOARD, AT_STOP],
+  }
+}
+
+function describeWalk(s: GuidanceState): Parts {
+  const index = getRideIndex(s)
+  const leg = getLeg(s)
+  // The turns with the names of the streets go here, before the goal, once the core gives the steps of a walk.
+  const distance = formatDistance(Math.round(getWalkLeft(s) / 10) * 10)
+  if (index < 0) return { context: 'A piedi', title: 'Vai a destinazione', figure: distance, details: [`Arrivo alle ${toClock(s, getArrivalMs(s))}`] }
+  const ride = s.itinerary.legs[index]
+  const departureMs = getDepartureMs(s, index)
+  if (leg.mode !== 'walk') {
+    const backMs = departureMs - set.BUS_MARGIN_S * 1000
+    return { title: backMs > s.nowMs ? `Torna entro le ${toClock(s, backMs)}` : 'Torna alla fermata', figure: distance, details: [`${ride.from.name} · il ${nameVehicle(s, index)} passa alle ${toClock(s, departureMs)}`], taps: [AT_STOP, ABOARD] }
+  }
+  const marginS = getMarginS(s)
+  const spare = marginS >= set.LATE_RISK_S ? `arrivi con ${formatDuration(marginS)} di anticipo` : marginS >= 0 ? 'arrivi giusto in tempo' : 'rischi di perderlo'
+  const isChange = s.itinerary.legs.slice(0, s.legIndex).some(isTransitLeg)
+  return {
+    context: isChange ? `Cambio: hai ${formatDuration((departureMs - s.nowMs) / 1000)}` : 'A piedi',
+    title: `Vai alla fermata ${ride.from.name}`,
+    figure: distance,
+    details: [`${capitalize(nameVehicle(s, index))} tra ${formatDuration((departureMs - s.nowMs) / 1000)}, ${spare}`, ...describeBoards(s, index)],
+    taps: [AT_STOP, ABOARD],
+  }
+}
+
+function describeWait(s: GuidanceState): Parts {
+  const { legIndex: index } = s
+  const leg = getLeg(s)
+  const departureMs = getDepartureMs(s, index)
+  const waitS = (departureMs - s.nowMs) / 1000
+  const others = leg.alternatives.filter((other) => Date.parse(other.departure) > departureMs).slice(0, 3)
+  const before = countStopsToVehicle(s)
+  return {
+    context: `Fermata ${leg.from.name}`,
+    title: 'Aspetta',
+    figure: waitS >= 45 ? `tra ${formatDuration(waitS)}` : 'in arrivo',
+    details: [
+      `Passa alle ${toClock(s, departureMs)}`,
+      ...(s.vehicle && before !== null ? [`È ${before === 0 ? "all'ultima fermata prima di questa" : `a ${formatStopCount(before)} da qui`} · posizione di ${formatAge({ dateTime: new Date(s.vehicle.measuredMs).toISOString(), nowMs: s.nowMs })}`] : []),
+      ...describeBoards(s, index),
+      ...(others.length > 0 ? [`Dopo: ${others.map((other) => `${formatClock(other.departure)}${other.route.short_name === leg.route?.short_name ? '' : ` (${other.route.short_name})`}`).join(', ')}`] : []),
+    ],
+    rideIndex: index,
+    taps: s.phase === 'board' ? [ABOARD, { ...AT_STOP, label: 'Sono ancora alla fermata' }] : [ABOARD],
+  }
+}
+
+/** Stops between the vehicle and the traveller's; `null` once it is there, or unknown. */
+function countStopsToVehicle(s: GuidanceState) {
+  const { vehicle } = s
+  const { stops, board } = s.tracks[s.legIndex]
+  if (!vehicle || vehicle.alongM >= stops[board].alongM - set.PASSED_STOP_M) return null
+  return stops.slice(0, board).filter((stop) => stop.alongM > vehicle.alongM + set.PASSED_STOP_M).length
+}
+
+/** No feed says where a train stops. */
+function describeBoards(s: GuidanceState, index: number) {
+  return s.itinerary.legs[index].mode === 'rail' ? ['Il binario è sui tabelloni.'] : []
+}
+
+function describeRide(s: GuidanceState): Parts {
+  return {
+    context: `A bordo del ${nameVehicle(s, s.legIndex)}`,
+    title: `Scendi a ${getLeg(s).to.name}`,
+    figure: `tra ${formatStopCount(countStopsLeft(s))}`,
+    details: [`Arrivo alla fermata alle ${toClock(s, getAlightMs(s, s.legIndex))}`],
+    taps: [GOT_OFF],
+  }
+}
+
+function describeOff(s: GuidanceState): Parts {
+  const stopsLeft = countStopsLeft(s)
+  const isHere = s.since.at_alight !== undefined
+  const isSure = isHere || isOnLine(s)
+  const next = stopsLeft > 1 ? `tra ${stopsLeft} fermate` : 'alla prossima'
+  return {
+    context: `A bordo del ${nameVehicle(s, s.legIndex)}`,
+    title: isHere ? 'Scendi qui' : isSure ? `Scendi ${next}` : `La tua fermata dovrebbe essere ${stopsLeft > 1 ? next : 'la prossima'}`,
+    figure: getLeg(s).to.name,
+    details: [...(isSure ? [] : ['Controlla il nome della fermata.']), describeAfter(s)],
+    isAlert: true,
+    taps: [GOT_OFF],
+  }
+}
+
+/** What follows the ride. */
+function describeAfter(s: GuidanceState) {
+  const next = s.itinerary.legs[s.legIndex + 1]
+  const index = s.itinerary.legs.findIndex((leg, at) => at > s.legIndex && isTransitLeg(leg))
+  const walk = next?.mode === 'walk' && next.distance_m > set.SAME_STOP_M ? `cammina ${formatDistance(next.distance_m)}` : null
+  const ride = index > 0 ? `prendi il ${nameVehicle(s, index)} delle ${toClock(s, getDepartureMs(s, index))}` : null
+  const after = [walk, ride].filter(Boolean).join(' e ')
+  return after ? `Poi ${after}.` : 'Poi sei arrivato.'
+}
+
+function describeLost(s: GuidanceState): Parts {
+  const reason = s.lost?.reason
+  const found = s.search ? ['Cerco un percorso…'] : s.proposals?.length === 0 ? ['Nessun percorso trovato da qui.'] : s.proposals ? ['Scegli come proseguire:'] : []
+  if (reason === 'passed') return { context: 'Hai passato la tua fermata', title: 'Scendi alla prossima', figure: s.lost?.nextStop ?? null, details: found, isAlert: true, taps: [GOT_OFF] }
+  if (reason === 'early') return { title: 'Sei sceso prima della tua fermata?', details: found, taps: [SEARCH, { ...ABOARD, label: 'Sono ancora a bordo' }] }
+  if (reason === 'off_route') return { title: 'Non sei più sul percorso previsto', details: found.length > 0 ? found : ['Se il mezzo torna sul percorso, continuo da lì.'], taps: [SEARCH, GOT_OFF] }
+  return { title: 'Serve un altro percorso', details: found, taps: [SEARCH, ABOARD] }
+}
+
+/** The question after a time without the page. */
+export function describePlacement(s: GuidanceState, { phase, legIndex }: Placement): { question: string; answer: string } {
+  if (phase === 'ride' || phase === 'off') return { question: `Sei a bordo del ${nameVehicle(s, legIndex)}?`, answer: `Sono a bordo del ${nameVehicle(s, legIndex)}` }
+  const { from, to } = s.itinerary.legs[legIndex]
+  if (phase === 'wait' || phase === 'board') return { question: `Sei alla fermata ${from.name}?`, answer: `Sono alla fermata ${from.name}` }
+  if (phase === 'ready') return { question: 'Devi ancora partire?', answer: 'Devo ancora partire' }
+  const goal = to.stop_id === null ? 'verso la destinazione' : `verso la fermata ${to.name}`
+  return { question: `Stai andando a piedi ${goal}?`, answer: `Vado a piedi ${goal}` }
+}
+
+/** What the app does not know, or cannot do now. */
+export function listNotes(s: GuidanceState): string[] {
+  const fix = getFix(s)
+  const staleS = (s.nowMs - s.refreshedMs) / 1000
+  const isDataUsed = s.phase !== 'done' && getRideIndex(s) >= 0
+  const noSignal = isAboard(s) ? "Senza segnale: seguo l'orario." : fix ? "Senza segnale: la mappa mostra l'ultima posizione." : 'Consenti la posizione: serve per seguirti e per dirti dove scendere.'
+  return [
+    ...(hasSignal(s) || s.phase === 'done' || s.placingMs !== null ? [] : [noSignal]),
+    ...(hasSignal(s) && fix && fix.accuracyM > set.GOOD_ACCURACY_M ? ['Posizione incerta.'] : []),
+    ...(isDataUsed && staleS > set.STALE_DATA_S ? [`Senza connessione: orari di ${formatDuration(staleS)} fa.`] : []),
+  ]
+}
+
+export interface Mark extends LatLon {
+  accuracyM: number
+  /** Degrees clockwise from north, from the movement. */
+  course: number | null
+  /** The last known position, not where the traveller is. */
+  isOld: boolean
+}
+
+const COURSE_WINDOW_MS = 15_000
+const COURSE_MIN_M = 10
+
+/** The traveller on the map; `null` before the first position. On board, a good position sits on the line. */
+export function getMark(s: GuidanceState): Mark | null {
+  const fix = getFix(s)
+  if (!fix) return null
+  const isGood = fix.accuracyM <= set.GOOD_ACCURACY_M
+  const place = isAboard(s) && isGood && isOnLine(s) && s.tracks[s.legIndex].isExact ? getTrackPoint(s.tracks[s.legIndex], getRideAlong(s)) : fix
+  const from = s.trail.find(({ atMs }) => fix.atMs - atMs <= COURSE_WINDOW_MS)
+  const isMoving = from !== undefined && haversineMetres(from, fix) >= Math.max(COURSE_MIN_M, fix.accuracyM / 2)
+  return { lat: place.lat, lon: place.lon, accuracyM: fix.accuracyM, course: isMoving ? getBearing(from, fix) : null, isOld: !hasSignal(s) }
+}
+
+function getBearing(from: LatLon, to: LatLon) {
+  const eastM = (to.lon - from.lon) * Math.cos((from.lat * Math.PI) / 180)
+  return ((Math.atan2(eastM, to.lat - from.lat) * 180) / Math.PI + 360) % 360
+}
+
+export interface RideStop {
+  name: string
+  time: string
+  isPassed: boolean
+  isSkipped: boolean
+}
+
+/** The stop that was left last and those to come, and how far between the first two the vehicle is (0 to 1). */
+export function listRideStops(s: GuidanceState): { stops: RideStop[]; share: number } {
+  const track = s.tracks[s.legIndex]
+  const alongM = Math.max(getRideAlong(s), getBoardM(track))
+  const ridden = track.stops.slice(track.board, track.alight + 1)
+  const passed = Math.max(0, ridden.findLastIndex((stop) => stop.alongM <= alongM))
+  const [last, next] = ridden.slice(passed)
+  const shiftMs = getAlightMs(s, s.legIndex) - Date.parse(getLeg(s).arrival)
+  return {
+    stops: ridden.slice(passed).map(({ name, arrivalMs, isSkipped }, index) => ({ name, time: toClock(s, arrivalMs + shiftMs), isPassed: index === 0, isSkipped })),
+    share: next ? Math.min(1, (alongM - last.alongM) / Math.max(1, next.alongM - last.alongM)) : 0,
+  }
+}
+
+function capitalize(text: string) {
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
