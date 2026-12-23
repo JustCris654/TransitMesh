@@ -38,6 +38,16 @@ message PlanRequest {
   // Shared vehicles the journey may use: MODE_BICYCLE, MODE_SCOOTER,
   // MODE_MOPED, MODE_CAR. Empty: public transport and walking only.
   repeated Mode sharing_modes = 8;
+  // Most changes of vehicle, 0 for direct journeys only. The limit of the
+  // server (default 5) holds next to it.
+  optional uint32 max_transfers = 9;
+  // Public transport not to use: MODE_BUS, MODE_TRAM, MODE_RAIL, MODE_FERRY.
+  repeated Mode avoid_modes = 10;
+  // 0.5 to 2.0 metres per second, default 1.3. Walks take longer or shorter,
+  // how far they may go stays the same.
+  optional double walk_speed_mps = 11;
+  // Also list the `alternatives` of every transit leg.
+  bool leg_alternatives = 12;
 }
 
 message PlanResponse {
@@ -102,6 +112,30 @@ message Leg {
   // Transit legs: service date of the trip, YYYY-MM-DD, as `GetTrip` takes it.
   // After midnight it can be the day before `departure`.
   optional string service_date = 19;
+  // Transit legs, with `leg_alternatives`: other departures of any line between
+  // the two stops or their stations, by departure. Up to 3 that fit between the
+  // legs before and after this one, and the next one after this leg's.
+  repeated LegAlternative alternatives = 20;
+  // Transit legs after a change: there is little time to spare, and the next
+  // departure arrives more than 30 minutes later.
+  bool tight_change = 21;
+}
+
+// Another vehicle for a transit leg.
+message LegAlternative {
+  // Can be another platform of the station than in the leg, as `to`.
+  Place from = 1;
+  Place to = 2;
+  string departure = 3;
+  string arrival = 4;
+  Route route = 5;
+  string trip_id = 6;
+  // Service date of the trip, YYYY-MM-DD, as `GetTrip` takes it.
+  optional string service_date = 7;
+  optional string headsign = 8;
+  // It fits between the legs before and after this one. False for the next
+  // departure when it comes too late for the rest of the itinerary.
+  bool keeps_connections = 9;
 }
 
 message Place {

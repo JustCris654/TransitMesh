@@ -1,12 +1,12 @@
 import { useRef, type FormEvent } from 'react'
-import type { FeedSummary, LatLon, SharingMode, StopPlace } from '../api/contract.ts'
+import type { FeedSummary, LatLon, Mode, SharingMode, StopPlace, TransitMode } from '../api/contract.ts'
 import type { Endpoint, EndpointRole } from '../lib/endpoints.ts'
 import { getFeedsWithoutTimetable, isDateInValidity, type Validity } from '../lib/feeds.ts'
 import { formatDate } from '../lib/format.ts'
 import { MODE_LABELS } from '../lib/legs.ts'
 import { formatOperatorList, getOperatorName } from '../lib/networks.ts'
 import { describeSampleTrip, type SampleTrip } from '../lib/sample-trips.ts'
-import { MAX_ACCESS_OPTIONS, SEARCH_WINDOW_OPTIONS } from '../lib/search-options.ts'
+import { MAX_ACCESS_OPTIONS, MAX_TRANSFERS_OPTIONS, SEARCH_WINDOW_OPTIONS, WALK_SPEED_OPTIONS, type SearchOption } from '../lib/search-options.ts'
 import { EndpointSearch } from './endpoint-search.tsx'
 import { ModeIcon } from './mode-icon.tsx'
 
@@ -20,6 +20,11 @@ export interface PlannerFormProps {
   isArriveBy: boolean
   searchWindowS: number
   maxAccessM: number
+  maxTransfers: number
+  walkSpeedMps: number
+  /** What the feeds run; the choice is hidden with one mode or none. */
+  availableTransitModes: TransitMode[]
+  avoidModes: TransitMode[]
   /** What the sharing systems of the core rent; `[]` hides the choice. */
   availableSharingModes: SharingMode[]
   sharingModes: SharingMode[]
@@ -43,6 +48,9 @@ export interface PlannerFormProps {
   onArriveByChange: (isArriveBy: boolean) => void
   onSearchWindowChange: (value: number) => void
   onMaxAccessChange: (value: number) => void
+  onMaxTransfersChange: (value: number) => void
+  onWalkSpeedChange: (value: number) => void
+  onAvoidModesChange: (modes: TransitMode[]) => void
   onSharingModesChange: (modes: SharingMode[]) => void
   onSubmit: () => void
 }
@@ -58,7 +66,7 @@ const TIME_KINDS: [label: string, isArriveBy: boolean][] = [
   ['Arriva entro', true],
 ]
 
-/** Origin/destination slots, sample trips, departure or arrival time, search options, shared vehicles and "Cerca". */
+/** Origin/destination slots, sample trips, departure or arrival time, search options, transit modes, shared vehicles and "Cerca". */
 export function PlannerForm({
   origin,
   destination,
@@ -68,6 +76,10 @@ export function PlannerForm({
   isArriveBy,
   searchWindowS,
   maxAccessM,
+  maxTransfers,
+  walkSpeedMps,
+  availableTransitModes,
+  avoidModes,
   availableSharingModes,
   sharingModes,
   isSearching,
@@ -85,6 +97,9 @@ export function PlannerForm({
   onArriveByChange,
   onSearchWindowChange,
   onMaxAccessChange,
+  onMaxTransfersChange,
+  onWalkSpeedChange,
+  onAvoidModesChange,
   onSharingModesChange,
   onSubmit,
 }: PlannerFormProps) {
@@ -201,62 +216,88 @@ export function PlannerForm({
       </div>
 
       <div className="search-options">
-        <div className="search-option">
-          <label className="departure__label" htmlFor="search-window-select">
-            Finestra di ricerca
-          </label>
-          <select
-            id="search-window-select"
-            value={searchWindowS}
-            onChange={(event) => onSearchWindowChange(Number(event.target.value))}
-          >
-            {SEARCH_WINDOW_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="search-option">
-          <label className="departure__label" htmlFor="max-access-select">
-            A piedi da e verso le fermate
-          </label>
-          <select
-            id="max-access-select"
-            value={maxAccessM}
-            onChange={(event) => onMaxAccessChange(Number(event.target.value))}
-          >
-            {MAX_ACCESS_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
+        <OptionSelect id="search-window-select" label="Finestra di ricerca" options={SEARCH_WINDOW_OPTIONS} value={searchWindowS} onChange={onSearchWindowChange} />
+        <OptionSelect id="max-access-select" label="A piedi da e verso le fermate" options={MAX_ACCESS_OPTIONS} value={maxAccessM} onChange={onMaxAccessChange} />
+        <OptionSelect id="max-transfers-select" label="Cambi" options={MAX_TRANSFERS_OPTIONS} value={maxTransfers} onChange={onMaxTransfersChange} />
+        <OptionSelect id="walk-speed-select" label="Passo" options={WALK_SPEED_OPTIONS} value={walkSpeedMps} onChange={onWalkSpeedChange} />
       </div>
 
+      {availableTransitModes.length > 1 && (
+        <ModeChoice
+          title="Mezzi pubblici"
+          modes={availableTransitModes}
+          chosen={availableTransitModes.filter((mode) => !avoidModes.includes(mode))}
+          onChange={(chosen) => onAvoidModesChange(availableTransitModes.filter((mode) => !chosen.includes(mode)))}
+        />
+      )}
       {availableSharingModes.length > 0 && (
-        <fieldset className="sharing-choice">
-          <legend className="departure__label">Mezzi condivisi</legend>
-          {availableSharingModes.map((mode) => (
-            <label key={mode} className="sharing-choice__option">
-              <input
-                type="checkbox"
-                className="visually-hidden"
-                checked={sharingModes.includes(mode)}
-                onChange={(event) =>
-                  onSharingModesChange(event.target.checked ? [...sharingModes, mode] : sharingModes.filter((other) => other !== mode))
-                }
-              />
-              <span>
-                <ModeIcon mode={mode} />
-                {MODE_LABELS[mode]}
-              </span>
-            </label>
-          ))}
-        </fieldset>
+        <ModeChoice title="Mezzi condivisi" className="mode-choice--shared" modes={availableSharingModes} chosen={sharingModes} onChange={onSharingModesChange} />
       )}
     </form>
+  )
+}
+
+function OptionSelect({
+  id,
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  id: string
+  label: string
+  options: readonly SearchOption[]
+  value: number
+  onChange: (value: number) => void
+}) {
+  return (
+    <div className="search-option">
+      <label className="departure__label" htmlFor={id}>
+        {label}
+      </label>
+      <select id={id} value={value} onChange={(event) => onChange(Number(event.target.value))}>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+}
+
+/** One switch per mode. */
+function ModeChoice<M extends Mode>({
+  title,
+  className = '',
+  modes,
+  chosen,
+  onChange,
+}: {
+  title: string
+  className?: string
+  modes: M[]
+  chosen: M[]
+  onChange: (chosen: M[]) => void
+}) {
+  return (
+    <fieldset className={`mode-choice ${className}`}>
+      <legend className="departure__label">{title}</legend>
+      {modes.map((mode) => (
+        <label key={mode} className="mode-choice__option">
+          <input
+            type="checkbox"
+            className="visually-hidden"
+            checked={chosen.includes(mode)}
+            onChange={(event) => onChange(event.target.checked ? [...chosen, mode] : chosen.filter((other) => other !== mode))}
+          />
+          <span>
+            <ModeIcon mode={mode} />
+            {MODE_LABELS[mode]}
+          </span>
+        </label>
+      ))}
+    </fieldset>
   )
 }
 

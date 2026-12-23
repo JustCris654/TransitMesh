@@ -200,9 +200,30 @@ async fn native_client_gets_the_plan_of_the_json_api() {
         expected["feeds"][0]["valid_from"]
     );
 
+    // The only lines here are buses: a slow walk is all that is left.
+    let no_buses = PlanRequest {
+        avoid_modes: vec![v1::Mode::Bus as i32],
+        max_transfers: Some(0),
+        walk_speed_mps: Some(0.5),
+        ..request((45.4930, 12.2400), (45.4900, 12.2442))
+    };
+    let on_foot = client.plan(no_buses).await.unwrap().into_inner();
+    let [walk] = &on_foot.itineraries[..] else {
+        panic!("{:?}", on_foot.itineraries);
+    };
+    assert_eq!(walk.duration_s.div_ceil(2), walk.walk_distance_m);
+
     // Same validation as the JSON API, also for what `u8` cannot hold.
     let near = (45.4930, 12.2400);
     let cases = [
+        (
+            PlanRequest {
+                avoid_modes: vec![v1::Mode::Walk as i32],
+                ..request(near, near)
+            },
+            Code::InvalidArgument,
+            "invalid_request",
+        ),
         (
             PlanRequest {
                 from: None,
