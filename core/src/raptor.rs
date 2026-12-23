@@ -59,6 +59,12 @@ impl<'a> StoredPattern<'a> {
         &self.archived.trips[trip].trip_id
     }
 
+    /// With the trip id it names one run.
+    pub fn service_date(&self, trip: usize) -> Option<NaiveDate> {
+        let days = self.archived.trips[trip].service_date.to_native();
+        NaiveDate::from_num_days_from_ce_opt(days)
+    }
+
     pub fn headsign(&self, trip: usize) -> Option<&'a str> {
         self.archived.trips[trip].headsign.as_deref()
     }
@@ -161,6 +167,9 @@ pub struct PatternStore {
     fetched: Vec<bool>,
     /// Ids of the patterns held, per graph.
     held: Vec<Vec<String>>,
+    /// Per graph: the real-time state of its first answer, which all later
+    /// calls of the plan ask for.
+    pub realtime_versions: Vec<Option<u32>>,
     /// Per graph: seconds added to its times to put them on the plan
     /// clock (non-zero only for a graph in another timezone).
     offsets: Vec<ServiceTime>,
@@ -190,6 +199,7 @@ impl PatternStore {
             visit_of: vec![NONE; stop_count],
             fetched: vec![false; stop_count],
             held: vec![Vec::new(); graphs],
+            realtime_versions: vec![None; graphs],
             offsets: vec![0; graphs],
             active: vec![true; graphs],
         }
@@ -283,6 +293,7 @@ impl PatternStore {
             to_time: to_time - offset,
             exclude_pattern_ids: exclude,
             alighting: self.backward,
+            realtime_version: self.realtime_versions[g as usize],
         }
     }
 
@@ -308,6 +319,8 @@ impl PatternStore {
             check_trips(pattern)?;
         }
         self.mark_fetched(requested);
+        let version = response.realtime_version.as_ref().map(|v| v.to_native());
+        self.realtime_versions[g as usize] = self.realtime_versions[g as usize].or(version);
         let offset = self.offsets[g as usize];
         let mut held = request.exclude_pattern_ids;
         held.append(&mut self.held[g as usize]);
@@ -1273,6 +1286,7 @@ mod tests {
             patterns,
             routes: vec![],
             unknown_stop_ids: vec![],
+            realtime_version: None,
         })
         .unwrap()
     }

@@ -31,7 +31,7 @@ use crate::plan::{
     resolve_departure, stop_place, timed_walk_leg, transit_leg, DirectWalk, Selection,
     ServiceClock, MIN_GAIN_PER_CHANGE_S,
 };
-use crate::raptor::{Journey, JourneyLeg, PatternStore, Search};
+use crate::raptor::{Journey, JourneyLeg, PatternStore, Search, StoredPattern};
 use crate::stops::{GraphIdx, LinkParams, LinkedStops, StopIdx, StopWalk};
 use crate::stop_search::StopSearch;
 use crate::street::{Snap, StreetGraph};
@@ -1160,7 +1160,7 @@ impl Planner {
         journeys: &[Journey],
         pg: &mut PlanGraphs,
         stats: &mut CallStats,
-    ) -> Result<HashMap<(GraphIdx, String, u32, u32), TripSegment>, ApiError> {
+    ) -> Result<HashMap<(GraphIdx, TripSegmentRef), TripSegment>, ApiError> {
         let mut refs: Vec<Vec<TripSegmentRef>> = vec![Vec::new(); self.graphs.len()];
         for leg in journeys.iter().flat_map(|j| &j.legs) {
             if let JourneyLeg::Ride {
@@ -1171,11 +1171,7 @@ impl Planner {
             } = *leg
             {
                 let p = store.pattern(pattern);
-                let r = TripSegmentRef {
-                    trip_id: p.trip_id(trip as usize).to_string(),
-                    from_index: board_pos,
-                    to_index: alight_pos,
-                };
+                let r = segment_ref(&p, trip as usize, board_pos, alight_pos);
                 let list = &mut refs[p.graph as usize];
                 if !list.contains(&r) {
                     list.push(r);
@@ -1188,15 +1184,18 @@ impl Planner {
                 continue;
             }
             let client = self.graphs[g].client.clone();
+            let realtime_version = store.realtime_versions[g];
             tasks.push(tokio::spawn(async move {
                 let mut s = CallStats::default();
                 let mut out = Vec::new();
                 for chunk in list.chunks(MAX_SEGMENTS_PER_REQUEST) {
                     let request = TripSegmentsRequest {
                         segments: chunk.to_vec(),
+                        realtime_version,
                     };
                     match client.trip_segments(&request, &mut s).await {
-                        Ok(r) => out.extend(r.segments),
+                        // The answer has the order of the request.
+                        Ok(r) => out.extend(chunk.iter().cloned().zip(r.segments)),
                         Err(e) => return (g as GraphIdx, Err(e), s),
                     }
                 }
@@ -1210,9 +1209,7 @@ impl Planner {
             stats.merge(s);
             match result {
                 Ok(segments) => {
-                    for seg in segments {
-                        out.insert((g, seg.trip_id.clone(), seg.from_index, seg.to_index), seg);
-                    }
+                    out.extend(segments.into_iter().map(|(r, segment)| ((g, r), segment)));
                 }
                 Err(e) => pg.fail(&self.graphs[g as usize], e),
             }
@@ -1233,7 +1230,7 @@ impl Planner {
         prepared: Prepared,
         store: Option<&PatternStore>,
         selection: &Selection,
-        segments: &HashMap<(GraphIdx, String, u32, u32), TripSegment>,
+        segments: &HashMap<(GraphIdx, TripSegmentRef), TripSegment>,
     ) -> Vec<Itinerary> {
         let origin = origin_place(request.from);
         let destination = destination_place(request.to);
@@ -1290,7 +1287,7 @@ impl Planner {
         prepared: &Prepared,
         origin: &Place,
         destination: &Place,
-        segments: &HashMap<(GraphIdx, String, u32, u32), TripSegment>,
+        segments: &HashMap<(GraphIdx, TripSegmentRef), TripSegment>,
     ) -> Option<Vec<Leg>> {
         let mut legs: Vec<Leg> = Vec::with_capacity(journey.legs.len());
         let mut time = clock.at(journey.departure);
@@ -1336,9 +1333,8 @@ impl Planner {
                         .iter()
                         .map(|&s| self.stops.stops.get(s as usize))
                         .collect();
-                    let geometry = segments
-                        .get(&(p.graph, p.trip_id(trip).to_string(), board_pos, alight_pos))
-                        .map(|seg| seg.geometry.clone());
+                    let r = segment_ref(&p, trip, board_pos, alight_pos);
+                    let segment = segments.get(&(p.graph, r)).cloned();
                     transit_leg(
                         self.graph_id(p.graph),
                         clock,
@@ -1348,7 +1344,8 @@ impl Planner {
                         &stops,
                         board_pos as usize,
                         alight_pos as usize,
-                        geometry,
+                        segment,
+                        self.graphs[p.graph as usize].tz,
                     )?
                 }
             };
@@ -1372,5 +1369,15 @@ impl Planner {
                 geometry,
             }
         })
+    }
+}
+
+/// Names a ride of the journeys in `POST /v1/trip-segments`.
+fn segment_ref(p: &StoredPattern, trip: usize, board_pos: u32, alight_pos: u32) -> TripSegmentRef {
+    TripSegmentRef {
+        trip_id: p.trip_id(trip).to_string(),
+        service_date: p.service_date(trip),
+        from_index: board_pos,
+        to_index: alight_pos,
     }
 }

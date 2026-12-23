@@ -1,0 +1,534 @@
+//! Real-time state over the tiny fixture, through the HTTP API.
+
+mod common;
+
+use std::sync::Arc;
+
+use axum::{http::StatusCode, Router};
+use chrono::{DateTime, NaiveDate, Utc};
+use common::{assert_pattern_invariants, get, hm, load_fixture, post};
+use serde_json::{json, Value};
+use tm_contract::graph::{PatternTrip, PatternsByStopsResponse};
+use tm_graph::{
+    app,
+    realtime::{
+        Alert, AlertTarget, CallUpdate, Effect, Prediction, Snapshot, TripChange, TripRef, TripUpdate,
+        Vehicle,
+    },
+    AppState,
+};
+
+/// A Wednesday on which `WK` runs, and the unix time of its midnight in Rome.
+const DATE: &str = "2026-12-02";
+const MIDNIGHT: i64 = 1_796_166_000;
+
+fn date(raw: &str) -> NaiveDate {
+    raw.parse().unwrap()
+}
+
+fn at(seconds: i32) -> Option<Prediction> {
+    Some(Prediction::At(MIDNIGHT + i64::from(seconds)))
+}
+
+fn call(stop_sequence: u32, arrival: Option<Prediction>) -> CallUpdate {
+    CallUpdate {
+        stop_sequence: Some(stop_sequence),
+        arrival,
+        ..CallUpdate::default()
+    }
+}
+
+fn update(trip_id: &str, start_date: Option<&str>, calls: Vec<CallUpdate>) -> TripUpdate {
+    TripUpdate {
+        trip: TripRef {
+            trip_id: Some(trip_id.into()),
+            start_date: start_date.map(date),
+            ..TripRef::default()
+        },
+        change: TripChange::Updated,
+        calls,
+    }
+}
+
+/// In force as long as it is published.
+fn alert(alert_id: &str, targets: Vec<AlertTarget>) -> Alert {
+    Alert {
+        alert_id: alert_id.into(),
+        header: alert_id.into(),
+        description: String::new(),
+        url: None,
+        effect: Effect::Other,
+        active: vec![],
+        targets,
+    }
+}
+
+fn alert_ids(answer: &Value) -> Vec<&str> {
+    let alerts = answer["alerts"].as_array().unwrap();
+    alerts.iter().map(|a| a["alert_id"].as_str().unwrap()).collect()
+}
+
+fn apply(state: &AppState, now: i32, snapshot: Snapshot) {
+    let now = DateTime::<Utc>::from_timestamp(MIDNIGHT + i64::from(now), 0).unwrap();
+    state.set_realtime(&[Arc::new(snapshot)], now);
+}
+
+/// A state that has every kind of change on [`DATE`].
+fn busy_day() -> Snapshot {
+    let added = |stop: &str, time| CallUpdate {
+        stop_id: Some(stop.into()),
+        arrival: at(time),
+        ..CallUpdate::default()
+    };
+    Snapshot {
+        trips: vec![
+            // 15 minutes late from B on: the trips behind it are faster now.
+            update("R1_0800", Some(DATE), vec![call(2, at(hm(8, 25)))]),
+            TripUpdate {
+                change: TripChange::Canceled,
+                ..update("R1_0805_SLOW", Some(DATE), vec![])
+            },
+            // B has the sequence number 20.
+            update(
+                "R1_0900",
+                Some(DATE),
+                vec![CallUpdate {
+                    skipped: true,
+                    ..call(20, None)
+                }],
+            ),
+            // Began the evening before and leaves A at 00:30.
+            update(
+                "R1_LATE",
+                Some("2026-12-01"),
+                vec![call(1, Some(Prediction::Delay(600)))],
+            ),
+            TripUpdate {
+                trip: TripRef {
+                    trip_id: Some("EXTRA".into()),
+                    route_id: Some("R1".into()),
+                    ..TripRef::default()
+                },
+                change: TripChange::Added,
+                calls: vec![added("A", hm(8, 50)), added("C", hm(9, 5))],
+            },
+            update("UNKNOWN", Some(DATE), vec![call(1, at(hm(8, 0)))]),
+        ],
+        vehicles: vec![Vehicle {
+            vehicle_id: "bus 7".into(),
+            label: Some("7".into()),
+            lat: 45.49,
+            lon: 12.24,
+            bearing: Some(90.0),
+            trip: Some(TripRef {
+                trip_id: Some("R1_0800".into()),
+                ..TripRef::default()
+            }),
+            stop_id: Some("B".into()),
+            measured_at: MIDNIGHT + i64::from(hm(8, 20)),
+        }],
+        alerts: vec![
+            Alert {
+                active: vec![(
+                    Some(MIDNIGHT + i64::from(hm(9, 0))),
+                    Some(MIDNIGHT + i64::from(hm(24, 0))),
+                )],
+                ..alert("strike", vec![AlertTarget {
+                    agency_id: Some("TA".into()),
+                    ..AlertTarget::default()
+                }])
+            },
+            alert("station", vec![AlertTarget {
+                stop_id: Some("STA".into()),
+                ..AlertTarget::default()
+            }]),
+            alert("closed", vec![
+                AlertTarget {
+                    route_id: Some("R1".into()),
+                    stop_id: Some("B".into()),
+                    ..AlertTarget::default()
+                },
+                AlertTarget {
+                    trip_id: Some("R1_0900".into()),
+                    stop_id: Some("C".into()),
+                    ..AlertTarget::default()
+                },
+            ]),
+            alert("trams", vec![AlertTarget {
+                route_type: Some(0),
+                ..AlertTarget::default()
+            }]),
+            // The feed has none.
+            alert("ferries", vec![AlertTarget {
+                route_type: Some(4),
+                ..AlertTarget::default()
+            }]),
+        ],
+    }
+}
+
+async fn patterns(app: &Router, body: Value) -> PatternsByStopsResponse {
+    let (status, body) = post(app, "/v1/patterns-by-stops", body).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let response = serde_json::from_value(body).unwrap();
+    assert_pattern_invariants(&response);
+    response
+}
+
+/// The whole of [`DATE`] and the night after it, from stop A.
+fn all_day() -> Value {
+    json!({"stop_ids": ["A"], "date": DATE, "from_time": 0, "to_time": hm(30, 0)})
+}
+
+/// Every run of a trip in the answer.
+fn runs<'a>(response: &'a PatternsByStopsResponse, trip_id: &str) -> Vec<&'a PatternTrip> {
+    let trips = response.patterns.iter().flat_map(|p| &p.trips);
+    trips.filter(|t| t.trip_id == trip_id).collect()
+}
+
+#[tokio::test]
+async fn patterns_have_the_best_known_times() {
+    let state = AppState::ready(load_fixture());
+    let app = app(state.clone());
+    let timetable = patterns(&app, all_day()).await;
+    assert_eq!(timetable.realtime_version, None);
+    apply(&state, hm(8, 0), busy_day());
+
+    let response = patterns(&app, all_day()).await;
+    assert!(response.realtime_version.is_some());
+    let one = |trip_id| match runs(&response, trip_id)[..] {
+        [run] => run,
+        ref runs => panic!("{trip_id}: {} runs", runs.len()),
+    };
+    // The delay goes on to C, and does not touch A.
+    let times = [hm(8, 0), hm(8, 25), hm(8, 35)];
+    assert_eq!(one("R1_0800").departures, times);
+    assert_eq!(one("R1_0800").arrivals, times);
+    assert_eq!(one("R1_0810_FAST").arrivals, [hm(8, 10), hm(8, 15), hm(8, 25)]);
+    assert!(runs(&response, "R1_0805_SLOW").is_empty());
+    assert_eq!(one("EXTRA").departures, [hm(8, 50), hm(9, 5)]);
+    assert_eq!(one("EXTRA").headsign.as_deref(), Some("Charlie"));
+
+    // The stops keep their positions when one is skipped.
+    let express = response.patterns.iter();
+    let express = express
+        .filter(|p| p.trips[0].trip_id == "R1_0900")
+        .collect::<Vec<_>>();
+    assert_eq!(express.len(), 1);
+    assert_eq!(express[0].stop_ids, ["A", "B", "C"]);
+    assert_eq!((&express[0].no_pickup[..], &express[0].no_drop_off[..]), (&[1][..], &[1][..]));
+
+    // Only the run of the evening before is late.
+    let late: Vec<_> = runs(&response, "R1_LATE")
+        .iter()
+        .map(|r| (r.service_date.to_string(), r.departures[0]))
+        .collect();
+    assert_eq!(late.len(), 2, "{late:?}");
+    assert!(late.contains(&("2026-12-01".into(), hm(0, 40))));
+    assert!(late.contains(&(DATE.into(), hm(24, 30))));
+
+    // From B nothing takes the run that skips it. The window is about the new
+    // times: at 08:20 the delayed trip can still be boarded.
+    let body = json!({"stop_ids": ["B"], "date": DATE, "from_time": hm(8, 30), "to_time": hm(9, 30)});
+    let from_b = patterns(&app, body).await;
+    assert_eq!(runs(&from_b, "R1_0800").len(), 1);
+    assert!(runs(&from_b, "R1_0900").is_empty());
+
+    // A search back in time from C asks for what can be left there.
+    let body = json!({
+        "stop_ids": ["C"], "date": DATE, "from_time": hm(8, 0), "to_time": hm(8, 30), "alighting": true
+    });
+    let to_c = patterns(&app, body).await;
+    assert_eq!(runs(&to_c, "R1_0800")[0].arrivals, times);
+    assert_eq!(runs(&to_c, "R1_0810_FAST").len(), 1);
+    assert!(runs(&to_c, "R1_BACK_0830").is_empty());
+
+    // Another day has its timetable.
+    let next = json!({"stop_ids": ["A"], "date": "2026-12-09", "from_time": 0, "to_time": hm(24, 0)});
+    let next = patterns(&app, next).await;
+    assert_eq!(runs(&next, "R1_0800")[0].departures, [hm(8, 0), hm(8, 10), hm(8, 20)]);
+    assert_eq!(runs(&next, "R1_0805_SLOW").len(), 1);
+}
+
+#[tokio::test]
+async fn a_search_keeps_the_state_it_began_with() {
+    let state = AppState::ready(load_fixture());
+    let app = app(state.clone());
+    let late = |minutes| Snapshot {
+        trips: vec![update(
+            "R1_0800",
+            Some(DATE),
+            vec![call(1, Some(Prediction::Delay(minutes * 60)))],
+        )],
+        ..Snapshot::default()
+    };
+    apply(&state, hm(8, 0), late(5));
+    let first = patterns(&app, all_day()).await;
+    apply(&state, hm(8, 1), late(30));
+
+    let mut round = all_day();
+    round["realtime_version"] = json!(first.realtime_version);
+    let same = patterns(&app, round.clone()).await;
+    assert_eq!(same, first);
+    let held: Vec<_> = first.patterns.iter().map(|p| &p.pattern_id).collect();
+    round["exclude_pattern_ids"] = json!(held);
+    assert_eq!(patterns(&app, round.clone()).await.patterns, []);
+
+    // Two states later the graph has forgotten it, and answers all the same.
+    apply(&state, hm(8, 2), late(40));
+    let current = patterns(&app, round).await;
+    assert_ne!(current.realtime_version, first.realtime_version);
+    assert_eq!(runs(&current, "R1_0800")[0].departures[0], hm(8, 40));
+}
+
+#[tokio::test]
+async fn predictions_follow_the_specification() {
+    let state = AppState::ready(load_fixture());
+    let app = app(state.clone());
+    let delay = |s| Some(Prediction::Delay(s));
+    apply(
+        &state,
+        hm(0, 20),
+        Snapshot {
+            trips: vec![
+                // Without a date: of the runs of 12-01, 12-02 and 12-03 the one
+                // that leaves in ten minutes.
+                update("R1_LATE", None, vec![call(1, delay(60))]),
+                // Early at B, before it could have left A.
+                update("R1_0800", Some(DATE), vec![call(2, at(hm(7, 50)))]),
+                // C before B, and no data from C on.
+                update("R1_0810_FAST", Some(DATE), vec![call(2, at(hm(8, 50))), call(3, None)]),
+                // Late at A, nothing for B, nearly on time at C.
+                update("R1_0805_SLOW", Some(DATE), vec![call(1, delay(1500)), call(3, delay(120))]),
+                // A time that no trip can have.
+                update("R1_0900", Some(DATE), vec![call(10, Some(Prediction::At(0)))]),
+                // By route and start, as the feed does not have the id. By
+                // stop, with one stop left to serve.
+                TripUpdate {
+                    trip: TripRef {
+                        trip_id: Some("V2_BACK_0830".into()),
+                        route_id: Some("R1".into()),
+                        direction_id: Some(1),
+                        start_date: Some(date(DATE)),
+                        start_time: Some(hm(8, 30)),
+                    },
+                    change: TripChange::Updated,
+                    calls: ["B", "A"]
+                        .map(|stop| CallUpdate {
+                            stop_id: Some(stop.into()),
+                            skipped: true,
+                            ..CallUpdate::default()
+                        })
+                        .to_vec(),
+                },
+            ],
+            ..Snapshot::default()
+        },
+    );
+    let mut body = all_day();
+    body["stop_ids"] = json!(["A", "C"]);
+    let response = patterns(&app, body).await;
+    let late: Vec<_> = runs(&response, "R1_LATE")
+        .iter()
+        .map(|r| r.departures[0])
+        .collect();
+    assert!(late.contains(&hm(0, 31)) && late.contains(&hm(24, 30)), "{late:?}");
+    let departures = |trip_id| &runs(&response, trip_id)[0].departures;
+    assert_eq!(departures("R1_0800"), &[hm(7, 50), hm(7, 50), hm(8, 0)]);
+    assert_eq!(departures("R1_0810_FAST"), &[hm(8, 10), hm(8, 50), hm(8, 50)]);
+    assert_eq!(departures("R1_0805_SLOW"), &[hm(8, 30), hm(8, 42), hm(8, 42)]);
+    assert_eq!(departures("R1_0900"), &[hm(9, 0), hm(9, 10), hm(9, 20)]);
+    assert!(runs(&response, "R1_BACK_0830").is_empty());
+}
+
+/// `R1_LATE` leaves A at 24:30.
+#[tokio::test]
+async fn a_run_after_midnight_keeps_its_service_date() {
+    let state = AppState::ready(load_fixture());
+    let app = app(state.clone());
+    let one = |trips| Snapshot {
+        trips: vec![trips],
+        ..Snapshot::default()
+    };
+    let departures = |response: &PatternsByStopsResponse| {
+        let mut late: Vec<_> = runs(response, "R1_LATE")
+            .iter()
+            .map(|r| (r.service_date.to_string(), r.departures[0]))
+            .collect();
+        late.sort();
+        late
+    };
+    let nights = |last, next| vec![("2026-12-01".to_string(), last), (DATE.to_string(), next)];
+
+    // The run that left on this day at 00:30, with the date of the calendar.
+    let delay = Some(Prediction::Delay(60));
+    let late = one(update("R1_LATE", Some(DATE), vec![call(1, delay)]));
+    apply(&state, hm(0, 40), late.clone());
+    let response = patterns(&app, all_day()).await;
+    assert_eq!(departures(&response), nights(hm(0, 31), hm(24, 30)));
+    // Still published in the morning, it is not about the next night. In the
+    // evening it is.
+    apply(&state, hm(8, 0), late.clone());
+    let response = patterns(&app, all_day()).await;
+    assert_eq!(departures(&response), nights(hm(0, 30), hm(24, 30)));
+    apply(&state, hm(23, 0), late);
+    let response = patterns(&app, all_day()).await;
+    assert_eq!(departures(&response), nights(hm(0, 30), hm(24, 31)));
+
+    // A replacement without a date.
+    let calls = [("A", hm(0, 35)), ("C", hm(1, 0))].map(|(stop, time)| CallUpdate {
+        stop_id: Some(stop.into()),
+        arrival: at(time),
+        ..CallUpdate::default()
+    });
+    let replacement = TripUpdate {
+        change: TripChange::Added,
+        ..update("R1_LATE", None, calls.to_vec())
+    };
+    apply(&state, hm(0, 20), one(replacement));
+    let response = patterns(&app, all_day()).await;
+    assert_eq!(departures(&response), nights(hm(0, 35), hm(24, 30)));
+}
+
+#[tokio::test]
+async fn sources_of_different_versions() {
+    let state = AppState::ready(load_fixture());
+    let app = app(state.clone());
+    let delay = Some(Prediction::Delay(300));
+    let old_id = TripUpdate {
+        trip: TripRef {
+            trip_id: Some("V2_0900".into()),
+            route_id: Some("R1".into()),
+            direction_id: Some(0),
+            start_date: Some(date(DATE)),
+            start_time: Some(hm(9, 0)),
+        },
+        change: TripChange::Canceled,
+        calls: vec![],
+    };
+    // The second stop of the trip is not D in this feed.
+    let other_stop = CallUpdate {
+        stop_id: Some("D".into()),
+        ..call(2, delay)
+    };
+    let snapshot = Snapshot {
+        trips: vec![
+            update("R1_0900", Some(DATE), vec![call(10, delay)]),
+            old_id,
+            update("R1_0800", Some(DATE), vec![other_stop]),
+        ],
+        alerts: vec![alert("1", vec![]), alert("1", vec![])],
+        ..Snapshot::default()
+    };
+    apply(&state, hm(8, 0), snapshot);
+    let response = patterns(&app, all_day()).await;
+    assert_eq!(runs(&response, "R1_0900")[0].departures[0], hm(9, 5));
+    assert_eq!(runs(&response, "R1_0800")[0].departures, [hm(8, 0), hm(8, 10), hm(8, 20)]);
+    let (_, alerts) = get(&app, "/v1/alerts").await;
+    assert_eq!(alert_ids(&alerts), ["1", "1#2"]);
+}
+
+#[tokio::test]
+async fn legs_trips_and_stops_tell_their_state() {
+    let state = AppState::ready(load_fixture());
+    let app = app(state.clone());
+    apply(&state, hm(8, 0), busy_day());
+
+    let ride = |trip_id, date, to| json!({"trip_id": trip_id, "service_date": date, "from_index": 0, "to_index": to});
+    let body = json!({"segments": [
+        ride("R1_0800", json!(DATE), 2),
+        ride("R1_0900", json!(DATE), 2),
+        ride("EXTRA", json!(DATE), 1),
+        ride("R1_0805_SLOW", json!(DATE), 2),
+        ride("R1_0800", json!("2026-12-03"), 2),
+        ride("R1_0800", Value::Null, 2),
+    ]});
+    let (status, body) = post(&app, "/v1/trip-segments", body).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let segment = |i: usize| &body["segments"][i];
+    let states: Vec<_> = (0..6).map(|i| segment(i)["realtime_state"].clone()).collect();
+    assert_eq!(
+        json!(states),
+        json!(["updated", "scheduled", "added", "canceled", "scheduled", "scheduled"])
+    );
+    assert_eq!(segment(0)["scheduled_departure"], hm(8, 0));
+    assert_eq!(segment(0)["scheduled_arrival"], hm(8, 20));
+    assert_eq!(segment(1)["stop_states"], json!(["scheduled", "canceled", "scheduled"]));
+    assert_eq!(segment(2)["scheduled_arrival"], Value::Null);
+    assert_eq!(segment(2)["stop_ids"], json!(["A", "C"]));
+    // The strike begins at 9. Every ride is from A, which is in STA, to C:
+    // that R1 does not stop at B says nothing about it.
+    assert_eq!(alert_ids(segment(0)), ["station"]);
+    assert_eq!(alert_ids(segment(1)), ["closed", "station", "strike"]);
+    assert_eq!(alert_ids(segment(5)), [""; 0]);
+
+    let (_, trip) = get(&app, &format!("/v1/trips/R1_0800?date={DATE}")).await;
+    assert_eq!(trip["realtime_state"], "updated");
+    assert_eq!(alert_ids(&trip), ["closed"]);
+    let calls: Vec<_> = trip["stop_times"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| (s["arrival"].clone(), s["realtime_arrival"].clone(), s["realtime_state"].clone()))
+        .collect();
+    assert_eq!(
+        json!(calls),
+        json!([
+            [hm(8, 0), null, "scheduled"],
+            [hm(8, 10), hm(8, 25), "updated"],
+            [hm(8, 20), hm(8, 35), "updated"],
+        ])
+    );
+    let (_, trip) = get(&app, &format!("/v1/trips/EXTRA?date={DATE}")).await;
+    assert_eq!(trip["realtime_state"], "added");
+    assert_eq!(trip["trip"]["start_time"], hm(8, 50));
+    assert_eq!(get(&app, "/v1/trips/EXTRA").await.0, StatusCode::NOT_FOUND);
+    let (status, trip) = get(&app, &format!("/v1/trips/R1_0805_SLOW?date={DATE}")).await;
+    assert_eq!((status, &trip["realtime_state"]), (StatusCode::OK, &json!("canceled")));
+
+    let (_, stop) = get(&app, &format!("/v1/stops/B?date={DATE}")).await;
+    let departures: Vec<_> = stop["departures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| (d["trip_id"].clone(), d["departure"].clone(), d["scheduled_departure"].clone(), d["realtime_state"].clone()))
+        .collect();
+    assert_eq!(
+        json!(departures),
+        json!([
+            ["R1_0035_FAST", hm(0, 40), hm(0, 40), "scheduled"],
+            ["R1_0810_FAST", hm(8, 15), hm(8, 15), "scheduled"],
+            ["R1_0805_SLOW", hm(8, 20), hm(8, 20), "canceled"],
+            ["R1_0800", hm(8, 25), hm(8, 10), "updated"],
+            ["R1_BACK_0830", hm(8, 40), hm(8, 40), "scheduled"],
+            ["R1_0900", hm(9, 10), hm(9, 10), "canceled"],
+            ["R1_LATE", hm(24, 45), hm(24, 45), "scheduled"],
+        ])
+    );
+    assert_eq!(alert_ids(&stop), ["closed", "strike"]);
+    let (_, stop) = get(&app, &format!("/v1/stops/A?date={DATE}")).await;
+    assert_eq!(alert_ids(&stop), ["station", "strike"]);
+
+    let (_, vehicles) = get(&app, "/v1/vehicles").await;
+    assert_eq!(vehicles["vehicles"][0]["vehicle_id"], "bus 7");
+    assert_eq!(vehicles["vehicles"][0]["route_id"], "R1");
+    assert_eq!(vehicles["vehicles"][0]["service_date"], DATE);
+    // The strike is over.
+    let (_, alerts) = get(&app, "/v1/alerts").await;
+    assert_eq!(alert_ids(&alerts), ["closed", "station", "trams"]);
+    let target = |agency: Value, route: Value, trip: Value, stop: Value| {
+        json!({"agency_name": agency, "route_id": route, "trip_id": trip, "stop_id": stop})
+    };
+    let null = Value::Null;
+    assert_eq!(
+        alerts["alerts"][0]["targets"],
+        json!([
+            target(null.clone(), json!("R1"), null.clone(), json!("B")),
+            target(null.clone(), null.clone(), json!("R1_0900"), json!("C")),
+        ])
+    );
+    assert_eq!(
+        alerts["alerts"][2]["targets"],
+        json!([target(null.clone(), json!("T1"), null.clone(), null)])
+    );
+}

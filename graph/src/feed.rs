@@ -108,6 +108,21 @@ pub struct TripRec {
     pub id_rank: u32,
     /// `shape_dist_traveled` per stop, only when every stop has one.
     pub stop_dists: Option<Box<[f32]>>,
+    /// GTFS `stop_sequence` of the first stop.
+    pub first_sequence: u32,
+    /// `stop_sequence` per stop, only when they do not count up by one.
+    pub stop_sequences: Option<Box<[u32]>>,
+}
+
+impl TripRec {
+    /// Position of the stop with this GTFS `stop_sequence`; may be past the
+    /// last stop.
+    pub fn position_of(&self, stop_sequence: u32) -> Option<usize> {
+        match &self.stop_sequences {
+            Some(list) => list.binary_search(&stop_sequence).ok(),
+            None => Some(stop_sequence.checked_sub(self.first_sequence)? as usize),
+        }
+    }
 }
 
 /// A RAPTOR route. Times are stored row-major: `trips.len()` rows of
@@ -214,6 +229,8 @@ pub struct Feed {
     pub boarding_stops: Vec<u32>,
     /// Sorted by `route_id`.
     pub routes: Vec<Route>,
+    /// As in `Agency`.
+    agency_names: HashMap<String, String>,
     pub services: Vec<String>,
     pub calendar: Calendar,
     pub trips_per_service: Vec<u32>,
@@ -251,6 +268,19 @@ impl Feed {
     pub fn stop_id(&self, stop: u32) -> &str {
         &self.stops[stop as usize].stop.stop_id
     }
+
+    pub fn agency_name(&self, agency_id: &str) -> Option<&str> {
+        agency_name(&self.agency_names, Some(agency_id)).map(String::as_str)
+    }
+}
+
+/// An unknown or empty `agency_id` means the only agency of the feed.
+fn agency_name<'a>(
+    names: &'a HashMap<String, String>,
+    agency_id: Option<&str>,
+) -> Option<&'a String> {
+    let only = names.values().next().filter(|_| names.len() == 1);
+    agency_id.and_then(|id| names.get(id)).or(only)
 }
 
 pub(crate) struct Agency {
@@ -312,6 +342,8 @@ pub(crate) struct Tables {
 
 /// Resolved stop times of one trip.
 struct TripTimes {
+    first_sequence: u32,
+    sequences: Option<Box<[u32]>>,
     stops: Vec<u32>,
     arrivals: Vec<i32>,
     departures: Vec<i32>,
@@ -343,12 +375,7 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
     let (stops, stop_by_id) = read_stops(source)?;
     let mut routes = read_routes(source)?;
     for route in &mut routes {
-        // An unknown or empty agency_id means the feed's only agency.
-        route.agency_name = route
-            .agency_id
-            .as_ref()
-            .and_then(|id| agency.names.get(id).cloned())
-            .or_else(|| (agency.names.len() == 1).then(|| agency.name.clone()));
+        route.agency_name = agency_name(&agency.names, route.agency_id.as_deref()).cloned();
     }
     let route_by_id: HashMap<String, u32> = routes
         .iter()
@@ -802,7 +829,12 @@ fn resolve_trip_times(
             .map(|i| i as u32)
             .collect()
     };
+    let counts_up = raw
+        .windows(2)
+        .all(|w| w[0].sequence.checked_add(1) == Some(w[1].sequence));
     Ok(TripTimes {
+        first_sequence: raw[0].sequence,
+        sequences: (!counts_up).then(|| raw.iter().map(|st| st.sequence).collect()),
         stops: raw.iter().map(|st| st.stop).collect(),
         arrivals,
         departures,
@@ -1017,6 +1049,8 @@ fn build_feed(
                 row,
                 id_rank: id_rank[i],
                 stop_dists: t.dists,
+                first_sequence: t.first_sequence,
+                stop_sequences: t.sequences,
             }
         })
         .collect();
@@ -1119,6 +1153,7 @@ fn build_feed(
         stop_by_id,
         boarding_stops,
         routes,
+        agency_names: agency.names,
         services,
         calendar,
         trips_per_service,
@@ -1172,6 +1207,8 @@ mod tests {
 
     fn trip(departures: &[i32]) -> TripTimes {
         TripTimes {
+            first_sequence: 1,
+            sequences: None,
             stops: (0..departures.len() as u32).collect(),
             arrivals: departures.to_vec(),
             departures: departures.to_vec(),

@@ -61,6 +61,17 @@ impl Calendar {
         active
     }
 
+    /// Whether one service is active on `date`.
+    pub fn runs_on(&self, service: u32, date: NaiveDate) -> bool {
+        let lists = |map: &HashMap<NaiveDate, Vec<u32>>| {
+            map.get(&date).is_some_and(|services| services.contains(&service))
+        };
+        let weekday = date.weekday().num_days_from_monday() as usize;
+        let is_weekly = self.weekly[service as usize]
+            .is_some_and(|r| r.weekdays[weekday] && r.start <= date && date <= r.end);
+        lists(&self.added) || (is_weekly && !lists(&self.removed))
+    }
+
     /// Smallest range containing every date any rule or exception mentions.
     pub fn date_span(&self) -> Option<(NaiveDate, NaiveDate)> {
         let rule_dates = self.weekly.iter().flatten().flat_map(|r| [r.start, r.end]);

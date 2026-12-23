@@ -5,8 +5,9 @@ use chrono::{
     DateTime, Duration, FixedOffset, LocalResult, NaiveDate, NaiveDateTime, TimeZone, Timelike, Utc,
 };
 use chrono_tz::Tz;
-use tm_contract::graph::{FeedInfo, Route, Stop};
+use tm_contract::graph::{FeedInfo, Route, Stop, TripSegment};
 use tm_contract::plan::{Itinerary, Leg, LegRoute, Place, StopCall};
+use tm_contract::realtime::RealtimeState;
 use tm_contract::{ErrorCode, Geometry, LatLon, Mode, ServiceTime};
 
 use crate::error::ApiError;
@@ -186,17 +187,23 @@ pub fn timed_walk_leg(
         distance_m: path.distance_m.round() as u32,
         route: None,
         trip_id: None,
+        service_date: None,
         headsign: None,
         intermediate_stops: Vec::new(),
         geometry: Geometry::LineString {
             coordinates: path.geometry,
         },
+        realtime_state: RealtimeState::Scheduled,
+        scheduled_departure: None,
+        scheduled_arrival: None,
+        alerts: Vec::new(),
     }
 }
 
 /// A transit leg of graph `feed_id` riding `trip` of `pattern` from stop
 /// position `board` to `alight`. `stops` resolves every position of the
-/// pattern (`None`: unknown stop, left out of `intermediate_stops`).
+/// pattern (`None`: unknown stop, left out of `intermediate_stops`). `segment`
+/// is what the graph, in timezone `tz`, says about the ride.
 #[allow(clippy::too_many_arguments)]
 pub fn transit_leg(
     feed_id: &str,
@@ -207,11 +214,13 @@ pub fn transit_leg(
     stops: &[Option<&Stop>],
     board: usize,
     alight: usize,
-    geometry: Option<Geometry>,
+    segment: Option<TripSegment>,
+    tz: Tz,
 ) -> Option<Leg> {
     let (from, to) = (stops.get(board).copied()??, stops.get(alight).copied()??);
     let departure = clock.at(pattern.departure(trip, board));
     let arrival = clock.at(pattern.arrival(trip, alight));
+    let states = segment.as_ref().map_or(&[][..], |s| &s.stop_states);
     let intermediate_stops = (board + 1..alight)
         .filter_map(|i| {
             let stop = stops[i]?;
@@ -222,9 +231,17 @@ pub fn transit_leg(
                 lon: stop.lon,
                 arrival: clock.at(pattern.arrival(trip, i)),
                 departure: clock.at(pattern.departure(trip, i)),
+                realtime_state: states.get(i - board).copied().unwrap_or_default(),
             })
         })
         .collect();
+    let service_date = pattern.service_date(trip);
+    let own_clock = service_date.map(|d| ServiceClock::new(d, tz));
+    let scheduled = |t: Option<ServiceTime>| Some(own_clock.as_ref()?.at(t?));
+    let scheduled_departure = scheduled(segment.as_ref().and_then(|s| s.scheduled_departure));
+    let scheduled_arrival = scheduled(segment.as_ref().and_then(|s| s.scheduled_arrival));
+    let realtime_state = segment.as_ref().map_or_else(Default::default, |s| s.realtime_state);
+    let (geometry, alerts) = segment.map(|s| (s.geometry, s.alerts)).unzip();
     let geometry = geometry.unwrap_or_else(|| Geometry::LineString {
         coordinates: stops[board..=alight]
             .iter()
@@ -251,9 +268,14 @@ pub fn transit_leg(
             text_color: route.and_then(|r| r.text_color),
         }),
         trip_id: Some(pattern.trip_id(trip).to_string()),
+        service_date,
         headsign: pattern.headsign(trip).map(str::to_string),
         intermediate_stops,
         geometry,
+        realtime_state,
+        scheduled_departure,
+        scheduled_arrival,
+        alerts: alerts.unwrap_or_default(),
     })
 }
 

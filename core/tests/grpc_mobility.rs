@@ -3,14 +3,14 @@
 
 mod common;
 
-use std::future::{Future, IntoFuture};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use base64::prelude::{Engine, BASE64_URL_SAFE_NO_PAD};
-use common::fixture_path;
+use common::{fixture_path, load_feed, serve};
 use tm_core::{Config, GraphSpec, Planner};
 use tm_proto::v1::mobility_service_client::MobilityServiceClient;
 use tm_proto::v1::*;
@@ -22,71 +22,6 @@ type Client = MobilityServiceClient<Channel>;
 const DAY: &str = "2026-12-16";
 /// Id of a stop, a route and a trip of `a-bus`.
 const ODD: &str = "a/b ?&#%+è";
-
-/// Rows of `trips.txt` (`route,service,trip,headsign,short name,direction`)
-/// with the stop times of each trip.
-type Trips<'a> = &'a [(&'a str, &'a [(&'a str, &'a str)])];
-
-/// Stops `(id, lat, lon)` and routes; services `ALL` (every day) and `NEVER`.
-fn load_feed(id: &str, stops: &[(&str, f64, f64)], routes: &[&str], trips: Trips) -> tm_graph::Feed {
-    static LOADED: AtomicU32 = AtomicU32::new(0);
-    let n = LOADED.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("tm-core-mobility-{}-{n}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let write = |file: &str, header: &str, rows: Vec<String>| {
-        std::fs::write(dir.join(file), format!("{header}\n{}\n", rows.join("\n"))).unwrap();
-    };
-    write(
-        "agency.txt",
-        "agency_id,agency_name,agency_url,agency_timezone",
-        vec![format!("1,{id} S.p.A.,https://example.org,Europe/Rome")],
-    );
-    write(
-        "calendar.txt",
-        "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date",
-        vec![
-            "ALL,1,1,1,1,1,1,1,20260101,20271231".into(),
-            "NEVER,0,0,0,0,0,0,0,20260101,20271231".into(),
-        ],
-    );
-    write(
-        "stops.txt",
-        "stop_id,stop_name,stop_lat,stop_lon",
-        stops.iter().map(|(s, lat, lon)| format!("{s},Stop {s},{lat},{lon}")).collect(),
-    );
-    write(
-        "routes.txt",
-        "route_id,route_short_name,route_type",
-        routes.iter().map(|r| format!("{r},{r},3")).collect(),
-    );
-    write(
-        "trips.txt",
-        "route_id,service_id,trip_id,trip_headsign,trip_short_name,direction_id",
-        trips.iter().map(|(row, _)| row.to_string()).collect(),
-    );
-    let times = trips.iter().flat_map(|(row, calls)| {
-        let trip = row.split(',').nth(2).unwrap();
-        let call = move |(i, (stop, time)): (usize, &(&str, &str))| {
-            format!("{trip},{time},{time},{stop},{i}")
-        };
-        calls.iter().enumerate().map(call)
-    });
-    write(
-        "stop_times.txt",
-        "trip_id,arrival_time,departure_time,stop_id,stop_sequence",
-        times.collect(),
-    );
-    let feed = tm_graph::Feed::load(&dir, tm_graph::FeedMeta::actv(id));
-    std::fs::remove_dir_all(&dir).unwrap();
-    feed.unwrap()
-}
-
-async fn serve(router: axum::Router) -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(axum::serve(listener, router).into_future());
-    url
-}
 
 struct Stack {
     /// Clients of two cores over the same graphs, configured in opposite order.

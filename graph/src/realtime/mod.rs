@@ -1,0 +1,120 @@
+//! Real-time state of a feed, whatever the format it is published in.
+//!
+//! A source (GTFS Realtime, SIRI) turns what it reads into a [`Snapshot`]. The
+//! rest of the graph sees only these types. Ids are those of the static feed.
+
+pub mod alerts;
+pub mod fetch;
+pub mod gtfs_rt;
+pub mod overlay;
+pub mod poll;
+
+use std::time::Duration;
+
+use chrono::NaiveDate;
+pub use tm_contract::realtime::Effect;
+use tm_contract::ServiceTime;
+
+/// What a source said is dropped when it is older than this.
+pub const MAX_AGE: Duration = Duration::from_secs(300);
+
+/// Everything a source says at one moment. A source that receives only changes
+/// keeps the full state itself.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Snapshot {
+    pub trips: Vec<TripUpdate>,
+    pub vehicles: Vec<Vehicle>,
+    pub alerts: Vec<Alert>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TripUpdate {
+    pub trip: TripRef,
+    pub change: TripChange,
+    /// In stop order. Stops that are not listed follow the last listed one
+    /// before them.
+    pub calls: Vec<CallUpdate>,
+}
+
+/// Names one run of a trip: by `trip_id`, or by route, direction and start when
+/// the feed does not have that id.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TripRef {
+    pub trip_id: Option<String>,
+    pub route_id: Option<String>,
+    pub direction_id: Option<u8>,
+    /// Service day. Not set: the one whose run is nearest to now.
+    pub start_date: Option<NaiveDate>,
+    /// Departure from the first stop.
+    pub start_time: Option<ServiceTime>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TripChange {
+    Updated,
+    Canceled,
+    /// Not in the timetable: `calls` holds every stop with its times.
+    Added,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CallUpdate {
+    /// The `stop_sequence` or the stop, or both. Neither: the first stop, for
+    /// a source that has one delay for the whole trip. Both, when the stop is
+    /// another platform of the planned station: the run stops there instead.
+    pub stop_sequence: Option<u32>,
+    pub stop_id: Option<String>,
+    /// Without any prediction, and not skipped: the timetable holds again from
+    /// here on.
+    pub arrival: Option<Prediction>,
+    pub departure: Option<Prediction>,
+    pub skipped: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Prediction {
+    /// Unix time in seconds.
+    At(i64),
+    /// Seconds after the timetable, negative when early.
+    Delay(i32),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Vehicle {
+    pub vehicle_id: String,
+    pub label: Option<String>,
+    pub lat: f64,
+    pub lon: f64,
+    pub bearing: Option<f32>,
+    pub trip: Option<TripRef>,
+    pub stop_id: Option<String>,
+    /// Unix time in seconds.
+    pub measured_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Alert {
+    pub alert_id: String,
+    pub header: String,
+    pub description: String,
+    pub url: Option<String>,
+    pub effect: Effect,
+    /// Unix times in seconds. Empty: in force as long as it is published.
+    pub active: Vec<(Option<i64>, Option<i64>)>,
+    /// Any of these. Empty: the whole feed.
+    pub targets: Vec<AlertTarget>,
+}
+
+/// Everything that is set must match: a route and a stop mean that route at
+/// that stop.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AlertTarget {
+    pub agency_id: Option<String>,
+    /// GTFS `route_type`: every route of that type.
+    pub route_type: Option<i32>,
+    pub route_id: Option<String>,
+    pub trip_id: Option<String>,
+    /// Service day of the run. It counts when the alert has no `active`.
+    pub start_date: Option<NaiveDate>,
+    pub stop_id: Option<String>,
+}

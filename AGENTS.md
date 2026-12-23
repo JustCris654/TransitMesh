@@ -81,7 +81,7 @@ The whole-Italy stack uses `CATALOG=feeds/italy.json scripts/fetch-data.sh` and 
 Three kinds of process, with a strict split of responsibilities:
 
 - **`tm-core`** (`core/`, Axum, `:8080`) owns the OSM walk network and runs the search. It links the stops of every graph into one index space, precomputes walk transfers inside and between graphs, selects the graphs relevant to a request, and runs one RAPTOR search over all of them. It never reads GTFS or NeTEx. `tm-graph` appears in its `dev-dependencies` only for tests that run real graph services in process (`tests/grpc_mobility.rs` and the ignored real-data tests) and the `ingest` example.
-- **`tm-graph`** (`graph/`, Axum, `:8081..`) is one process per GTFS or NeTEx feed. It loads the feed into memory (`gtfs.rs` and `netex.rs` fill the same `Tables` of `feed.rs`), builds FIFO (non-overtaking) patterns and answers read-only `/v1/*` queries. It holds no street data, computes no transfers and runs no search.
+- **`tm-graph`** (`graph/`, Axum, `:8081..`) is one process per GTFS or NeTEx feed. It loads the feed into memory (`gtfs.rs` and `netex.rs` fill the same `Tables` of `feed.rs`), builds FIFO (non-overtaking) patterns and answers read-only `/v1/*` queries. The loaded `Feed` never changes; with `--realtime` the graph polls GTFS Realtime sources and lays them over it (see "Real time"). It holds no street data, computes no transfers and runs no search.
 - **`tm-contract`** (`contract/`) holds the wire types of both HTTP APIs and of `/admin/graphs`, and the JSON/rkyv negotiation of the graph API (`http.rs`, `wire.rs`).
 - **`web/`** talks only to `tm-core`, with gRPC-web (`PlannerService.GetInfo`, `PlannerService.Plan`, `MobilityService.ListStopsInBbox`). `web/src/api/client.ts` is the only module that knows the wire format; the rest of the app uses the types of `web/src/api/contract.ts`.
 
@@ -92,7 +92,7 @@ Three kinds of process, with a strict split of responsibilities:
 3. Check `GET /v1/calendar` per graph (cached per date in the core).
 4. RAPTOR rounds. Each round sends one `POST /v1/patterns-by-stops` per graph, in parallel, only for newly marked stops and excluding patterns already held. The patterns live in a per-request `PatternStore`.
 5. A search back from each arrival gives its latest departure, without graph calls. Later departures repeat the pair of searches and ask the graphs only for new stops. When the hours of timetable held are too few, one call per graph adds the missing ones and the search repeats. `arrive_by` runs the same in a mirror.
-6. One `POST /v1/trip-segments` per graph for the geometry of the rides that were kept.
+6. One `POST /v1/trip-segments` per graph for the geometry, the real-time state and the alerts of the rides that were kept.
 
 A graph that fails or times out (5 s) is dropped from that search with a `warnings` entry; the core answers 502 only when no graph is left.
 
@@ -113,9 +113,15 @@ With `TM_SHARING_FILE` the core polls public GBFS systems, one task per system, 
 
 Times between core and graphs are `ServiceTime` (`i32` seconds) on the GTFS service-day clock of a reference date `D`. The graph folds the trips of `D-1` and `D+1` into the same response (shifted by -86 400 s and +86 400 s), so times can be negative or above 86 400 and the core has no midnight logic. This is also why `split_overtaking` (`graph/src/feed.rs`) checks the FIFO property under the same shifts. The public core API uses RFC 3339 timestamps with offset.
 
+### Real time (`graph/src/realtime/`)
+
+- Every source format becomes a `Snapshot` (`mod.rs`, format-independent). `Overlay::build` lays the snapshots of all sources over the `Feed`, off the request path, once per change; `AppState::set_realtime` swaps it as an `Arc`.
+- A changed run (a trip on one service date) is hidden from its timetable pattern on that date and listed in a pattern of the overlay. Never put it back in a pattern of the `Feed`: it may overtake there, and the search relies on FIFO patterns.
+- A handler reads the overlay once. The calls of one search must see the same one: the graph keeps the last two, and `realtime_version` in requests and answers names it.
+
 ### Data pipeline (`feeds/`, `scripts/`)
 
-`feeds/catalog.json` (north-east Italy, 10 feeds) and `feeds/italy.json` (44 feeds) are the single source for feed ids, ports, files, licence texts and clip settings. `feeds/sharing.json` lists the GBFS systems of the core, for every stack. `scripts/feeds.py` reads the feed catalogs for downloads and clipping (`scripts/fetch-data.sh`), for the feed list of `scripts/dev.sh`, and to generate both compose files. A feed with `"format": "netex"` is used as published, without clipping.
+`feeds/catalog.json` (north-east Italy, 10 feeds) and `feeds/italy.json` (44 feeds) are the single source for feed ids, ports, files, licence texts, real-time sources and clip settings. `feeds/sharing.json` lists the GBFS systems of the core, for every stack. `scripts/feeds.py` reads the feed catalogs for downloads and clipping (`scripts/fetch-data.sh`), for the feed list of `scripts/dev.sh`, and to generate both compose files. A feed with `"format": "netex"` is used as published, without clipping.
 
 ## Changes that span several files
 
@@ -123,5 +129,5 @@ Times between core and graphs are `ServiceTime` (`i32` seconds) on the GTFS serv
 - **rkyv schema.** A change to a graph API type or to its JSON example changes `RKYV_SCHEMA` (`contract/src/wire.rs`): `doc_examples.rs` fails and prints the new value. A new enum variant does not trigger it: change the value by hand.
 - **gRPC contract and web.** After a change in `proto/`, run `npm run generate` in `web/` and commit `web/src/api/gen/` (`Dockerfile.web` copies only `web/`, so a build cannot generate it). A new or changed field that the app uses also touches the conversions in `web/src/api/client.ts`, the types in `web/src/api/contract.ts` and the web mock (`web/src/api/mock/`).
 - **Compose files.** `docker-compose.yml` and `docker-compose.italy.yml` are generated. Do not edit them by hand; edit the catalog or `scripts/feeds.py` and regenerate. `scripts/tests/test_compose.py` fails when a committed file is stale.
-- **Feed catalogs.** Every feed must have `"usage": "open"`, and `request_headers` are rejected: this repository ships only feeds with an open licence. Adding or removing a feed also changes `EXPECTED_COUNTS` in `scripts/tests/test_feeds.py`, the generated compose file and the licence notes in `docs/data-licences.md`. The same rules hold for the systems of `feeds/sharing.json`: its count is in the same test, and every system is in the tables of `docs/data-licences.md`.
+- **Feed catalogs.** Every feed must have `"usage": "open"`, and `request_headers` are rejected: this repository ships only feeds with an open licence. The same holds for the sources in `realtime`: public, no credentials, under the licence of the feed. Adding or removing a feed also changes `EXPECTED_COUNTS` in `scripts/tests/test_feeds.py`, the generated compose file and the licence notes in `docs/data-licences.md`. The same rules hold for the systems of `feeds/sharing.json`: its count is in the same test, and every system is in the tables of `docs/data-licences.md`.
 - **Web language.** UI strings and error texts shown to the user are in Italian (`web/src/api/errors.ts`, components). Code, comments and docs are in English.

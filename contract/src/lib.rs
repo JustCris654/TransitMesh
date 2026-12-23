@@ -10,6 +10,7 @@ pub mod graph;
 pub mod http;
 pub mod mobility;
 pub mod plan;
+pub mod realtime;
 pub mod wire;
 
 pub use common::*;

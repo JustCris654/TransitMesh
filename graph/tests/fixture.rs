@@ -11,6 +11,7 @@ use tm_contract::graph::{
     CalendarResponse, FeedInfo, PatternsByStopsRequest, PatternsByStopsResponse, RoutesResponse,
     StopsResponse, TripSegmentsRequest, TripSegmentsResponse,
 };
+use tm_contract::realtime::{AlertsResponse, VehiclesResponse};
 use tm_contract::wire::{encode, AlignedVec, ValidatedArchive, WireType, RKYV_SCHEMA};
 use tm_graph::{app, AppState, Feed, FeedMeta};
 use serde_json::{json, Value};
@@ -630,7 +631,9 @@ async fn trip_segments_cut_shapes_between_stops() {
         json!({
             "trip_id": "R1_0800", "from_index": 0, "to_index": 2, "stop_ids": ["A", "B", "C"],
             "geometry": {"type": "LineString", "coordinates": [a, mid1, b, mid2, c]},
-            "from_shape": true
+            "from_shape": true,
+            "realtime_state": "scheduled", "scheduled_departure": null, "scheduled_arrival": null,
+            "stop_states": ["scheduled", "scheduled", "scheduled"], "alerts": []
         }),
         "cut by shape_dist_traveled"
     );
@@ -769,6 +772,8 @@ async fn every_endpoint_negotiates_rkyv() {
     assert_negotiates::<(), RoutesResponse>(&app, "/v1/routes", None).await;
     let calendar = "/v1/calendar?from=2026-11-30&to=2026-12-25";
     assert_negotiates::<(), CalendarResponse>(&app, calendar, None).await;
+    assert_negotiates::<(), AlertsResponse>(&app, "/v1/alerts", None).await;
+    assert_negotiates::<(), VehiclesResponse>(&app, "/v1/vehicles", None).await;
     let request = PatternsByStopsRequest {
         stop_ids: vec!["A".into(), "D".into(), "NOPE".into()],
         date: date("2026-12-05"),
@@ -776,6 +781,7 @@ async fn every_endpoint_negotiates_rkyv() {
         to_time: hm(12, 0),
         exclude_pattern_ids: vec!["R1:2".into()],
         alighting: false,
+        realtime_version: None,
     };
     assert_negotiates::<_, PatternsByStopsResponse>(&app, "/v1/patterns-by-stops", Some(request))
         .await;

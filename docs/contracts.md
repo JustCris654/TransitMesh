@@ -15,7 +15,8 @@ web (React + MapLibre) ---gRPC-web---> core (Rust/Axum) -----HTTP----> graph (Ru
 
 - The graph has no street data and never searches.
 - The core never reads GTFS; everything transit comes from the graphs.
-- MVP: one graph (ACTV bus + tram, `actv_aut.zip`), walking only, no realtime.
+- MVP: one graph (ACTV bus + tram, `actv_aut.zip`), walking only.
+- A graph can lay real-time data over its timetable (2.11).
 - M4a: the core can plan over N graphs, one GTFS feed each (e.g. ACTV, MOM
   Treviso, Trenitalia Veneto). The graph API is unchanged apart from
   `Route.agency_name`; core API changes are additive (marked "M4a" below).
@@ -35,6 +36,7 @@ web (React + MapLibre) ---gRPC-web---> core (Rust/Axum) -----HTTP----> graph (Ru
 | Graph times | Integer seconds since "noon minus 12 h" of a reference service date (the GTFS service-day clock; equals local midnight except on DST change days). Values may be `>= 86400` (after-midnight service, ACTV goes up to 29:xx) and may be negative (see 2.6). |
 | Core times | RFC 3339 strings with the feed timezone offset, e.g. `2026-11-30T06:23:00+01:00`. Durations are integer seconds (`*_s`), distances integer metres (`*_m`). |
 | Mode | One of `walk`, `bus`, `tram`, `rail`, `ferry`. The graph maps GTFS `route_type` (`Mode::from_gtfs_route_type`): `0, 5, 900-999` tram; `1, 2, 7, 12, 100-199, 400-499, 1400-1499` rail; `4, 1000-1299` ferry; everything else bus. |
+| Unix times | Where real-time data has a moment that belongs to no service day (alerts, vehicle positions), the graph API has integer seconds since 1970-01-01 UTC. |
 | Colours | `"#RRGGBB"` upper-case, or `null`. |
 | Health | Both services expose `GET /health` (2.1 / 3.1). |
 
@@ -69,7 +71,7 @@ Every non-2xx response from either service has this body:
 
 | Service | Default bind | Env vars |
 | --- | --- | --- |
-| graph (`tm-graph`) | `0.0.0.0:8081` | `TM_GRAPH_ADDR`, `TM_FEED_PATH` (default `TM_GTFS_PATH`, else `data/gtfs/actv_aut.zip`), `TM_FEED_ID` (default `actv-aut`; also selects built-in name and licence for `actv-aut`, `mom-treviso`, `trenitalia-veneto`), `TM_FEED_NAME`, `TM_FEED_LICENCE_NAME`, `TM_FEED_LICENCE_URL`, `TM_FEED_ATTRIBUTION`; registration (3.5): `TM_REGISTER_URL`, `TM_ADVERTISE_URL`, `TM_REGISTER_INTERVAL_S`, `TM_REGISTER_TOKEN` |
+| graph (`tm-graph`) | `0.0.0.0:8081` | `TM_GRAPH_ADDR`, `TM_FEED_PATH` (default `TM_GTFS_PATH`, else `data/gtfs/actv_aut.zip`), `TM_FEED_ID` (default `actv-aut`; also selects built-in name and licence for `actv-aut`, `mom-treviso`, `trenitalia-veneto`), `TM_FEED_NAME`, `TM_FEED_LICENCE_NAME`, `TM_FEED_LICENCE_URL`, `TM_FEED_ATTRIBUTION`; real time (2.11): `TM_REALTIME`, `TM_REALTIME_INTERVAL_S`; registration (3.5): `TM_REGISTER_URL`, `TM_ADVERTISE_URL`, `TM_REGISTER_INTERVAL_S`, `TM_REGISTER_TOKEN` |
 | core (`tm-core`) | `0.0.0.0:8080` | `TM_CORE_ADDR`, `TM_GRAPH_URL` (default `http://127.0.0.1:8081`), `TM_OSM_PATH` (default `data/osm/actv-walk.osm.pbf`); M4a: `TM_GRAPHS`, `TM_GRAPHS_FILE`, `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` (below); registration (3.5): `TM_REGISTER_TOKEN`; shared vehicles (below): `TM_SHARING_FILE` |
 | web (Vite dev) | `localhost:5173` | `TM_CORE_URL` (default `http://127.0.0.1:8080`); the dev server proxies the gRPC-web calls to the core. |
 
@@ -108,6 +110,15 @@ GBFS discovery document. `website` and `mode` are optional: `mode` (`bicycle`,
 `scooter`, `moped` or `car`) says what a vehicle is when the feed does not
 describe its type; default: the first type of the feed, or `bicycle` when it
 describes none. A file that cannot be read stops the core at startup.
+
+`TM_REALTIME` is a comma-separated list of real-time sources of the graph, each
+`kind=url` (`http` or `https`), read every `TM_REALTIME_INTERVAL_S` seconds
+(default 30). The kind `gtfs-rt` is a GTFS Realtime feed with any mix of trip
+updates, vehicle positions and alerts. Example:
+
+```
+TM_REALTIME=gtfs-rt=https://tpl.actv.it/aut/GTFSRT/tripUpdates,gtfs-rt=https://tpl.actv.it/aut/GTFSRT/vehiclePositions
+```
 
 `RUST_LOG` controls logging for both Rust services. The core sends
 `Access-Control-Allow-Origin: *` so the web app can also call it directly.
@@ -156,6 +167,8 @@ are shown as JSON; 1.3 has the binary form.
 | GET | `/v1/trips?limit=..` | One page of trips, all or of one route, day or direction. |
 | GET | `/v1/trips/{trip_id}` | One trip: route, stop times, geometry. |
 | GET | `/v1/stops/{stop_id}?date=..` | One stop: the routes that serve it, its departures on one day. |
+| GET | `/v1/alerts` | The alerts in force now. |
+| GET | `/v1/vehicles` | The last known positions of the vehicles. |
 
 ### 2.1 `GET /health`
 
@@ -338,6 +351,7 @@ a RAPTOR "route". `pattern_id` is opaque.
 | `from_time`, `to_time` | int | Inclusive window on the reference date. `to_time >= from_time` and `to_time - from_time <= 129600` (36 h), else 400. |
 | `exclude_pattern_ids` | string[] | Optional. Patterns the caller already holds; they are omitted from the response. |
 | `alighting` | bool | Optional, default false. For a search back in time: selects the patterns that can be left at one or more of `stop_ids` instead of those that can be boarded there. |
+| `realtime_version` | int | Optional. `realtime_version` of an earlier response, to go on with the same real-time state (2.11). |
 
 **Semantics.** The response contains every pattern that can be boarded at one
 or more of `stop_ids`, except excluded ones: a pattern that only ends there, or
@@ -367,6 +381,10 @@ position none can be left (`drop_off_type` 1). Stops on request (types 2 and 3)
 are ordinary stops. The last position is never in `no_pickup` and the first is
 never in `no_drop_off`, because there the restriction means nothing.
 
+**Real time.** Times are the best known ones (2.11), and the window applies to
+them. `realtime_version` names the state the answer was made with; `null` when
+the graph has none and answers from the timetable.
+
 <!-- example: graph.patterns_by_stops.request -->
 ```json
 {
@@ -374,7 +392,8 @@ never in `no_drop_off`, because there the restriction means nothing.
   "date": "2026-11-30",
   "from_time": 22500,
   "to_time": 33300,
-  "exclude_pattern_ids": ["T2_UM:0"]
+  "exclude_pattern_ids": ["T2_UM:0"],
+  "realtime_version": 412
 }
 ```
 
@@ -424,11 +443,12 @@ Response (one pattern and two of its trips shown):
       "text_color": "#FFFFFF"
     }
   ],
-  "unknown_stop_ids": []
+  "unknown_stop_ids": [],
+  "realtime_version": 412
 }
 ```
 
-### 2.7 `POST /v1/trip-segments` (leg geometry)
+### 2.7 `POST /v1/trip-segments` (legs of the answer)
 
 Called once per `/plan`, after the search, for all transit legs of all
 returned itineraries. At most 200 segments (more: 413).
@@ -442,13 +462,25 @@ returned itineraries. At most 200 segments (more: 413).
   `shape_dist_traveled` when present, else by projecting the stops onto the
   shape), starting and ending at the stop coordinates. If the trip has no
   shape, straight lines through the stops and `from_shape: false`.
+- `service_date` (optional): the one of the ride in the pattern (2.6). With it
+  the answer has the real-time state of that run, taken from the state that the
+  optional `realtime_version` names (2.11); without it the timetable.
+- `realtime_state`: `scheduled`, `updated`, `canceled` (the run does not serve
+  one of the two stops) or `added`.
+- `scheduled_departure` (at `from_index`), `scheduled_arrival` (at `to_index`):
+  the timetable on the clock of `service_date`, only when `updated`.
+- `stop_states`: one per entry of `stop_ids`; `canceled` where the run does not
+  stop.
+- `alerts` (2.12): those about the trip, its route, its agency, one of the two
+  stops, their stations or the whole feed that are in force during the ride.
 
 <!-- example: graph.trip_segments.request -->
 ```json
 {
   "segments": [
-    { "trip_id": "AUT_ACTV_798_2534", "from_index": 13, "to_index": 22 }
-  ]
+    { "trip_id": "AUT_ACTV_798_2534", "service_date": "2026-11-30", "from_index": 13, "to_index": 22 }
+  ],
+  "realtime_version": 412
 }
 ```
 
@@ -465,7 +497,25 @@ returned itineraries. At most 200 segments (more: 413).
         "type": "LineString",
         "coordinates": [[12.245396, 45.49316], [12.24823, 45.492332], [12.257099, 45.485058], [12.265535, 45.478283], [12.268441, 45.473347], [12.31911, 45.437992]]
       },
-      "from_shape": true
+      "from_shape": true,
+      "realtime_state": "updated",
+      "scheduled_departure": 22980,
+      "scheduled_arrival": 24180,
+      "stop_states": ["scheduled", "updated", "canceled", "updated", "updated", "updated", "updated", "updated", "updated", "updated"],
+      "alerts": [
+        {
+          "alert_id": "alert-17",
+          "header": "Fermata San Marco Centro sospesa",
+          "description": "I tram non fermano fino alla fine dei lavori.",
+          "url": null,
+          "effect": "modified_service",
+          "starts_at": 1795993200,
+          "ends_at": null,
+          "targets": [
+            { "agency_name": null, "route_id": "T1_UM", "trip_id": null, "stop_id": null }
+          ]
+        }
+      ]
     }
   ]
 }
@@ -527,8 +577,21 @@ last stop, times that go back by more than 5 minutes) are not listed.
 
 One trip with its route, all its stop times and its geometry from the first to
 the last stop (built as in 2.7). Ids in a path are percent-encoded. Optional
-query `date=YYYY-MM-DD`: 404 when the trip does not run on that date. Unknown
-`trip_id`: 404.
+query `date=YYYY-MM-DD`: 404 when the trip does not run on that date; a
+canceled trip is found. Unknown `trip_id`: 404.
+
+With a `date` the answer has the real-time state of that run (2.11):
+
+- `realtime_state`: of the trip, and of each stop (`canceled`: the trip does not
+  stop there).
+- `arrival`, `departure`: always the timetable. `realtime_arrival`,
+  `realtime_departure`: the best known times at the stops that are `updated` or
+  `added`, else `null`.
+- A trip that only the real-time data has is found with its date. Its
+  `service_id` is empty, and its `arrival` and `departure` are the predicted
+  ones.
+- `alerts` (2.12): those about the trip, its route (also at one stop only), its
+  agency or the whole feed, in force during the run, or now without a `date`.
 
 `GET /v1/trips/AUT_ACTV_799_33759?date=2026-12-16` (two of its stops shown)
 
@@ -567,7 +630,10 @@ query `date=YYYY-MM-DD`: 404 when the trip does not run on that date. Unknown
         "parent_station": null
       },
       "arrival": 21660,
-      "departure": 21660
+      "departure": 21660,
+      "realtime_arrival": null,
+      "realtime_departure": null,
+      "realtime_state": "scheduled"
     },
     {
       "stop": {
@@ -579,13 +645,18 @@ query `date=YYYY-MM-DD`: 404 when the trip does not run on that date. Unknown
         "parent_station": null
       },
       "arrival": 21780,
-      "departure": 21800
+      "departure": 21800,
+      "realtime_arrival": 21900,
+      "realtime_departure": 21920,
+      "realtime_state": "updated"
     }
   ],
   "geometry": {
     "type": "LineString",
     "coordinates": [[12.290858, 45.505959], [12.28606, 45.505257]]
-  }
+  },
+  "realtime_state": "updated",
+  "alerts": []
 }
 ```
 
@@ -601,6 +672,13 @@ of a station or entrance: 404.
   take passengers at the stop, so not those that end there. Times are graph
   times of `date`, sorted by `departure`, then `trip_id`. A trip that passes
   twice is listed twice. Empty on a date without service.
+- Real time (2.11): `arrival` and `departure` are the best known times,
+  `scheduled_arrival` and `scheduled_departure` the timetable (`null` for an
+  added trip). A trip that is canceled, or skips the stop, is listed with its
+  timetable times and `realtime_state` `canceled`.
+- `alerts` (2.12): those about the stop (also for one route only), its station,
+  an agency of its routes or the whole feed that are in force at some moment of
+  `date`.
 
 `GET /v1/stops/6027?date=2026-12-16` (two departures shown)
 
@@ -633,15 +711,120 @@ of a station or entrance: 404.
       "trip_id": "AUT_ACTV_799_33759",
       "route_id": "T1_UM",
       "headsign": "MESTRE CENTRO A2",
-      "arrival": 22800,
-      "departure": 22800
+      "arrival": 22890,
+      "departure": 22890,
+      "scheduled_arrival": 22800,
+      "scheduled_departure": 22800,
+      "realtime_state": "updated"
     },
     {
       "trip_id": "AUT_ACTV_799_33147",
       "route_id": "T1_UM",
       "headsign": "VENEZIA CORSIA C",
       "arrival": 22920,
-      "departure": 22980
+      "departure": 22980,
+      "scheduled_arrival": 22920,
+      "scheduled_departure": 22980,
+      "realtime_state": "scheduled"
+    }
+  ],
+  "alerts": []
+}
+```
+
+### 2.11 Real-time data
+
+A graph started with `--realtime` reads one or more sources and lays what they
+say over the timetable. The timetable itself never changes, and without a
+source, or while no source answers, every endpoint answers from it alone.
+
+- **Runs.** Real-time data is about one run: a trip on one service date. A run
+  whose times or stops differ from the timetable is left out of its pattern and
+  listed in another one (2.6), with its new times. It keeps its whole stop
+  sequence, so positions stay the same: a skipped stop is in both `no_pickup`
+  and `no_drop_off`. A canceled run is in no pattern. An added one has a pattern
+  of its own.
+- **Matching.** A source names a run by its `trip_id` and service date; without
+  a date it is the run nearest to now. When the feed does not have the
+  `trip_id`, or the source gives none, the route, the direction, the date and
+  the time of the first departure count, if they name one trip only; an update
+  with a known `trip_id` for the same run wins. Some sources give a run that
+  starts after 24:00 the date of the next day: when the run of the day before is
+  less than an hour from now, it is that one. Predictions for a run that starts
+  more than 12 h from now are ignored, and so is an added run more than 3 days
+  from now.
+- **Patterns** of real-time runs keep every rule of 2.6. Their ids are never
+  used again for other runs.
+- **Predictions.** A stop without a prediction has the delay of the last one
+  before it, and gives way to the next prediction when that is earlier. The
+  stops before the first prediction keep the timetable. Times never go back
+  along a run: a stop is never earlier than the one before it. A prediction more
+  than 12 h away from the timetable is ignored.
+- **Versions.** Each new state has a `realtime_version`. The graph keeps the
+  last two, so that all calls of one search see the same state: the core sends
+  back the version of its first answer. The graph answers with the current state
+  when it does not know the version, or gets none.
+- **Age.** A source that stops answering, or whose data is old, counts for 5
+  more minutes. After that its trips have the timetable again.
+
+### 2.12 `GET /v1/alerts`
+
+The alerts in force now, sorted by `alert_id`. No parameters.
+
+- `header`, `description`: Italian or English first, when the source has more
+  languages.
+- `effect`: `no_service`, `reduced_service`, `significant_delays`, `detour`,
+  `additional_service`, `modified_service`, `stop_moved` or `other`.
+- `starts_at`, `ends_at`: unix times of the current period; `null`: no known
+  limit.
+- `targets`: what the alert is about, any of these. Everything that is set in a
+  target must match: a route and a stop mean that route at that stop.
+  `agency_name` is the one of the routes. Empty: the whole feed.
+
+<!-- example: graph.alerts.response -->
+```json
+{
+  "alerts": [
+    {
+      "alert_id": "alert-17",
+      "header": "Fermata San Marco Centro sospesa",
+      "description": "I tram non fermano fino alla fine dei lavori.",
+      "url": "https://example.org/avvisi/17",
+      "effect": "modified_service",
+      "starts_at": 1795993200,
+      "ends_at": 1796079600,
+      "targets": [
+        { "agency_name": null, "route_id": "T1_UM", "trip_id": null, "stop_id": "6057" }
+      ]
+    }
+  ]
+}
+```
+
+### 2.13 `GET /v1/vehicles`
+
+The last known position of every vehicle, sorted by `vehicle_id`. No parameters.
+`route_id`, `trip_id` and `stop_id` are ids of this graph, or `null` when the
+source names none that the graph knows. `service_date` is the one of the run of
+`trip_id`, `null` when no run is near now. `stop_id` is the next stop, or the one
+where the vehicle stands. `bearing` is in degrees clockwise from north,
+`measured_at` a unix time.
+
+<!-- example: graph.vehicles.response -->
+```json
+{
+  "vehicles": [
+    {
+      "vehicle_id": "1204",
+      "label": "1204",
+      "lat": 45.485058,
+      "lon": 12.257099,
+      "bearing": 135.0,
+      "route_id": "T1_UM",
+      "trip_id": "AUT_ACTV_798_2534",
+      "service_date": "2026-11-30",
+      "stop_id": "6059",
+      "measured_at": 1796018700
     }
   ]
 }
@@ -798,12 +981,21 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
   length.
 - Transit legs: `feed_id` = the graph of the trip (M4a); a walk leg between
   two transit legs of different feeds is an interchange.
+  `service_date` is the one of the trip, `null` for walk legs: after midnight it
+  can be the day before `departure`.
   `route.agency_name` is the operator (from the graph's `Route.agency_name`).
   `mode` is `rail` for GTFS `route_type` 1, 2, 12 and 100 to 199.
   `departure` = trip departure at the boarding stop, `arrival`
   = trip arrival at the alighting stop, `intermediate_stops` = stops strictly
   between them, `geometry` from `/v1/trip-segments`, `distance_m` = geometry
   length.
+- Real time (2.11): the search uses the best known times, so a delayed trip is
+  found at its new time and a canceled one is not. `realtime_state` of a
+  transit leg is `scheduled`, `updated` or `added`; when `updated`,
+  `scheduled_departure` and `scheduled_arrival` are the timetable. An
+  intermediate stop has its own `realtime_state`: `canceled` when the trip passes
+  without stopping. `alerts` are those of 2.7, with the ids of the leg's
+  `feed_id`.
 - `timing.total_ms`: wall time of the whole request; `graph_ms`: summed wall
   time of graph calls made for this request; `graph_calls`: their count (cache
   hits are not counted).
@@ -842,12 +1034,17 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
           "distance_m": 260,
           "route": null,
           "trip_id": null,
+          "service_date": null,
           "headsign": null,
           "intermediate_stops": [],
           "geometry": {
             "type": "LineString",
             "coordinates": [[12.243, 45.4915], [12.2441, 45.4921], [12.245396, 45.49316]]
-          }
+          },
+          "realtime_state": "scheduled",
+          "scheduled_departure": null,
+          "scheduled_arrival": null,
+          "alerts": []
         },
         {
           "mode": "tram",
@@ -867,21 +1064,39 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
             "text_color": "#FFFFFF"
           },
           "trip_id": "AUT_ACTV_798_2534",
+          "service_date": "2026-11-30",
           "headsign": "VENEZIA CORSIA C",
           "intermediate_stops": [
-            { "stop_id": "6055", "name": "San Marco Manuzio", "lat": 45.492332, "lon": 12.24823, "arrival": "2026-11-30T06:25:00+01:00", "departure": "2026-11-30T06:25:00+01:00" },
-            { "stop_id": "6057", "name": "San Marco Cattaneo", "lat": 45.490131, "lon": 12.251319, "arrival": "2026-11-30T06:26:00+01:00", "departure": "2026-11-30T06:26:00+01:00" },
-            { "stop_id": "6059", "name": "San Marco Musatti", "lat": 45.487682, "lon": 12.254318, "arrival": "2026-11-30T06:27:00+01:00", "departure": "2026-11-30T06:27:00+01:00" },
-            { "stop_id": "6061", "name": "San Marco Sansovino", "lat": 45.485058, "lon": 12.257099, "arrival": "2026-11-30T06:29:00+01:00", "departure": "2026-11-30T06:29:00+01:00" },
-            { "stop_id": "6063", "name": "San Marco Molmenti", "lat": 45.482845, "lon": 12.259573, "arrival": "2026-11-30T06:30:00+01:00", "departure": "2026-11-30T06:30:00+01:00" },
-            { "stop_id": "6065", "name": "San Marco Boerio", "lat": 45.48098, "lon": 12.261805, "arrival": "2026-11-30T06:31:00+01:00", "departure": "2026-11-30T06:31:00+01:00" },
-            { "stop_id": "6067", "name": "San Marco Forte Marghera", "lat": 45.478283, "lon": 12.265535, "arrival": "2026-11-30T06:32:00+01:00", "departure": "2026-11-30T06:32:00+01:00" },
-            { "stop_id": "6071", "name": "Orlanda San Giuliano", "lat": 45.473347, "lon": 12.268441, "arrival": "2026-11-30T06:34:00+01:00", "departure": "2026-11-30T06:34:00+01:00" }
+            { "stop_id": "6055", "name": "San Marco Manuzio", "lat": 45.492332, "lon": 12.24823, "arrival": "2026-11-30T06:25:00+01:00", "departure": "2026-11-30T06:25:00+01:00", "realtime_state": "updated" },
+            { "stop_id": "6057", "name": "San Marco Cattaneo", "lat": 45.490131, "lon": 12.251319, "arrival": "2026-11-30T06:26:00+01:00", "departure": "2026-11-30T06:26:00+01:00", "realtime_state": "canceled" },
+            { "stop_id": "6059", "name": "San Marco Musatti", "lat": 45.487682, "lon": 12.254318, "arrival": "2026-11-30T06:27:00+01:00", "departure": "2026-11-30T06:27:00+01:00", "realtime_state": "updated" },
+            { "stop_id": "6061", "name": "San Marco Sansovino", "lat": 45.485058, "lon": 12.257099, "arrival": "2026-11-30T06:29:00+01:00", "departure": "2026-11-30T06:29:00+01:00", "realtime_state": "updated" },
+            { "stop_id": "6063", "name": "San Marco Molmenti", "lat": 45.482845, "lon": 12.259573, "arrival": "2026-11-30T06:30:00+01:00", "departure": "2026-11-30T06:30:00+01:00", "realtime_state": "updated" },
+            { "stop_id": "6065", "name": "San Marco Boerio", "lat": 45.48098, "lon": 12.261805, "arrival": "2026-11-30T06:31:00+01:00", "departure": "2026-11-30T06:31:00+01:00", "realtime_state": "updated" },
+            { "stop_id": "6067", "name": "San Marco Forte Marghera", "lat": 45.478283, "lon": 12.265535, "arrival": "2026-11-30T06:32:00+01:00", "departure": "2026-11-30T06:32:00+01:00", "realtime_state": "updated" },
+            { "stop_id": "6071", "name": "Orlanda San Giuliano", "lat": 45.473347, "lon": 12.268441, "arrival": "2026-11-30T06:34:00+01:00", "departure": "2026-11-30T06:34:00+01:00", "realtime_state": "updated" }
           ],
           "geometry": {
             "type": "LineString",
             "coordinates": [[12.245396, 45.49316], [12.24823, 45.492332], [12.257099, 45.485058], [12.265535, 45.478283], [12.268441, 45.473347], [12.31911, 45.437992]]
-          }
+          },
+          "realtime_state": "updated",
+          "scheduled_departure": "2026-11-30T06:23:00+01:00",
+          "scheduled_arrival": "2026-11-30T06:41:00+01:00",
+          "alerts": [
+            {
+              "alert_id": "alert-17",
+              "header": "Fermata San Marco Centro sospesa",
+              "description": "I tram non fermano fino alla fine dei lavori.",
+              "url": null,
+              "effect": "modified_service",
+              "starts_at": 1795993200,
+              "ends_at": null,
+              "targets": [
+                { "agency_name": null, "route_id": "T1_UM", "trip_id": null, "stop_id": null }
+              ]
+            }
+          ]
         },
         {
           "mode": "walk",
@@ -894,12 +1109,17 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
           "distance_m": 234,
           "route": null,
           "trip_id": null,
+          "service_date": null,
           "headsign": null,
           "intermediate_stops": [],
           "geometry": {
             "type": "LineString",
             "coordinates": [[12.31911, 45.437992], [12.3182, 45.4372], [12.317, 45.4365]]
-          }
+          },
+          "realtime_state": "scheduled",
+          "scheduled_departure": null,
+          "scheduled_arrival": null,
+          "alerts": []
         }
       ]
     }
@@ -1138,6 +1358,10 @@ which is normative for this API:
 - [`sharing.proto`](../proto/transitmesh/v1/sharing.proto): `SharingService`,
   the shared vehicles of the systems in `TM_SHARING_FILE` (1.2). The core answers
   from memory, also while its planner is loading.
+- [`realtime.proto`](../proto/transitmesh/v1/realtime.proto): `RealtimeService`,
+  alerts and vehicle positions. The core asks the graphs (2.12, 2.13) when a
+  client asks, and uses an answer for 10 seconds, so data can be that much older
+  than in the graph.
 - [`common.proto`](../proto/transitmesh/v1/common.proto): shared messages.
 
 What differs from the JSON API: a graph id is always called `feed_id`, leg
@@ -1151,7 +1375,8 @@ while the feeds do not change no item is repeated or left out. Only
 the feed no longer has the last trip of the page on that route: start again from
 the first page. When a graph that the page needs does not answer, the call is
 `UNAVAILABLE`: a page never skips a graph. The same request can be sent again
-later. An unknown `feed_id` is `INVALID_ARGUMENT` in every call; an unknown
+later. Only in `RealtimeService` a call for all feeds leaves out the graphs that
+do not answer. An unknown `feed_id` is `INVALID_ARGUMENT` in every call; an unknown
 stop, route or trip is `NOT_FOUND`, and an id that is empty or longer than 1024
 bytes is `INVALID_ARGUMENT`.
 
@@ -1236,7 +1461,8 @@ Per `POST /plan` (departure resolved to local service date `D` and time `t`):
 3. Round k > 1: one more `POST /v1/patterns-by-stops` with the stops marked in
    round k-1 whose patterns are not yet known in this search, passing the
    known ones as `exclude_pattern_ids`. Stop when nothing is marked or after
-   the transfer limit. The searches for later departures do the same.
+   the transfer limit. The searches for later departures do the same. Every
+   call after the first answer of a graph has its `realtime_version` (2.11).
    When the best arrival is after the window, or there is none, one more call
    asks for the following hours of all these stops, without exclusions, and
    the search starts again from round 1.
@@ -1269,7 +1495,6 @@ hits must not be counted in `timing`.
 
 ## 6. Out of scope for the MVP
 
-Realtime (GTFS-RT exists at
-`https://tpl.actv.it/aut/GTFSRT/`), the ACTV ferry feed (`actv_nav.zip`), bike
-sharing, bikes, cars, fares, accessibility, GTFS `transfers.txt`, exact DST
-handling on change days, auth and deployment.
+The ACTV ferry feed (`actv_nav.zip`), bike sharing, bikes, cars, fares,
+accessibility, GTFS `transfers.txt`, exact DST handling on change days, auth and
+deployment.

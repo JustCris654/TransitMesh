@@ -52,7 +52,7 @@ fn main() {
     }
 
     let round1 = window_request(nearest_stops(&feed, 50), date, 7 * 3600, 3);
-    let response = query::patterns_by_stops(&feed, &round1).unwrap();
+    let response = query::patterns_by_stops(&feed, None, &round1).unwrap();
     let mut round2_stops: Vec<String> = response
         .patterns
         .iter()
@@ -94,19 +94,23 @@ fn main() {
         .take(20)
         .map(|p| TripSegmentRef {
             trip_id: p.trips[0].trip_id.clone(),
+            service_date: None,
             from_index: 0,
             to_index: p.stop_ids.len() as u32 - 1,
         })
         .collect();
-    let request = TripSegmentsRequest { segments };
+    let request = TripSegmentsRequest {
+        segments,
+        realtime_version: None,
+    };
     let label = format!("trip-segments: {} full trips", request.segments.len());
     measure(&label, "-", || {
-        query::trip_segments(&feed, &request).unwrap()
+        query::trip_segments(&feed, None, &request).unwrap()
     });
 }
 
 fn run_case(feed: &Feed, label: &str, request: &PatternsByStopsRequest) {
-    let run = || query::patterns_by_stops(feed, request).unwrap();
+    let run = || query::patterns_by_stops(feed, None, request).unwrap();
     measure(label, &run().patterns.len().to_string(), run);
 }
 
@@ -150,6 +154,7 @@ fn window_request(
         to_time: from_time + hours * 3600,
         exclude_pattern_ids: Vec::new(),
         alighting: false,
+        realtime_version: None,
     }
 }
 

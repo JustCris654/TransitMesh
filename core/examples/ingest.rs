@@ -44,7 +44,7 @@ fn main() {
         let access: Vec<StopWalk> = stops.iter().take(10).map(|&s| walk(s)).collect();
         let new_store = || PatternStore::new(&linked, date, false, FROM, TO);
         let request = new_store().request(&linked, 0, &stops, None);
-        let answer = query::patterns_by_stops(&feed, &request).unwrap();
+        let answer = query::patterns_by_stops(&feed, None, &request).unwrap();
         let (rkyv, json) = (
             encode(&answer).unwrap(),
             serde_json::to_vec(&answer).unwrap(),
