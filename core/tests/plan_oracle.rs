@@ -44,8 +44,10 @@ const WALK_MPS: f64 = 1.3;
 const CHANGE_S: i64 = 60;
 /// What an itinerary has to save for every change it has more than another.
 const GAIN_PER_CHANGE_S: i64 = 120;
+/// How much later than the fastest it may arrive for every change less.
+const DELAY_PER_CHANGE_S: i64 = 1800;
 const MAX_RIDES: usize = 6;
-const WINDOW_S: i64 = 4 * 3600;
+const WINDOW_S: i64 = 3600;
 
 struct Rng(u64);
 
@@ -290,11 +292,10 @@ impl Network {
         (distance <= ACCESS_M).then(|| walk_s(distance))
     }
 
-    /// The trips around a departure, one per service day they run on, with
-    /// Unix times. The service lasts under 3 h a day, so a trip is either
-    /// well inside the search window or hours away from it.
-    fn runs(&self, departure: i64) -> Vec<(&Trip, i64)> {
-        let span = departure - 3 * 3600..departure + WINDOW_S;
+    /// The trips that can be boarded from `departure` to `end`, one per service
+    /// day they run on, with Unix times. A trip takes less than 3 h.
+    fn runs(&self, departure: i64, end: i64) -> Vec<(&Trip, i64)> {
+        let span = departure - 3 * 3600..=end;
         (-2..=2)
             .flat_map(|day| self.trips.iter().map(move |t| (t, DAY0 + day * DAY)))
             .filter(|(t, midnight)| span.contains(&(midnight + t.departures[0])))
@@ -314,9 +315,9 @@ struct Best {
 }
 
 /// The Pareto set over (rides, arrival) of the journeys that leave at
-/// `departure` or later, fewest rides first.
-fn reference(net: &Network, from: usize, to: usize, departure: i64) -> Vec<Best> {
-    let runs = net.runs(departure);
+/// `departure` or later and board until `end`, fewest rides first.
+fn reference(net: &Network, from: usize, to: usize, departure: i64, end: i64) -> Vec<Best> {
+    let runs = net.runs(departure, end);
     let mut out: Vec<Best> = Vec::new();
     // Rides that end somewhere, as (arrival, stop, latest origin departure).
     let mut alighted: Vec<(i64, usize, i64)> = Vec::new();
@@ -412,13 +413,27 @@ impl Case {
         }
     }
 
-    /// The reference options that the response has to hold: those that save
-    /// enough for the changes they have more, and arrive before the direct
-    /// walk. When they do not all fit, the fewest changes and the earliest
-    /// arrivals.
+    /// The reference options that the response has to hold: those that do not
+    /// arrive too late for the changes they spare, leave in the search window
+    /// (without any, and without a way to walk, the next ones), save enough
+    /// for the changes they have more, and arrive before the direct walk. When
+    /// they do not all fit, the fewest changes and the earliest arrivals.
     fn expected(&self) -> Vec<Best> {
+        let end = self.departure + DAY;
+        let mut options = reference(&self.net, self.from, self.to, self.departure, end);
+        if let Some(fastest) = options.last().copied() {
+            options.retain(|b| {
+                let changes = (fastest.rides - b.rides) as i64;
+                b.arrival - fastest.arrival <= changes * DELAY_PER_CHANGE_S
+            });
+        }
+        let in_window = |b: &Best| b.departure <= self.departure + WINDOW_S;
+        let can_walk = self.walk_arrival(self.departure) < i64::MAX;
+        if can_walk || options.iter().any(in_window) {
+            options.retain(in_window);
+        }
         let mut best: Vec<Best> = Vec::new();
-        for option in reference(&self.net, self.from, self.to, self.departure) {
+        for option in options {
             let pays = |other: &Best| {
                 let later = (option.departure - other.departure).max(0);
                 let changes = (option.rides - other.rides) as i64;
@@ -596,10 +611,18 @@ async fn random_plans_hold_the_best_journeys() {
         .flat_map(Case::transit)
         .filter(both_graphs)
         .count();
-    let hard = (choices, many_rides, after_midnight, interchanges);
+    let next_day = cases
+        .iter()
+        .filter(|c| (c.expected.iter()).any(|b| b.departure > c.departure + WINDOW_S))
+        .count();
+    let hard = (choices, many_rides, after_midnight, interchanges, next_day);
     assert!(
-        choices >= 20 && many_rides >= 20 && after_midnight >= 50 && interchanges >= 200,
-        "(choices, 3+ rides, after midnight, both graphs) = {hard:?}"
+        choices >= 20
+            && many_rides >= 20
+            && after_midnight >= 50
+            && interchanges >= 200
+            && next_day >= 20,
+        "(choices, 3+ rides, after midnight, both graphs, next day) = {hard:?}"
     );
 }
 
@@ -623,7 +646,8 @@ fn no_better_one(case: &Case) -> Result<(), String> {
         if arrival >= case.walk_arrival(left) {
             continue;
         }
-        let options = reference(&case.net, case.from, case.to, left);
+        let end = case.departure + DAY;
+        let options = reference(&case.net, case.from, case.to, left, end);
         let best = options.iter().rfind(|b| b.rides <= transfers + 1).unwrap();
         if (best.arrival, best.departure) != (arrival, left) {
             return Err(format!(
@@ -780,22 +804,25 @@ fn can_be_travelled(case: &Case, it: &Itinerary) -> Result<(), String> {
             )
             .chain([Some(to)])
             .collect();
-        let served = net.runs(case.departure).iter().any(|(trip, midnight)| {
-            leg.trip_id.as_ref() == Some(&trip.id)
-                && leg.feed_id.as_deref() == Some(FEEDS[trip.graph])
-                && (0..trip.nodes.len().saturating_sub(calls.len() - 1)).any(|board| {
-                    let alight = board + calls.len() - 1;
-                    !trip.no_pickup.contains(&(board as u32))
-                        && !trip.no_drop_off.contains(&(alight as u32))
-                        && midnight + trip.departures[board] == left
-                        && midnight + trip.arrivals[alight] == arrival
-                        && trip.nodes[board..=alight]
-                            .iter()
-                            .copied()
-                            .map(Some)
-                            .eq(calls.iter().copied())
-                })
-        });
+        let served = net
+            .runs(case.departure, i64::MAX)
+            .iter()
+            .any(|(trip, midnight)| {
+                leg.trip_id.as_ref() == Some(&trip.id)
+                    && leg.feed_id.as_deref() == Some(FEEDS[trip.graph])
+                    && (0..trip.nodes.len().saturating_sub(calls.len() - 1)).any(|board| {
+                        let alight = board + calls.len() - 1;
+                        !trip.no_pickup.contains(&(board as u32))
+                            && !trip.no_drop_off.contains(&(alight as u32))
+                            && midnight + trip.departures[board] == left
+                            && midnight + trip.arrivals[alight] == arrival
+                            && trip.nodes[board..=alight]
+                                .iter()
+                                .copied()
+                                .map(Some)
+                                .eq(calls.iter().copied())
+                    })
+            });
         check(served, "no trip serves a ride")?;
     }
     Ok(())

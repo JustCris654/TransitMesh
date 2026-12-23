@@ -228,8 +228,8 @@ Per plan, all calls to different graphs run in parallel (one tokio task per
 graph, joined before the next step):
 
 1. `GET /v1/calendar` for each selected graph not cached for the dates
-   (`D-1`, `D`, and `D+1` when the search window passes midnight), cached per
-   graph. Graphs with no trips in the window get `no_service` and take no
+   (`D-1`, `D`, and `D+1` when the search can go on after midnight), cached per
+   graph. Graphs with no trips on these days get `no_service` and take no
    part in the search. The service day and calendar are per graph.
 2. RAPTOR. In each round the newly marked stops not fetched yet are sorted
    (so grouped by graph, since `StopIdx` ranges are per graph) and split
@@ -241,7 +241,8 @@ graph, joined before the next step):
    scanned. A graph in another timezone gets a clock offset so all times
    share the plan clock (all three real feeds are Europe/Rome, offset 0).
 3. The searches for later departures go on with the same store: they call a
-   graph only for stops that no search marked before.
+   graph only for stops that no search marked before. When the store has to
+   cover more hours, each graph gets one call for all its stops so far.
 4. One `POST /v1/trip-segments` per graph that has rides in the chosen
    itineraries.
 

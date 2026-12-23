@@ -19,7 +19,7 @@
 //! looks only at stops which that one reached in time, so it needs no pattern
 //! that is not in the store.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use chrono::NaiveDate;
 use tm_contract::graph::{
@@ -124,14 +124,16 @@ struct PatternSlot {
     stops: Vec<StopIdx>,
 }
 
-/// Patterns fetched so far for one search (one reference date and window),
-/// from every graph of the plan. Selection is per pattern, so whatever a
-/// round fetched is complete for every later round (contract 2.6).
+/// Patterns fetched so far for one plan (one reference date), from every
+/// graph of the plan. Selection is per pattern, so whatever a round fetched is
+/// complete for every later round (contract 2.6).
 #[derive(Debug)]
 pub struct PatternStore {
     pub date: NaiveDate,
+    /// Trips are held for `[from_time, to_time]`; only [`PatternStore::extend`]
+    /// moves the end.
     pub from_time: ServiceTime,
-    pub to_time: ServiceTime,
+    to_time: ServiceTime,
     /// The graphs' answers, as they arrived.
     batches: Vec<ValidatedArchive<PatternsByStopsResponse>>,
     patterns: Vec<PatternSlot>,
@@ -139,8 +141,9 @@ pub struct PatternStore {
     by_stop: Vec<Vec<(u32, u32)>>,
     /// Stops whose patterns have all been fetched (or will never be).
     fetched: Vec<bool>,
-    /// Pattern ids held, per graph.
-    known: Vec<HashSet<String>>,
+    /// Pattern ids held, per graph, with the `to_time` of the last answer that
+    /// had them.
+    known: Vec<HashMap<String, ServiceTime>>,
     /// Per graph: seconds added to its times to put them on the plan
     /// clock (non-zero only for a graph in another timezone).
     offsets: Vec<ServiceTime>,
@@ -165,7 +168,7 @@ impl PatternStore {
             patterns: Vec::new(),
             by_stop: vec![Vec::new(); stop_count],
             fetched: vec![false; stop_count],
-            known: vec![HashSet::new(); graphs],
+            known: vec![HashMap::new(); graphs],
             offsets: vec![0; graphs],
             active: vec![true; graphs],
         }
@@ -183,6 +186,20 @@ impl PatternStore {
     /// Plan clock = graph clock + `offset` for graph `g`.
     pub fn set_offset(&mut self, g: GraphIdx, offset: ServiceTime) {
         self.offsets[g as usize] = offset;
+    }
+
+    pub fn to_time(&self) -> ServiceTime {
+        self.to_time
+    }
+
+    /// Moves the end of the window to `to_time`. The trips of the added time
+    /// are missing until the stops returned here, sorted, are asked for again
+    /// with `added` (see [`PatternStore::request`]) set to the old end.
+    pub fn extend(&mut self, linked: &LinkedStops, to_time: ServiceTime) -> Vec<StopIdx> {
+        self.to_time = to_time;
+        (0..self.fetched.len() as StopIdx)
+            .filter(|&s| self.fetched[s as usize] && self.active[linked.graph(s) as usize])
+            .collect()
     }
 
     /// The stops of `stops` of active graphs whose patterns are not fetched
@@ -215,16 +232,20 @@ impl PatternStore {
         out
     }
 
-    /// The round request to graph `g` for its `stops`: the search window on
-    /// the graph's clock, and every pattern of `g` already held as
-    /// `exclude_pattern_ids`.
+    /// The request to graph `g` for its `stops`: the window on the graph's
+    /// clock, and every pattern of `g` already held as `exclude_pattern_ids`.
+    /// With `added` it is for the trips after that time only, of every pattern.
     pub fn request(
         &self,
         linked: &LinkedStops,
         g: GraphIdx,
         stops: &[StopIdx],
+        added: Option<ServiceTime>,
     ) -> PatternsByStopsRequest {
-        let mut exclude: Vec<String> = self.known[g as usize].iter().cloned().collect();
+        let mut exclude: Vec<String> = match added {
+            None => self.known[g as usize].keys().cloned().collect(),
+            Some(_) => Vec::new(),
+        };
         exclude.sort_unstable();
         let offset = self.offsets[g as usize];
         PatternsByStopsRequest {
@@ -233,7 +254,7 @@ impl PatternStore {
                 .map(|&s| linked.stop(s).stop_id.clone())
                 .collect(),
             date: self.date,
-            from_time: self.from_time - offset,
+            from_time: added.unwrap_or(self.from_time) - offset,
             to_time: self.to_time - offset,
             exclude_pattern_ids: exclude,
         }
@@ -260,8 +281,9 @@ impl PatternStore {
         }
         self.mark_fetched(requested);
         for (index, pattern) in response.patterns.iter().enumerate() {
-            if !self.known[g as usize].insert(pattern.pattern_id.to_string()) {
-                continue;
+            let id = pattern.pattern_id.to_string();
+            if self.known[g as usize].insert(id, self.to_time) == Some(self.to_time) {
+                continue; // two requests of one round had it
             }
             let p = self.patterns.len() as u32;
             let stops: Vec<StopIdx> = pattern
@@ -1179,7 +1201,7 @@ mod tests {
             let parts = PatternStore::partition(&linked, &needed);
             calls.push(parts.iter().map(|(g, _)| *g).collect());
             for (g, stops) in parts {
-                let request = store.request(&linked, g, &stops);
+                let request = store.request(&linked, g, &stops, None);
                 // Local ids only, and only this graph's patterns excluded.
                 assert!(request.stop_ids.iter().all(|id| id == "A" || id == "B"));
                 let own = store.patterns.iter().filter(|p| p.graph == g).count();
@@ -1215,7 +1237,7 @@ mod tests {
         assert_eq!(parts, [(0, vec![0, 1]), (1, vec![2, 3])]);
         let mut store = PatternStore::new(&linked, "2026-11-30".parse().unwrap(), 900, 9_000);
         store.set_offset(1, 3600);
-        let request = store.request(&linked, 1, &[2]);
+        let request = store.request(&linked, 1, &[2], None);
         assert_eq!(
             (request.from_time, request.to_time),
             (900 - 3600, 9_000 - 3600)
