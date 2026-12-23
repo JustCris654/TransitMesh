@@ -6,7 +6,7 @@ import { SIGNALS } from '../../guidance/messages.ts'
 import { isRecordingWanted } from '../../guidance/recorder.ts'
 import type { SessionEvent, SessionView } from '../../guidance/session.ts'
 import { CLOSE_AFTER_S } from '../../guidance/settings.ts'
-import { beginsAboard, hasSignal, isAboard, nameVehicle, type GuidanceState, type Placement } from '../../guidance/state.ts'
+import { beginsAboard, hasSignal, isAboard, type GuidanceState, type Placement } from '../../guidance/state.ts'
 import { describe, describePlacement, listNotes, listRideStops, type View } from '../../guidance/view.ts'
 import { useGuidance } from '../../hooks/use-guidance.ts'
 import { useGuidanceMap } from '../../hooks/use-guidance-map.ts'
@@ -176,7 +176,7 @@ function RideSign({ state, index }: { state: GuidanceState; index: number }) {
   const leg = state.itinerary.legs[index]
   return (
     <div className="guidance__sign">
-      <LineChip mode={leg.mode} label={leg.mode === 'rail' ? nameVehicle(state, index).replace(/^treno /, '') : getLineLabel(leg)} colors={resolveLegColors(leg)} />
+      <LineChip mode={leg.mode} label={[getLineLabel(leg), state.tracks[index].number].filter(Boolean).join(' ')} colors={resolveLegColors(leg)} />
       <strong>{leg.headsign}</strong>
       <LiveBadge status={getLiveStatus(getDepartureTime(leg))} />
     </div>
