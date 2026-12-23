@@ -12,7 +12,10 @@ import { ItineraryList } from './itinerary-list.tsx'
 
 export interface ResultsPanelProps {
   planState: PlanState
+  /** The one drawn on the map. */
   selectedItinerary: Itinerary | null
+  /** Show the steps of the selected itinerary instead of the list. */
+  isDetailOpen: boolean
   origin: Endpoint | null
   destination: Endpoint | null
   /** Service date (`YYYY-MM-DD`) the current search started from. */
@@ -20,23 +23,25 @@ export interface ResultsPanelProps {
   /** Dates with a timetable, from `GetInfo`. */
   validity: Validity | null
   isMock: boolean
-  onSelect: (key: string) => void
+  /** Select an itinerary and show its steps. */
+  onOpen: (key: string) => void
   onBack: () => void
   onRetry: () => void
   /** Look for itineraries before or after those in the list. */
   onMore: (direction: Direction) => void
 }
 
-/** Idle hint, loading, error, empty, result list or the selected itinerary. */
+/** Idle hint, loading, error, empty, result list or the steps of the selected itinerary. */
 export function ResultsPanel({
   planState,
   selectedItinerary,
+  isDetailOpen,
   origin,
   destination,
   referenceDate,
   validity,
   isMock,
-  onSelect,
+  onOpen,
   onBack,
   onRetry,
   onMore,
@@ -79,7 +84,7 @@ export function ResultsPanel({
   }
 
   const { itineraries, timing, warnings } = planState.response
-  if (selectedItinerary)
+  if (selectedItinerary && isDetailOpen)
     return (
       <>
         <ItineraryDetail
@@ -120,7 +125,7 @@ export function ResultsPanel({
         {itineraries.length === 1 ? '1 itinerario' : `${itineraries.length} itinerari`}
         {dateLabel && <span className="results__date"> · {dateLabel}</span>}
       </h2>
-      <ItineraryList itineraries={itineraries} referenceDate={referenceDate} onSelect={onSelect} />
+      <ItineraryList itineraries={itineraries} selectedItinerary={selectedItinerary} referenceDate={referenceDate} onOpen={onOpen} />
       <MoreItineraries more={planState.more} onMore={onMore} />
       <Warnings warnings={warnings} />
       <TimingNote timing={timing} isMock={isMock} />

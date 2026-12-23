@@ -816,6 +816,11 @@ select {
     box-shadow 120ms;
 }
 
+.itinerary-card[aria-current] {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
 .itinerary-card:hover {
   border-color: var(--accent);
   box-shadow: 0 2px 8px rgb(11 107 203 / 12%);
