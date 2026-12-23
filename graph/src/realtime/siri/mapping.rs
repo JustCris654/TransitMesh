@@ -13,7 +13,7 @@ use super::{
 use crate::{
     feed::{Feed, DAY},
     realtime::{
-        is_position, Alert, AlertTarget, CallUpdate, Effect, Prediction, TripChange, TripRef,
+        is_position, link, Alert, AlertTarget, CallUpdate, Effect, Prediction, TripChange, TripRef,
         TripUpdate, Vehicle,
     },
 };
@@ -341,7 +341,7 @@ impl Index {
             alert_id: text(situation, "SituationNumber")?,
             header: header.or_else(|| description.clone())?,
             description: description.unwrap_or_default(),
-            url,
+            url: url.and_then(|url| link(&url)),
             effect: effect(situation),
             active: self.validity(situation),
             targets: self.targets(feed, situation)?,

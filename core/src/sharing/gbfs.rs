@@ -222,6 +222,8 @@ struct StationData {
     lat: f64,
     lon: f64,
     capacity: Option<u32>,
+    #[serde(default, deserialize_with = "flag")]
+    is_virtual_station: Option<bool>,
     rental_uris: Option<Links>,
 }
 
@@ -579,9 +581,12 @@ fn station(s: &StationData, status: &StatusData, types: &Types) -> Option<Statio
         .filter_map(|(id, count)| Some((types.get(Some(id))?, count)))
         .collect();
     let by_type = (!free_docks_by_type.is_empty()).then(|| docks.map(|d| d.count).fold(0, u32::saturating_add));
-    // Some feeds report 0 for a station that has no docks at all.
+    // Some feeds report 0 for a station that has no docks at all, or a number out
+    // of the air for a virtual one.
     let has_docks = by_type.is_some() || s.capacity.is_some_and(|c| c > 0);
-    let free_docks = status.num_docks_available.or(by_type).filter(|&n| n > 0 || has_docks);
+    let is_virtual = s.is_virtual_station == Some(true);
+    let free_docks =
+        status.num_docks_available.or(by_type).filter(|&n| has_docks || n > 0 && !is_virtual);
     Some(Station {
         id: s.station_id.clone(),
         name: s.name.to_text().unwrap_or_default(),
