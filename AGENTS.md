@@ -107,7 +107,7 @@ A graph that fails or times out (5 s) is dropped from that search with a `warnin
 
 ### Shared vehicles (`core/src/sharing/`)
 
-With `TM_SHARING_FILE` the core polls public GBFS systems, one task per system, and keeps their state in `Arc<sharing::Snapshot>`, apart from the planner generations. A request clones that `Arc` once, as it does with the planner. `core/README.md` describes the interface and the rules.
+With `TM_SHARING_FILE` the core polls public GBFS systems, one task per system, and keeps their state in `Arc<sharing::Snapshot>`, apart from the planner generations. A request clones that `Arc` once, as it does with the planner. For `/plan` the vehicles are also linked to the streets, in `Arc<Fleets>` (`core/src/fleets.rs`), by one task that follows the snapshots. `core/README.md` describes the interface and the rules.
 
 ### Time model
 

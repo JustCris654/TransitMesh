@@ -34,6 +34,7 @@ use tm_contract::admin::{
 };
 
 use crate::config::{Config, GraphSpec, Params};
+use crate::fleets;
 use crate::graph_client::GraphClient;
 use crate::planner::{
     fetch_graph_snapshot, fetch_static_graphs, load_street_graph, GraphInput, GraphSnapshot,
@@ -569,6 +570,10 @@ pub async fn run_worker(state: AppState, config: Config) -> Result<(), String> {
     let street = tokio::task::spawn_blocking(move || load_street_graph(&osm_path));
     let statics = fetch_static_graphs(&config.graphs, &params).await?;
     let street = Arc::new(street.await.map_err(|e| e.to_string())??);
+    if !config.sharing.is_empty() {
+        let worker = fleets::run_worker(state.clone(), street.clone(), params.walk_speed_mps);
+        tokio::spawn(worker);
+    }
     {
         let now = Utc::now();
         let mut registry = state.registry();

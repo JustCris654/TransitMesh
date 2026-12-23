@@ -35,8 +35,8 @@ web (React + MapLibre) ---gRPC-web---> core (Rust/Axum) -----HTTP----> graph (Ru
 | Dates | Service dates are `YYYY-MM-DD` in the feed timezone. |
 | Graph times | Integer seconds since "noon minus 12 h" of a reference service date (the GTFS service-day clock; equals local midnight except on DST change days). Values may be `>= 86400` (after-midnight service, ACTV goes up to 29:xx) and may be negative (see 2.6). |
 | Core times | RFC 3339 strings with the feed timezone offset, e.g. `2026-11-30T06:23:00+01:00`. Durations are integer seconds (`*_s`), distances integer metres (`*_m`). |
-| Mode | One of `walk`, `bus`, `tram`, `rail`, `ferry`. The graph maps GTFS `route_type` (`Mode::from_gtfs_route_type`): `0, 5, 900-999` tram; `1, 2, 7, 12, 100-199, 400-499, 1400-1499` rail; `4, 1000-1299` ferry; everything else bus. |
 | Unix times | Where real-time data has a moment that belongs to no service day (alerts, vehicle positions), the graph API has integer seconds since 1970-01-01 UTC. |
+| Mode | One of `walk`, `bus`, `tram`, `rail`, `ferry`. The graph maps GTFS `route_type` (`Mode::from_gtfs_route_type`): `0, 5, 900-999` tram; `1, 2, 7, 12, 100-199, 400-499, 1400-1499` rail; `4, 1000-1299` ferry; everything else bus. A leg of `/plan` can also be a ride on a shared vehicle, `bicycle`, `scooter`, `moped` or `car`: no graph sends these. |
 | Colours | `"#RRGGBB"` upper-case, or `null`. |
 | Health | Both services expose `GET /health` (2.1 / 3.1). |
 
@@ -922,6 +922,7 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
 | `max_itineraries` | int | Optional, `3..=5`, default 3, else 400. An upper bound. |
 | `search_window_s` | int | Optional, `1800..=43200` (30 min to 12 h), default 10800 (3 h), else 400 `invalid_request`. Itineraries leave in `[departure, departure + search_window_s]` and may arrive after it. With `arrive_by` they arrive in `[departure - search_window_s, departure]`. |
 | `max_access_m` | int | Optional, `100..=5000`, default 1000, else 400 `invalid_request`. Longest walk, along the streets, from the origin to the first stop and from the last stop to the destination (each, not the sum). |
+| `sharing_modes` | array | Optional, default `[]`. Shared vehicles the journey may use: `bicycle`, `scooter` (kick scooter), `moped`, `car`, else 400 `invalid_request`. |
 
 <!-- example: core.plan.request -->
 ```json
@@ -961,7 +962,7 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
   after the requested time. A walk-only
   itinerary (one `walk` leg, `transfers: 0`) is included when the direct walk
   is at most 2 km, or at most 5 km and arrives first; it counts toward the
-  limit.
+  limit. The itineraries on shared vehicles below come on top of it.
 - With `arrive_by` the same rules hold with time running back from the
   requested arrival: the latest departures come first (sorted by `departure`,
   latest first, then `transfers`), each itinerary has the earliest arrival for
@@ -998,6 +999,37 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
   intermediate stop has its own `realtime_state`: `canceled` when the trip passes
   without stopping. `alerts` are those of 2.7, with the ids of the leg's
   `feed_id`.
+- Shared vehicles: a ride has the `mode` of the vehicle, the fields of a walk leg
+  and `rental`, which walk and transit legs do not have. `rental` tells what to
+  take: `system_id`, `system_name`, `mode`, `vehicle_id` (`null` when it is taken
+  at a station), `type_name`, `motorized`, `range_m`, the links `android_url`,
+  `ios_url` and `web_url`, and `price` as the operator describes it; what the
+  operator does not say is `null`. The leg begins when the traveller is at the
+  vehicle and ends when it is given back, so its duration includes the time to
+  take it and to return it. Its `from` and `to` have the name of the station and
+  its `station_id`, or the name of the system for a vehicle in the street.
+- With `sharing_modes` the answer has, for each mode, the fastest trip from door
+  to door on a shared vehicle: a walk, a ride and a walk, without the walks of no
+  length. It leaves at the requested time, or arrives then with `arrive_by`. A
+  mode has none when the trip does not save at least 5 minutes next to the walk,
+  is longer than people ride such a vehicle, or is mostly on foot (limits in 5).
+- The answer also has the journeys by public transport that take such a trip to
+  the first stop, from the last one, or both, instead of the walk;
+  `max_access_m` does not limit it, and the ride may be short. They are the
+  options from the requested time only, with the fastest vehicle among the
+  modes. One is there when it saves at least 5 minutes, by later departure plus
+  earlier arrival, next to every itinerary that walks instead (2 more for each
+  transfer it has more), and is 5 minutes shorter than the direct walk. Next to
+  the trip from door to door with the same mode, what it spares in travel time
+  and in time on the vehicle is at least 10 minutes together.
+- A vehicle is given back where its operator takes it: at a station with a free
+  dock, or anywhere outside the zones where a ride cannot end. No ride passes a
+  zone closed to it, or is longer than the range of the vehicle allows.
+- Vehicles in the street, and the vehicles and free docks of the stations, are
+  those of now. They count for a trip from door to door, or a way to or from a
+  stop, that starts within 30 minutes; one that starts later goes from station to
+  station, whatever these have now. A journey starts as late as its first
+  departure allows, so with an hour to wait it takes a vehicle later.
 - `timing.total_ms`: wall time of the whole request; `graph_ms`: summed wall
   time of graph calls made for this request; `graph_calls`: their count (cache
   hits are not counted).
@@ -1492,11 +1524,16 @@ hits must not be counted in `timing`.
 | Later arrival of an itinerary for each transfer it has less than the fastest | at most 30 min |
 | Next departure when nothing leaves in the search window | up to 24 h after the requested one |
 | Longest direct walk | 5 km |
+| Time to take and to return a shared vehicle | bicycle and kick scooter 60 s and 30 s, moped 90 s and 60 s, car 120 s and 240 s |
+| Longest trip on a shared vehicle, walks included | bicycle and moped 45 min, kick scooter 30 min, car 60 min |
+| Shortest ride on one from door to door | bicycle and kick scooter 4 min, moped 5 min, car 8 min |
+| Longest walk to one, and from its station | 10 min, car 15 min |
+| Longest way to the first stop or from the last one with one, everything included | 15 min |
 | Graph call timeout | 5 s |
 | Snap radius for origin/destination | 500 m |
 
 ## 6. Out of scope for the MVP
 
-The ACTV ferry feed (`actv_nav.zip`), bike sharing, bikes, cars, fares,
+The ACTV ferry feed (`actv_nav.zip`), the traveller's own bicycle or car, fares,
 accessibility, GTFS `transfers.txt`, exact DST handling on change days, auth and
 deployment.

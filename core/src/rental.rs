@@ -1,7 +1,12 @@
 //! Journeys on shared vehicles: walk to one, ride it, walk on. All vehicles in
 //! range are tried by one search.
 
+use std::sync::Arc;
+
+use tm_contract::Bbox;
+
 use crate::access::Profile;
+use crate::geo::union;
 use crate::ride::{Anchor, Motion, Part, Paces, Places, Router, Travel, VertexSet};
 use crate::street::{Snap, StreetGraph};
 
@@ -33,6 +38,12 @@ impl Spots {
             riding: Places::new(graph, riding),
         }
     }
+
+    /// Box around the spots that are linked to the streets, if any is.
+    pub fn extent(&self) -> Option<Bbox> {
+        let points = self.on_foot.snaps().map(|snap| snap.query);
+        points.map(|[lon, lat]| [lon, lat, lon, lat]).reduce(union)
+    }
 }
 
 /// Where a vehicle is given back. There is one per fleet, so its size does not matter.
@@ -40,7 +51,7 @@ impl Spots {
 #[allow(clippy::large_enum_variant)]
 pub enum Returns {
     /// Anywhere on a street that can be walked, but for these vertices.
-    Anywhere { except: VertexSet },
+    Anywhere { except: Arc<VertexSet> },
     /// At one of these stations.
     At(Spots),
 }
@@ -53,9 +64,11 @@ pub struct Fleet {
     pub paces: Paces,
     /// The vehicles, or the stations that have one.
     pub pick_ups: Spots,
+    /// Metres that each of `pick_ups` can still go, `u32::MAX` when unknown.
+    pub ranges_m: Vec<u32>,
     pub returns: Returns,
     /// Vertices that no ride may pass.
-    pub no_ride: VertexSet,
+    pub no_ride: Arc<VertexSet>,
 }
 
 /// Times of a rental journey, in milliseconds.
@@ -69,6 +82,8 @@ pub struct Limits {
     /// Time to unlock a vehicle and to give it back.
     pub pick_up_ms: u32,
     pub return_ms: u32,
+    /// Vehicles that cannot go this far are left out.
+    pub min_range_m: u32,
 }
 
 /// A journey on one vehicle.
@@ -136,6 +151,14 @@ impl Fleet {
         near
     }
 
+    /// The vehicles within the longest walk of `from`, with the time to have
+    /// one.
+    fn taken(&self, graph: &StreetGraph, from: &Snap, limits: &Limits) -> Vec<(u32, u32)> {
+        let mut taken = self.near(graph, from, &self.pick_ups, limits, limits.pick_up_ms);
+        taken.retain(|&(i, _)| self.ranges_m[i as usize] >= limits.min_range_m);
+        taken
+    }
+
     /// The places of `to`, snapped for walking, that can be reached from
     /// `from` with a vehicle, and the time of the fastest way to each.
     pub fn access(
@@ -145,7 +168,7 @@ impl Fleet {
         to: &Places,
         limits: &Limits,
     ) -> Vec<(u32, u32)> {
-        let taken = self.near(graph, from, &self.pick_ups, limits, limits.pick_up_ms);
+        let taken = self.taken(graph, from, limits);
         let starts = anchors(&self.pick_ups.riding, &taken);
         let max_ms = limits.max_ms.saturating_sub(limits.return_ms);
         let mut reached = match &self.returns {
@@ -197,6 +220,7 @@ impl Fleet {
                     .reach_back(&ends, &self.pick_ups.riding, max_ms)
             }
         };
+        taken.retain(|&(i, _)| self.ranges_m[i as usize] >= limits.min_range_m);
         for (_, ms) in &mut taken {
             *ms += limits.pick_up_ms;
         }
@@ -215,7 +239,7 @@ impl Fleet {
         to: &Snap,
         limits: &Limits,
     ) -> Option<Trip> {
-        let taken = self.near(graph, from, &self.pick_ups, limits, limits.pick_up_ms);
+        let taken = self.taken(graph, from, limits);
         let starts = anchors(&self.pick_ups.riding, &taken);
         let given = match &self.returns {
             Returns::Anywhere { .. } => Vec::new(),

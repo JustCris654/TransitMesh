@@ -30,11 +30,13 @@ mod gbfs;
 mod poll;
 mod zones;
 
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
-use tm_contract::Bbox;
+use tm_contract::plan::RentalVehicle;
+use tm_contract::{Bbox, Mode};
+use tokio::sync::watch;
 
 use crate::config::{is_graph_id, is_graph_url};
 use crate::geo::{haversine_m, LocalProjection};
@@ -95,6 +97,22 @@ pub enum RentalMode {
 impl RentalMode {
     pub const ALL: [RentalMode; 4] =
         [RentalMode::Bicycle, RentalMode::Scooter, RentalMode::Moped, RentalMode::Car];
+
+    /// `None` for a mode that is not of a shared vehicle.
+    pub fn of(mode: Mode) -> Option<RentalMode> {
+        RentalMode::ALL.into_iter().find(|&m| Mode::from(m) == mode)
+    }
+}
+
+impl From<RentalMode> for Mode {
+    fn from(mode: RentalMode) -> Mode {
+        match mode {
+            RentalMode::Bicycle => Mode::Bicycle,
+            RentalMode::Scooter => Mode::Scooter,
+            RentalMode::Moped => Mode::Moped,
+            RentalMode::Car => Mode::Car,
+        }
+    }
 }
 
 /// A set of [`RentalMode`]s.
@@ -106,6 +124,10 @@ impl Modes {
 
     pub fn contains(self, mode: RentalMode) -> bool {
         self.0 & (1 << mode as u8) != 0
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
     }
 
     pub fn intersects(self, other: Modes) -> bool {
@@ -125,24 +147,30 @@ impl FromIterator<RentalMode> for Modes {
 
 /// The current state of every system. Clones share it.
 #[derive(Clone, Default)]
-pub struct Sharing(Arc<RwLock<Arc<Snapshot>>>);
+pub struct Sharing(Arc<watch::Sender<Arc<Snapshot>>>);
 
 impl Sharing {
     /// The state now. It does not change while the caller holds it.
     pub fn snapshot(&self) -> Arc<Snapshot> {
-        self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.0.borrow().clone()
+    }
+
+    /// Tells about every new state.
+    pub fn changes(&self) -> watch::Receiver<Arc<Snapshot>> {
+        self.0.subscribe()
     }
 
     /// Replaces one system, or adds it. The lock is held to copy one pointer
     /// per system.
     fn publish(&self, system: System) {
-        let mut current = self.0.write().unwrap_or_else(|e| e.into_inner());
-        let mut systems = current.systems.clone();
-        match systems.binary_search_by(|s| s.id.cmp(&system.id)) {
-            Ok(i) => systems[i] = Arc::new(system),
-            Err(i) => systems.insert(i, Arc::new(system)),
-        }
-        *current = Arc::new(Snapshot { systems });
+        self.0.send_modify(|current| {
+            let mut systems = current.systems.clone();
+            match systems.binary_search_by(|s| s.id.cmp(&system.id)) {
+                Ok(i) => systems[i] = Arc::new(system),
+                Err(i) => systems.insert(i, Arc::new(system)),
+            }
+            *current = Arc::new(Snapshot { systems });
+        });
     }
 }
 
@@ -313,6 +341,40 @@ impl Area {
 }
 
 impl System {
+    /// What the API tells about a vehicle outside a station.
+    pub fn rental_of_vehicle(&self, vehicle: usize) -> RentalVehicle {
+        let v = &self.vehicles[vehicle];
+        let rental = self.rental(v.type_idx, &v.links);
+        RentalVehicle {
+            vehicle_id: Some(v.id.clone()),
+            range_m: v.range_m,
+            price: v.price.as_deref().map(str::to_string).or(rental.price),
+            ..rental
+        }
+    }
+
+    /// What the API tells about a vehicle of this type at a station.
+    pub fn rental_at_station(&self, station: usize, type_idx: usize) -> RentalVehicle {
+        self.rental(type_idx, &self.stations[station].links)
+    }
+
+    fn rental(&self, type_idx: usize, links: &Links) -> RentalVehicle {
+        let kind = &self.types[type_idx];
+        RentalVehicle {
+            system_id: self.id.clone(),
+            system_name: self.name.clone(),
+            mode: kind.mode.into(),
+            vehicle_id: None,
+            type_name: kind.name.clone(),
+            motorized: kind.motorized,
+            range_m: None,
+            android_url: links.android.clone(),
+            ios_url: links.ios.clone(),
+            web_url: links.web.clone(),
+            price: kind.price.as_deref().map(str::to_string),
+        }
+    }
+
     /// Indices in `vehicles`, in no order.
     pub fn vehicles_in(&self, area: Area, modes: Modes) -> impl Iterator<Item = usize> + '_ {
         self.vehicle_index
