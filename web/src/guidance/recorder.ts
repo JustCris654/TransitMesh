@@ -1,3 +1,4 @@
+import { readStored, writeStored } from '../lib/storage.ts'
 import { DEFAULT_TIME_ZONE, toDateTimeInputValue } from '../lib/time.ts'
 import type { Recording } from './replay.ts'
 import type { GuidanceEvent } from './state.ts'
@@ -14,11 +15,11 @@ const WISH_KEY = 'tm-guidance-record'
 
 /** Whether the traveller wants to record; the browser remembers it. */
 export function isRecordingWanted() {
-  return localStorage.getItem(WISH_KEY) === 'true'
+  return readStored(WISH_KEY) === 'true'
 }
 
 export function setRecordingWanted(isWanted: boolean) {
-  localStorage.setItem(WISH_KEY, String(isWanted))
+  writeStored(WISH_KEY, String(isWanted))
 }
 
 export async function saveEvent(event: GuidanceEvent) {
