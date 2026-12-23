@@ -69,6 +69,10 @@ export interface MapViewProps {
   onMove: (center: LatLon) => void
   /** Points to bring into view, each time a new array comes. */
   pointsToShow: LatLon[]
+  /** Guidance draws on the map and moves it: clicks set nothing. */
+  isGuiding: boolean
+  /** The map once its style is loaded, `null` when it goes away. */
+  onReady: (map: MapLibreMap | null) => void
 }
 
 /**
@@ -105,20 +109,22 @@ export function MapView({
   onEndpointDrag,
   onMove,
   pointsToShow,
+  isGuiding,
+  onReady,
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const [isStyleReady, setIsStyleReady] = useState(false)
   const findVehiclePopup = useTransitVehicles({ mapRef, isStyleReady, isEnabled: isVehiclesVisible, onSeen: onVehiclesSeen })
   const findSharingPopup = useSharing({ mapRef, isStyleReady, isEnabled: isSharingVisible, systems: sharingSystems })
-  const callbacksRef = useRef({ onMove, timeZone, onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup })
+  const callbacksRef = useRef({ onMove, timeZone, onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup, isGuiding, onReady })
   /** The open popup, if any: a network stop's or the right-click menu. */
   const popupRef = useRef<Popup | null>(null)
   /** Set once the user pans or zooms, or an itinerary is framed: the startup view is then left alone. */
   const hasMovedRef = useRef(false)
 
   useEffect(() => {
-    callbacksRef.current = { onMove, timeZone, onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup }
+    callbacksRef.current = { onMove, timeZone, onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup, isGuiding, onReady }
   })
 
   useEffect(() => {
@@ -144,6 +150,7 @@ export function MapView({
       addTransitVehicleLayers(map)
       addStopPopups(map)
       setIsStyleReady(true)
+      callbacksRef.current.onReady(map)
     })
     /** Shows `popup` as the one open popup of the map. */
     const showPopup = (popup: Popup) => {
@@ -190,7 +197,7 @@ export function MapView({
         ignoreClicksUntil = 0
         return
       }
-      if (isMarkerEvent(event)) return
+      if (isMarkerEvent(event) || callbacksRef.current.isGuiding) return
       const openPopup = popupRef.current
       openPopup?.remove()
       if (showLivePopup(event)) return
@@ -203,7 +210,7 @@ export function MapView({
     // Right click, or a long press on touch (MapLibre fires `contextmenu` for both
     // and, since it is listened to, keeps the browser menu closed).
     map.on('contextmenu', (event: MapMouseEvent) => {
-      if (isMarkerEvent(event)) return
+      if (isMarkerEvent(event) || callbacksRef.current.isGuiding) return
       if (isTouching) isLongPress = true
       popupRef.current?.remove()
       if (showStopPopup(event)) return
@@ -222,6 +229,7 @@ export function MapView({
     map.on('moveend', reportCenter)
     mapRef.current = map
     return () => {
+      callbacksRef.current.onReady(null)
       map.remove()
       mapRef.current = null
       popupRef.current = null

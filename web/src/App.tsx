@@ -1,10 +1,13 @@
+import type { MapLibreMap } from 'maplibre-gl'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { apiClient } from './api/client.ts'
-import type { LatLon, MapStop, PlanRequest, PlanResponse, SharingMode, StopPlace, TransitMode } from './api/contract.ts'
+import type { Itinerary, LatLon, MapStop, PlanRequest, PlanResponse, SharingMode, StopPlace, TransitMode } from './api/contract.ts'
 import { CoverageLegend } from './components/coverage-legend.tsx'
+import { GuidanceBoundary } from './components/guidance/boundary.tsx'
 import { MapView } from './components/map-view.tsx'
 import { PlannerForm } from './components/planner-form.tsx'
 import { ResultsPanel } from './components/results-panel.tsx'
+import { useGuidedJourney } from './hooks/use-guided-journey.ts'
 import { useInfo } from './hooks/use-info.ts'
 import { usePlan } from './hooks/use-plan.ts'
 import { useSharingSystems } from './hooks/use-sharing-systems.ts'
@@ -96,6 +99,10 @@ export function App() {
   const [isSharingVisible, setIsSharingVisible] = useState(true)
 
   const [pointsToShow, setPointsToShow] = useState<LatLon[]>(NO_POINTS)
+
+  const [map, setMap] = useState<MapLibreMap | null>(null)
+  const guidance = useGuidedJourney()
+  const { guided } = guidance
 
   const coverage = useMemo(() => getCoverageEntries(feeds), [feeds])
   const regionBbox = useMemo(() => getRegionBbox(feeds), [feeds])
@@ -249,6 +256,10 @@ export function App() {
     })
   }
 
+  function handleStart(itinerary: Itinerary) {
+    if (planState.status === 'success') guidance.start({ itinerary, request: planState.request, timeZone, isResumed: false })
+  }
+
   function handleRetry() {
     if (planState.status !== 'idle') runSearch(planState.request)
   }
@@ -256,19 +267,19 @@ export function App() {
   return (
     <div className="app">
       <MapView
-        origin={endpoints.origin}
-        destination={endpoints.destination}
-        itinerary={selectedItinerary}
+        origin={guided ? null : endpoints.origin}
+        destination={guided ? null : endpoints.destination}
+        itinerary={guided ? null : selectedItinerary}
         timeZone={timeZone}
         dataCredits={formatDataCredits(feeds, sharingSystems)}
         isCompactAttribution={isCompactAttribution}
         coverage={coverage}
-        isCoverageVisible={isCoverageVisible}
+        isCoverageVisible={isCoverageVisible && !guided}
         regionBbox={regionBbox}
-        visibleStopFeeds={visibleStopFeeds}
-        isVehiclesVisible={isVehiclesVisible}
+        visibleStopFeeds={guided ? NO_GRAPHS : visibleStopFeeds}
+        isVehiclesVisible={isVehiclesVisible && !guided}
         onVehiclesSeen={() => setHasVehicles(true)}
-        isSharingVisible={isSharingVisible}
+        isSharingVisible={isSharingVisible && !guided}
         sharingSystems={sharingSystems}
         onMapClick={handleMapClick}
         onUseStop={handleUseStop}
@@ -278,102 +289,121 @@ export function App() {
         onEndpointDrag={handleUsePoint}
         onMove={handleMapMove}
         pointsToShow={pointsToShow}
+        isGuiding={guided !== null}
+        onReady={setMap}
       />
-      <CoverageLegend
-        coverage={coverage}
-        unavailableGraphs={unavailableGraphs}
-        isVisible={isCoverageVisible}
-        onToggle={setIsCoverageVisible}
-        isStopsVisible={isStopsVisible}
-        visibleStopFeeds={visibleStopFeeds}
-        isStopsZoom={isStopsZoom}
-        onToggleStops={setIsStopsVisible}
-        liveLayers={[
-          ...(hasVehicles ? [{ label: 'Mezzi in tempo reale', isVisible: isVehiclesVisible, onToggle: setIsVehiclesVisible }] : []),
-          ...(sharingSystems.length > 0 ? [{ label: 'Mezzi condivisi', closeUpName: 'i mezzi condivisi', isVisible: isSharingVisible, onToggle: setIsSharingVisible }] : []),
-        ]}
-        onToggleStopFeed={handleToggleStopFeed}
-      />
-      <aside className="panel" aria-label="Pianifica il viaggio">
-        <header className="panel__header">
-          <h1>TransitMesh</h1>
-          <span className="panel__subtitle">
-            {formatNetworksSubtitle(coverage.map((entry) => entry.operator), import.meta.env.VITE_TM_REGION || undefined)}
-          </span>
-          {apiClient.config.isMockEnabled && <span className="badge">mock</span>}
-        </header>
-        {infoError !== null && <p className="panel__warning">Il server non risponde ancora: riprovo ogni pochi secondi.</p>}
-        <PlannerForm
-          origin={endpoints.origin}
-          destination={endpoints.destination}
-          nextRole={getNextRole(endpoints)}
-          departureInput={departureInput}
-          isDepartureNow={isDepartureNow}
-          isArriveBy={isArriveBy}
-          searchWindowS={searchWindowS}
-          maxAccessM={maxAccessM}
-          maxTransfers={maxTransfers}
-          walkSpeedMps={walkSpeedMps}
-          availableTransitModes={availableTransitModes}
-          avoidModes={avoidModes}
-          availableSharingModes={availableSharingModes}
-          sharingModes={sharingModes}
-          isSearching={planState.status === 'loading'}
-          sampleTrips={sampleTrips}
-          feeds={feeds}
-          validity={validity}
-          // The error box of a refused search already names the valid dates.
-          showValidityWarning={planState.status !== 'error'}
-          // The warnings under the results name them too.
-          showMissingNetworks={planState.status !== 'success'}
-          getMapCenter={getMapCenter}
-          onPickPlace={handlePickPlace}
-          onPickTrip={handlePickTrip}
-          onClear={handleClear}
-          onSwap={handleSwap}
-          onDepartureChange={handleDepartureChange}
-          onDepartureNow={handleDepartureNow}
-          onArriveByChange={handleArriveByChange}
-          onSearchWindowChange={setSearchWindowS}
-          onMaxAccessChange={setMaxAccessM}
-          onMaxTransfersChange={setMaxTransfers}
-          onWalkSpeedChange={setWalkSpeedMps}
-          onAvoidModesChange={setAvoidModes}
-          onSharingModesChange={handleSharingModesChange}
-          onSubmit={handleSubmit}
-        />
-        <section ref={resultsRef} className="results" aria-live="polite">
-          <ResultsPanel
-            planState={planState}
-            selectedItinerary={selectedItinerary}
-            isDetailOpen={isDetailOpen}
-            origin={endpoints.origin}
-            destination={endpoints.destination}
-            referenceDate={searchDate}
-            validity={validity}
-            isMock={apiClient.config.isMockEnabled}
-            onOpen={handleOpenItinerary}
-            onBack={() => setIsDetailOpen(false)}
-            onRetry={handleRetry}
-          onMore={(direction) => void searchMore({ current: planState, direction, timeZone })}
+      {guided ? (
+        <GuidanceBoundary onError={guidance.giveUp}>
+          <guided.Screen journey={guided.journey} map={map} onClose={guidance.end} />
+        </GuidanceBoundary>
+      ) : (
+        <>
+          <CoverageLegend
+            coverage={coverage}
+            unavailableGraphs={unavailableGraphs}
+            isVisible={isCoverageVisible}
+            onToggle={setIsCoverageVisible}
+            isStopsVisible={isStopsVisible}
+            visibleStopFeeds={visibleStopFeeds}
+            isStopsZoom={isStopsZoom}
+            onToggleStops={setIsStopsVisible}
+            liveLayers={[
+              ...(hasVehicles ? [{ label: 'Mezzi in tempo reale', isVisible: isVehiclesVisible, onToggle: setIsVehiclesVisible }] : []),
+              ...(sharingSystems.length > 0 ? [{ label: 'Mezzi condivisi', closeUpName: 'i mezzi condivisi', isVisible: isSharingVisible, onToggle: setIsSharingVisible }] : []),
+            ]}
+            onToggleStopFeed={handleToggleStopFeed}
           />
-        </section>
-        {isCompactAttribution ? (
-          <footer className="panel__footer">
-            <details className="panel__credits">
-              <summary>Dati e licenze ({dataCredits.length + 1} fonti)</summary>
-              <ul>
-                {dataCredits.map((credit) => (
-                  <li key={credit}>{credit}</li>
-                ))}
-                <li>{OSM_CREDIT}</li>
-              </ul>
-            </details>
-          </footer>
-        ) : (
-          <footer className="panel__footer">{formatAttribution(info, sharingSystems)}</footer>
-        )}
-      </aside>
+          <aside className="panel" aria-label="Pianifica il viaggio">
+            <header className="panel__header">
+              <h1>TransitMesh</h1>
+              <span className="panel__subtitle">
+                {formatNetworksSubtitle(coverage.map((entry) => entry.operator), import.meta.env.VITE_TM_REGION || undefined)}
+              </span>
+              {apiClient.config.isMockEnabled && <span className="badge">mock</span>}
+            </header>
+            {guidance.hasFailed && (
+              <div className="panel__warning panel__warning--action" role="alert">
+                <p>La guida non si è avviata. Ricarica la pagina e riprova.</p>
+                <button type="button" className="button button--chip" onClick={guidance.reload}>
+                  Ricarica
+                </button>
+              </div>
+            )}
+            {infoError !== null && <p className="panel__warning">Il server non risponde ancora: riprovo ogni pochi secondi.</p>}
+            <PlannerForm
+              origin={endpoints.origin}
+              destination={endpoints.destination}
+              nextRole={getNextRole(endpoints)}
+              departureInput={departureInput}
+              isDepartureNow={isDepartureNow}
+              isArriveBy={isArriveBy}
+              searchWindowS={searchWindowS}
+              maxAccessM={maxAccessM}
+              maxTransfers={maxTransfers}
+              walkSpeedMps={walkSpeedMps}
+              availableTransitModes={availableTransitModes}
+              avoidModes={avoidModes}
+              availableSharingModes={availableSharingModes}
+              sharingModes={sharingModes}
+              isSearching={planState.status === 'loading'}
+              sampleTrips={sampleTrips}
+              feeds={feeds}
+              validity={validity}
+              // The error box of a refused search already names the valid dates.
+              showValidityWarning={planState.status !== 'error'}
+              // The warnings under the results name them too.
+              showMissingNetworks={planState.status !== 'success'}
+              getMapCenter={getMapCenter}
+              onPickPlace={handlePickPlace}
+              onPickTrip={handlePickTrip}
+              onClear={handleClear}
+              onSwap={handleSwap}
+              onDepartureChange={handleDepartureChange}
+              onDepartureNow={handleDepartureNow}
+              onArriveByChange={handleArriveByChange}
+              onSearchWindowChange={setSearchWindowS}
+              onMaxAccessChange={setMaxAccessM}
+              onMaxTransfersChange={setMaxTransfers}
+              onWalkSpeedChange={setWalkSpeedMps}
+              onAvoidModesChange={setAvoidModes}
+              onSharingModesChange={handleSharingModesChange}
+              onSubmit={handleSubmit}
+            />
+            <section ref={resultsRef} className="results" aria-live="polite">
+              <ResultsPanel
+                planState={planState}
+                selectedItinerary={selectedItinerary}
+                isDetailOpen={isDetailOpen}
+                origin={endpoints.origin}
+                destination={endpoints.destination}
+                referenceDate={searchDate}
+                validity={validity}
+                isMock={apiClient.config.isMockEnabled}
+                onOpen={handleOpenItinerary}
+                onBack={() => setIsDetailOpen(false)}
+                onRetry={handleRetry}
+                onStart={handleStart}
+              onMore={(direction) => void searchMore({ current: planState, direction, timeZone })}
+              />
+            </section>
+            {isCompactAttribution ? (
+              <footer className="panel__footer">
+                <details className="panel__credits">
+                  <summary>Dati e licenze ({dataCredits.length + 1} fonti)</summary>
+                  <ul>
+                    {dataCredits.map((credit) => (
+                      <li key={credit}>{credit}</li>
+                    ))}
+                    <li>{OSM_CREDIT}</li>
+                  </ul>
+                </details>
+              </footer>
+            ) : (
+              <footer className="panel__footer">{formatAttribution(info, sharingSystems)}</footer>
+            )}
+          </aside>
+        </>
+      )}
     </div>
   )
 }

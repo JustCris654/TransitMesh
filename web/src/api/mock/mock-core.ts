@@ -1,4 +1,5 @@
-import type { Alert, Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, LegAlternative, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingArea, SharingMode, SharingSystem, StopDeparture, StopPlace, StopsResponse, StopTimetable, TransitRoute, VehiclePosition } from '../contract.ts'
+import type { Alert, Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, LegAlternative, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingArea, SharingMode, SharingSystem, StopDeparture, StopPlace, StopsResponse, StopTimetable, TransitRoute, TripDetail, VehiclePosition } from '../contract.ts'
+import type { VehicleFilter } from '../client.ts'
 import { createApiError } from '../errors.ts'
 import { haversineMetres, isInsideBbox, lineLengthMetres, toLonLat } from '../../lib/geo.ts'
 import {
@@ -76,17 +77,58 @@ export function buildMockRoutes({ feedId }: { feedId: string }): TransitRoute[] 
 }
 
 /** Where the trips under way are now: they run in both directions, straight from stop to stop, with the delay of their line. */
-export function buildMockVehiclePositions({ bbox, nowMs }: { bbox: Bbox; nowMs: number }): VehiclePosition[] {
+export function buildMockVehiclePositions({ filter, nowMs }: { filter: VehicleFilter; nowMs: number }): VehiclePosition[] {
   const nowS = nowMs / 1000
   return Object.values(MOCK_PATTERNS)
     .filter((pattern) => pattern.realtime)
     .flatMap((pattern) => [0, 1].flatMap((direction) => findTripsUnderWay({ pattern, direction, nowS })))
-    .filter((point) => isInsideBbox({ point, bbox }))
+    .filter((vehicle) => ('bbox' in filter ? isInsideBbox({ point: vehicle, bbox: filter.bbox }) : vehicle.feed_id === filter.feedId && vehicle.route_id === filter.routeId))
+}
+
+/** `GetTrip`: a run by the id that a plan or a stop gives it. */
+export function buildMockTrip({ feedId, tripId, date, nowMs }: { feedId: string; tripId: string; date: string; nowMs: number }): TripDetail {
+  const [, routeId, directionText, startText] = /^MOCK_(.+)_([01])_(\d+)$/.exec(tripId) ?? []
+  const pattern = Object.values(MOCK_PATTERNS).find((candidate) => candidate.feed_id === feedId && candidate.route.route_id === routeId)
+  const startS = Number(startText)
+  if (!pattern || getServiceDate(startS) !== date) throw createApiError({ code: 'not_found', message: `no trip ${tripId} on ${date}` })
+  const { stops, offsets } = getDirection({ pattern, direction: Number(directionText) })
+  const live = getMockRealtime({ pattern, tripStartS: startS, nowS: Math.floor(nowMs / 1000) })
+  return {
+    feed_id: feedId,
+    trip_id: tripId,
+    service_date: date,
+    headsign: pattern.headsigns[Number(directionText)],
+    short_name: null,
+    realtime_state: live?.state ?? null,
+    stops: stops.map((stop, index) => {
+      const time = formatTime(startS + offsets[index] + (live?.delayS ?? 0))
+      const isSkipped = live !== null && stop.stop_id === MOCK_CLOSED_STOP_ID
+      return { ...stop, arrival: time, departure: time, is_skipped: isSkipped, realtime_state: isSkipped ? 'canceled' : (live?.state ?? null) }
+    }),
+    geometry: { type: 'LineString', coordinates: stops.map(toLonLat) },
+  }
+}
+
+/** The stops of a pattern in riding order, with the seconds from the first one. */
+function getDirection({ pattern, direction }: { pattern: MockPattern; direction: number }) {
+  const hops = direction === 0 ? pattern.hops_s : [...pattern.hops_s].reverse()
+  return {
+    stops: direction === 0 ? pattern.stops : [...pattern.stops].reverse(),
+    hops,
+    offsets: hops.reduce<number[]>((acc, hop) => [...acc, acc[acc.length - 1] + hop], [0]),
+  }
+}
+
+function getServiceDate(tripStartS: number) {
+  return toServiceDate({ epochMs: tripStartS * 1000, timeZone: MOCK_TIME_ZONE })
+}
+
+function getTripId({ pattern, direction, startS }: { pattern: MockPattern; direction: number; startS: number }) {
+  return `MOCK_${pattern.route.route_id}_${direction}_${startS}`
 }
 
 function findTripsUnderWay({ pattern, direction, nowS }: { pattern: MockPattern; direction: number; nowS: number }): VehiclePosition[] {
-  const stops = direction === 0 ? pattern.stops : [...pattern.stops].reverse()
-  const hops = direction === 0 ? pattern.hops_s : [...pattern.hops_s].reverse()
+  const { stops, hops } = getDirection({ pattern, direction })
   const tripS = hops.reduce((sum, hop) => sum + hop, 0)
   const vehicles: VehiclePosition[] = []
   const firstS = nextAlignedTime({ pattern, notBeforeS: nowS - tripS - REALTIME_MAX_DELAY_S })
@@ -110,6 +152,8 @@ function findTripsUnderWay({ pattern, direction, nowS }: { pattern: MockPattern;
       // Trains here send no heading, as many feeds.
       bearing: pattern.mode === 'rail' ? null : ((Math.atan2(eastM, to.lat - from.lat) * 180) / Math.PI + 360) % 360,
       route_id: pattern.route.route_id,
+      trip_id: getTripId({ pattern, direction, startS }),
+      service_date: getServiceDate(startS),
       measured_at: formatTime(Math.floor(nowS) - (number % 20)),
     })
   }
@@ -176,17 +220,16 @@ export function buildMockStopTimetable({ feedId, stopId, date, nowMs }: { feedId
 }
 
 function listDepartures({ pattern, direction, stopId, fromS, untilS, nowS }: { pattern: MockPattern; direction: number; stopId: string; fromS: number; untilS: number; nowS: number }): StopDeparture[] {
-  const stops = direction === 0 ? pattern.stops : [...pattern.stops].reverse()
-  const hops = direction === 0 ? pattern.hops_s : [...pattern.hops_s].reverse()
+  const { stops, offsets } = getDirection({ pattern, direction })
   const index = stops.findIndex((stop) => stop.stop_id === stopId)
   if (index < 0 || index === stops.length - 1) return []
-  const offsetS = hops.slice(0, index).reduce((sum, hop) => sum + hop, 0)
+  const offsetS = offsets[index]
   const departures: StopDeparture[] = []
   for (let startS = nextAlignedTime({ pattern, notBeforeS: fromS }); startS < untilS; startS += pattern.headway_s) {
     const trip = getMockRealtime({ pattern, tripStartS: startS, nowS })
     const live = trip && stopId === MOCK_CLOSED_STOP_ID ? { state: 'canceled' as const, delayS: 0 } : trip
     departures.push({
-      trip_id: `MOCK_${pattern.route.route_id}_${direction}_${startS}`,
+      trip_id: getTripId({ pattern, direction, startS }),
       feed_id: pattern.feed_id,
       route: { ...pattern.route, mode: pattern.mode, feed_id: pattern.feed_id },
       headsign: pattern.headsigns[direction],
@@ -557,11 +600,10 @@ function resolveRides({
 function buildRideLeg({ ride, earliestS, skippedTrips, nowS }: { ride: Ride; earliestS: number; skippedTrips: number; nowS: number }): Leg {
   const { pattern } = ride
   const isForward = ride.boardIndex < ride.alightIndex
-  const stops = isForward ? pattern.stops : [...pattern.stops].reverse()
-  const hops = isForward ? pattern.hops_s : [...pattern.hops_s].reverse()
+  const direction = isForward ? 0 : 1
+  const { stops, offsets } = getDirection({ pattern, direction })
   const board = isForward ? ride.boardIndex : pattern.stops.length - 1 - ride.boardIndex
   const alight = isForward ? ride.alightIndex : pattern.stops.length - 1 - ride.alightIndex
-  const offsets = hops.reduce<number[]>((acc, hop) => [...acc, acc[acc.length - 1] + hop], [0])
 
   let tripStartS = nextAlignedTime({ pattern, notBeforeS: earliestS - offsets[board] })
   let live = getMockRealtime({ pattern, tripStartS, nowS })
@@ -588,8 +630,9 @@ function buildRideLeg({ ride, earliestS, skippedTrips, nowS }: { ride: Ride; ear
     duration_s: offsets[alight] - offsets[board],
     distance_m: Math.round(lineLengthMetres(coordinates)),
     route: { ...pattern.route },
-    trip_id: `MOCK_${pattern.route.route_id}_${isForward ? 0 : 1}_${tripStartS}`,
-    headsign: pattern.headsigns[isForward ? 0 : 1],
+    trip_id: getTripId({ pattern, direction, startS: tripStartS }),
+    service_date: getServiceDate(tripStartS),
+    headsign: pattern.headsigns[direction],
     intermediate_stops: stops.slice(board + 1, alight).map((stop, i) => ({
       ...stop,
       arrival: timeAt(board + 1 + i),
@@ -678,6 +721,7 @@ function listOtherTrips({ leg, nowS }: { leg: Leg; nowS: number }): LegAlternati
           arrival: formatTime(toEpochS(departure) + rideS),
           route: { ...pattern.route },
           trip_id,
+          service_date: getServiceDate(Number(trip_id.split('_').at(-1))),
           headsign,
           keeps_connections: true,
         }),
@@ -732,6 +776,7 @@ function buildWalkLeg({ from, to, departureS, walkMps = DEFAULT_WALK_SPEED_MPS }
     distance_m: distance,
     route: null,
     trip_id: null,
+    service_date: null,
     headsign: null,
     intermediate_stops: [],
     geometry: { type: 'LineString', coordinates },

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Itinerary, PlanRequest } from '../contract.ts'
 import { formatAttribution, getRegionBbox } from '../../lib/networks.ts'
 import { countNetworkChanges, getItineraryOperators, getNetworkChange } from '../../lib/legs.ts'
-import { buildMockInfo, buildMockPlan, searchMockStops } from './mock-core.ts'
+import { buildMockInfo, buildMockPlan, buildMockTrip, searchMockStops } from './mock-core.ts'
 
 /** Places on the mock network (`mock-network.ts`). */
 const stazione = { point: { lat: 45.48245, lon: 12.23175 } } // Venezia Mestre FS
@@ -57,6 +57,18 @@ function expectContractInvariants(itinerary: Itinerary, requestedMs: number) {
     expect(Date.parse(next.departure)).toBeGreaterThanOrEqual(Date.parse(leg.arrival))
   }
 }
+
+describe('buildMockTrip', () => {
+  it('gives the runs of a plan and of its other departures, at the same times', () => {
+    const rides = plan({ leg_alternatives: true }).itineraries.flatMap(({ legs }) => legs.filter((leg) => leg.trip_id !== null))
+    expect(rides.length).toBeGreaterThan(0)
+    for (const ride of rides.flatMap((leg) => [leg, ...leg.alternatives])) {
+      const { stops } = buildMockTrip({ feedId: ride.feed_id ?? '', tripId: ride.trip_id ?? '', date: ride.service_date ?? '', nowMs: NOW })
+      expect(stops.find((stop) => stop.stop_id === ride.from.stop_id)?.departure).toBe(ride.departure)
+      expect(stops.find((stop) => stop.stop_id === ride.to.stop_id)?.arrival).toBe(ride.arrival)
+    }
+  })
+})
 
 describe('buildMockPlan', () => {
   it('returns 3 to 5 contract-valid itineraries Stazione → Centro, sorted by arrival', () => {
