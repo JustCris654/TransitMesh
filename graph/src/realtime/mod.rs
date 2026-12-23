@@ -101,6 +101,13 @@ fn is_position(lat: f64, lon: f64) -> bool {
     lat.abs() <= 90.0 && lon.abs() <= 180.0 && (lat, lon) != (0.0, 0.0)
 }
 
+/// The first link in a text: where one belongs some sources write a whole
+/// sentence, with one or more of them inside.
+fn link(text: &str) -> Option<String> {
+    let is_link = |word: &&str| word.starts_with("https://") || word.starts_with("http://");
+    text.split_whitespace().find(is_link).map(str::to_string)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Alert {
     pub alert_id: String,
