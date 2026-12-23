@@ -1,6 +1,6 @@
-//! In-memory walk network. Vertices are the junctions and the way ends; the
-//! OSM nodes in between are the shape of the edges. A uniform grid finds the
-//! edges near a point.
+//! In-memory street network, for walking, riding and driving. Vertices are the
+//! junctions and the way ends; the OSM nodes in between are the shape of the
+//! edges. A uniform grid finds the edges near a point.
 //!
 //! Lengths are whole millimetres (`u32`, up to 4 294 km), so the length of a
 //! walk does not depend on the order in which its parts are added: it is the
@@ -9,6 +9,7 @@
 use rayon::prelude::*;
 use tm_contract::Bbox;
 
+use crate::access::{Access, Profile, Use};
 use crate::geo::{haversine_m, project_on_segment, round_e7, LocalProjection};
 use crate::osm::{PointE7, RawOsm, MISSING};
 
@@ -16,6 +17,10 @@ use crate::osm::{PointE7, RawOsm, MISSING};
 /// courtyards, unconnected platforms) are only snapped to when nothing larger
 /// is in range.
 pub const MIN_MAJOR_COMPONENT_NODES: u32 = 200;
+
+/// The same for vehicles: strongly connected parts of their network with fewer
+/// vertices than this, such as a car park whose exit is a private road.
+const MIN_VEHICLE_NETWORK_VERTICES: usize = 100;
 
 const GRID_CELL_DEG_LAT: f64 = 0.002;
 const GRID_CELL_DEG_LON: f64 = 0.003;
@@ -28,12 +33,50 @@ pub struct Edge {
     pub a: u32,
     /// Never lower than `a`; equal to it when the edge is a loop.
     pub b: u32,
-    pub length_mm: u32,
+    /// From `a` to `b`.
+    pub street: Street,
     /// Start of the edge's points between `a` and `b` in `StreetGraph::shapes`.
     shape_start: u32,
 }
 
-/// A point projected onto the closest walkable edge.
+/// Length and attributes of an edge in one direction, in one word so that a
+/// search reads both at once. Above 2 km the length is a multiple of 64 mm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Street(u32);
+
+impl Street {
+    const LONG: u32 = 1 << (31 - Access::BITS);
+
+    fn new(length_mm: u32, access: Access) -> Street {
+        let packed = if length_mm < Self::LONG {
+            length_mm
+        } else {
+            Self::LONG | (length_mm >> 6).min(Self::LONG - 1)
+        };
+        Street(packed << Access::BITS | u32::from(access.bits()))
+    }
+
+    pub fn length_mm(self) -> u32 {
+        let packed = self.0 >> Access::BITS;
+        if packed < Self::LONG {
+            packed
+        } else {
+            (packed - Self::LONG) << 6
+        }
+    }
+
+    pub fn access(self) -> Access {
+        Access::from_bits(self.0 as u16)
+    }
+
+    /// The same edge in the other direction.
+    pub fn reversed(self) -> Street {
+        let access = u32::from(self.access().reversed().bits());
+        Street(self.0 >> Access::BITS << Access::BITS | access)
+    }
+}
+
+/// A point projected onto the closest edge that can be used.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Snap {
     /// The point that was snapped, `[lon, lat]`.
@@ -58,13 +101,18 @@ pub struct StreetGraph {
     /// Points of the edges between their ends: zigzag varints of the lon and
     /// lat differences from the point before.
     shapes: Vec<u8>,
-    /// CSR adjacency: the neighbours of `n` and the length of the edge to them
-    /// are `out[first_out[n]..first_out[n + 1]]`.
+    /// CSR adjacency: the neighbours of `n` and the edge to them, whoever may
+    /// use it, are `out[first_out[n]..first_out[n + 1]]`.
     first_out: Vec<u32>,
-    out: Vec<(u32, u32)>,
+    out: Vec<(u32, Street)>,
+    /// Parts of the network joined on foot.
     component: Vec<u32>,
     /// OSM nodes per component.
     component_size: Vec<u32>,
+    /// Per vertex, the large strongly connected part of the network of the
+    /// bicycles and of the cars it is in: 1 to 254 from the largest, 255 any
+    /// other, 0 none.
+    vehicle_networks: Vec<[u8; 2]>,
     grid: Grid,
     bbox: Bbox,
 }
@@ -74,6 +122,8 @@ pub struct StreetGraph {
 pub struct GraphStats {
     pub nodes: usize,
     pub edges: usize,
+    /// Edges that can be walked.
+    pub walkable_edges: usize,
     pub components: usize,
     /// OSM nodes of the largest component.
     pub largest_component_nodes: u32,
@@ -87,18 +137,21 @@ struct Piece {
     b: u32,
     first: u32,
     last: u32,
+    /// From `a` to `b`.
+    access: Access,
 }
 
 const NONE: u32 = u32::MAX;
 
 impl StreetGraph {
-    /// Builds the graph from walkable ways. Ways referencing nodes missing
+    /// Builds the graph from usable ways. Ways referencing nodes missing
     /// from the extract are split at the gap.
     pub fn build(raw: RawOsm) -> StreetGraph {
         let RawOsm {
             points,
             refs,
             way_ends,
+            way_access,
             bbox,
         } = raw;
         // A node is a vertex when a way ends or turns back there, or it is used
@@ -134,8 +187,8 @@ impl StreetGraph {
         let coords: Vec<PointE7> = vertices.iter().map(|&(_, i)| point(i)).collect();
         drop((vertices, uses));
 
-        let mut pieces = split_ways(&refs, &way_ends, &vertex_of);
-        drop((vertex_of, way_ends));
+        let mut pieces = split_ways(&refs, &way_ends, &way_access, &vertex_of);
+        drop((vertex_of, way_ends, way_access));
         pieces.par_sort_unstable_by_key(|p| (p.a, p.b, p.first));
 
         let encoded: Vec<(Vec<Edge>, Vec<u8>)> = pieces
@@ -168,9 +221,19 @@ impl StreetGraph {
         }
 
         let (first_out, out) = adjacency(coords.len(), &edges);
-        let (component, mut component_size) = components(&first_out, &out);
+        let ((component, mut component_size), (cycled, driven)) = rayon::join(
+            || components(&first_out, &out),
+            || {
+                rayon::join(
+                    || vehicle_networks(&first_out, &out, Profile::Bicycle),
+                    || vehicle_networks(&first_out, &out, Profile::Car),
+                )
+            },
+        );
         for (e, inside) in edges.iter().zip(nodes_inside) {
-            component_size[component[e.a as usize] as usize] += inside;
+            if e.street.access().is_walkable() {
+                component_size[component[e.a as usize] as usize] += inside;
+            }
         }
         let mut graph = StreetGraph {
             coords,
@@ -180,6 +243,7 @@ impl StreetGraph {
             out,
             component,
             component_size,
+            vehicle_networks: cycled.into_iter().zip(driven).map(Into::into).collect(),
             grid: Grid::new(extent),
             bbox: bbox.unwrap_or(extent),
         };
@@ -240,14 +304,25 @@ impl StreetGraph {
         self.edges[e as usize]
     }
 
-    /// The edge of `length_mm` between two vertices.
-    pub fn edge_between(&self, u: u32, v: u32, length_mm: u32) -> Option<u32> {
+    /// The first edge between two vertices that `is_wanted`, seen from `u`.
+    pub fn edge_between(
+        &self,
+        u: u32,
+        v: u32,
+        is_wanted: impl Fn(Street) -> bool,
+    ) -> Option<u32> {
         let ends = (u.min(v), u.max(v));
         let first = self.edges.partition_point(|e| (e.a, e.b) < ends);
         self.edges[first..]
             .iter()
             .take_while(|e| (e.a, e.b) == ends)
-            .position(|e| e.length_mm == length_mm)
+            .position(|e| {
+                is_wanted(if u <= v {
+                    e.street
+                } else {
+                    e.street.reversed()
+                })
+            })
             .map(|i| (first + i) as u32)
     }
 
@@ -273,13 +348,19 @@ impl StreetGraph {
             .chain(std::iter::once(self.coords[edge.b as usize]))
     }
 
-    /// `(neighbour, length_mm)` pairs of vertex `n`.
-    pub fn neighbours(&self, n: u32) -> &[(u32, u32)] {
+    /// Neighbours of vertex `n` with the edge to them.
+    pub fn neighbours(&self, n: u32) -> &[(u32, Street)] {
         &self.out[self.first_out[n as usize] as usize..self.first_out[n as usize + 1] as usize]
     }
 
     pub fn component_of(&self, n: u32) -> u32 {
         self.component[n as usize]
+    }
+
+    /// The large part of `profile`'s network that vertex `n` is in, 0 when it
+    /// is in none. A ride between two different ones is not possible.
+    pub fn vehicle_network(&self, n: u32, profile: Profile) -> u8 {
+        self.vehicle_networks[n as usize][profile.is_motor() as usize]
     }
 
     pub fn stats(&self) -> GraphStats {
@@ -289,6 +370,11 @@ impl StreetGraph {
         GraphStats {
             nodes: self.node_count(),
             edges: self.edges.len(),
+            walkable_edges: self
+                .edges
+                .iter()
+                .filter(|e| e.street.access().is_walkable())
+                .count(),
             components: self.component_size.len(),
             largest_component_nodes: self.component_size.iter().copied().max().unwrap_or(0),
             approx_heap_bytes: bytes(&self.coords)
@@ -298,15 +384,47 @@ impl StreetGraph {
                 + bytes(&self.out)
                 + bytes(&self.component)
                 + bytes(&self.component_size)
+                + bytes(&self.vehicle_networks)
                 + bytes(&self.grid.cell_start)
                 + bytes(&self.grid.cell_edges),
         }
     }
 
-    /// Snaps `query` (`[lon, lat]`) to the closest edge within `max_distance_m`,
-    /// preferring edges of components with at least
+    /// Snaps `query` (`[lon, lat]`) to the closest walkable edge within
+    /// `max_distance_m`, preferring edges of components with at least
     /// [`MIN_MAJOR_COMPONENT_NODES`] nodes.
     pub fn snap(&self, query: [f64; 2], max_distance_m: f64) -> Option<Snap> {
+        self.snap_where(query, max_distance_m, |edge| {
+            edge.street.access().is_walkable().then(|| {
+                let component = self.component[edge.a as usize];
+                self.component_size[component as usize] >= MIN_MAJOR_COMPONENT_NODES
+            })
+        })
+    }
+
+    /// Snaps `query` to the closest edge where a ride can start or end,
+    /// preferring the large networks of `profile`.
+    pub fn snap_ride(
+        &self,
+        query: [f64; 2],
+        profile: Profile,
+        max_distance_m: f64,
+    ) -> Option<Snap> {
+        self.snap_where(query, max_distance_m, |edge| {
+            profile.stops_on(edge.street.access()).then(|| {
+                let network = self.vehicle_network(edge.a, profile);
+                network != 0 && network == self.vehicle_network(edge.b, profile)
+            })
+        })
+    }
+
+    /// Snaps to the closest edge with `Some(true)`, else with `Some(false)`.
+    fn snap_where(
+        &self,
+        query: [f64; 2],
+        max_distance_m: f64,
+        is_major: impl Fn(&Edge) -> Option<bool>,
+    ) -> Option<Snap> {
         if !query[0].is_finite() || !query[1].is_finite() {
             return None;
         }
@@ -318,12 +436,10 @@ impl StreetGraph {
                 break;
             }
             for &e in self.grid.edges_of(cell) {
-                let component = self.component[self.edges[e as usize].a as usize];
-                let is_major = self.component_size[component as usize] >= MIN_MAJOR_COMPONENT_NODES;
-                let best = if is_major {
-                    &mut best_major
-                } else {
-                    &mut best_minor
+                let best = match is_major(&self.edges[e as usize]) {
+                    Some(true) => &mut best_major,
+                    Some(false) => &mut best_minor,
+                    None => continue,
                 };
                 let snap = self.closest_on_edge(&proj, query, e);
                 if snap.distance_m <= max_distance_m
@@ -369,7 +485,7 @@ impl StreetGraph {
             .collect();
         let along_mm = to_mm(crate::geo::line_length_m(&points));
         Snap {
-            along_mm: along_mm.min(self.edge(snap.edge).length_mm),
+            along_mm: along_mm.min(self.edge(snap.edge).street.length_mm()),
             ..snap
         }
     }
@@ -395,9 +511,14 @@ fn ways(way_ends: &[u32]) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
 
 /// Cuts the ways at their vertices. Way ends are vertices, so every piece
 /// lies on a single way.
-fn split_ways(refs: &[u32], way_ends: &[u32], vertex_of: &[u32]) -> Vec<Piece> {
+fn split_ways(
+    refs: &[u32],
+    way_ends: &[u32],
+    way_access: &[Access],
+    vertex_of: &[u32],
+) -> Vec<Piece> {
     let mut pieces = Vec::new();
-    for way in ways(way_ends) {
+    for (way, &along) in ways(way_ends).zip(way_access) {
         let mut start: Option<(u32, usize)> = None;
         for i in way {
             if refs[i] == MISSING {
@@ -411,12 +532,23 @@ fn split_ways(refs: &[u32], way_ends: &[u32], vertex_of: &[u32]) -> Vec<Piece> {
             // A node repeated in a row makes no edge.
             if let Some((u, first)) = start.filter(|&(u, first)| u != v || i - first > 1) {
                 let (first, last) = (first as u32, i as u32);
-                let (a, b, first, last) = if u <= v {
-                    (u, v, first, last)
+                pieces.push(if u <= v {
+                    Piece {
+                        a: u,
+                        b: v,
+                        first,
+                        last,
+                        access: along,
+                    }
                 } else {
-                    (v, u, last, first)
-                };
-                pieces.push(Piece { a, b, first, last });
+                    Piece {
+                        a: v,
+                        b: u,
+                        first: last,
+                        last: first,
+                        access: along.reversed(),
+                    }
+                });
             }
             start = Some((v, i));
         }
@@ -459,7 +591,7 @@ fn encode(piece: &Piece, point: impl Fn(u32) -> PointE7, shapes: &mut Vec<u8>) -
     Edge {
         a: piece.a,
         b: piece.b,
-        length_mm: to_mm(length_m),
+        street: Street::new(to_mm(length_m), piece.access),
         shape_start,
     }
 }
@@ -487,12 +619,12 @@ fn read_varint(bytes: &mut &[u8]) -> i32 {
 }
 
 /// CSR adjacency of `n` vertices. Loops lead nowhere and are left out.
-fn adjacency(n: usize, edges: &[Edge]) -> (Vec<u32>, Vec<(u32, u32)>) {
+fn adjacency(n: usize, edges: &[Edge]) -> (Vec<u32>, Vec<(u32, Street)>) {
     let directed = || {
         edges
             .iter()
             .filter(|e| e.a != e.b)
-            .flat_map(|e| [(e.a, e.b, e.length_mm), (e.b, e.a, e.length_mm)])
+            .flat_map(|e| [(e.a, e.b, e.street), (e.b, e.a, e.street.reversed())])
     };
     let mut first_out = vec![0u32; n + 1];
     for (from, _, _) in directed() {
@@ -502,17 +634,17 @@ fn adjacency(n: usize, edges: &[Edge]) -> (Vec<u32>, Vec<(u32, u32)>) {
         first_out[i + 1] += first_out[i];
     }
     let mut cursor = first_out.clone();
-    let mut out = vec![(0, 0); first_out[n] as usize];
-    for (from, to, length_mm) in directed() {
-        out[cursor[from as usize] as usize] = (to, length_mm);
+    let mut out = vec![(0, Street(0)); first_out[n] as usize];
+    for (from, to, street) in directed() {
+        out[cursor[from as usize] as usize] = (to, street);
         cursor[from as usize] += 1;
     }
     (first_out, out)
 }
 
-/// Labels connected components; returns per-vertex labels and per-label
-/// vertex counts.
-fn components(first_out: &[u32], out: &[(u32, u32)]) -> (Vec<u32>, Vec<u32>) {
+/// Labels the components joined on foot; returns per-vertex labels and
+/// per-label vertex counts.
+fn components(first_out: &[u32], out: &[(u32, Street)]) -> (Vec<u32>, Vec<u32>) {
     let n = first_out.len() - 1;
     let mut label = vec![NONE; n];
     let mut sizes = Vec::new();
@@ -527,9 +659,10 @@ fn components(first_out: &[u32], out: &[(u32, u32)]) -> (Vec<u32>, Vec<u32>) {
         stack.push(start as u32);
         while let Some(v) = stack.pop() {
             size += 1;
-            for &(w, _) in &out[first_out[v as usize] as usize..first_out[v as usize + 1] as usize]
+            for &(w, street) in
+                &out[first_out[v as usize] as usize..first_out[v as usize + 1] as usize]
             {
-                if label[w as usize] == NONE {
+                if label[w as usize] == NONE && street.access().is_walkable() {
                     label[w as usize] = id;
                     stack.push(w);
                 }
@@ -538,6 +671,71 @@ fn components(first_out: &[u32], out: &[(u32, u32)]) -> (Vec<u32>, Vec<u32>) {
         sizes.push(size);
     }
     (label, sizes)
+}
+
+/// Large strongly connected parts of the network of `profile`, as in
+/// `StreetGraph::vehicle_networks` (Tarjan's algorithm).
+fn vehicle_networks(first_out: &[u32], out: &[(u32, Street)], profile: Profile) -> Vec<u8> {
+    let is_used: Vec<bool> = (0..1 << Access::BITS)
+        .map(|bits| profile.on(Access::from_bits(bits)) != Use::No)
+        .collect();
+    let n = first_out.len() - 1;
+    // Order of discovery, then `NONE - 1` once the vertex is in a part.
+    const DONE: u32 = NONE - 1;
+    let mut low = vec![NONE; n];
+    let mut found: Vec<u32> = Vec::new();
+    // Vertices being explored: vertex, next entry of `out`, order of discovery.
+    let mut path: Vec<(u32, u32, u32)> = Vec::new();
+    let mut parts: Vec<Vec<u32>> = Vec::new();
+    let mut count = 0;
+    for start in 0..n as u32 {
+        if low[start as usize] != NONE {
+            continue;
+        }
+        path.push((start, first_out[start as usize], count));
+        while let Some((v, next, order)) = path.last_mut() {
+            let (v, order) = (*v as usize, *order);
+            if low[v] == NONE {
+                low[v] = order;
+                count += 1;
+                found.push(v as u32);
+            }
+            if *next < first_out[v + 1] {
+                let (w, street) = out[*next as usize];
+                *next += 1;
+                if !is_used[street.access().bits() as usize] {
+                    continue;
+                }
+                match low[w as usize] {
+                    NONE => path.push((w, first_out[w as usize], count)),
+                    DONE => {}
+                    other => low[v] = low[v].min(other),
+                }
+                continue;
+            }
+            path.pop();
+            if low[v] == order {
+                let first = found.iter().rposition(|&w| w as usize == v);
+                let part = found.split_off(first.expect("a vertex being explored was found"));
+                for &w in &part {
+                    low[w as usize] = DONE;
+                }
+                if part.len() >= MIN_VEHICLE_NETWORK_VERTICES {
+                    parts.push(part);
+                }
+            } else if let Some(&(parent, ..)) = path.last() {
+                low[parent as usize] = low[parent as usize].min(low[v]);
+            }
+        }
+    }
+    parts.sort_by_key(|part| std::cmp::Reverse(part.len()));
+    let mut network = vec![0; n];
+    for (i, part) in parts.iter().enumerate() {
+        for &v in part {
+            network[v as usize] = (i + 1).min(255) as u8;
+        }
+    }
+    network
 }
 
 fn extent(points: impl Iterator<Item = PointE7>) -> Bbox {

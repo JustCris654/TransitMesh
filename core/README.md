@@ -1,6 +1,6 @@
 # tm-core
 
-TransitMesh core (Axum, port 8080): OSM walk network, stop linking,
+TransitMesh core (Axum, port 8080): OSM street network, stop linking,
 access/egress and transfer walks, `POST /plan`. API: `docs/contracts.md`
 section 3. All transit data comes from the graph services over HTTP: one
 graph (MVP) or several regional graphs planned as one network
@@ -38,8 +38,9 @@ stops by default, or the stops of a `GET /v1/stops`-shaped JSON file given in
 
 | Module | What |
 | --- | --- |
-| `osm` | PBF reading (parallel blob decoding, a batch of blobs at a time) and the walkability filter. |
-| `street` | Walk graph, "Walk network" below: junctions, edges with their shape, CSR adjacency, components, grid index, snapping to the nearest edge (prefers components of at least 200 OSM nodes). |
+| `osm` | PBF reading (parallel blob decoding, a batch of blobs at a time) and the rules that turn the tags of a way into its `Access`. |
+| `access` | `Access`, who may use a street and how fast in 10 bits, and the `Profile`s of vehicles. |
+| `street` | Street graph, "Street network" below: junctions, edges with their shape and `Access`, CSR adjacency, components, grid index, snapping to the nearest edge on foot or for a vehicle (prefers large components). |
 | `walk` | Bounded Dijkstra (one-to-many) and A* with geometry. |
 | `config` | Env parsing: `GraphSpec` list (`TM_GRAPH_URL`, `TM_GRAPHS`, `TM_GRAPHS_FILE`), `TM_REGISTER_TOKEN`, `TM_SHARING_FILE` and `Params`. |
 | `stops` | Global `StopIdx` over `(graph, stop_id)`, stop linking, transfers (1 km same graph, 1 km across graphs), access/egress walks (request `max_access_m`, default 1 km). |
@@ -93,12 +94,14 @@ publishes one together with global rules that allow everything: read literally, 
 moped could be left in any town. The `Arc<Zones>` stays the same until the operator changes the zones,
 so a value computed from it can be cached by pointer.
 
-## Walk network
+## Street network
 
-The vertices are the OSM nodes where a way ends or turns back, or that are used
-twice; the nodes in between are the shape of an edge, stored as varint
-differences (about 4 bytes per node). Vertices are numbered along a Z-order
-curve, so neighbours are close in memory. Lengths are whole millimetres: a walk is
+One graph serves walking, bicycles, kick scooters, mopeds and cars: it keeps
+every way that one of them may use. The vertices are the OSM nodes where a way
+ends or turns back, or that are used twice; the nodes in between are the shape
+of an edge, stored as varint differences (about 4 bytes per node). Vertices are
+numbered along a Z-order curve, so neighbours are close in memory. Lengths are
+whole millimetres: a walk is
 exactly as long in one direction as in the other. Two points on the same edge
 are joined along it or around through its ends, whichever is shorter. Two
 points closer to each other than one of them is to its street are joined by a
@@ -113,6 +116,46 @@ than 2^32 way references or bytes of shapes.
 The extract must be sorted by type and id, as the Geofabrik extracts and the
 outputs of osmium and osmconvert are (`osmium sort` does it otherwise): way
 references are resolved while the file is read.
+
+### Vehicles
+
+`osm::way_access` reads the tags of a way into an `Access`: walkable or not,
+what a bicycle can do (nothing, be pushed, ride slowly, ride), one of 15 kinds
+of road for motor traffic and the directions open to vehicles. That is 10 bits,
+kept in the same `u32` as the length of the edge, so a search reads both at
+once and the network has no table per profile. Lengths over 2 km are multiples
+of 64 mm.
+
+| Profile | Where | Speed |
+| --- | --- | --- |
+| Bicycle | Roads except motorways, motorroads and trunk roads; cycleways, tracks and paths; footways and pedestrian streets with a `bicycle` tag that allows it. Against a oneway with `oneway:bicycle=no`, `cycleway=opposite*` or a contraflow lane | 15 km/h; 10 km/h on pedestrian streets, on unpaved ways and on roads with a limit of 70 km/h or more without a cycle lane |
+| Kick scooter | As the bicycle, only where the limit is at most 50 km/h, never on pedestrian streets, unpaved ways or against a oneway | 15 km/h |
+| Moped | Roads open to cars, without motorways, motorroads and trunk roads with `moped=no` | that of a car, at most 40 km/h |
+| Car | Roads by class; `motorcar`, `motor_vehicle`, `vehicle` and `access` in this order. Never on pedestrian streets, cycleways, tracks | 35 km/h with a limit of 50, 58 with 70, 115 on a motorway, 30 on its ramps with a limit of up to 50, lower on residential and service roads (`access::ROADS`) |
+
+Speeds are means over a trip in town, lights and crossings included. Bicycles
+and kick scooters are pushed at walking speed wherever one may walk and not
+ride, except on steps and trunk roads. Private roads are closed to all; streets for local
+traffic (`destination`, `customers`) cost a car 10 km/h, so that through
+traffic keeps off them. Where a primary or secondary road has no limit, `lit`
+or a `sidewalk` make it a road in town, else it counts as one with 70 km/h.
+
+What the network does not know:
+
+- hills: OSM has no elevation, a climb costs as much as a flat street;
+- turn restrictions: they are relations, and the extracts are filtered to ways
+  (`osmium tags-filter w/highway` in `scripts/fetch-data.sh`). A search would
+  also need labels per edge instead of per vertex. A car or a moped may
+  therefore be sent through a forbidden turn; bicycles are often exempt;
+- limited traffic zones without tags on their streets, closures at certain
+  hours (`motor_vehicle:conditional` and the like), parking, traffic.
+
+`StreetGraph::snap_ride` finds the street where a ride starts or ends: never a
+motorway, and one from which the rest of the network can be reached and left
+again, if there is one in range. For this every vertex knows the large strongly
+connected parts of the bicycle and of the car network it is in (2 bytes).
+
+### Size and speed
 
 North-east Italy (160 MB PBF, 15.7 M nodes, 26 125 linked stops), Apple M4 Max
 with 14 cores, `examples/street_bench.rs`:

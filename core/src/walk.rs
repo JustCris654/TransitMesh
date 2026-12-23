@@ -34,7 +34,7 @@ pub fn snap_endpoints(graph: &StreetGraph, snap: &Snap) -> [(u32, u32); 2] {
     let off_mm = to_mm(snap.distance_m);
     [
         (edge.a, off_mm + snap.along_mm),
-        (edge.b, off_mm + edge.length_mm - snap.along_mm),
+        (edge.b, off_mm + edge.street.length_mm() - snap.along_mm),
     ]
 }
 
@@ -73,9 +73,10 @@ pub fn bounded_dijkstra(
                 continue;
             }
             visit(node, cost);
-            for &(next, length) in graph.neighbours(node) {
-                if cost + length <= max_mm {
-                    search.reach(next, cost + length, node, 0);
+            for &(next, street) in graph.neighbours(node) {
+                let dist = cost + street.length_mm();
+                if dist <= max_mm && street.access().is_walkable() {
+                    search.reach(next, dist, node, 0);
                 }
             }
         }
@@ -128,8 +129,10 @@ pub fn shortest_path(
                     best = (dist + rest, Some(end));
                 }
             }
-            for &(next, length) in graph.neighbours(node) {
-                search.reach(next, dist + length, node, heuristic(next));
+            for &(next, street) in graph.neighbours(node) {
+                if street.access().is_walkable() {
+                    search.reach(next, dist + street.length_mm(), node, heuristic(next));
+                }
             }
         }
         if best.0 > to_mm(max_distance_m) {
@@ -155,7 +158,9 @@ pub fn shortest_path(
                     let [u, v] = [step[0], step[1]];
                     let length = search.labels.get(v).dist - search.labels.get(u).dist;
                     let edge = graph
-                        .edge_between(u, v, length)
+                        .edge_between(u, v, |s| {
+                            s.length_mm() == length && s.access().is_walkable()
+                        })
                         .expect("the search follows edges");
                     let first = geometry.len();
                     geometry.extend(graph.edge_points(edge).map(degrees));
