@@ -122,6 +122,9 @@ struct PatternSlot {
     /// Its stops are here in [`PatternStore::pattern_stops`].
     from: u32,
     to: u32,
+    /// The first departure and the last arrival of all its trips.
+    first_time: ServiceTime,
+    last_time: ServiceTime,
 }
 
 /// A visit of a pattern to a stop.
@@ -305,9 +308,13 @@ impl PatternStore {
             check_trips(pattern)?;
         }
         self.mark_fetched(requested);
+        let offset = self.offsets[g as usize];
         let mut held = request.exclude_pattern_ids;
         held.append(&mut self.held[g as usize]);
         for (index, pattern) in response.patterns.iter().enumerate() {
+            let (Some(first), Some(last)) = (pattern.trips.first(), pattern.trips.last()) else {
+                continue;
+            };
             let from = self.visits.len() as u32;
             for id in pattern.stop_ids.iter() {
                 let stop = linked.idx(g, id).unwrap_or(UNKNOWN_STOP);
@@ -328,6 +335,8 @@ impl PatternStore {
                 index: index as u32,
                 from,
                 to: self.visits.len() as u32,
+                first_time: first.departures[0].to_native() + offset,
+                last_time: last.arrivals[last.arrivals.len() - 1].to_native() + offset,
             });
             held.push(pattern.pattern_id.to_string());
         }
@@ -780,21 +789,26 @@ impl<'a> Search<'a> {
         self.scan_from.resize(store.pattern_count(), NONE);
         let mut patterns: Vec<u32> = Vec::new();
         for &s in &self.marked {
+            let ready = self.stops[s as usize].ready;
             let mut at = store.visit_of[s as usize];
             while at != NONE {
                 let Visit { pattern: p, next } = store.visits[at as usize];
                 let slot = &store.patterns[p as usize];
-                let i = if BACKWARD {
-                    slot.to - 1 - at
+                let (i, first_time, last_time) = if BACKWARD {
+                    (slot.to - 1 - at, -slot.last_time, -slot.first_time)
                 } else {
-                    at - slot.from
+                    (at - slot.from, slot.first_time, slot.last_time)
                 };
+                at = next;
+                // Every trip is gone, or leaves too late.
+                if last_time < ready || first_time > self.limit {
+                    continue;
+                }
                 let first = &mut self.scan_from[p as usize];
                 if *first == NONE {
                     patterns.push(p);
                 }
                 *first = i.min(*first);
-                at = next;
             }
         }
 
