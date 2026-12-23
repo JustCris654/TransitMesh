@@ -388,7 +388,7 @@ fn situations_become_alerts_on_what_they_affect() {
                <Description xml:lang="NO">Omkjøring</Description>
                <Description xml:lang="EN"><![CDATA[Detour <b>1</b>]]></Description>
                <InfoLinks><InfoLink><Uri>Fahrplan:
-               https://tiny.example/s1?a=1&amp;b=2
+               HTTPS://tiny.example/s1?a=1&amp;b=2
                Bus: https://tiny.example/bus</Uri></InfoLink></InfoLinks>
                <Affects>{}</Affects><Consequences><Consequence>
                  <Condition>diverted</Condition>{}</Consequence></Consequences>"#,
@@ -447,7 +447,7 @@ fn situations_become_alerts_on_what_they_affect() {
     assert_eq!(detour_alert.description, "Detour <b>1</b>");
     assert_eq!(
         detour_alert.url.as_deref(),
-        Some("https://tiny.example/s1?a=1&b=2")
+        Some("HTTPS://tiny.example/s1?a=1&b=2")
     );
     assert_eq!(detour_alert.effect, Effect::Detour);
     assert_eq!(detour_alert.active, [(Some(at("07:00:00")), None)]);
