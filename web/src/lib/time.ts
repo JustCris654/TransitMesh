@@ -1,6 +1,7 @@
 /**
  * Time-zone helpers built on `Intl` only. The core speaks RFC 3339 with the
- * feed time-zone offset; the UI works in the feed's wall-clock time.
+ * offset at the stop, which the UI shows as written; what the user types is in
+ * the time zone of `GetInfo`.
  */
 
 export const DEFAULT_TIME_ZONE = 'Europe/Rome'
@@ -79,6 +80,13 @@ export function formatRfc3339({ epochMs, timeZone }: { epochMs: number; timeZone
   const sign = offset < 0 ? '-' : '+'
   const absOffset = Math.abs(offset)
   return `${formatWallDate(wall)}T${pad(wall.hour)}:${pad(wall.minute)}:${pad(wall.second)}${sign}${pad(Math.floor(absOffset / 60))}:${pad(absOffset % 60)}`
+}
+
+/** RFC 3339 of a moment with the offset of `stopTime`, a time of the core: the clock at that stop. */
+export function formatAtStop({ epochMs, stopTime }: { epochMs: number; stopTime: string }) {
+  const offset = HAS_OFFSET.exec(stopTime)?.[0] ?? 'Z'
+  const offsetMs = -Date.parse(`1970-01-01T00:00:00${offset}`)
+  return `${new Date(epochMs + offsetMs).toISOString().slice(0, 19)}${offset}`
 }
 
 /** Value for `<input type="datetime-local">`: `YYYY-MM-DDTHH:MM` in `timeZone`. */

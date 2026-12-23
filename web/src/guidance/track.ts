@@ -1,5 +1,6 @@
 import type { LatLon, Leg, LegAlternative, TripDetail, TripStop } from '../api/contract.ts'
 import { toLonLat } from '../lib/geo.ts'
+import { formatAtStop } from '../lib/time.ts'
 import { getLength, getPointAt, placeStops, toPath, type Path } from './path.ts'
 import { KEEP_PREDICTION_S, SKETCH_M } from './settings.ts'
 
@@ -7,6 +8,8 @@ export interface TrackStop extends LatLon {
   name: string
   arrivalMs: number
   departureMs: number
+  /** Its arrival when the core last sent it: with the offset there. */
+  stopTime: string
   isSkipped: boolean
   alongM: number
 }
@@ -72,7 +75,8 @@ export function applyTrip({ leg, track, trip, nowMs, isAboard = false }: { leg: 
 /** The ride replaced by another departure, until its own trip is known: the same stops, later. */
 export function takeAlternative({ leg, alternative }: { leg: Leg; alternative: LegAlternative }): Leg {
   const { from, to, departure, arrival, route, trip_id, service_date, headsign, mode, feed_id } = alternative
-  const shift = (time: string) => new Date(Date.parse(time) + Date.parse(departure) - Date.parse(leg.departure)).toISOString()
+  const laterMs = Date.parse(departure) - Date.parse(leg.departure)
+  const shift = (stopTime: string) => formatAtStop({ epochMs: Date.parse(stopTime) + laterMs, stopTime })
   return {
     ...leg,
     ...{ from, to, departure, arrival, route, trip_id, service_date, headsign, mode, feed_id },
@@ -144,6 +148,7 @@ function toRide({ path: given, calls }: { path: Path; calls: Omit<TripStop, 'rea
     lon,
     arrivalMs: Date.parse(arrival),
     departureMs: Date.parse(departure),
+    stopTime: arrival,
     isSkipped: is_skipped,
     alongM: alongM[index],
   }))

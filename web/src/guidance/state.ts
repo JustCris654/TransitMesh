@@ -2,7 +2,7 @@ import type { Itinerary, LatLon, Leg, PlanRequest, TransitMode, TripDetail, Vehi
 import { formatClock } from '../lib/format.ts'
 import { haversineMetres } from '../lib/geo.ts'
 import { getLineLabel, isTransitLeg } from '../lib/legs.ts'
-import { formatRfc3339 } from '../lib/time.ts'
+import { formatAtStop } from '../lib/time.ts'
 import { getLength } from './path.ts'
 import * as set from './settings.ts'
 import { getAlightM, getAlongAt, getBoardM, type Track } from './track.ts'
@@ -240,9 +240,14 @@ export function nameVehicle(s: GuidanceState, index: number) {
   return [noun, label.toLowerCase() === noun ? null : label, mode === 'rail' ? s.tracks[index].number : null].filter(Boolean).join(' ')
 }
 
-/** `HH:MM` in the time zone of the feeds. */
-export function toClock(s: GuidanceState, epochMs: number) {
-  return formatClock(formatRfc3339({ epochMs, timeZone: s.timeZone }))
+/** `HH:MM` at the stop where the ride `index` starts. */
+export function getDepartureClock(s: GuidanceState, index: number) {
+  return formatClock(s.itinerary.legs[index].departure)
+}
+
+/** `HH:MM` of a moment at the stop that has the time `stopTime`. */
+export function toClock(epochMs: number, stopTime: string) {
+  return formatClock(formatAtStop({ epochMs, stopTime }))
 }
 
 export interface Needs {

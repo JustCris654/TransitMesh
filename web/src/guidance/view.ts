@@ -7,6 +7,7 @@ import {
   countStopsLeft,
   getAlightMs,
   getArrivalMs,
+  getDepartureClock,
   getDepartureMs,
   getFix,
   getLeaveMs,
@@ -74,7 +75,7 @@ function describeUnknown(s: GuidanceState): Parts {
   const index = getRideIndex(s)
   return {
     title: `Sei a bordo del ${nameVehicle(s, index)}?`,
-    details: [`Doveva passare alle ${toClock(s, getDepartureMs(s, index))}.`],
+    details: [`Doveva passare alle ${getDepartureClock(s, index)}.`],
     taps: [ABOARD, { ...AT_STOP, label: 'Aspetto il prossimo' }],
   }
 }
@@ -86,10 +87,10 @@ function describeReady(s: GuidanceState): Parts {
   const spareS = (getDepartureMs(s, index) - s.nowMs) / 1000 - walkS
   const walk = walkS > 0 ? `, la fermata è a ${formatDuration(walkS)} a piedi` : ''
   return {
-    context: `Arrivo alle ${toClock(s, getArrivalMs(s))}`,
+    context: `Arrivo alle ${toClock(getArrivalMs(s), s.itinerary.arrival)}`,
     title: leftS > 0 ? 'Parti tra' : 'Parti ora',
     figure: leftS > 0 ? formatDuration(leftS) : null,
-    details: [`Il ${nameVehicle(s, index)} passa alle ${toClock(s, getDepartureMs(s, index))}${walk}.`, ...(spareS < set.LATE_RISK_S ? ['Arrivi giusto in tempo.'] : [])],
+    details: [`Il ${nameVehicle(s, index)} passa alle ${getDepartureClock(s, index)}${walk}.`, ...(spareS < set.LATE_RISK_S ? ['Arrivi giusto in tempo.'] : [])],
     taps: [ALREADY_ABOARD, AT_STOP],
   }
 }
@@ -101,13 +102,13 @@ function describeWalk(s: GuidanceState): Parts {
   const distance = formatDistance(Math.round(getWalkLeft(s) / 10) * 10)
   if (index < 0) {
     const taps = s.legIndex > 0 ? [{ ...ABOARD, label: 'Sono ancora a bordo' }] : []
-    return { context: 'A piedi', title: 'Vai a destinazione', figure: distance, details: [`Arrivo alle ${toClock(s, getArrivalMs(s))}`], taps }
+    return { context: 'A piedi', title: 'Vai a destinazione', figure: distance, details: [`Arrivo alle ${toClock(getArrivalMs(s), s.itinerary.arrival)}`], taps }
   }
   const ride = s.itinerary.legs[index]
   const departureMs = getDepartureMs(s, index)
   if (leg.mode !== 'walk') {
     const backMs = departureMs - set.BUS_MARGIN_S * 1000
-    return { title: backMs > s.nowMs ? `Torna entro le ${toClock(s, backMs)}` : 'Torna alla fermata', figure: distance, details: [`${ride.from.name} · il ${nameVehicle(s, index)} passa alle ${toClock(s, departureMs)}`], taps: [AT_STOP, ABOARD] }
+    return { title: backMs > s.nowMs ? `Torna entro le ${toClock(backMs, ride.departure)}` : 'Torna alla fermata', figure: distance, details: [`${ride.from.name} · il ${nameVehicle(s, index)} passa alle ${getDepartureClock(s, index)}`], taps: [AT_STOP, ABOARD] }
   }
   const marginS = getMarginS(s)
   const spare = marginS >= set.LATE_RISK_S ? `arrivi con ${formatDuration(marginS)} di anticipo` : marginS >= 0 ? 'arrivi giusto in tempo' : 'rischi di perderlo'
@@ -133,7 +134,7 @@ function describeWait(s: GuidanceState): Parts {
     title: 'Aspetta',
     figure: waitS >= 45 ? `tra ${formatDuration(waitS)}` : 'in arrivo',
     details: [
-      `Passa alle ${toClock(s, departureMs)}`,
+      `Passa alle ${getDepartureClock(s, index)}`,
       ...(s.vehicle && before !== null ? [`È ${before === 0 ? "all'ultima fermata prima di questa" : `a ${formatStopCount(before)} da qui`} · posizione di ${formatAge({ dateTime: new Date(s.vehicle.measuredMs).toISOString(), nowMs: s.nowMs })}`] : []),
       ...describeBoards(s, index),
       ...(others.length > 0 ? [`Dopo: ${others.map((other) => `${formatClock(other.departure)}${other.route.short_name === leg.route?.short_name ? '' : ` (${other.route.short_name})`}`).join(', ')}`] : []),
@@ -161,7 +162,7 @@ function describeRide(s: GuidanceState): Parts {
     context: `A bordo del ${nameVehicle(s, s.legIndex)}`,
     title: `Scendi a ${getLeg(s).to.name}`,
     figure: `tra ${formatStopCount(countStopsLeft(s))}`,
-    details: [`Arrivo alla fermata alle ${toClock(s, getAlightMs(s, s.legIndex))}`],
+    details: [`Arrivo alla fermata alle ${toClock(getAlightMs(s, s.legIndex), getLeg(s).arrival)}`],
     taps: [GOT_OFF],
   }
 }
@@ -192,7 +193,7 @@ function describeAfter(s: GuidanceState) {
   const next = s.itinerary.legs[s.legIndex + 1]
   const index = s.itinerary.legs.findIndex((leg, at) => at > s.legIndex && isTransitLeg(leg))
   const walk = next?.mode === 'walk' && next.distance_m > set.SAME_STOP_M ? `cammina ${formatDistance(next.distance_m)}` : null
-  const ride = index > 0 ? `prendi il ${nameVehicle(s, index)} delle ${toClock(s, getDepartureMs(s, index))}` : null
+  const ride = index > 0 ? `prendi il ${nameVehicle(s, index)} delle ${getDepartureClock(s, index)}` : null
   const after = [walk, ride].filter(Boolean).join(' e ')
   return after ? `Poi ${after}.` : 'Poi sei arrivato.'
 }
@@ -281,7 +282,7 @@ export function listRideStops(s: GuidanceState): { stops: RideStop[]; share: num
   const [last, next] = ridden.slice(passed)
   const shiftMs = getAlightMs(s, s.legIndex) - Date.parse(getLeg(s).arrival)
   return {
-    stops: ridden.slice(passed).map(({ name, arrivalMs, isSkipped }, index) => ({ name, time: toClock(s, arrivalMs + shiftMs), isPassed: index === 0, isSkipped })),
+    stops: ridden.slice(passed).map(({ name, arrivalMs, stopTime, isSkipped }, index) => ({ name, time: toClock(arrivalMs + shiftMs, stopTime), isPassed: index === 0, isSkipped })),
     share: next ? Math.min(1, (alongM - last.alongM) / Math.max(1, next.alongM - last.alongM)) : 0,
   }
 }
