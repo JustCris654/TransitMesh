@@ -1994,6 +1994,7 @@ impl Planner {
             WalkPath {
                 distance_m: crate::geo::line_length_m(&geometry),
                 geometry,
+                edges: Vec::new(),
             }
         })
     }

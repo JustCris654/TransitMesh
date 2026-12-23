@@ -880,15 +880,17 @@ fn leg(
     departure: DateTime<FixedOffset>,
     arrival: DateTime<FixedOffset>,
 ) -> Leg {
-    let mut geometry: Vec<[f64; 2]> = Vec::new();
+    let mut path = WalkPath {
+        distance_m: parts.iter().map(|p| p.distance_m).sum(),
+        geometry: Vec::new(),
+        edges: Vec::new(),
+    };
     for part in parts {
         // A part starts where the one before ends.
-        let known = usize::from(!geometry.is_empty());
-        geometry.extend(part.geometry.iter().skip(known));
+        let known = path.geometry.len().saturating_sub(1);
+        path.geometry.truncate(known);
+        path.geometry.extend(&part.geometry);
+        path.edges.extend(part.edges.iter().map(|edge| edge.shifted(known as u32)));
     }
-    let path = WalkPath {
-        distance_m: parts.iter().map(|p| p.distance_m).sum(),
-        geometry,
-    };
     street_leg(mode, from, to, path, departure, arrival)
 }
