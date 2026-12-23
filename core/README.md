@@ -556,10 +556,10 @@ train is worse than to show it twice.
   versions are compared. Both go between the same stations, and the number and the
   minute are enough.
 - **Itineraries** (`drop_copies`): the search does not know of the same train in
-  two feeds, and offers both when the walk or a delay makes one leave later. It
-  goes on for one more option when the numbers of an option are those of another,
-  and the choice is made on the legs, which have the timetable and the state in
-  real time.
+  two feeds, and offers both when the walk or a delay makes one leave later, or
+  a change from one to the other where the first ends. It goes on for one more
+  option when the numbers of an option are those of another, and the choice is made
+  on the legs, which have the timetable and the state in real time.
 
 A train stays twice when its feeds give it different numbers, as trains that
 change their number at a border, or when the times of two versions are farther

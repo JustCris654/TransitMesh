@@ -36,7 +36,7 @@ use crate::plan::{
     origin_place, resolve_departure, stop_place, timed_walk_leg, transit_leg, DirectWalk,
     Selection, ServiceClock, MIN_GAIN_PER_CHANGE_S,
 };
-use crate::raptor::{Journey, JourneyLeg, PatternStore, RunOnBoard, Search, StoredPattern};
+use crate::raptor::{Journey, JourneyLeg, PatternStore, Ride, RunOnBoard, Search, StoredPattern};
 use crate::ride::Places;
 use crate::same_train::drop_copies;
 use crate::sharing::{Modes, RentalMode};
@@ -1323,7 +1323,7 @@ impl Planner {
                     w.distance_m <= self.params.walk_itinerary_max_m
                         || first.is_none_or(|t| start + w.duration_s as ServiceTime <= t)
                 });
-                slots = cap - include_walk as usize;
+                slots -= include_walk as usize;
                 if journeys.len() > slots {
                     // The fewest changes and the earliest arrivals.
                     journeys.drain(1..=journeys.len() - slots);
@@ -2036,10 +2036,14 @@ impl Planner {
     }
 }
 
-/// The number of the train of each ride, `None` for another vehicle.
+/// The number of the train of each ride, `None` for another vehicle. Once for a
+/// train that goes on as another copy of it.
 fn train_numbers<'a>(store: &'a PatternStore, journey: &Journey) -> Vec<Option<&'a str>> {
     let rides = journey.legs.iter().filter_map(|leg| store.ride(leg));
-    rides.map(|r| store.pattern(r.pattern).trip_short_name(r.trip as usize)).collect()
+    let number = |r: Ride| store.pattern(r.pattern).trip_short_name(r.trip as usize);
+    let mut numbers: Vec<_> = rides.map(number).collect();
+    numbers.dedup_by(|a, b| a.is_some() && a == b);
+    numbers
 }
 
 /// Names a ride of the journeys in `POST /v1/trip-segments`.
