@@ -1,7 +1,7 @@
 import type { MapLibreMap } from 'maplibre-gl'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { apiClient } from './api/client.ts'
-import type { Itinerary, LatLon, MapStop, PlanRequest, PlanResponse, SharingMode, StopPlace, TransitMode } from './api/contract.ts'
+import type { Itinerary, LatLon, MapStop, PlanRequest, PlanResponse, SharingMode, TransitMode } from './api/contract.ts'
 import { CoverageLegend } from './components/coverage-legend.tsx'
 import { Credits } from './components/credits.tsx'
 import { GuidanceBoundary } from './components/guidance/boundary.tsx'
@@ -17,9 +17,9 @@ import {
   getNextRole,
   setEndpoint,
   toMapEndpoint,
-  toPlaceEndpoint,
   toSampleEndpoint,
   toStopEndpoint,
+  type Endpoint,
   type EndpointPair,
   type EndpointRole,
 } from './lib/endpoints.ts'
@@ -159,10 +159,10 @@ export function App() {
   )
 
   /** A place found by name can be anywhere: show it, together with the other end. */
-  function handlePickPlace({ role, place }: { role: EndpointRole; place: StopPlace }) {
-    const pair = setEndpoint({ pair: endpoints, role, endpoint: toPlaceEndpoint(place) })
+  function handlePickPlace({ role, endpoint }: { role: EndpointRole; endpoint: Endpoint }) {
+    const pair = setEndpoint({ pair: endpoints, role, endpoint })
     updateEndpoints(() => pair)
-    setPointsToShow([pair.origin, pair.destination].flatMap((endpoint) => endpoint?.point ?? []))
+    setPointsToShow([pair.origin, pair.destination].flatMap((end) => end?.point ?? []))
   }
 
   const handleToggleStopFeed = useCallback(

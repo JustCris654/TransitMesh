@@ -1,4 +1,5 @@
 import type { LatLon, MapStop, StopPlace } from '../api/contract.ts'
+import type { FoundAddress } from '../api/geocoder.ts'
 import { formatPoint } from './format.ts'
 import { getStopOperator } from './network-stops.ts'
 
@@ -57,6 +58,12 @@ export function toPlaceEndpoint(place: StopPlace): Endpoint {
 export function formatPlaceDetail({ locality, stops }: StopPlace) {
   const operators = [...new Set(stops.map(getStopOperator))].join(', ')
   return locality ? `${locality} · ${operators}` : operators
+}
+
+/** Endpoint found by the geocoder: `Via Piave 12`, `Mestre (VE)`. */
+export function toAddressEndpoint({ lat, lon, name, town, isStreetOnly }: FoundAddress): Endpoint {
+  const detail = [town, isStreetOnly && 'senza numero civico'].filter(Boolean).join(' · ')
+  return { point: { lat, lon }, label: name, detail, isNamed: true }
 }
 
 /** Which slot the next map click fills. */
