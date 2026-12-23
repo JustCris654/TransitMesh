@@ -182,9 +182,9 @@ function countStopsToVehicle(s: GuidanceState) {
   return stops.slice(0, board).filter((stop) => stop.alongM > vehicle.alongM + set.PASSED_STOP_M).length
 }
 
-/** No feed says where a train stops. */
+/** No feed says where a train stops. An underground has no number, and no boards. */
 function describeBoards(s: GuidanceState, index: number) {
-  return s.itinerary.legs[index].mode === 'rail' ? ['Il binario è sui tabelloni.'] : []
+  return s.itinerary.legs[index].mode === 'rail' && s.tracks[index].number !== null ? ['Il binario è sui tabelloni.'] : []
 }
 
 function describeRide(s: GuidanceState): Parts {

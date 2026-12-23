@@ -336,12 +336,14 @@ export function getArrivalMs(s: GuidanceState) {
 
 const MODE_NOUNS: Record<TransitMode, string> = { bus: 'bus', tram: 'tram', rail: 'treno', ferry: 'battello' }
 
-/** `bus 4L`, `treno RV 3632`. */
+/** `bus 4L`, `treno RV 3632`; an underground, that has no number, is a `treno della linea 3`. */
 export function nameVehicle(s: GuidanceState, index: number) {
   const { mode, route } = s.itinerary.legs[index]
+  const { number } = s.tracks[index]
   const noun = MODE_NOUNS[mode as TransitMode]
   const label = getLineLabel({ mode, route })
-  return [noun, label.toLowerCase() === noun ? null : label, mode === 'rail' ? s.tracks[index].number : null].filter(Boolean).join(' ')
+  const line = mode === 'rail' && number === null ? `della linea ${label}` : label
+  return [noun, label.toLowerCase() === noun ? null : line, number].filter(Boolean).join(' ')
 }
 
 /** `HH:MM` in the time zone of the feeds. */
