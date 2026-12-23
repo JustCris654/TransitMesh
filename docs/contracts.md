@@ -1515,7 +1515,8 @@ which is normative for this API:
 - [`mobility.proto`](../proto/transitmesh/v1/mobility.proto): `MobilityService`,
   the timetable data of the feeds. The core answers the lists of stops and
   routes from memory; trips and the timetable of a stop are one or more calls to
-  the graphs (2.8 to 2.10). `SearchStops`, `ListPlacesInBbox` and `GetPlaces`
+  the graphs (2.8 to 2.10). `ListDepartures` is one call to each graph that has
+  one of the stops (2.14), all in parallel. `SearchStops`, `ListPlacesInBbox` and `GetPlaces`
   find stations and stops by name, by area and by one of their stops, also from
   memory.
 - [`sharing.proto`](../proto/transitmesh/v1/sharing.proto): `SharingService`,
@@ -1542,7 +1543,11 @@ later. Only in `RealtimeService` a call for all feeds leaves out the graphs that
 do not answer. An unknown `feed_id` is `INVALID_ARGUMENT` in every call; an unknown
 stop, route or trip is `NOT_FOUND`, and an id that is empty or longer than 1024
 bytes is `INVALID_ARGUMENT`. Calls that take a list of stops do not fail for an
-unknown feed or stop: a client can have saved it long ago.
+unknown feed or stop: a client can have saved it long ago. `ListDepartures` does
+not fail when a graph does not answer either: like `Plan`, it has a `warnings`
+entry for each feed that is missing, and for each feed whose timetable does not
+cover the day of `from`. Such a feed is still asked: the last night goes on into
+the next day.
 
 Lists of shared vehicles work in the same way by `system_id`: an unknown one is
 `INVALID_ARGUMENT`, and so is a mode that is not of a shared vehicle. Without a

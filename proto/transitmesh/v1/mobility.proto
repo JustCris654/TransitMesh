@@ -30,6 +30,9 @@ service MobilityService {
   rpc GetPlaces(GetPlacesRequest) returns (GetPlacesResponse);
   // One stop, with the routes that serve it and its departures on one day.
   rpc GetStop(GetStopRequest) returns (GetStopResponse);
+  // The next departures of a group of stops, from any feed: of all the stops of
+  // a place, or of all the places near the traveller.
+  rpc ListDepartures(ListDeparturesRequest) returns (ListDeparturesResponse);
   // All routes, ordered by `feed_id`, then `route_id`.
   rpc ListRoutes(ListRoutesRequest) returns (ListRoutesResponse);
   // All trips, ordered by `feed_id`, then `trip_id`.
@@ -181,6 +184,60 @@ message StopDeparture {
   optional string scheduled_arrival = 6;
   optional string scheduled_departure = 7;
   RealtimeState realtime_state = 8;
+  // Service day of the trip, "YYYY-MM-DD", which `GetTrip` takes as `date`. A
+  // trip after midnight can belong to the day before.
+  optional string service_date = 9;
+}
+
+message ListDeparturesRequest {
+  // 1 to 200.
+  repeated StopRef stops = 1;
+  // Start of the window: RFC 3339, or a local time without offset, as in
+  // `PlanRequest.departure`. Empty: now.
+  string from = 2;
+  // Length of the window in seconds, 1 to 86400. Default 7200. A departure at
+  // its very end is not in it: the next window can start there.
+  optional uint32 window_s = 3;
+  // Only the first departures of the window for each stop, route and headsign,
+  // at least 1. Canceled ones do not count: they are listed until the limit is
+  // reached. Not set: no limit.
+  optional uint32 max_per_line = 4;
+}
+
+message ListDeparturesResponse {
+  // One for each stop of the request, in its order.
+  repeated StopDepartures stops = 1;
+  // The routes of these departures, each once, ordered by `feed_id`, then
+  // `route_id`.
+  repeated Route routes = 2;
+  // Alerts in force during the window for these stops and routes, each once.
+  repeated Alert alerts = 3;
+  // The feeds that did not answer, whose stops have no departures here, and
+  // those without a timetable for the day of `from`.
+  repeated DeparturesWarning warnings = 4;
+}
+
+message StopDepartures {
+  StopRef stop = 1;
+  // The trips that take passengers at this stop, of any service day, by best
+  // known time of departure: a late trip is listed until it leaves. Canceled
+  // ones are included, with their timetable times. Empty for an unknown stop.
+  repeated StopDeparture departures = 2;
+}
+
+message DeparturesWarning {
+  enum Code {
+    CODE_UNSPECIFIED = 0;
+    // The feed is not loaded, or its graph failed or timed out.
+    CODE_GRAPH_UNAVAILABLE = 1;
+    // The day of `from` is outside the timetable of this feed, as in
+    // `PlanWarning`. Its stops have only what is left of the last night, or
+    // what the window reaches of the first day.
+    CODE_GRAPH_OUT_OF_RANGE = 2;
+  }
+  Code code = 1;
+  optional string feed_id = 2;
+  string message = 3;
 }
 
 message ListRoutesRequest {

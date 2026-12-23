@@ -287,6 +287,30 @@ async fn stops_and_trips_tell_their_state() {
     assert_eq!(stop.alerts.len(), 1);
     assert_eq!(stop.alerts[0].alert_id, "tomorrow");
 
+    // At 08:05 the express of 08:02 is still to come. The run of the day before
+    // leaves at 00:35, that of this day a day later.
+    let next = |from: &str| {
+        let request = ListDeparturesRequest {
+            stops: vec![StopRef { feed_id: "live".into(), stop_id: "A".into() }],
+            from: format!("{DAY}T{from}"),
+            window_s: Some(3600),
+            max_per_line: None,
+        };
+        let mut client = client.clone();
+        async move { client.list_departures(request).await.unwrap().into_inner() }
+    };
+    let morning = next("08:05").await;
+    assert_eq!(morning.stops[0].departures, stop.departures[..3]);
+    let alert_ids = |r: &ListDeparturesResponse| -> Vec<String> {
+        r.alerts.iter().map(|a| a.alert_id.clone()).collect()
+    };
+    assert_eq!(alert_ids(&morning), ["works"], "about the route local");
+    let night = next("00:32").await;
+    let lines: Vec<_> = night.stops[0].departures.iter().map(line).collect();
+    assert_eq!(lines, ["N1 00:35 00:30 UPDATED"]);
+    assert_eq!(night.stops[0].departures[0].service_date(), DAY_BEFORE);
+    assert!(night.alerts.is_empty());
+
     let express = trip(&stack, "E1", DAY).await;
     assert_eq!(express.realtime_state(), v1::RealtimeState::Updated);
     let first = &express.stop_times[0];
