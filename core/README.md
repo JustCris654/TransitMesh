@@ -438,58 +438,10 @@ in parallel; then one `trip-segments` per graph. A failing graph is dropped
 with a `warnings` entry; 502 only when no graph is left. Details, numbers and
 limits: [`docs/interregional.md`](../docs/interregional.md).
 
-Real data (ACTV + MOM Treviso + Trenitalia Veneto, `region-walk.osm.pbf`,
-release, departure Tuesday 2026-12-01 08:00, `max_itineraries` 5, in-process
-graph routers on loopback HTTP; per graph is `calls/ms`). Measured on
-2026-12-02 on the dev box (22 cores, 62 GB RAM) with the current defaults
-(5 transfers, 1 km walking transfers, 3 h window), while the whole-Italy
-stack was running on the same machine:
-
-| Pair | run | total_ms | graph_ms | graph_wall_ms | graph_calls | per graph | rounds | >= 2 graphs |
-| --- | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: |
-| Piazzale Roma -> Padova | first | 71 | 11 | 12 | 15 | actv 6/5, mom 3/3, rail 6/3 | 4 | 3 of 5 |
-| Piazzale Roma -> Padova | repeat | 24 | 12 | 12 | 12 | actv 5/7, mom 2/2, rail 5/2 | 4 | 3 of 5 |
-| Mestre -> Treviso | repeat | 18 | 6 | 7 | 13 | actv 5/3, mom 4/2, rail 4/1 | 4 | 4 of 5 |
-| Treviso -> Padova | repeat | 23 | 9 | 12 | 12 | actv 4/4, mom 3/2, rail 5/2 | 4 | 0 of 5 |
-| Mestre station -> Piazzale Roma | repeat | 18 | 9 | 8 | 7 | actv 3/4, mom 2/2, rail 2/1 | 4 | 0 of 5 |
-| Lido S.M. Elisabetta -> Malamocco | repeat | 3 | 0 | 0 | 3 | actv 3/0 (only graph called) | 2 | 0 of 5 |
-
-With the defaults before 2026-12-02 (4 transfers, 500 m transfers, 600 m
-between graphs) the repeats took 16 to 22 ms with 8 to 14 graph calls: the
-new defaults change little here, no pair needs the sixth round.
-
-Startup with the three graphs: core ready in 7.3 s in that run (4.1 s
-before, on an idle machine), 3.29 M walk nodes, 6 945 stops, 74 912
-transfers (27 152 with the 500 / 600 m radii, 6 738 stops). RSS was 531 MB
-before and was not measured again.
-Reproduce: `cargo test --release -p tm-core --test interregional_real -- --ignored --nocapture --test-threads 1`
-(`interregional_plans` asserts the reference trips, `bench_interregional`
-prints the table).
-
-## M2 timings
-
-Measured with the defaults of that date (4 transfers, 500 m walking
-transfers), not repeated after they changed on 2026-12-02.
-Real graph (`tm-graph`, ACTV `feed_version` f38f3460291c) and core, both
-release builds on the same 4-core VM, `max_itineraries: 5`, Monday
-2026-11-30, local times. Each request was sent twice in a row; the table
-shows the first one. The very first plan after startup (pair 1, 08:00) also
-pays the calendar call and connection setup; its repeat took 10 ms, 4 ms in
-4 graph calls. 20 warm repeats per pair at 08:00: p95 10 to 12 ms.
-
-| Pair | Departure | total_ms | graph_ms | graph_calls | rounds | Transit found (first options) |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1. Mestre station (45.4825, 12.2318) -> Piazza Ferretto (45.4930, 12.2420) | 08:00 | 21 | 14 | 5 | 3 | bus 10, tram T2, bus 32H, bus 7; direct walk 1.7 km |
-| 2. Mestre station -> Piazzale Roma (45.4381, 12.3197) | 08:00 | 10 | 3 | 4 | 4 | bus 2 (direct, or with 4L), 18+7L+5, 7DE+4L, 6 |
-| 3. Ospedale dell'Angelo (45.5070, 12.2560) -> Piazzale Roma | 08:00 | 10 | 3 | 5 | 4 | 24H+4L, 24H, 84+5, 24+19, 2 |
-| 1 | 17:30 | 9 | 4 | 3 | 3 | bus 2, 32H, 7E, tram T2; direct walk |
-| 2 | 17:30 | 10 | 3 | 4 | 4 | bus 2, 7, 15+7, 53E |
-| 3 | 17:30 | 12 | 3 | 5 | 4 | bus 2, tram T1 + 4L, 24H+4L, 2+24H+4L |
-
-Every response was checked for the contract 3.3 invariants (contiguous
-legs, summary fields, routes and shape geometry on transit legs). After
-midnight (2026-12-01 00:30, pair 2) the first option is the N1 night bus at
-00:36 from the previous service day.
+Times and graph calls per plan on real data are in
+[`docs/interregional.md`](../docs/interregional.md#measured-real-data), and
+latency, throughput, startup and memory of a whole stack in
+[`bench/results/results.md`](../bench/results/results.md).
 
 ## Reading graph answers
 

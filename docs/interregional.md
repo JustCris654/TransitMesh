@@ -189,8 +189,7 @@ Trenitalia registered within 60 ms of each other. One rebuild for both
 `build_ms` 35, registration to swap 0.54 s. The Piazzale Roma -> Padova plan
 went from ACTV-only itineraries to ACTV + Regionale Veloce ones. SIGTERM on
 MOM: `DELETE`, rebuild with 2 380 stops in 17 ms. A second `mom-treviso` on
-another port got 409 `conflict`. (Other hardware than the 4-core VM numbers
-above, so not directly comparable.)
+another port got 409 `conflict`.
 
 ## Graph selection (per plan)
 
@@ -279,48 +278,41 @@ older payloads still parse): `Leg.feed_id`, `Place.feed_id`,
 
 ## Measured (real data)
 
-Release build, 4-core VM, three in-process graph routers on loopback HTTP
-plus the core on `region-walk.osm.pbf`, Tuesday 2026-12-01 08:00,
-`max_itineraries` 5 (`cargo test --release -p tm-core --test
-interregional_real -- --ignored --nocapture --test-threads 1`). "first" is
-the first plan of the pair (the very first one also pays three calendar
-calls); per graph is `calls/ms`.
+Release build on an Apple M4 Max, three in-process graph routers on loopback
+HTTP plus the core on the `region-walk.osm.pbf` of the whole north-east,
+Wednesday 2026-12-16 08:00, `max_itineraries` 5 (`cargo test --release -p
+tm-core --test interregional_real -- --ignored --nocapture --test-threads 1`).
+"first" is the first plan of the pair (the very first one also pays three
+calendar calls); per graph is `calls/ms`. The rounds are those of all the
+searches of the plan, the later departures included.
 
 | Pair | run | total ms | graph ms | wall ms | calls | per graph | rounds | itineraries | >= 2 graphs |
 | --- | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: |
-| Piazzale Roma -> Padova | first | 24 | 11 | 11 | 15 | actv 6/4, mom 3/4, rail 6/2 | 4 | 5 | 3 |
-| Piazzale Roma -> Padova | repeat | 18 | 9 | 10 | 12 | actv 5/3, mom 2/3, rail 5/2 | 4 | 5 | 3 |
-| Mestre -> Treviso | first | 21 | 8 | 9 | 14 | actv 6/4, mom 4/3, rail 4/1 | 5 | 5 | 4 |
-| Mestre -> Treviso | repeat | 19 | 8 | 8 | 14 | actv 6/4, mom 4/2, rail 4/1 | 5 | 5 | 4 |
-| Treviso -> Padova | first | 20 | 8 | 9 | 13 | actv 4/3, mom 4/3, rail 5/1 | 5 | 5 | 0 |
-| Treviso -> Padova | repeat | 22 | 8 | 9 | 13 | actv 4/2, mom 4/3, rail 5/1 | 5 | 5 | 0 |
-| Mestre station -> Piazzale Roma | first | 16 | 8 | 9 | 8 | actv 4/4, mom 2/2, rail 2/1 | 4 | 5 | 0 |
-| Mestre station -> Piazzale Roma | repeat | 16 | 7 | 8 | 8 | actv 4/3, mom 2/2, rail 2/1 | 4 | 5 | 0 |
-| Lido S.M. Elisabetta -> Malamocco | first | 3 | 1 | 1 | 3 | actv 3/1 | 2 | 5 | 0 |
+| Piazzale Roma -> Padova | first | 4 | 4 | 2 | 23 | actv 9/2, mom 7/1, rail 7/1 | 20 | 5 | 3 |
+| Piazzale Roma -> Padova | repeat | 3 | 3 | 1 | 20 | actv 8/1, mom 6/0, rail 6/0 | 20 | 5 | 3 |
+| Mestre -> Treviso | first | 3 | 2 | 2 | 19 | actv 9/1, mom 6/0, rail 4/0 | 19 | 5 | 3 |
+| Mestre -> Treviso | repeat | 3 | 2 | 2 | 19 | actv 9/1, mom 6/0, rail 4/0 | 19 | 5 | 3 |
+| Treviso -> Padova | first | 4 | 4 | 2 | 27 | actv 9/1, mom 10/1, rail 8/0 | 18 | 5 | 0 |
+| Treviso -> Padova | repeat | 4 | 3 | 2 | 27 | actv 9/1, mom 10/1, rail 8/0 | 18 | 5 | 0 |
+| Mestre station -> Piazzale Roma | first | 1 | 1 | 1 | 10 | actv 5/0, mom 2/0, rail 3/0 | 16 | 5 | 0 |
+| Mestre station -> Piazzale Roma | repeat | 1 | 1 | 1 | 10 | actv 5/0, mom 2/0, rail 3/0 | 16 | 5 | 0 |
+| Lido S.M. Elisabetta -> Malamocco | first | 0 | 0 | 0 | 3 | actv 3/0 | 11 | 5 | 0 |
 
-Medians over 6 runs: 17, 20, 20, 16 and 3 ms. Over the real HTTP binaries
-(separate processes, `TM_GRAPHS`), Piazzale Roma -> Padova as the first
-plan after startup took 42 ms total, 13 ms in 15 graph calls, 11 ms waited.
+The core is ready 0.7 s after the graphs: 6 968 stops and 75 926 transfers.
 
 Itineraries found by `interregional_plans` (selection):
 
-- Piazzale Roma -> Padova (Corso Garibaldi): Regionale Veloce 08:10
-  S. Lucia -> 08:38 Padova (45 min door to door); ACTV bus 2 to Mestre FS,
-  walk 200 m, Regionale Veloce 08:23 -> 08:38 (40 min, two graphs);
-  Frecciarossa 08:18 -> 08:44.
+- Piazzale Roma -> Padova (Corso Garibaldi): walk to S. Lucia and Regionale
+  Veloce 08:10 -> 08:38 Padova (45 min door to door); ACTV bus 2 to Mestre FS,
+  walk 200 m, Frecciarossa 08:40 -> 08:54 (43 min, two graphs).
 - Mestre Piazza Ferretto -> Treviso centre: ACTV bus 15 to Mestre FS, walk
-  161 m, Regionale Veloce 08:14 -> 08:32 Treviso Centrale (44 min); tram T2
-  + regional train; ACTV 8E direct to Treviso (66 min).
-- Mestre station -> Treviso centre: trains, and Regionale 08:56 + MOM bus 1
-  from `FS VIA ROMA` to `PIAZZA DEI SIGNORI`.
+  161 m, Regionale Veloce 08:45 -> 09:08 Treviso Centrale (49 min); tram T2
+  and Regionale Veloce (60 min); ACTV 8E direct to Treviso (60 min).
 - Lido S.M. Elisabetta -> Malamocco: ACTV A and B buses, only `actv-aut`
   called (3 calls).
 
-8 of the itineraries returned for these trips use two graphs.
-
-The search stays in the 10 to 25 ms range of the single-graph MVP: per
-round the graphs answer in parallel, so adding graphs adds little wall time,
-and the rail graph's answers are small (379 patterns in all).
+6 of the itineraries returned for these trips use two graphs. Per round the
+graphs answer in parallel, so adding graphs adds little wall time.
 
 ## Tests
 
