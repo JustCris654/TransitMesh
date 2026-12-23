@@ -74,6 +74,7 @@ const BUS: &[Row] = &[
     ("in1", "Case I.N.A.", 14_000.0, 0.0, &["B1"]),
     ("in2", "Case I.N.A.", 14_020.0, 0.0, &["B1"]),
     ("vx", "Via Padova Incrocio Via Roma", 17_000.0, 0.0, &["B1", "B2"]),
+    ("lg", "Padova L.go L. Romanin", 18_000.0, 0.0, &["B1"]),
 ];
 
 fn at(north_m: f64, east_m: f64) -> LatLon {
@@ -207,7 +208,8 @@ async fn finds_places_by_name() {
 
     let santa_lucia = "VENEZIA S.LUCIA: SL fe";
     let padova_stations = ["PADOVA: PD", "PADOVA S. LAZZARO: PDL"];
-    let padova = [&padova_stations[..], &["Via Padova Incrocio Via Roma: vx"]].concat();
+    let padova_stops = ["Via Padova Incrocio Via Roma: vx", "Padova L.go L. Romanin: lg"];
+    let padova = [padova_stations, padova_stops].concat();
     for (query, expected) in [
         ("mestre staz", &["VENEZIA MESTRE: ME1 ME9 M c4"][..]),
         ("Venezia Santa Lucia", &[santa_lucia]),
@@ -232,6 +234,7 @@ async fn finds_places_by_name() {
         ("stazione di padova f.s.", &padova_stations),
         ("piazzale universita", &["P.le Università: un"]),
         ("P.LE UNIVERSITA\u{300}", &["P.le Università: un"]),
+        ("largo romanin padova", &["Padova L.go L. Romanin: lg"]),
         ("via roma", &["Via Roma: vr3", "Via Roma: vr1 vr2", "Via Padova Incrocio Via Roma: vx"]),
         (
             "nazionale",
@@ -292,6 +295,7 @@ async fn finds_places_by_town() {
         }
     };
     let via_roma = "Via Roma: vr1 vr2 (Padova)";
+    let largo_romanin = "Padova L.go L. Romanin: lg ()";
     for (query, expected) in [
         // On both sides of a border.
         ("via roma", &["Via Roma: vr3 (Bolzano)", via_roma, "Via Padova Incrocio Via Roma: vx ()"][..]),
@@ -303,13 +307,14 @@ async fn finds_places_by_town() {
                 "PADOVA: PD ()",
                 "PADOVA S. LAZZARO: PDL ()",
                 "Via Padova Incrocio Via Roma: vx ()",
+                largo_romanin,
                 "P.le Università: un (Padova)",
                 via_roma,
             ],
         ),
         // The whole name and the town, before a longer name that holds it all.
         ("via roma padova", &[via_roma, "Via Padova Incrocio Via Roma: vx ()"]),
-        ("padova rom", &["Via Padova Incrocio Via Roma: vx ()", via_roma]),
+        ("padova rom", &["Via Padova Incrocio Via Roma: vx ()", largo_romanin, via_roma]),
         ("Case Bolzano", &["Case I.N.A.: in1 in2 (Bolzano)"]),
         ("roma bozen", &["Via Roma: vr3 (Bolzano)"]),
         // In a municipality that the extract cuts, in a province, and abroad.
