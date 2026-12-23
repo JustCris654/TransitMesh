@@ -11,7 +11,7 @@ import trainFixture from './fixtures/trento-rovereto-train.json'
 import { getPointAt, slicePath, toPath } from './path.ts'
 import { replay } from './replay.ts'
 import { play, predict, toWalk, Traveller, type Journey, type Played, type PlayOptions } from './simulation.ts'
-import { getAlightMs, getNeeds, hasSignal, type GuidanceEvent } from './state.ts'
+import { getAlightMs, getNeeds, hasSignal, type GuidanceEvent, type GuidanceState } from './state.ts'
 import { applyTrip, toTrack } from './track.ts'
 import { describe as describeScreen } from './view.ts'
 
@@ -270,6 +270,25 @@ describe('late or lost', () => {
     expect(played.state).toMatchObject({ lost: { reason: 'missed' }, proposals: [bus.itinerary] })
     const chosen = step(played.state, { type: 'choose', index: 0, atMs: played.state.nowMs + 1000 }).state
     expect(chosen).toMatchObject({ lost: null, proposals: null, phase: 'wait' })
+  })
+
+  it('searches from here and now, also after minutes without an answer', () => {
+    // The state of who misses the bus on the way, and walks on with no network.
+    const journey = withLeg(bus, 1, { alternatives: [] })
+    const lost = playBus({ journey, start: '16:56:30', untilMs: at('16:56:50') }).events
+    let state = lost.reduce<GuidanceState | null>((s, event) => (event.type === 'plan' ? s : step(s, event).state), null)!
+    const first = getNeeds(state).search!
+    const [lon, lat] = bus.itinerary.legs[0].geometry.coordinates[4]
+    for (let atMs = at('16:57:00'); atMs <= at('17:08:00'); atMs += 1000) {
+      state = step(state, { type: 'position', atMs, measuredMs: atMs, lat, lon, accuracyM: 10 }).state
+      state = step(state, { type: 'tick', atMs }).state
+    }
+    const last = getNeeds(state).search!
+    expect(Date.parse(first.departure!)).toBeLessThan(at('16:57:00'))
+    expect(Date.parse(last.departure!)).toBeGreaterThanOrEqual(at('17:07:00'))
+    expect(last.from).toEqual({ lat, lon })
+    // Not at every second: an answer is taken only for the last request.
+    expect(getNeeds(step(state, { type: 'tick', atMs: at('17:08:01') }).state).search).toBe(last)
   })
 
   it('says to get off at the next stop after a missed one, and searches from there', () => {

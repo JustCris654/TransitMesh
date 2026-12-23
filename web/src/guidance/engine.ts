@@ -62,6 +62,7 @@ export function step(previous: GuidanceState | null, event: GuidanceEvent): { st
   }
   if (event.type === 'position') keepPosition(s, event)
   if (event.type === 'refresh') readRefresh(s, event)
+  if (event.type === 'tick') renewSearch(s)
   if (event.type === 'plan') readPlan(s, event.itineraries, say)
   if (event.type === 'choose') choose(s, event.index)
   if (event.type === 'tap') correct(s, event.tap, say)
@@ -695,6 +696,14 @@ function searchJourney(s: GuidanceState, from: (LatLon & { atMs: number }) | nul
   const departure = formatRfc3339({ epochMs: from?.atMs ?? s.nowMs, timeZone: s.timeZone })
   s.proposals = null
   s.search = { kind: 'journey', request: { ...s.request, from: { lat, lon }, departure, arrive_by: false, sharing_modes: undefined, leg_alternatives: true }, mustArriveBeforeMs }
+}
+
+/** A search that nobody could answer for a while starts again from here and now: the first one offers vehicles that have left. */
+function renewSearch(s: GuidanceState) {
+  const { search } = s
+  if (search?.kind !== 'journey' || s.nowMs - Date.parse(search.request.departure ?? '') < set.SEARCH_OLD_S * 1000) return
+  if (s.lost?.reason === 'passed') loseStop(s, getRideAlong(s))
+  else searchJourney(s, null, search.mustArriveBeforeMs)
 }
 
 function readPlan(s: GuidanceState, itineraries: Itinerary[], say: Say) {

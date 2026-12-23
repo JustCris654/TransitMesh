@@ -160,6 +160,8 @@ export const REFRESH_FAR_S = 60
 export const SOON_S = 600
 export const FAR_S = 1200
 export const RETRY_S = 10
+/** Without an answer for so long, a search for another journey is built anew. */
+export const SEARCH_OLD_S = 60
 export const STALE_DATA_S = 90
 /** So long the last predictions of a trip stand when an answer has none. */
 export const KEEP_PREDICTION_S = 120
