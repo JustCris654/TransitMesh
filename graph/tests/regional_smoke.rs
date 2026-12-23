@@ -44,8 +44,9 @@ fn morning(feed: &Feed, stop_ids: Vec<String>) -> tm_contract::graph::PatternsBy
         to_time: 10 * 3600,
         exclude_pattern_ids: Vec::new(),
         alighting: false,
+        realtime_version: None,
     };
-    let response = query::patterns_by_stops(feed, &request).unwrap();
+    let response = query::patterns_by_stops(feed, None, &request).unwrap();
     assert_pattern_invariants(&response);
     response
 }
@@ -134,10 +135,12 @@ fn trenitalia_veneto_rail() {
     let segments = TripSegmentsRequest {
         segments: vec![TripSegmentRef {
             trip_id: p.trips[0].trip_id.clone(),
+            service_date: None,
             from_index: 0,
             to_index: p.stop_ids.len() as u32 - 1,
         }],
+        realtime_version: None,
     };
-    let geometry = query::trip_segments(&feed, &segments).unwrap();
+    let geometry = query::trip_segments(&feed, None, &segments).unwrap();
     assert_eq!(geometry.segments[0].stop_ids, p.stop_ids);
 }

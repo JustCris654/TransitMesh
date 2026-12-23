@@ -231,7 +231,9 @@ async fn stop_detail_has_routes_and_departures_of_the_day() {
         body["departures"],
         json!([{
             "trip_id": ODD_TRIP, "route_id": "X9", "headsign": "Loop",
-            "arrival": hm(7, 0), "departure": hm(7, 1)
+            "arrival": hm(7, 0), "departure": hm(7, 1),
+            "scheduled_arrival": hm(7, 0), "scheduled_departure": hm(7, 1),
+            "realtime_state": "scheduled"
         }]),
         "the loop leaves once and ends at the same stop"
     );

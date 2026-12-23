@@ -71,9 +71,10 @@ fn answers_as_the_gtfs_of_the_same_operator() {
                 to_time: 26 * 3600,
                 exclude_pattern_ids: Vec::new(),
                 alighting: false,
+                realtime_version: None,
             };
             let [netex, gtfs] = [&netex, &gtfs].map(|feed| {
-                let mut answer = query::patterns_by_stops(feed, &request).unwrap();
+                let mut answer = query::patterns_by_stops(feed, None, &request).unwrap();
                 assert_pattern_invariants(&answer);
                 for pattern in &mut answer.patterns {
                     // Entur writes 0 where the NeTEx gives no direction.

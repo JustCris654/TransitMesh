@@ -56,8 +56,9 @@ fn actv_feed_loads_and_answers() {
         to_time: 9 * 3600,
         exclude_pattern_ids: Vec::new(),
         alighting: false,
+        realtime_version: None,
     };
-    let response = query::patterns_by_stops(&feed, &request).unwrap();
+    let response = query::patterns_by_stops(&feed, None, &request).unwrap();
     assert_pattern_invariants(&response);
     assert!(
         response.patterns.len() > 10,
@@ -72,7 +73,7 @@ fn actv_feed_loads_and_answers() {
         to_time: 2 * 3600,
         ..request.clone()
     };
-    let response = query::patterns_by_stops(&feed, &night).unwrap();
+    let response = query::patterns_by_stops(&feed, None, &night).unwrap();
     assert_pattern_invariants(&response);
     let previous_day = date.pred_opt().unwrap();
     assert!(
@@ -91,11 +92,16 @@ fn actv_feed_loads_and_answers() {
         .take(10)
         .map(|p| TripSegmentRef {
             trip_id: p.trips[0].trip_id.clone(),
+            service_date: None,
             from_index: 0,
             to_index: p.stop_ids.len() as u32 - 1,
         })
         .collect();
-    let geometry = query::trip_segments(&feed, &TripSegmentsRequest { segments }).unwrap();
+    let request = TripSegmentsRequest {
+        segments,
+        realtime_version: None,
+    };
+    let geometry = query::trip_segments(&feed, None, &request).unwrap();
     assert!(
         geometry.segments.iter().all(|s| s.from_shape),
         "ACTV trips all have shapes"
@@ -144,8 +150,9 @@ fn assert_contract_examples(feed: &Feed) {
         to_time: 33300,
         exclude_pattern_ids: Vec::new(),
         alighting: false,
+        realtime_version: None,
     };
-    let response = query::patterns_by_stops(feed, &request).unwrap();
+    let response = query::patterns_by_stops(feed, None, &request).unwrap();
     let trip = response
         .patterns
         .iter()
@@ -158,12 +165,15 @@ fn assert_contract_examples(feed: &Feed) {
 
     let segments = query::trip_segments(
         feed,
+        None,
         &TripSegmentsRequest {
             segments: vec![TripSegmentRef {
                 trip_id: "AUT_ACTV_798_2534".into(),
+                service_date: None,
                 from_index: 13,
                 to_index: 22,
             }],
+            realtime_version: None,
         },
     )
     .unwrap();

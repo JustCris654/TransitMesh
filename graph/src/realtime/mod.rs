@@ -3,7 +3,11 @@
 //! A source (GTFS Realtime, SIRI) turns what it reads into a [`Snapshot`]. The
 //! rest of the graph sees only these types. Ids are those of the static feed.
 
+pub mod alerts;
+pub mod overlay;
+
 use chrono::NaiveDate;
+pub use tm_contract::realtime::Effect;
 use tm_contract::ServiceTime;
 
 /// Everything a source says at one moment. A source that receives only changes
@@ -24,7 +28,8 @@ pub struct TripUpdate {
     pub calls: Vec<CallUpdate>,
 }
 
-/// Names one run of a trip: by `trip_id`, or by route, direction and start.
+/// Names one run of a trip: by `trip_id`, or by route, direction and start when
+/// the feed does not have that id.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TripRef {
     pub trip_id: Option<String>,
@@ -46,9 +51,13 @@ pub enum TripChange {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CallUpdate {
-    /// The `stop_sequence` or the stop, or both.
+    /// The `stop_sequence` or the stop, or both. Neither: the first stop, for
+    /// a source that has one delay for the whole trip. Both, when the stop is
+    /// another platform of the planned station: the run stops there instead.
     pub stop_sequence: Option<u32>,
     pub stop_id: Option<String>,
+    /// Without any prediction, and not skipped: the timetable holds again from
+    /// here on.
     pub arrival: Option<Prediction>,
     pub departure: Option<Prediction>,
     pub skipped: bool,
@@ -86,18 +95,6 @@ pub struct Alert {
     pub active: Vec<(Option<i64>, Option<i64>)>,
     /// Any of these. Empty: the whole feed.
     pub targets: Vec<AlertTarget>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Effect {
-    NoService,
-    ReducedService,
-    SignificantDelays,
-    Detour,
-    AdditionalService,
-    ModifiedService,
-    StopMoved,
-    Other,
 }
 
 /// Everything that is set must match: a route and a stop mean that route at
