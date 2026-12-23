@@ -460,6 +460,9 @@ export type StopDeparture = Message<"transitmesh.v1.StopDeparture"> & {
   routeId: string;
 
   /**
+   * Where the trip goes: the text of the feed, or the name of the last stop when
+   * the feed has none.
+   *
    * @generated from field: optional string headsign = 3;
    */
   headsign?: string | undefined;
@@ -762,6 +765,8 @@ export type Trip = Message<"transitmesh.v1.Trip"> & {
   routeId: string;
 
   /**
+   * As in `StopDeparture`.
+   *
    * @generated from field: optional string headsign = 4;
    */
   headsign?: string | undefined;

@@ -954,7 +954,11 @@ fn build_feed(
             Ok(times) => {
                 trip.stop_times = Vec::new();
                 let stop_headsign = trip.stop_headsign.take().filter(|h| !h.is_empty());
-                trip.headsign = trip.headsign.or(stop_headsign);
+                let last_stop = || {
+                    let &last = times.stops.last()?;
+                    Some(stops[last as usize].stop.name.clone())
+                };
+                trip.headsign = trip.headsign.or(stop_headsign).or_else(last_stop);
                 kept.push((trip, times));
             }
             Err(reason) => {
