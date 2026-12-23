@@ -19,6 +19,7 @@ import {
   getWalkLeft,
   hasSignal,
   isAboard,
+  isForgotten,
   isOnLine,
   isQuiet,
   isRideUnknown,
@@ -275,7 +276,7 @@ export function describePlacement(s: GuidanceState, { phase, legIndex }: Placeme
 export function listNotes(s: GuidanceState, isPositionAllowed: boolean): string[] {
   const fix = getFix(s)
   const staleS = (s.nowMs - s.refreshedMs) / 1000
-  const isDataUsed = s.phase !== 'done' && getRideIndex(s) >= 0
+  const isDataUsed = s.phase !== 'done' && !isForgotten(s) && getRideIndex(s) >= 0
   const isCoarse = s.coarseMs !== null && s.nowMs - s.coarseMs <= set.NO_SIGNAL_S * 1000
   const noSignal = isCoarse
     ? 'Posizione troppo imprecisa per seguirti: attiva la posizione esatta per il browser.'
