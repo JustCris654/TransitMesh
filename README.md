@@ -122,7 +122,7 @@ Each graph runs in its own process. If a graph crashes or exceeds the 5 s timeou
 
 ### 5. Low latency and native parallelism
 
-Even though processes communicate over HTTP, graph calls run **in parallel per graph and batched per round** (one `POST /v1/patterns-by-stops` per graph per round, excluding already fetched patterns). In internal multi-graph benchmarks (see [`bench/`](bench/)), response times stay in the tens of milliseconds with a compact memory footprint.
+Even though processes communicate over HTTP, graph calls run **in parallel per graph and batched per round** (one `POST /v1/patterns-by-stops` per graph per round, excluding already fetched patterns). On the ten north-east feeds a plan takes about 5 ms, and about 20 ms on the longest trips ([`bench/results/results.md`](bench/results/results.md)).
 
 ---
 
@@ -471,7 +471,6 @@ cd web && npm run build           # tsc -b && vite build
 - [`docs/graph-registration.md`](docs/graph-registration.md) — Detailed design of self-registration, the rebuild worker and generation hot swaps.
 - [`docs/interregional.md`](docs/interregional.md) — Multi-graph planning, elliptical corridor selection and fault handling.
 - [`docs/transitmesh-design.md`](docs/transitmesh-design.md) — Design vision for the prototype.
-- [`docs/jb-core-graph-funzionamento.pdf`](docs/jb-core-graph-funzionamento.pdf) — Extended technical document on algorithms and data structures.
 - [`core/README.md`](core/README.md), [`graph/README.md`](graph/README.md), [`web/README.md`](web/README.md) — Component-level details.
 - [`docs/data-licences.md`](docs/data-licences.md) — Licences and attribution requirements for external and map data.
 
