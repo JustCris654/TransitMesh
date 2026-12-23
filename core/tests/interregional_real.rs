@@ -124,6 +124,7 @@ async fn plan(planner: &Arc<Planner>, from: [f64; 2], to: [f64; 2], max: u8) -> 
             lon: to[0],
         },
         departure: Some(DEPARTURE.into()),
+        arrive_by: false,
         max_itineraries: Some(max),
         search_window_s: None,
         max_access_m: None,

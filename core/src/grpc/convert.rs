@@ -10,9 +10,6 @@ use crate::{ApiError, Planner};
 /// Only what the proto types cannot express is checked here: the rest is
 /// validated by [`Planner::plan`], as for `POST /plan`.
 pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
-    if r.arrive_by {
-        return Err(ApiError::invalid_request("arrive_by is not supported yet"));
-    }
     if !r.sharing_modes.is_empty() {
         return Err(ApiError::invalid_request("sharing_modes is not supported yet"));
     }
@@ -39,6 +36,7 @@ pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
         from: point(r.from, "from")?,
         to: point(r.to, "to")?,
         departure: Some(r.departure).filter(|d| !d.is_empty()),
+        arrive_by: r.arrive_by,
         max_itineraries,
         search_window_s: r.search_window_s,
         max_access_m: r.max_access_m,

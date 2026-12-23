@@ -136,10 +136,15 @@ pub fn patterns_by_stops(
     let mut unknown_stop_ids = Vec::new();
     let mut seen_unknown = HashSet::new();
     let mut is_wanted = vec![false; feed.patterns.len()];
+    let patterns_at = if request.alighting {
+        &feed.alighting_patterns
+    } else {
+        &feed.boarding_patterns
+    };
     for stop_id in &request.stop_ids {
         match feed.stop_by_id.get(stop_id) {
             Some(&stop) => {
-                for &pattern in &feed.boarding_patterns[stop as usize] {
+                for &pattern in &patterns_at[stop as usize] {
                     is_wanted[pattern as usize] = true;
                 }
             }

@@ -51,6 +51,7 @@ fn main() {
             from_time: FROM,
             to_time: TO,
             exclude_pattern_ids: Vec::new(),
+            alighting: false,
         };
         let answer = query::patterns_by_stops(&feed, &request).unwrap();
         let (rkyv, json) = (
@@ -60,7 +61,7 @@ fn main() {
         let ingest = |read: &dyn Fn() -> ValidatedArchive<PatternsByStopsResponse>| {
             let mut times: [Vec<f64>; 3] = Default::default();
             for _ in 0..ITERATIONS {
-                let mut store = PatternStore::new(&linked, date, FROM, TO);
+                let mut store = PatternStore::new(&linked, date, false, FROM, TO);
                 let started = Instant::now();
                 let response = read();
                 let read = started.elapsed();

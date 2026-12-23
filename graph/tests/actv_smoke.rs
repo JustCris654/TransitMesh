@@ -55,6 +55,7 @@ fn actv_feed_loads_and_answers() {
         from_time: 7 * 3600,
         to_time: 9 * 3600,
         exclude_pattern_ids: Vec::new(),
+        alighting: false,
     };
     let response = query::patterns_by_stops(&feed, &request).unwrap();
     assert_pattern_invariants(&response);
@@ -142,6 +143,7 @@ fn assert_contract_examples(feed: &Feed) {
         from_time: 22500,
         to_time: 33300,
         exclude_pattern_ids: Vec::new(),
+        alighting: false,
     };
     let response = query::patterns_by_stops(feed, &request).unwrap();
     let trip = response

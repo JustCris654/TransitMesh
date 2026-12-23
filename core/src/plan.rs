@@ -12,7 +12,7 @@ use tm_contract::{ErrorCode, Geometry, LatLon, Mode, ServiceTime};
 use crate::error::ApiError;
 use crate::geo::line_length_m;
 use crate::raptor::{Journey, StoredPattern};
-use crate::walk::{walk_duration_s, WalkPath};
+use crate::walk::WalkPath;
 
 const LOCAL_FORMATS: &[&str] = &["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M"];
 
@@ -166,18 +166,6 @@ impl ServiceClock {
     }
 }
 
-/// A walk leg departing at `departure`, timed at `walk_speed_mps`.
-pub fn walk_leg(
-    from: Place,
-    to: Place,
-    path: WalkPath,
-    departure: DateTime<FixedOffset>,
-    walk_speed_mps: f64,
-) -> Leg {
-    let duration_s = walk_duration_s(path.distance_m, walk_speed_mps);
-    timed_walk_leg(from, to, path, departure, duration_s)
-}
-
 /// A walk leg with a given duration (the one the transit search used, so
 /// the legs stay contiguous).
 pub fn timed_walk_leg(
@@ -273,7 +261,7 @@ pub fn transit_leg(
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DirectWalk {
     pub distance_m: f64,
-    pub arrival: ServiceTime,
+    pub duration_s: u32,
 }
 
 /// What `/plan` returns, before assembly.

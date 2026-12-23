@@ -283,6 +283,8 @@ The search engine (`core/src/raptor.rs`) implements **RAPTOR** (*Round-bAsed Pub
 
 - **Timetable window:** a search starts with the trips of the next `1.5 h` plus the time of the trip at `30 km/h`. An arrival after the end of the loaded timetable is not certain to be the best: a vehicle that leaves later may still be faster. Then, or when nothing is found, the core asks for the missing hours of every stop it already asked for (one parallel call per graph) and searches again. A connection of any length is thus found with its real best arrival.
 
+- **Arrive by:** with `arrive_by` the two directions change places. The rounds that ask the graphs run back from the destination at the requested arrival (with `alighting` in the calls, for the patterns that can be left at a stop) and give the latest departure per number of transfers; a forward search from each gives its earliest arrival. All rules below hold with time reversed.
+
 ### 6. Later departures, itinerary selection and geometries
 
 - **Later departures:** to fill slots up to `max_itineraries` (`3..=5`, default `3`), the core repeats the pair of searches from 2 minutes after the latest departure of the fastest option (what leaves closer to it is hardly another choice, often the same vehicle in two feeds). Patterns stay in the `PatternStore`, so only stops that no search reached before are asked for. No option of a later pair can be worse than an earlier one in every respect, nor the other way round.

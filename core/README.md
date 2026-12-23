@@ -341,6 +341,8 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    The direct walk
    takes a place when it is at most 2 km or first to arrive. Journeys walking
    at least as far as the direct walk are dropped.
+   With `arrive_by` steps 4 and 5 run in a mirror: back from the destination
+   at the requested arrival, then forward from each departure found.
 6. One `POST /v1/trip-segments` for the rides of the kept itineraries,
    A* for the walk legs (timed with the search's walk durations, so legs
    stay contiguous).
@@ -444,7 +446,8 @@ after-midnight trip, per-request `search_window_s` and `max_access_m`,
 origin = destination, 502 on graph failures). `tests/plan_oracle.rs` compares
 `/plan` with a brute-force reference search on random networks: every
 itinerary can be travelled, the earliest arrivals are there with their latest
-departure, no journey beats a returned one, and every change is worth it.
+departure, no journey beats a returned one, and every change is worth it; the
+same with `arrive_by`, seen in a mirror.
 `tests/grpc_api.rs` calls the gRPC
 API on a real socket, natively and as gRPC-web; `tests/grpc_mobility.rs` walks the
 mobility lists over three real graph services with small feeds.
