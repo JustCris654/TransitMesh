@@ -1,5 +1,6 @@
 import type { MapLibreMap } from 'maplibre-gl'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import type { Direction } from '../../api/contract.ts'
 import { isSoundLocked, unlockSound } from '../../device/signals.ts'
 import { SIGNALS } from '../../guidance/messages.ts'
 import { isRecordingWanted } from '../../guidance/recorder.ts'
@@ -84,7 +85,7 @@ function JourneyScreen({ journey, map, onEnd }: Omit<GuidanceProps, 'onClose'> &
 
 function Instruction({ view, screen, send }: { view: SessionView; screen: View; send: (event: SessionEvent) => void }) {
   const { state, message, isPositionAllowed, isScreenKept, isSearchFailed } = view
-  const { title, figure, details, rideIndex, taps } = screen
+  const { title, figure, details, arrow, rideIndex, taps } = screen
   const signal = message && state.nowMs - message.atMs < MESSAGE_MS ? SIGNALS[message.id] : null
   const notes = [
     ...(isPositionAllowed === false ? [describeDenied(state.phase === 'ready')] : listNotes(state, isPositionAllowed === true)),
@@ -101,7 +102,14 @@ function Instruction({ view, screen, send }: { view: SessionView; screen: View; 
     <>
       <div className="guidance__instruction">
         {rideIndex !== null && <RideSign state={state} index={rideIndex} />}
-        <h2 ref={titleRef} tabIndex={-1} className={rideIndex === null ? undefined : 'guidance__title--small'}>{title}</h2>
+        <h2 ref={titleRef} tabIndex={-1} className={rideIndex === null ? undefined : 'guidance__title--small'}>
+          {arrow && (
+            <span className="guidance__arrow" aria-hidden="true" style={{ rotate: `${ARROW_DEGREES[arrow]}deg` }}>
+              ↑
+            </span>
+          )}
+          {title}
+        </h2>
         {figure && <p className="guidance__figure">{figure}</p>}
         {details.map((detail) => (
           <p key={detail} className="guidance__detail">
@@ -153,6 +161,8 @@ function Instruction({ view, screen, send }: { view: SessionView; screen: View; 
     </>
   )
 }
+
+const ARROW_DEGREES: Record<Direction, number> = { straight: 0, slight_right: 45, right: 90, sharp_right: 135, slight_left: -45, left: -90, sharp_left: -135 }
 
 /** The way out is said once, before leaving. */
 function describeDenied(isLong: boolean) {

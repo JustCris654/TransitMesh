@@ -5,7 +5,7 @@ import { getLineLabel, isTransitLeg } from '../lib/legs.ts'
 import { TRANSIT_MODES } from '../lib/search-options.ts'
 import { formatRfc3339 } from '../lib/time.ts'
 import { TEXTS, type Message, type MessageId } from './messages.ts'
-import { listPasses, projectOn } from './path.ts'
+import { getLength, listPasses, projectOn } from './path.ts'
 import * as set from './settings.ts'
 import {
   countStopsLeft,
@@ -18,12 +18,14 @@ import {
   getLeaveMs,
   getLeg,
   getMarginS,
+  getPace,
   getRideAlong,
   getRideIndex,
   getWalkLeft,
   hasSignal,
   isAboard,
   isOnLine,
+  isQuiet,
   isRideUnknown,
   nameVehicle,
   toClock,
@@ -37,6 +39,7 @@ import {
   type Vehicle,
 } from './state.ts'
 import { applyTrip, getAlightM, getAlongAt, getBoardM, getTimeAt, takeAlternative, toTrack, type Track } from './track.ts'
+import { describeJoined, describeTurn, getNextTurns } from './turns.ts'
 
 /**
  * The guidance during a journey: a state and an event give the next state and
@@ -94,7 +97,7 @@ const ADVANCE: Record<Exclude<Phase, 'done'>, (s: GuidanceState, say: Say) => vo
 }
 
 /** Nothing is known yet of where the traveller is on the leg. */
-const NEW_LEG = { alongM: null, alongMs: 0, furthestM: 0, besideM: Infinity, entry: null, lagMs: 0, waitingAt: null }
+const NEW_LEG = { alongM: null, alongMs: 0, furthestM: 0, besideM: Infinity, entry: null, lagMs: 0, waitingAt: null, toldTurn: -1 }
 const NOT_LOST = { lost: null, search: null, proposals: null }
 
 function begin({ atMs, itinerary, request, timeZone, isResumed }: Extract<GuidanceEvent, { type: 'start' }>): GuidanceState {
@@ -122,7 +125,7 @@ function begin({ atMs, itinerary, request, timeZone, isResumed }: Extract<Guidan
     toldDepartureMs: null,
     refreshedMs: atMs,
     ...NOT_LOST,
-    lastRerouteMs: 0,
+    rerouteMs: [],
     hiddenMs: null,
     placingMs: isUnderWay ? atMs : null,
     question: null,
@@ -281,7 +284,25 @@ function advanceWalk(s: GuidanceState, say: Say) {
   if (holds(s, 'late', hasSignal(s) && leftS > 0 && getMarginS(s) < set.LATE_RISK_S, set.LATE_RISK_FOR_S))
     say('late_risk', getTimeKey(s, index), TEXTS.late_risk({ vehicle: nameVehicle(s, index), wait: formatDuration(leftS), distance: formatDistance(getWalkLeft(s)) }))
   // Away from the stop for a while: there is no path back.
-  if (getLeg(s).mode === 'walk') checkPath(s)
+  if (getLeg(s).mode === 'walk') followPath(s, say)
+}
+
+function followPath(s: GuidanceState, say: Say) {
+  tellTurn(s, say)
+  checkPath(s)
+}
+
+/** Once, early enough for the pace, and with those that follow it at once. What was passed in the meantime is not told late. */
+function tellTurn(s: GuidanceState, say: Say) {
+  const turns = getNextTurns(s)
+  const last = turns[turns.length - 1]
+  if (!last || last.index <= s.toldTurn || !isOnLine(s)) return
+  const aheadM = Math.min(set.TURN_MAX_M, Math.max(set.TURN_MIN_M, getPace(s) * set.TURN_S))
+  if (turns[0].alongM - (s.alongM ?? 0) > aheadM) return
+  s.toldTurn = last.index
+  // The arrival has its own message.
+  if (turns[0].step.maneuver === 'arrive' || isQuiet(s)) return
+  say('turn', null, [describeTurn(s, turns[0]), describeJoined(turns)].filter(Boolean).join(', '))
 }
 
 /** The first positions can wander like someone who starts to walk. */
@@ -299,8 +320,8 @@ function walkToDestination(s: GuidanceState, say: Say) {
   const fix = getFix(s)
   const distanceM = fix && hasSignal(s) ? haversineMetres(fix, getGoal(s)) : Infinity
   const isStanding = holds(s, 'arrived', distanceM <= set.ARRIVED_STILL_M && isStill(s), set.ARRIVED_STILL_S)
-  if (distanceM <= set.ARRIVED_M || isStanding) finish(s, say)
-  else checkPath(s)
+  if ((distanceM <= set.ARRIVED_M && !hasWayRound(s, set.ARRIVED_M)) || isStanding) finish(s, say)
+  else followPath(s, say)
 }
 
 function finish(s: GuidanceState, say: Say) {
@@ -312,12 +333,19 @@ function finish(s: GuidanceState, say: Say) {
 /** Left the path of a walk: a new one to the same place. */
 function checkPath(s: GuidanceState) {
   const fix = getFix(s)
-  if (!fix || s.search || s.lost || s.nowMs - s.lastRerouteMs < set.REROUTE_EVERY_S * 1000) return
+  if (!fix || s.search || s.lost || s.nowMs - (s.rerouteMs[s.rerouteMs.length - 1] ?? 0) < set.REROUTE_EVERY_S * 1000) return
   const isOff = hasSignal(s) && fix.accuracyM <= set.GOOD_ACCURACY_M && s.besideM > getBesideLimit(s) && !isFast(s)
   if (!holds(s, 'off_path', isOff, set.OFF_PATH_S) || !hasPositionsSince(s, s.since.off_path)) return
   const { lat, lon } = getGoal(s)
-  const request = { from: { lat: fix.lat, lon: fix.lon }, to: { lat, lon }, avoid_modes: [...TRANSIT_MODES], walk_speed_mps: s.request.walk_speed_mps }
+  const request = { from: { lat: fix.lat, lon: fix.lon }, to: { lat, lon }, avoid_modes: [...TRANSIT_MODES], walk_speed_mps: s.request.walk_speed_mps, walk_steps: true }
   s.search = { kind: 'walk', request, mustArriveBeforeMs: Infinity }
+}
+
+/** Near the end of the walk as the crow flies, but not on the path: there is a canal or a railway between. */
+function hasWayRound(s: GuidanceState, nearM: number) {
+  const { path } = s.tracks[s.legIndex]
+  const isFollowed = getLeg(s).mode === 'walk' && s.alongM !== null && isOnLine(s)
+  return isFollowed && getLength(path) - (s.alongM ?? 0) > set.WALK_ROUND * nearM
 }
 
 function checkAtStop(s: GuidanceState, index: number, say: Say) {
@@ -326,7 +354,7 @@ function checkAtStop(s: GuidanceState, index: number, say: Say) {
   const { from } = s.itinerary.legs[index]
   const lastTwo = s.trail.slice(-2)
   const atM = Math.min(set.NEAR_STOP_M, Math.max(set.AT_STOP_M, fix.accuracyM))
-  const isAt = lastTwo.length === 2 && lastTwo.every((position) => haversineMetres(position, from) <= atM)
+  const isAt = lastTwo.length === 2 && lastTwo.every((position) => haversineMetres(position, from) <= atM) && !hasWayRound(s, atM)
   if (!isAt && !holds(s, 'at_stop', haversineMetres(fix, from) <= set.NEAR_STOP_M && isStill(s), set.NEAR_STOP_STILL_S)) return false
   arriveAtStop(s, index, from, say)
   return true
@@ -712,7 +740,7 @@ function searchJourney(s: GuidanceState, from: (LatLon & { atMs: number }) | nul
   const { lat, lon } = from ?? getFix(s) ?? s.waitingAt ?? getLeg(s).from
   const departure = formatRfc3339({ epochMs: from?.atMs ?? s.nowMs, timeZone: s.timeZone })
   s.proposals = null
-  s.search = { kind: 'journey', request: { ...s.request, from: { lat, lon }, departure, arrive_by: false, sharing_modes: undefined, leg_alternatives: true }, mustArriveBeforeMs }
+  s.search = { kind: 'journey', request: { ...s.request, from: { lat, lon }, departure, arrive_by: false, sharing_modes: undefined, leg_alternatives: true, walk_steps: true }, mustArriveBeforeMs }
 }
 
 /** A search that nobody could answer for a while starts again from here and now: the first one offers vehicles that have left. */
@@ -731,14 +759,14 @@ function readPlan(s: GuidanceState, itineraries: Itinerary[], say: Say) {
     s.proposals = found.length > 0 || search.mustArriveBeforeMs === Infinity ? found : null
   }
   if (search?.kind !== 'walk') return
-  s.lastRerouteMs = s.nowMs
+  s.rerouteMs = [...s.rerouteMs, s.nowMs]
   const walk = itineraries[0]?.legs[0]
   if (walk?.mode !== 'walk' || getLeg(s).mode !== 'walk') return
   setLeg(s, s.legIndex, { ...walk, to: getLeg(s).to })
   Object.assign(s, NEW_LEG)
   const fix = getFix(s)
   if (fix) follow(s, fix)
-  say('rerouted', null, TEXTS.rerouted())
+  if (!isQuiet(s)) say('rerouted', null, TEXTS.rerouted())
 }
 
 /** One of the proposals takes the place of the whole journey. */
@@ -747,8 +775,8 @@ function choose(s: GuidanceState, index: number) {
   if (!itinerary) return
   // Who is still on a vehicle, or has just left one, is on the way to the new stop already.
   const isMoving = isAboard(s) || s.phase === 'board'
-  const { trail, nowMs, request, timeZone } = s
-  Object.assign(s, begin({ type: 'start', atMs: nowMs, itinerary, request, timeZone, isResumed: false }), { trail, origin: getFix(s) })
+  const { trail, nowMs, request, timeZone, rerouteMs } = s
+  Object.assign(s, begin({ type: 'start', atMs: nowMs, itinerary, request, timeZone, isResumed: false }), { trail, rerouteMs, origin: getFix(s) })
   if (isMoving) enter(s, 'walk')
 }
 

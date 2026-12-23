@@ -7,6 +7,7 @@ export type MessageId =
   | 'gone'
   | 'canceled'
   | 'rerouted'
+  | 'turn'
   | 'at_stop'
   | 'arriving'
   | 'delay'
@@ -29,6 +30,8 @@ export interface Signal {
   isUrgent: boolean
   /** The instruction on the screen does not say it. */
   isNews: boolean
+  /** So often that where it is heard, it is one tone over the music, and not instead of it. */
+  isFrequent?: boolean
 }
 
 const INFO: Signal = { isSound: false, vibration: 'short', isUrgent: false, isNews: false }
@@ -41,6 +44,7 @@ export const SIGNALS: Record<MessageId, Signal> = {
   gone: { ...INFO, isNews: true },
   canceled: { ...URGENT, isNews: true },
   rerouted: { ...INFO, isNews: true },
+  turn: { ...INFO, isUrgent: true, isFrequent: true },
   at_stop: INFO,
   arriving: URGENT,
   delay: { ...INFO, isNews: true },
