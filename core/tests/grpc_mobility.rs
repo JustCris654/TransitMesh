@@ -435,6 +435,9 @@ async fn next_departures_of_stops_of_any_feed() {
     assert_eq!(routes, [("a-bus", "R1"), ("a-bus", ODD), ("z-rail", "R1")]);
     assert_eq!(night.warnings, []);
 
+    let numbers: Vec<_> = night.stops[0].departures.iter().map(|d| d.trip_short_name()).collect();
+    assert_eq!(numbers, ["9002", "9001"]);
+
     // The day named by a departure is the one that `GetTrip` wants.
     let late = &night.stops[1].departures[1];
     let trip = client.get_trip(GetTripRequest {

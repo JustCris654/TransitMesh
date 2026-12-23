@@ -22,12 +22,7 @@ fn mobility_app() -> axum::Router {
 }
 
 fn load_mobility_app() -> axum::Router {
-    let dir = std::env::temp_dir().join(format!("tm-graph-mobility-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    for entry in std::fs::read_dir(fixture_dir()).unwrap() {
-        let entry = entry.unwrap();
-        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
-    }
+    let dir = copy_fixture("mobility");
     let append = |file: &str, rows: &str| {
         let path = dir.join(file);
         let text = std::fs::read_to_string(&path).unwrap();
@@ -230,12 +225,12 @@ async fn stop_detail_has_routes_and_departures_of_the_day() {
     assert_eq!(
         body["departures"],
         json!([{
-            "trip_id": ODD_TRIP, "route_id": "X9", "headsign": "Loop",
+            "trip_id": ODD_TRIP, "route_id": "X9", "headsign": "Loop", "trip_short_name": null,
             "arrival": hm(7, 0), "departure": hm(7, 1),
             "scheduled_arrival": hm(7, 0), "scheduled_departure": hm(7, 1),
             "realtime_state": "scheduled"
         }]),
-        "the loop leaves once and ends at the same stop"
+        "the loop leaves once and ends at the same stop, and 9001 is no train"
     );
 
     for (path, status, code) in [

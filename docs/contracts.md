@@ -674,6 +674,11 @@ of a station or entrance: 404.
   take passengers at the stop, so not those that end there. Times are graph
   times of `date`, sorted by `departure`, then `trip_id`. A trip that passes
   twice is listed twice. Empty on a date without service.
+- `trip_short_name`: the number of the train (`route_type` 2 or 100 to 199),
+  without the line that some feeds write before it (`RE_80 - 25528`).
+  `null` for any other vehicle, metro included, where the feeds have codes of the
+  operator (2.8 and 2.9 return these as they are), and for an added trip. A
+  changed run keeps the number of its trip.
 - Real time (2.11): `arrival` and `departure` are the best known times,
   `scheduled_arrival` and `scheduled_departure` the timetable (`null` for an
   added trip). A trip that is canceled, or skips the stop, is listed with its
@@ -713,6 +718,7 @@ of a station or entrance: 404.
       "trip_id": "AUT_ACTV_799_33759",
       "route_id": "T1_UM",
       "headsign": "MESTRE CENTRO A2",
+      "trip_short_name": null,
       "arrival": 22890,
       "departure": 22890,
       "scheduled_arrival": 22800,
@@ -723,6 +729,7 @@ of a station or entrance: 404.
       "trip_id": "AUT_ACTV_799_33147",
       "route_id": "T1_UM",
       "headsign": "VENEZIA CORSIA C",
+      "trip_short_name": null,
       "arrival": 22920,
       "departure": 22980,
       "scheduled_arrival": 22920,
@@ -878,6 +885,7 @@ Response (at 23:30, two departures of the first stop shown):
         "trip_id": "AUT_ACTV_799_33920",
         "route_id": "T1_UM",
         "headsign": "MESTRE CENTRO A2",
+        "trip_short_name": null,
         "arrival": 87030,
         "departure": 87030,
         "scheduled_arrival": 86940,
@@ -889,6 +897,7 @@ Response (at 23:30, two departures of the first stop shown):
         "trip_id": "AUT_ACTV_799_33101",
         "route_id": "T1_UM",
         "headsign": "MESTRE CENTRO A2",
+        "trip_short_name": null,
         "arrival": 1500,
         "departure": 1500,
         "scheduled_arrival": 1500,

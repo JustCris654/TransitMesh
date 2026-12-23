@@ -622,6 +622,7 @@ fn stop_departure(d: StopDeparture, service_date: NaiveDate, tz: Tz) -> v1::Stop
         scheduled_departure: d.scheduled_departure.map(time),
         realtime_state: convert::realtime_state(d.realtime_state),
         service_date: Some(service_date.to_string()),
+        trip_short_name: d.trip_short_name,
     }
 }
 

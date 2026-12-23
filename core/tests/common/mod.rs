@@ -98,7 +98,8 @@ pub fn post_json(uri: &str, body: &str) -> Request<Body> {
 pub type Trips<'a> = &'a [(&'a str, &'a [(&'a str, &'a str)])];
 
 /// A feed for graph services in process: stops `(id, lat, lon)` and routes;
-/// services `ALL` (every day) and `NEVER`.
+/// services `ALL` (every day) and `NEVER`. Buses, or trains when `id` ends with
+/// `rail`.
 pub fn load_feed(id: &str, stops: &[(&str, f64, f64)], routes: &[&str], trips: Trips) -> tm_graph::Feed {
     static LOADED: AtomicU32 = AtomicU32::new(0);
     let n = LOADED.fetch_add(1, Ordering::SeqCst);
@@ -125,10 +126,11 @@ pub fn load_feed(id: &str, stops: &[(&str, f64, f64)], routes: &[&str], trips: T
         "stop_id,stop_name,stop_lat,stop_lon",
         stops.iter().map(|(s, lat, lon)| format!("{s},Stop {s},{lat},{lon}")).collect(),
     );
+    let route_type = if id.ends_with("rail") { 2 } else { 3 };
     write(
         "routes.txt",
         "route_id,route_short_name,route_type",
-        routes.iter().map(|r| format!("{r},{r},3")).collect(),
+        routes.iter().map(|r| format!("{r},{r},{route_type}")).collect(),
     );
     write(
         "trips.txt",
