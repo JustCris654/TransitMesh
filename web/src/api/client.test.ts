@@ -491,13 +491,13 @@ describe('searchStops', () => {
     const client = createTestClient(({ service }) => {
       service(MobilityService, {
         searchStops: ({ query, near, limit }) => ({
-          places: [{ name: `${query} ${near?.lat} ${limit}`, position: { lat: stop.lat, lon: stop.lon }, modes: [Mode.RAIL, Mode.BUS], stops: [stop] }],
+          places: [{ name: `${query} ${near?.lat} ${limit}`, position: { lat: stop.lat, lon: stop.lon }, locality: 'Venezia', modes: [Mode.RAIL, Mode.BUS], stops: [stop] }],
         }),
       })
     })
     expect(await client.searchStops({ query: 'mestre', near: { lat: 45.5, lon: 12.2 }, limit: 8 })).toEqual([
       {
-        name: 'mestre 45.5 8', lat: 45.482, lon: 12.232, modes: ['rail', 'bus'],
+        name: 'mestre 45.5 8', locality: 'Venezia', lat: 45.482, lon: 12.232, modes: ['rail', 'bus'],
         stops: [{ stop_id: '830002589', name: 'VENEZIA MESTRE', lat: 45.482, lon: 12.232, feed_id: 'trenitalia-veneto' }],
       },
     ])
