@@ -79,6 +79,8 @@ export const GONE_AFTER_S = 300
 /** The vehicle is this far past the stop, and the traveller is not. */
 export const VEHICLE_GONE_M = 100
 export const MAX_VEHICLE_AGE_S = 120
+/** A line with fewer points than one in so many metres is no line to follow. */
+export const SKETCH_M = 500
 /** The vehicle is looked for on its line where it is due, or behind and ahead of that by so much. */
 export const VEHICLE_LATE_S = 1200
 export const VEHICLE_EARLY_S = 300

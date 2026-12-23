@@ -1,6 +1,7 @@
 import type { LatLon, Leg, LegAlternative, TripDetail, TripStop } from '../api/contract.ts'
-import { getPointAt, placeStops, toPath, type Path } from './path.ts'
-import { KEEP_PREDICTION_S } from './settings.ts'
+import { toLonLat } from '../lib/geo.ts'
+import { getLength, getPointAt, placeStops, toPath, type Path } from './path.ts'
+import { KEEP_PREDICTION_S, SKETCH_M } from './settings.ts'
 
 export interface TrackStop extends LatLon {
   name: string
@@ -132,7 +133,10 @@ function findCalls({ leg, stops }: { leg: Leg; stops: TripStop[] }) {
   return best
 }
 
-function toRide({ path, calls }: { path: Path; calls: Omit<TripStop, 'realtime_state' | 'stop_id'>[] }) {
+/** Some feeds give a few points for a whole railway, also kilometres away from it: straight from stop to stop is better. */
+function toRide({ path: given, calls }: { path: Path; calls: Omit<TripStop, 'realtime_state' | 'stop_id'>[] }) {
+  const isSketch = getLength(given) / given.points.length > SKETCH_M
+  const path = isSketch ? toPath(calls.map(toLonLat)) : given
   const alongM = placeStops({ path, stops: calls })
   const stops = calls.map(({ name, lat, lon, arrival, departure, is_skipped }, index): TrackStop => ({
     name,
@@ -143,7 +147,7 @@ function toRide({ path, calls }: { path: Path; calls: Omit<TripStop, 'realtime_s
     isSkipped: is_skipped,
     alongM: alongM[index],
   }))
-  return { path, stops, isExact: path.points.length > calls.length }
+  return { path, stops, isExact: !isSketch && path.points.length > calls.length }
 }
 
 /** A source drops the prediction of a stop once the vehicle has left it, and the timetable's time comes back. */

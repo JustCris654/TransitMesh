@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { Itinerary, LatLon, PlanRequest, TripDetail, VehiclePosition } from '../api/contract.ts'
-import { haversineMetres } from '../lib/geo.ts'
+import { haversineMetres, toLonLat } from '../lib/geo.ts'
 import { getDepartureTime, getLiveStatus } from '../lib/realtime.ts'
 import { formatRfc3339 } from '../lib/time.ts'
 import { step } from './engine.ts'
 import changeFixture from './fixtures/mestre-rialto-4l-boat.json'
 import busFixture from './fixtures/mestre-venezia-4l.json'
 import timetableFixture from './fixtures/rovereto-marco-1.json'
+import trainFixture from './fixtures/trento-rovereto-train.json'
 import { getPointAt, slicePath, toPath } from './path.ts'
 import { replay } from './replay.ts'
 import { play, predict, toWalk, Traveller, type Journey, type Played, type PlayOptions } from './simulation.ts'
@@ -21,6 +22,9 @@ const bus = busFixture as unknown as Journey
 const change = changeFixture as unknown as Journey
 /** Rovereto, line 1 at 16:35, 17 stops, arrival at 16:55. No real-time data. */
 const timetable = timetableFixture as unknown as Journey
+
+/** Trento to Rovereto, REG 16667 at 09:37 of 24 December, one stop on the way, arrival at 09:52. The line is that of the railway. */
+const train = trainFixture as unknown as Journey
 
 const at = (time: string) => Date.parse(`2026-12-23T${time}+01:00`)
 const ids = ({ messages }: Played) => messages.map(({ id }) => id)
@@ -195,6 +199,29 @@ describe('real-time data', () => {
     const left = predict(bus.trips[0], 240)
     left.stops = left.stops.map((stop, index) => (index > 1 ? stop : { ...bus.trips[0].stops[index], realtime_state: null }))
     expect(Date.parse(applyTrip({ ...first, trip: left, nowMs: 0 })!.leg.departure)).toBe(at('17:02:00'))
+  })
+})
+
+describe('a train', () => {
+  const on24 = (time: string) => Date.parse(`2026-12-24T${time}+01:00`)
+  const playTrain = ({ lead, ...options }: Partial<PlayOptions> & { lead: (traveller: Traveller) => Traveller }) => {
+    const startMs = on24('09:20:00')
+    const traveller = lead(new Traveller({ journey: train, startMs }))
+    return play({ journey: train, traveller, startMs, untilMs: traveller.atMs, ...options })
+  }
+
+  it('is followed also where its line is only a sketch, kilometres away from the railway', () => {
+    // What Trenitalia publishes for its trains between the same stations.
+    const sketch: [number, number][] = [[11.11895, 46.0724], [11.12532, 46.00744], [11.09508, 45.93701], [11.03353, 45.89097]]
+    const { stops } = train.trips[0]
+    const toLine = (coordinates: [number, number][]) => ({ type: 'LineString' as const, coordinates })
+    const whole = toLine([toLonLat(stops[0]), ...sketch, toLonLat(stops[4])])
+    const journey = { ...withLeg(train, 1, { geometry: toLine(sketch) }), trips: [{ ...train.trips[0], geometry: whole }] }
+    const played = playTrain({ journey, lead: (traveller) => traveller.stay(150).walk(0).ride(1).walk(2).stay(60) })
+    expect(ids(played)).toEqual(['leave_now', 'at_stop', 'arriving', 'boarded', 'next_off', 'off_here', 'arrived'])
+    expect(find(played, 'boarded').atMs).toBeLessThan(on24('09:38:00'))
+    expect(find(played, 'next_off')).toMatchObject({ text: 'Scendi alla prossima: Rovereto' })
+    expect(find(played, 'off_here').atMs - find(played, 'next_off').atMs).toBeGreaterThan(60_000)
   })
 })
 
