@@ -308,6 +308,8 @@ export function App() {
           validity={validity}
           // The error box of a refused search already names the valid dates.
           showValidityWarning={planState.status !== 'error'}
+          // The warnings under the results name them too.
+          showMissingNetworks={planState.status !== 'success'}
           getMapCenter={getMapCenter}
           onPickPlace={handlePickPlace}
           onPickTrip={handlePickTrip}

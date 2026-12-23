@@ -82,7 +82,6 @@ export function ResultsPanel({
   if (selectedItinerary)
     return (
       <>
-        <Warnings warnings={warnings} />
         <ItineraryDetail
           itinerary={selectedItinerary}
           origin={origin}
@@ -90,6 +89,7 @@ export function ResultsPanel({
           referenceDate={referenceDate}
           onBack={onBack}
         />
+        <Warnings warnings={warnings} />
         <TimingNote timing={timing} isMock={isMock} />
       </>
     )
@@ -97,7 +97,6 @@ export function ResultsPanel({
   if (itineraries.length === 0)
     return (
       <>
-        <Warnings warnings={warnings} />
         <div className="results__empty" role="status">
           <strong>Nessun itinerario trovato.</strong>
           <span>
@@ -109,6 +108,7 @@ export function ResultsPanel({
             })}
           </span>
         </div>
+        <Warnings warnings={warnings} />
         <TimingNote timing={timing} isMock={isMock} />
       </>
     )
@@ -120,9 +120,9 @@ export function ResultsPanel({
         {itineraries.length === 1 ? '1 itinerario' : `${itineraries.length} itinerari`}
         {dateLabel && <span className="results__date"> · {dateLabel}</span>}
       </h2>
-      <Warnings warnings={warnings} />
       <ItineraryList itineraries={itineraries} referenceDate={referenceDate} onSelect={onSelect} />
       <MoreItineraries more={planState.more} onMore={onMore} />
+      <Warnings warnings={warnings} />
       <TimingNote timing={timing} isMock={isMock} />
     </>
   )
