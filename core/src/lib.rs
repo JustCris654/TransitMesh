@@ -20,6 +20,7 @@ pub mod raptor;
 pub mod registry;
 pub mod rental;
 pub mod ride;
+pub mod same_train;
 pub mod serve;
 pub mod sharing;
 mod sidewalks;

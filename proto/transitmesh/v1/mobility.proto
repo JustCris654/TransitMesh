@@ -31,7 +31,8 @@ service MobilityService {
   // One stop, with the routes that serve it and its departures on one day.
   rpc GetStop(GetStopRequest) returns (GetStopResponse);
   // The next departures of a group of stops, from any feed: of all the stops of
-  // a place, or of all the places near the traveller.
+  // a place, or of all the places near the traveller. A train that several feeds
+  // have, or that a feed has in several versions, is listed once.
   rpc ListDepartures(ListDeparturesRequest) returns (ListDeparturesResponse);
   // All routes, ordered by `feed_id`, then `route_id`.
   rpc ListRoutes(ListRoutesRequest) returns (ListRoutesResponse);
@@ -215,7 +216,8 @@ message ListDeparturesRequest {
   optional uint32 window_s = 3;
   // Only the first departures of the window for each stop, route and headsign,
   // at least 1. Canceled ones do not count: they are listed until the limit is
-  // reached. Not set: no limit.
+  // reached. A train that is listed from another feed counts all the same. Not
+  // set: no limit.
   optional uint32 max_per_line = 4;
 }
 
@@ -225,7 +227,8 @@ message ListDeparturesResponse {
   // The routes of these departures, each once, ordered by `feed_id`, then
   // `route_id`.
   repeated Route routes = 2;
-  // Alerts in force during the window for these stops and routes, each once.
+  // Alerts in force during the window for these stops and routes, each once, and
+  // for the routes of a train that is listed from another feed.
   repeated Alert alerts = 3;
   // The feeds that did not answer, whose stops have no departures here, and
   // those without a timetable for the day of `from`.
@@ -237,6 +240,12 @@ message StopDepartures {
   // The trips that take passengers at this stop, of any service day, by best
   // known time of departure: a late trip is listed until it leaves. Canceled
   // ones are included, with their timetable times. Empty for an unknown stop.
+  //
+  // A train is at one of the stops of the request only: trains with the same
+  // `trip_short_name` that leave stops at most 1 km apart within 2 minutes, by the
+  // timetable, are one when one of them ends where the other calls too. Listed is
+  // the one that real time says something about, then the one with more stops
+  // ahead, then one with a `headsign`, then the first by `feed_id` and `trip_id`.
   repeated StopDeparture departures = 2;
 }
 
