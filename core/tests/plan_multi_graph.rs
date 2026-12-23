@@ -7,11 +7,14 @@ mod common;
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use common::{fixture_path, get, grid, post_json, send};
+use common::{fixture_path, get, grid, post_json, send, serve};
 use tm_contract::plan::{GraphPlanStatus, GraphRole, InfoResponse, PlanResponse, WarningCode};
 use tm_contract::{ErrorBody, ErrorCode, Mode};
 use tm_core::mock_graph::{self, MockGraph, MockGraphData, MockWire};
 use tm_core::{app, AppState, Config, GraphSpec, Planner};
+use tm_proto::v1::mobility_service_client::MobilityServiceClient;
+use tm_proto::v1::{BoundingBox, ListPlacesInBboxRequest, SearchStopsRequest};
+use tonic::transport::Endpoint;
 
 const DEP: &str = "2026-11-30T06:15:00+01:00";
 
@@ -386,6 +389,15 @@ async fn optional_graph_down_at_startup_is_left_out() {
     let info: InfoResponse = serde_json::from_value(json).unwrap();
     assert_eq!(info.unavailable_graphs, ["rail-b"]);
     assert_eq!(info.feeds.len(), 1);
+    let core = Endpoint::from_shared(serve(router.clone()).await).unwrap();
+    let mut client = MobilityServiceClient::new(core.connect().await.unwrap());
+    let found = client.search_stops(SearchStopsRequest::default()).await.unwrap().into_inner();
+    assert_eq!(found.unavailable_feeds, ["rail-b"]);
+    let [min_lon, min_lat, max_lon, max_lat] = info.bbox;
+    let bbox = Some(BoundingBox { min_lon, min_lat, max_lon, max_lat });
+    let area = ListPlacesInBboxRequest { bbox, ..Default::default() };
+    let found = client.list_places_in_bbox(area).await.unwrap().into_inner();
+    assert_eq!(found.unavailable_feeds, ["rail-b"]);
     let plan = plan(&router, &nw_to_sw()).await;
     assert!(plan
         .itineraries

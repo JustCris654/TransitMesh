@@ -655,7 +655,8 @@ describe('failed calls', () => {
     await expect(answer(429)).rejects.toMatchObject({ code: 'network' })
     await expect(answer(500)).rejects.toMatchObject({ code: 'internal', message: 'HTTP 500' })
     await expect(answer(501)).rejects.toMatchObject({ code: 'internal' })
-    await expect(answer(404)).rejects.toMatchObject({ code: 'not_found' })
+    // A tunnel whose agent is away, not a core without the service: that one answers with a gRPC status.
+    await expect(answer(404)).rejects.toMatchObject({ code: 'network', message: 'HTTP 404' })
     await expect(answer(200, '<!doctype html><title>app</title>', 'text/html')).rejects.toMatchObject({ code: 'bad_response' })
   })
 

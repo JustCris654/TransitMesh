@@ -1531,6 +1531,10 @@ select {
   cursor: pointer;
 }
 
+.panel__credits a {
+  color: inherit;
+}
+
 .panel__credits ul {
   max-height: 160px;
   margin: 4px 0 0;
@@ -1854,6 +1858,11 @@ select {
     left: 8px;
     width: auto;
     max-height: 55vh;
+  }
+
+  /* Also with a large text, the name of the stop stays above the button. */
+  .guidance--alert {
+    max-height: 85vh;
   }
 
   .guidance__follow {

@@ -124,7 +124,8 @@
     "cable car"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://www.trentinotrasporti.it/it/opendata-it",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://www.trentinotrasporti.it/it/opendata-it",
    "usage": "open",
    "attribution": "Dati trasporto pubblico: Trentino trasporti S.p.A. (CC BY 4.0)",
    "feed_name": "Trentino trasporti urbano (Trento, Rovereto)",
@@ -145,7 +146,8 @@
     "rail"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://www.trentinotrasporti.it/it/opendata-it",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://www.trentinotrasporti.it/it/opendata-it",
    "usage": "open",
    "attribution": "Dati trasporto pubblico: Trentino trasporti S.p.A. (CC BY 4.0)",
    "feed_name": "Trentino trasporti extraurbano (bus + Trento-Male railway)",
@@ -167,7 +169,8 @@
     "funicular"
    ],
    "licence_name": "CC0 1.0",
-   "licence_url": "https://gtfs.api.opendatahub.com/v1/dataset",
+   "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "licence_page": "https://gtfs.api.opendatahub.com/v1/dataset",
    "usage": "open",
    "attribution": "Dati trasporto pubblico: STA - Strutture Trasporto Alto Adige, via Open Data Hub (CC0)",
    "feed_name": "Alto Adige / Suedtirol public transport (STA)",
@@ -190,7 +193,8 @@
     "bus"
    ],
    "licence_name": "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)",
-   "licence_url": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
+   "licence_url": "https://creativecommons.org/licenses/by/3.0/it/",
+   "licence_page": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
    "usage": "open",
    "attribution": "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)",
    "feed_name": "TPER Bologna (bus)",
@@ -215,7 +219,8 @@
     "bus"
    ],
    "licence_name": "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)",
-   "licence_url": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
+   "licence_url": "https://creativecommons.org/licenses/by/3.0/it/",
+   "licence_page": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
    "usage": "open",
    "attribution": "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)",
    "feed_name": "TPER Ferrara (bus)",
@@ -245,7 +250,8 @@
     "monorail"
    ],
    "licence_name": "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)",
-   "licence_url": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
+   "licence_url": "https://creativecommons.org/licenses/by/3.0/it/",
+   "licence_page": "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
    "usage": "open",
    "attribution": "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)",
    "feed_name": "Marconi Express (Bologna airport people mover)",
@@ -266,7 +272,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://github.com/deryclem/italo-gtfs",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://github.com/deryclem/italo-gtfs",
    "usage": "open",
    "attribution": "Dati: Italo - Nuovo Trasporto Viaggiatori S.p.A. via NAP/CCISS, GTFS by deryclem/italo-gtfs (CC BY 4.0)",
    "feed_name": "Italo (high-speed rail)",
@@ -286,7 +293,8 @@
     "rail"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://www.dati.lombardia.it/",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://www.dati.lombardia.it/",
    "usage": "open",
    "attribution": "Dati: Regione Lombardia, Orario Ferroviario Regionale (Trenord) (CC BY 4.0)",
    "feed_name": "Trenord (Lombardy rail)",
@@ -311,7 +319,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://dati.comune.milano.it/dataset/ds929-orari-del-trasporto-pubblico-locale-nel-comune-di-milano-in-formato-gtfs",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://dati.comune.milano.it/dataset/ds929-orari-del-trasporto-pubblico-locale-nel-comune-di-milano-in-formato-gtfs",
    "usage": "open",
    "attribution": "Dati: Comune di Milano / ATM S.p.A. (CC BY 4.0)",
    "feed_name": "ATM Milano",
@@ -331,7 +340,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://www.agenziatpl.it/open-data/gtfs",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://www.agenziatpl.it/open-data/gtfs",
    "usage": "open",
    "attribution": "Dati: Agenzia TPL bacino Milano, Monza e Brianza, Lodi e Pavia / Airpullman S.p.A. (CC BY 4.0)",
    "feed_name": "Airpullman (Monza Brianza)",
@@ -351,7 +361,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://www.agenziatpl.it/open-data/gtfs",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://www.agenziatpl.it/open-data/gtfs",
    "usage": "open",
    "attribution": "Dati: Agenzia TPL bacino Milano, Monza e Brianza, Lodi e Pavia / Movibus S.r.l. (CC BY 4.0)",
    "feed_name": "Movibus (Milano nord-ovest)",
@@ -371,7 +382,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://www.agenziatpl.it/open-data/gtfs",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://www.agenziatpl.it/open-data/gtfs",
    "usage": "open",
    "attribution": "Dati: Agenzia TPL bacino Milano, Monza e Brianza, Lodi e Pavia / NET Nord Est Trasporti (CC BY 4.0)",
    "feed_name": "NET Nord Est Trasporti (Milano)",
@@ -391,7 +403,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://www.agenziatpl.it/open-data/gtfs",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://www.agenziatpl.it/open-data/gtfs",
    "usage": "open",
    "attribution": "Dati: Agenzia TPL bacino Milano, Monza e Brianza, Lodi e Pavia / STAV S.p.A. (CC BY 4.0)",
    "feed_name": "STAV (Milano - Pavia)",
@@ -411,7 +424,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://www.dati.piemonte.it/",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://www.dati.piemonte.it/",
    "usage": "open",
    "attribution": "Dati: Regione Piemonte, AMP, CSI Piemonte, 5T (CC BY 4.0)",
    "feed_name": "AMC Casale Monferrato (Regione Piemonte)",
@@ -436,7 +450,8 @@
     "ferry"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://dati.comune.genova.it/",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://dati.comune.genova.it/",
    "usage": "open",
    "attribution": "Dati: AMT Genova S.p.A. / Comune di Genova (CC BY 4.0)",
    "feed_name": "AMT Genova",
@@ -542,7 +557,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://dati.comune.roma.it/catalog/dataset/a7dadb4a-66ae-4eff-8ded-a102064702ba",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://dati.comune.roma.it/catalog/dataset/a7dadb4a-66ae-4eff-8ded-a102064702ba",
    "usage": "open",
    "attribution": "Dati: Roma Servizi per la Mobilita / Roma Capitale (CC BY 4.0)",
    "feed_name": "Roma (ATAC, Roma TPL)",
@@ -562,7 +578,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://dati.regione.calabria.it/opendata/dataset/07d67f06-f0ee-4749-9668-1974fc83fab6",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://dati.regione.calabria.it/opendata/dataset/07d67f06-f0ee-4749-9668-1974fc83fab6",
    "usage": "open",
    "attribution": "Dati: Regione Calabria (CC BY 4.0)",
    "feed_name": "Calabria (regional buses)",
@@ -582,7 +599,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://opendata.comune.bari.it/dataset/1692384a-748f-47f6-b372-42cca9eaeba0",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://opendata.comune.bari.it/dataset/1692384a-748f-47f6-b372-42cca9eaeba0",
    "usage": "open",
    "attribution": "Dati: AMTAB S.p.A. / Comune di Bari (CC BY 4.0)",
    "feed_name": "AMTAB Bari",
@@ -602,7 +620,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://www.stpbrindisi.it/index.php/linee-e-orari/open-data",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://www.stpbrindisi.it/index.php/linee-e-orari/open-data",
    "usage": "open",
    "attribution": "Dati: STP Brindisi S.p.A. (CC BY 4.0)",
    "feed_name": "STP Brindisi extraurbano",
@@ -622,7 +641,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://www.stpbrindisi.it/index.php/linee-e-orari/open-data",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://www.stpbrindisi.it/index.php/linee-e-orari/open-data",
    "usage": "open",
    "attribution": "Dati: STP Brindisi S.p.A. (CC BY 4.0)",
    "feed_name": "STP Brindisi urbano",
@@ -642,7 +662,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://www.stpbrindisi.it/index.php/linee-e-orari/open-data",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://www.stpbrindisi.it/index.php/linee-e-orari/open-data",
    "usage": "open",
    "attribution": "Dati: STP Brindisi S.p.A. (CC BY 4.0)",
    "feed_name": "STP Francavilla Fontana",
@@ -662,7 +683,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://www.stpbrindisi.it/index.php/linee-e-orari/open-data",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://www.stpbrindisi.it/index.php/linee-e-orari/open-data",
    "usage": "open",
    "attribution": "Dati: STP Brindisi S.p.A. (CC BY 4.0)",
    "feed_name": "STP Ostuni",
@@ -682,7 +704,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://www.dati.gov.it/",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://www.dati.gov.it/",
    "usage": "open",
    "attribution": "Dati: SGM S.p.A. / Regione Puglia (CC BY 4.0)",
    "feed_name": "SGM Lecce",
@@ -702,7 +725,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://github.com/Comune-di-Cerignola/trasporti-gtfs",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://github.com/Comune-di-Cerignola/trasporti-gtfs",
    "usage": "open",
    "attribution": "Dati: Comune di Cerignola (CC BY 4.0)",
    "feed_name": "Cerignola urbano",
@@ -723,7 +747,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://dati.comune.messina.it/",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://dati.comune.messina.it/",
    "usage": "open",
    "attribution": "Dati: ATM S.p.A. Messina / Comune di Messina (CC BY 4.0)",
    "feed_name": "ATM Messina",
@@ -745,7 +770,8 @@
     "rail"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://www.sardegnamobilita.it/open-data",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://www.sardegnamobilita.it/open-data",
    "usage": "open",
    "attribution": "Dati: ARST S.p.A. / Regione Sardegna (CC BY 4.0)",
    "feed_name": "ARST Sardegna",
@@ -765,7 +791,8 @@
     "bus"
    ],
    "licence_name": "CC BY 3.0",
-   "licence_url": "https://www.ctmcagliari.it/opendata/",
+   "licence_url": "https://creativecommons.org/licenses/by/3.0/",
+   "licence_page": "https://www.ctmcagliari.it/opendata/",
    "usage": "open",
    "attribution": "Dati: CTM S.p.A. Cagliari (CC BY 3.0)",
    "feed_name": "CTM Cagliari",
@@ -785,7 +812,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://www.sardegnamobilita.it/open-data",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://www.sardegnamobilita.it/open-data",
    "usage": "open",
    "attribution": "Dati: ASPO S.p.A. / Regione Sardegna (CC BY 4.0)",
    "feed_name": "ASPO Olbia",
@@ -805,7 +833,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://www.sardegnamobilita.it/open-data",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://www.sardegnamobilita.it/open-data",
    "usage": "open",
    "attribution": "Dati: ATP Nuoro / Regione Sardegna (CC BY 4.0)",
    "feed_name": "ATP Nuoro",
@@ -825,7 +854,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://www.sardegnamobilita.it/open-data",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://www.sardegnamobilita.it/open-data",
    "usage": "open",
    "attribution": "Dati: ATP Sassari / Regione Sardegna (CC BY 4.0)",
    "feed_name": "ATP Sassari",
@@ -845,7 +875,8 @@
     "ferry"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://www.sardegnamobilita.it/open-data",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://www.sardegnamobilita.it/open-data",
    "usage": "open",
    "attribution": "Dati: Regione Sardegna (CC BY 4.0)",
    "feed_name": "Sardegna traghetti isole minori",
@@ -865,7 +896,8 @@
     "bus"
    ],
    "licence_name": "CC BY 4.0",
-   "licence_url": "https://www.sardegnamobilita.it/open-data",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "licence_page": "https://www.sardegnamobilita.it/open-data",
    "usage": "open",
    "attribution": "Dati: Regione Sardegna (CC BY 4.0)",
    "feed_name": "Sardegna autolinee private",
@@ -885,7 +917,8 @@
     "bus"
    ],
    "licence_name": "IODL 2.0",
-   "licence_url": "https://www.amts.ct.it/open-data",
+   "licence_url": "https://www.dati.gov.it/iodl/2.0/",
+   "licence_page": "https://www.amts.ct.it/open-data",
    "usage": "open",
    "attribution": "Dati: AMTS Catania S.p.A. (IODL 2.0)",
    "feed_name": "AMTS Catania",
@@ -905,7 +938,8 @@
     "bus"
    ],
    "licence_name": "ODbL",
-   "licence_url": "https://www.data.gouv.fr/datasets/blablacar-bus-horaires-theoriques-et-temps-reel-du-reseau-europeen",
+   "licence_url": "https://opendatacommons.org/licenses/odbl/1-0/",
+   "licence_page": "https://www.data.gouv.fr/datasets/blablacar-bus-horaires-theoriques-et-temps-reel-du-reseau-europeen",
    "usage": "open",
    "attribution": "Dati: BlaBlaCar Bus via data.gouv.fr (ODbL)",
    "feed_name": "BlaBlaCar Bus (Italy)",
@@ -928,7 +962,8 @@
     "rail"
    ],
    "licence_name": "Licence Ouverte 2.0",
-   "licence_url": "https://www.data.gouv.fr/datasets/horaires-des-trains-trenitalia-france",
+   "licence_url": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+   "licence_page": "https://www.data.gouv.fr/datasets/horaires-des-trains-trenitalia-france",
    "usage": "open",
    "attribution": "Dati: Trenitalia France via data.gouv.fr (Licence Ouverte 2.0)",
    "feed_name": "Trenitalia France (Italian section)",
