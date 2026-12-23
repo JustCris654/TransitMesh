@@ -36,7 +36,7 @@ pub struct CallStats {
     /// Sum of the calls' wall times.
     pub elapsed: Duration,
     /// `(graph label, endpoint, wall time)` per call, in call order. The
-    /// endpoint is the path without `/v1/` and query, e.g. `patterns-by-stops`.
+    /// endpoint is as in [`endpoint`].
     pub per_call: Vec<(String, String, Duration)>,
 }
 
@@ -46,15 +46,9 @@ impl CallStats {
     }
 
     fn record(&mut self, graph: &str, path: &str, elapsed: Duration) {
-        let endpoint = path.split('?').next().unwrap_or(path);
-        let endpoint = endpoint.strip_prefix("/v1/").unwrap_or(endpoint);
         self.calls += 1;
         self.elapsed += elapsed;
-        self.per_call.push((
-            graph.to_string(),
-            endpoint.trim_start_matches('/').to_string(),
-            elapsed,
-        ));
+        self.per_call.push((graph.to_string(), endpoint(path).to_string(), elapsed));
     }
 
     /// Appends the calls of `other` (e.g. a parallel task's stats).
@@ -101,6 +95,13 @@ impl CallStats {
     }
 }
 
+/// The first part of a path after `/v1/`, e.g. `patterns-by-stops`: this goes to
+/// the log, and the rest can name the trip that somebody is on.
+fn endpoint(path: &str) -> &str {
+    let path = path.strip_prefix("/v1/").unwrap_or(path.trim_start_matches('/'));
+    path.split(['/', '?']).next().unwrap_or(path)
+}
+
 /// A failed graph call: transport error, timeout, non-2xx, or bad body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphError {
@@ -108,6 +109,8 @@ pub struct GraphError {
     pub graph: String,
     pub path: String,
     pub message: String,
+    /// Of an answer other than 200.
+    pub status: Option<StatusCode>,
     /// The error body of a graph that answered with an error.
     pub answer: Option<ErrorDetail>,
 }
@@ -123,6 +126,19 @@ impl fmt::Display for GraphError {
 }
 
 impl std::error::Error for GraphError {}
+
+impl GraphError {
+    /// The error for the log: without the path and the text of the graph, which
+    /// can name a trip or a stop that somebody asked about.
+    pub fn for_log(&self) -> String {
+        let endpoint = endpoint(&self.path);
+        match (self.status, &self.answer) {
+            (Some(status), Some(e)) => format!("graph {} {endpoint}: HTTP {status}: {:?}", self.graph, e.code),
+            (Some(status), None) => format!("graph {} {endpoint}: HTTP {status}", self.graph),
+            (None, _) => format!("graph {} {endpoint}: {}", self.graph, self.message),
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct GraphClient {
@@ -328,6 +344,7 @@ impl GraphClient {
             graph: self.label.clone(),
             path: path.to_string(),
             message,
+            status: None,
             answer: None,
         }
     }
@@ -391,6 +408,7 @@ impl GraphClient {
                     None => String::from_utf8_lossy(&reply.body).chars().take(200).collect(),
                 };
                 return Err(GraphError {
+                    status: Some(status),
                     answer,
                     ..fail(format!("HTTP {status}: {detail}"))
                 });

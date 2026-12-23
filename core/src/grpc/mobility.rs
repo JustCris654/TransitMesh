@@ -264,7 +264,7 @@ impl MobilityService for Mobility {
             let found = match call.await.map_err(|e| ApiError::internal(e.to_string()))? {
                 Ok(found) => found,
                 Err(e) => {
-                    tracing::warn!(error = %e, "departures without a graph");
+                    tracing::warn!(error = e.for_log(), "departures without a graph");
                     let message = e.to_string();
                     answer.warnings.push(warning(Code::GraphUnavailable, &graph.id, message));
                     continue;

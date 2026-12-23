@@ -210,7 +210,7 @@ impl PlanGraphs {
     }
 
     fn fail(&mut self, g: &RegionalGraph, error: GraphError) {
-        tracing::warn!(graph = %g.id, error = %error, "graph call failed; planning without it");
+        tracing::warn!(graph = %g.id, error = error.for_log(), "graph call failed; planning without it");
         if self.status[g.idx as usize] != Some(GraphPlanStatus::Failed) {
             self.warnings.push(PlanWarning {
                 code: WarningCode::GraphUnavailable,
@@ -1354,7 +1354,7 @@ impl Planner {
             let latest = back.found().last();
             match latest.and_then(|f| back.journey(store, f)) {
                 Some(journey) => options.push(journey),
-                None => tracing::warn!(?option, "no way back from an option"),
+                None => tracing::warn!(rides = option.rides, "no way back from an option"),
             }
         }
         Ok(options)
@@ -1608,7 +1608,7 @@ impl Planner {
                 );
                 match legs.and_then(itinerary) {
                     Some(it) => itineraries.push(it),
-                    None => tracing::warn!(?journey, "could not assemble journey"),
+                    None => tracing::warn!(rides = journey.rides(), "could not assemble journey"),
                 }
             }
         }
