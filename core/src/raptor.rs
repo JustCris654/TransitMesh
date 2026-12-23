@@ -5,7 +5,7 @@
 //! `POST /v1/patterns-by-stops` calls of a round happen outside of it:
 //!
 //! ```text
-//! search.begin(departure, max_rides, latest, None);
+//! search.begin(departure, max_rides, latest, 0, None);
 //! while !search.marked().is_empty() {
 //!     // fetch the patterns of `store.unfetched(search.marked())` into `store`
 //!     search.scan_round(&store, None);
@@ -658,9 +658,10 @@ pub struct Search<'a> {
     round: usize,
     max_rides: usize,
     /// Nothing after this time is of use: the best time found (target
-    /// pruning), before that the latest one of interest. What is there just in
-    /// time is kept for the opposite search, which may prefer it.
+    /// pruning) and `slack`, before that the latest one of interest. What is
+    /// there just in time is kept for the opposite search, which may prefer it.
     limit: ServiceTime,
+    slack: ServiceTime,
     found: Vec<Found>,
     /// First stop to scan per pattern, [`NONE`] outside of a scan.
     scan_from: Vec<u32>,
@@ -700,20 +701,23 @@ impl<'a> Search<'a> {
             round: 0,
             max_rides: 0,
             limit: NEVER,
+            slack: 0,
             found: Vec::new(),
             scan_from: Vec::new(),
         }
     }
 
     /// Starts a search at `time` for ways of at most `max_rides` rides that
-    /// reach the other end by `latest`. `opposite` is a finished search of the
-    /// other direction: stops that it did not reach in time to continue from
-    /// here are left out.
+    /// reach the other end by `latest`. With `slack` it goes on through what is
+    /// up to that much later than the best time found. `opposite` is a finished
+    /// search of the other direction: stops that it did not reach in time to
+    /// continue from here are left out.
     pub fn begin(
         &mut self,
         time: ServiceTime,
         max_rides: usize,
         latest: ServiceTime,
+        slack: ServiceTime,
         opposite: Option<&Search>,
     ) {
         for label in self.labels.drain(..) {
@@ -723,7 +727,7 @@ impl<'a> Search<'a> {
         self.marked.clear();
         self.found.clear();
         (self.round, self.max_rides) = (0, max_rides);
-        self.limit = latest.min(NEVER);
+        (self.limit, self.slack) = (latest.min(NEVER), slack);
         for (i, w) in self.start.iter().enumerate() {
             let ready = time + w.duration_s as ServiceTime;
             if self.is_useful(w.stop, ready, opposite) {
@@ -832,7 +836,7 @@ impl<'a> Search<'a> {
                             let time = time + walk.duration_s as ServiceTime;
                             let best = self.found.last().map_or(NEVER, |f| f.time);
                             if time <= self.limit && time < best {
-                                self.limit = time;
+                                self.limit = self.limit.min(time + self.slack);
                                 self.found.retain(|f| f.rides < round);
                                 self.found.push(Found {
                                     time,
@@ -1103,7 +1107,7 @@ mod tests {
         e: &[StopWalk],
     ) -> Vec<Journey> {
         let mut search = Search::new(linked, 60, false, a, e);
-        search.begin(dep, 5, ServiceTime::MAX, None);
+        search.begin(dep, 5, ServiceTime::MAX, 0, None);
         while !search.marked().is_empty() {
             search.scan_round(store, None);
         }
@@ -1268,7 +1272,7 @@ mod tests {
             PatternStore::new(&linked, "2026-11-30".parse().unwrap(), false, 900, 9_000);
         let (access, egress) = ([walk(0, 10)], [walk(3, 20)]);
         let mut search = Search::new(&linked, 60, false, &access, &egress);
-        search.begin(900, 5, ServiceTime::MAX, None);
+        search.begin(900, 5, ServiceTime::MAX, 0, None);
         let mut calls: Vec<Vec<GraphIdx>> = Vec::new();
         while !search.marked().is_empty() {
             let needed = store.unfetched(&linked, search.marked());

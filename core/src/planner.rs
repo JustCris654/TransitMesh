@@ -51,6 +51,11 @@ const SPAN_S_PER_M: f64 = 0.12;
 /// less.
 const MAX_DELAY_PER_CHANGE_S: ServiceTime = 1800;
 
+/// The first search goes on this much past the best arrival, to ask for the
+/// stops of the later departures along with its own. Their searches would ask
+/// for them one round after the other.
+const NEXT_STOPS_S: ServiceTime = 1200;
+
 /// Vehicles are looked for this long after the requested departure.
 const LAST_BOARDING_S: ServiceTime = 86_400;
 
@@ -981,7 +986,8 @@ impl Planner {
         while departure <= window_end && journeys.len() < slots && searches < 4 * cap {
             // A trip shorter than the step to the next departure ends before it.
             store.from_time = departure.min(store.to_time());
-            there.begin(departure, max_rides, ServiceTime::MAX, None);
+            let slack = if is_first { NEXT_STOPS_S } else { 0 };
+            there.begin(departure, max_rides, ServiceTime::MAX, slack, None);
             self.fetch_and_scan(&mut there, &mut store, pg, stats)
                 .await?;
             searches += 1;
@@ -1015,7 +1021,7 @@ impl Planner {
                 {
                     continue;
                 }
-                back.begin(-option.time, option.rides, -departure, Some(&there));
+                back.begin(-option.time, option.rides, -departure, 0, Some(&there));
                 while !back.marked().is_empty() {
                     back.scan_round(&store, Some(&there));
                 }

@@ -60,7 +60,7 @@ fn main() {
                 store.add(&linked, 0, &stops, request, response).unwrap();
                 let added = started.elapsed();
                 let mut search = Search::new(&linked, 60, false, &access, &[]);
-                search.begin(FROM, 6, i32::MAX, None);
+                search.begin(FROM, 6, i32::MAX, 0, None);
                 while !search.marked().is_empty() {
                     search.scan_round(&store, None);
                 }
