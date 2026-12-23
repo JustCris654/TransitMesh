@@ -1074,7 +1074,11 @@ function correct(s: GuidanceState, tap: Tap, say: Say) {
 // Finding the traveller from nothing: only the journey, one position and the time.
 
 function comeBack(s: GuidanceState) {
-  const isLong = s.hiddenMs !== null && s.nowMs - s.hiddenMs >= set.HIDDEN_S * 1000
+  const hiddenMs = s.nowMs - (s.hiddenMs ?? s.nowMs)
+  const isLong = hiddenMs >= set.HIDDEN_S * 1000
+  // Nobody asked in the meantime: only time with answers makes a prediction old.
+  const pauseMs = Math.min(hiddenMs, set.KEEP_HIDDEN_S * 1000)
+  s.tracks = s.tracks.map((track) => ({ ...track, predictedMs: track.predictedMs && track.predictedMs + pauseMs }))
   s.hiddenMs = null
   if (isLong && s.phase !== 'done') Object.assign(s, { placingMs: s.nowMs, trail: [], doubtful: [] })
 }

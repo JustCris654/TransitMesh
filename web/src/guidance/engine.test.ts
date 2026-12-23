@@ -945,6 +945,17 @@ describe('a page that was not there', () => {
     expect(played.phases[2].atMs - at('17:03:00')).toBeLessThanOrEqual(2000)
   })
 
+  it('waits for the late bus also when its source has just lost it', () => {
+    // Seven minutes late. The last prediction seen is older than the time for which one is kept.
+    const isLost = (atMs: number) => atMs >= at('17:02:30') && atMs < at('17:04:10')
+    const played = playBus({
+      lead: (traveller) => traveller.stay(80).walk(0).ride(1, { lateS: 420 }),
+      answer: (atMs) => ({ trips: isLost(atMs) ? bus.trips : bus.trips.map((trip) => predict(trip, 420)) }),
+      events: [{ type: 'hidden', atMs: at('16:59:00') }, { type: 'visible', atMs: at('17:03:20') }],
+    })
+    expect(ids(played)).toEqual(['delay', 'at_stop', 'arriving', 'boarded', 'next_off', 'last_stop', 'off_here'])
+  })
+
   it('leaves the traveller on a late bus when the next ride is due by then', () => {
     // The bus is 5 minutes late. Of the next ride there is no line, as for most trains, so nobody can be beside it.
     const { from, to } = change.itinerary.legs[3]
