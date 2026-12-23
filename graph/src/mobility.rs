@@ -504,7 +504,7 @@ fn trip_summary(feed: &Feed, trip: &TripRec) -> Trip {
         trip_id: trip.trip_id.clone(),
         route_id: feed.routes[trip.route as usize].route_id.clone(),
         headsign: trip.headsign.clone(),
-        short_name: trip.short_name.clone(),
+        short_name: feed.train_number(trip).map(str::to_string),
         direction_id: trip.direction_id,
         service_id: feed.services[trip.service as usize].clone(),
         start_time: start_time(feed, trip),

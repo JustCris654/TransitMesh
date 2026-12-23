@@ -537,7 +537,7 @@ export type StopDeparture = Message<"transitmesh.v1.StopDeparture"> & {
   /**
    * Number of the train, as on the board of a station: "3571". Not set for an
    * added trip, nor for any other vehicle, metro included: there it is a code of
-   * the operator, which only `Trip.short_name` has.
+   * the operator.
    *
    * @generated from field: optional string trip_short_name = 10;
    */
@@ -820,7 +820,7 @@ export type Trip = Message<"transitmesh.v1.Trip"> & {
   headsign?: string | undefined;
 
   /**
-   * Public number of the trip, such as a train number (`trip_short_name`).
+   * Number of the train, as `StopDeparture.trip_short_name`.
    *
    * @generated from field: optional string short_name = 5;
    */

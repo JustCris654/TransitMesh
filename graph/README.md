@@ -80,7 +80,7 @@ from there on. Ids pass through unchanged:
 | times | `TimetabledPassingTime` with its day offsets, matched to the stops by `StopPointInJourneyPatternRef`. They are local times, also when they end in `Z` or an offset. In files without day offsets, a time that goes back by more than 12 hours is on the next day |
 | service days | `DayTypeAssignment`s to an `OperatingPeriod` (on the `DaysOfWeek` of the `DayType`), a `UicOperatingPeriod` (`ValidDayBits`), an `OperatingDay` or a `Date`; a single day overrides a period and `isAvailable` false overrides true. Plus the `DatedServiceJourney`s of the journey, minus those with `ServiceAlteration` `cancellation` or `replaced`, whatever their version. A period of more than 10 years is cut to 5 years before and after the day of the load |
 | `headsign` | `DestinationDisplay` of the journey, of the first stop of the pattern or of the pattern, else the name of the last stop |
-| `short_name` | `PublicCode` of the journey; for trains also a numeric `PrivateCode` or `Name` |
+| `short_name` (trains) | `PublicCode` of the journey, else a numeric `PrivateCode` or `Name` |
 | `direction_id` | `DirectionType` of the journey, pattern or `Route`: outbound 0, inbound 1 |
 | shape | the `LineString`s of the `ServiceLink`s between the stops, straight lines where one has none |
 

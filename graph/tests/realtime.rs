@@ -684,7 +684,7 @@ async fn departures_have_the_number_of_a_train() {
         assert_eq!(delayed["trip_short_name"], number, "{route_type}");
         assert_eq!(of("EXTRA")["trip_short_name"], Value::Null, "added");
         let (_, trip) = get(&app, "/v1/trips/R1_0800").await;
-        assert_eq!(trip["trip"]["short_name"], name);
+        assert_eq!(trip["trip"]["short_name"], number);
 
         let from = MIDNIGHT + i64::from(hm(8, 0));
         let request = json!({"stop_ids": ["A"], "from": from, "to": from + 1});

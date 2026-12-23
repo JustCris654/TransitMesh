@@ -205,7 +205,7 @@ message StopDeparture {
   optional string service_date = 9;
   // Number of the train, as on the board of a station: "3571". Not set for an
   // added trip, nor for any other vehicle, metro included: there it is a code of
-  // the operator, which only `Trip.short_name` has.
+  // the operator.
   optional string trip_short_name = 10;
 }
 
@@ -291,7 +291,7 @@ message Trip {
   string route_id = 3;
   // As in `StopDeparture`.
   optional string headsign = 4;
-  // Public number of the trip, such as a train number (`trip_short_name`).
+  // Number of the train, as `StopDeparture.trip_short_name`.
   optional string short_name = 5;
   // GTFS `direction_id`, 0 or 1.
   optional uint32 direction_id = 6;
