@@ -10,12 +10,12 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
 use tm_contract::graph::{
-    FeedInfo, Route, Stop, TripSegment, TripSegmentRef, TripSegmentsRequest,
+    FeedInfo, Route, Stop, StopsResponse, TripSegment, TripSegmentRef, TripSegmentsRequest,
     MAX_SEGMENTS_PER_REQUEST,
 };
 use tm_contract::plan::{
-    FeedSummary, GraphPlanStatus, GraphRole, GraphTiming, InfoResponse, Itinerary, Leg, MapStop,
-    Place, PlanRequest, PlanResponse, PlanWarning, StopsResponse, Timing, WarningCode,
+    self, FeedSummary, GraphPlanStatus, GraphRole, GraphTiming, InfoResponse, Itinerary, Leg, MapStop,
+    Place, PlanRequest, PlanResponse, PlanWarning, Timing, WarningCode,
 };
 use tm_contract::{Bbox, ErrorCode, Mode, ServiceTime};
 
@@ -31,6 +31,7 @@ use crate::plan::{
 };
 use crate::raptor::{Journey, JourneyLeg, PatternStore, RaptorParams, Search};
 use crate::stops::{GraphIdx, LinkParams, LinkedStops, StopIdx, StopWalk};
+use crate::stop_search::StopSearch;
 use crate::street::{Snap, StreetGraph};
 use crate::walk::{shortest_path, WalkPath};
 
@@ -45,6 +46,8 @@ pub struct Planner {
     pub street: Arc<StreetGraph>,
     /// Stops of every graph, in one global index space.
     pub stops: LinkedStops,
+    /// Finds stops by name.
+    pub search: StopSearch,
     /// In registry order (static graphs in configuration order, then
     /// registered ones in first-registration order); `graphs[g].idx == g`.
     pub graphs: Vec<RegionalGraph>,
@@ -132,10 +135,21 @@ impl PlanGraphs {
 pub struct GraphSnapshot {
     pub feed: FeedInfo,
     pub stops: Vec<Stop>,
+    /// For each of `stops`, positions in `routes`.
+    pub stop_routes: Vec<Vec<u32>>,
     pub routes: Vec<Route>,
 }
 
 impl GraphSnapshot {
+    /// For each stop, the mode and the position in `routes` of its routes.
+    fn modes_by_stop(&self) -> impl Iterator<Item = Vec<(Mode, u32)>> + '_ {
+        let route = |&r: &u32| self.routes.get(r as usize).map(|route| (route.mode, r));
+        (0..self.stops.len()).map(move |i| {
+            let positions = self.stop_routes.get(i).into_iter().flatten();
+            positions.filter_map(route).collect()
+        })
+    }
+
     /// What [`Planner::build`] needs from one snapshot (a known timezone),
     /// checked as soon as it is fetched so that a bad graph fails alone.
     pub fn validate(&self) -> Result<(), String> {
@@ -218,7 +232,7 @@ pub fn load_street_graph(path: &Path) -> Result<StreetGraph, String> {
 pub async fn fetch_graph_snapshot(client: &GraphClient) -> Result<GraphSnapshot, GraphError> {
     let mut stats = CallStats::default();
     let feed = client.feed(&mut stats).await?;
-    let stops = client.stops(None, &mut stats).await?.stops;
+    let StopsResponse { stops, stop_routes } = client.stops(None, &mut stats).await?;
     let routes = client.routes(&mut stats).await?.routes;
     tracing::info!(
         url = %client.base_url(),
@@ -232,6 +246,7 @@ pub async fn fetch_graph_snapshot(client: &GraphClient) -> Result<GraphSnapshot,
     Ok(GraphSnapshot {
         feed,
         stops,
+        stop_routes,
         routes,
     })
 }
@@ -337,6 +352,7 @@ impl Planner {
         }
         let mut regional: Vec<RegionalGraph> = Vec::with_capacity(graphs.len());
         let mut per_graph_stops = Vec::with_capacity(graphs.len());
+        let mut routes_of = Vec::new();
         for (i, input) in graphs.into_iter().enumerate() {
             let GraphInput {
                 client,
@@ -350,6 +366,7 @@ impl Planner {
             let tz = Tz::from_str(&feed.timezone)
                 .map_err(|e| format!("feed {} timezone {:?}: {e}", feed.feed_id, feed.timezone))?;
             per_graph_stops.push(snapshot.stops.clone());
+            routes_of.extend(snapshot.modes_by_stop());
             regional.push(RegionalGraph {
                 idx: i as GraphIdx,
                 id: feed.feed_id.clone(),
@@ -399,10 +416,19 @@ impl Planner {
             "stops linked"
         );
         let adjacency = adjacency(&stops);
+        let started = Instant::now();
+        let search = StopSearch::build(&stops, &routes_of);
+        tracing::info!(
+            places = search.place_count(),
+            heap_kb = search.approx_heap_bytes() / 1000,
+            ms = started.elapsed().as_millis(),
+            "stop search built"
+        );
         let tz = regional[0].tz;
         Ok(Planner {
             street,
             stops,
+            search,
             graphs: regional,
             unavailable,
             adjacency,
@@ -447,7 +473,7 @@ impl Planner {
 
     /// `GET /stops`: loaded stops inside `bbox` (inclusive, linked or not),
     /// optionally of one graph, sorted by `feed_id` then `stop_id`.
-    pub fn stops_in_bbox(&self, bbox: Bbox, graph: Option<GraphIdx>) -> StopsResponse {
+    pub fn stops_in_bbox(&self, bbox: Bbox, graph: Option<GraphIdx>) -> plan::StopsResponse {
         let [min_lon, min_lat, max_lon, max_lat] = bbox;
         let mut stops: Vec<MapStop> = (0..self.stops.stops.len() as StopIdx)
             .filter(|&i| graph.is_none_or(|g| self.stops.graph(i) == g))
@@ -464,7 +490,7 @@ impl Planner {
             })
             .collect();
         stops.sort_by(|a, b| (&a.feed_id, &a.stop_id).cmp(&(&b.feed_id, &b.stop_id)));
-        StopsResponse { stops }
+        plan::StopsResponse { stops }
     }
 
     pub fn info(&self) -> InfoResponse {

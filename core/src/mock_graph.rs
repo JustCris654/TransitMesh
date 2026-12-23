@@ -248,7 +248,7 @@ async fn stops(
         Ok(b) => b,
         Err(e) => return error(ErrorCode::InvalidRequest, e),
     };
-    let stops = s
+    let stops: Vec<Stop> = s
         .data
         .stops
         .iter()
@@ -259,7 +259,18 @@ async fn stops(
         })
         .cloned()
         .collect();
-    WireResponse(format, StopsResponse { stops }).into_response()
+    let calls_at = |route: &Route, stop: &Stop| {
+        let mut patterns = s.data.patterns.iter();
+        patterns.any(|p| p.route_id == route.route_id && p.stop_ids.contains(&stop.stop_id))
+    };
+    let stop_routes = stops
+        .iter()
+        .map(|stop| {
+            let routes = (0..).zip(&s.data.routes);
+            routes.filter(|(_, r)| calls_at(r, stop)).map(|(i, _)| i).collect()
+        })
+        .collect();
+    WireResponse(format, StopsResponse { stops, stop_routes }).into_response()
 }
 
 async fn routes(State(s): State<MockState>, format: WireFormat) -> WireResponse<RoutesResponse> {

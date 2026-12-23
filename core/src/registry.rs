@@ -743,6 +743,7 @@ mod tests {
         GraphSnapshot {
             feed,
             stops: Vec::new(),
+            stop_routes: Vec::new(),
             routes: Vec::new(),
         }
     }

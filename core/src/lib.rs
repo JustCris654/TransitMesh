@@ -16,6 +16,7 @@ pub mod raptor;
 pub mod registry;
 pub mod serve;
 pub mod sharing;
+pub mod stop_search;
 pub mod stops;
 pub mod street;
 pub mod walk;
