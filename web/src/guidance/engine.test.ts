@@ -44,7 +44,9 @@ const withLeg = (journey: Journey, index: number, change: Partial<Itinerary['leg
   itinerary: { ...journey.itinerary, legs: journey.itinerary.legs.with(index, { ...journey.itinerary.legs[index], ...change }) },
 })
 
-const WHOLE = ['leave_now', 'at_stop', 'arriving', 'boarded', 'next_off', 'off_here', 'arrived']
+/** What a journey says. The last hop of the 4L is short: its alert comes a stop earlier, and again at the last one. */
+const LONG_HOP = ['leave_now', 'at_stop', 'arriving', 'boarded', 'next_off', 'off_here', 'arrived']
+const WHOLE = ['leave_now', 'at_stop', 'arriving', 'boarded', 'next_off', 'last_stop', 'off_here', 'arrived']
 
 function playBus({ journey = bus, start = '16:49:00', lead = (traveller: Traveller) => traveller.stay(80).walk(0).ride(1).walk(2).stay(60), ...options }: Partial<PlayOptions> & { start?: string; lead?: (traveller: Traveller) => Traveller } = {}) {
   const startMs = at(start)
@@ -75,6 +77,7 @@ describe('a whole journey', () => {
       'Il bus 4L sta arrivando',
       'Sei a bordo del bus 4L. Scendi a VENEZIA, tra 7 fermate',
       'Scendi tra 2 fermate: VENEZIA',
+      'Scendi alla prossima: VENEZIA',
       'Scendi qui: VENEZIA',
       'Attraversa la strada al semaforo, poi subito a sinistra',
       'Sei arrivato',
@@ -109,7 +112,7 @@ describe('a whole journey', () => {
 
   it('is the same without real-time data', () => {
     const played = playTimetable()
-    expect(ids(played)).toEqual(WHOLE)
+    expect(ids(played)).toEqual(LONG_HOP)
     expect(find(played, 'arriving').atMs).toBe(at('16:34:00'))
     expect(find(played, 'next_off').text).toBe('Scendi alla prossima: Marco Centro')
   })
@@ -130,7 +133,7 @@ describe('a whole journey', () => {
 describe('a late bus without real-time data', () => {
   it('does not matter when it is 4 minutes late', () => {
     const played = playTimetable({ lateS: 240 })
-    expect(ids(played)).toEqual(WHOLE)
+    expect(ids(played)).toEqual(LONG_HOP)
     expect(find(played, 'boarded').atMs).toBeLessThanOrEqual(at('16:40:00'))
   })
 
@@ -169,7 +172,7 @@ describe('real-time data', () => {
       // The prediction comes when the bus gets ready, and says one minute less than what happens. The first stop is the one before.
       answer: (atMs) => (atMs < at('16:54:00') ? { trips: bus.trips } : { trips: late, vehicles: [vehicleAt(bus, 0, atMs)] }),
     })
-    expect(ids(played)).toEqual(['leave_now', 'delay', 'at_stop', 'arriving', 'boarded', 'next_off', 'off_here', 'arrived'])
+    expect(ids(played)).toEqual(['leave_now', 'delay', 'at_stop', 'arriving', 'boarded', 'next_off', 'last_stop', 'off_here', 'arrived'])
     expect(find(played, 'delay').text).toBe('Il bus 4L ora passa alle 17:02')
     expect(find(played, 'arriving').atMs).toBe(at('17:01:00'))
     expect(getLiveStatus(getDepartureTime(played.state.itinerary.legs[1]))?.text).toBe('+4 min')
@@ -200,7 +203,7 @@ describe('real-time data', () => {
       lead: (traveller) => traveller.stay(80).walk(0).ride(1, { lateS: 300 }).walk(2).stay(60),
       answer: (atMs) => ({ trips: atMs < at('16:54:00') || isLost(atMs) ? bus.trips : bus.trips.map((trip) => predict(trip, 300)) }),
     })
-    expect(ids(played)).toEqual(['leave_now', 'delay', 'at_stop', 'arriving', 'boarded', 'next_off', 'off_here', 'arrived'])
+    expect(ids(played)).toEqual(['leave_now', 'delay', 'at_stop', 'arriving', 'boarded', 'next_off', 'last_stop', 'off_here', 'arrived'])
     expect(find(played, 'boarded').atMs).toBeLessThan(at('17:04:00'))
   })
 
@@ -552,7 +555,7 @@ describe('the next change', () => {
 
   it('that is lost gives way to the next departure', () => {
     const played = playBus({ journey: change, lead: (traveller) => lead(420)(traveller).walk(2).ride(3, { lateS: 720 }).walk(4).stay(60), answer: late(420), plan: plan([]) })
-    expect(ids(played).slice(ids(played).indexOf('boarded'))).toEqual(['boarded', 'change_lost', 'next_off', 'off_here', 'at_stop', 'arriving', 'boarded', 'next_off', 'off_here', 'arrived'])
+    expect(ids(played).slice(ids(played).indexOf('boarded'))).toEqual(['boarded', 'change_lost', 'next_off', 'last_stop', 'off_here', 'at_stop', 'arriving', 'boarded', 'next_off', 'off_here', 'arrived'])
     // At 17:32 another line leaves.
     expect(find(played, 'change_lost').text).toBe('Perdi il battello 2 delle 17:22. Il prossimo passa alle 17:34')
     expect(played.state.itinerary.legs[3].trip_id).toBe(change.itinerary.legs[3].alternatives[1].trip_id)
@@ -656,7 +659,7 @@ describe('bad positions', () => {
 
   it('follows the times of the vehicle without a signal, and is not sure of the stop', () => {
     const played = playBus({ distort: (position, atMs) => (atMs > at('17:02:00') ? null : position), untilMs: at('17:14:00') })
-    expect(ids(played)).toEqual(['leave_now', 'at_stop', 'arriving', 'boarded', 'next_off'])
+    expect(ids(played)).toEqual(['leave_now', 'at_stop', 'arriving', 'boarded', 'next_off', 'last_stop'])
     expect(find(played, 'next_off').text).toBe('La tua fermata, VENEZIA, dovrebbe essere tra 2 fermate: controlla il nome')
     expect(hasSignal(played.state)).toBe(false)
   })
@@ -726,7 +729,7 @@ describe('a road that the line uses twice', () => {
 describe('a pause in the signal', () => {
   it('from the way to the stop until after the departure does not lose the ride', () => {
     const played = playBus({ everyS: 5, distort: (position, atMs) => (atMs >= at('16:53:00') && atMs < at('16:59:00') ? null : position) })
-    expect(ids(played)).toEqual(['leave_now', 'boarded', 'next_off', 'off_here', 'arrived'])
+    expect(ids(played)).toEqual(['leave_now', 'boarded', 'next_off', 'last_stop', 'off_here', 'arrived'])
     expect(find(played, 'boarded').atMs).toBeLessThan(at('17:00:00'))
   })
 
@@ -760,7 +763,7 @@ describe('on foot near the ride', () => {
 describe('a page that was not there', () => {
   it('finds the traveller on board after the screen was off, and still says where to get off', () => {
     const played = playBus({ events: [{ type: 'hidden', atMs: at('16:53:00') }, { type: 'visible', atMs: at('17:03:00') }] })
-    expect(ids(played)).toEqual(['leave_now', 'next_off', 'off_here', 'arrived'])
+    expect(ids(played)).toEqual(['leave_now', 'next_off', 'last_stop', 'off_here', 'arrived'])
     expect(played.phases[2]).toMatchObject({ phase: 'ride', legIndex: 1 })
     expect(played.phases[2].atMs - at('17:03:00')).toBeLessThanOrEqual(2000)
   })
@@ -775,7 +778,7 @@ describe('a page that was not there', () => {
   it('goes on after the page was loaded again', () => {
     const start: GuidanceEvent = { type: 'start', atMs: at('17:03:00'), itinerary: bus.itinerary, request: bus.request, timeZone: 'Europe/Rome', isResumed: true }
     const played = playBus({ events: [start] })
-    expect(ids(played).slice(-3)).toEqual(['next_off', 'off_here', 'arrived'])
+    expect(ids(played).slice(-4)).toEqual(['next_off', 'last_stop', 'off_here', 'arrived'])
   })
 
   it('goes by the clock when there is no position', () => {
@@ -855,7 +858,7 @@ describe('corrections by the traveller', () => {
     const boardedMs = at('17:02:00')
     const traveller = new Traveller({ journey: bus, startMs: at('16:50:00') }).ride(1).walk(2).stay(60)
     const played = play({ journey: bus, traveller, startMs: boardedMs, untilMs: traveller.atMs, events: [{ type: 'tap', tap: 'boarded', atMs: boardedMs + 5000 }] })
-    expect(ids(played)).toEqual(['boarded', 'next_off', 'off_here', 'arrived'])
+    expect(ids(played)).toEqual(['boarded', 'next_off', 'last_stop', 'off_here', 'arrived'])
   })
 })
 
