@@ -1,7 +1,7 @@
 # TransitMesh Benchmark
 
 Startup, memory, latency, throughput and itinerary benchmark for a running TransitMesh stack, and a comparison of two builds.
-The latest published results (3 Veneto feeds, Docker) are in [`results/results.md`](results/results.md), with the latency chart in [`results/latency.png`](results/latency.png).
+The latest published results (the ten feeds of `feeds/catalog.json`, Docker) are in [`results/results.md`](results/results.md), with the latency chart in [`results/latency.png`](results/latency.png).
 
 Requires Node >= 22.18 (native TypeScript execution, no install step) and Python 3. The client runs on the same machine as the stack.
 
@@ -45,12 +45,13 @@ Latency depends on the load of the machine: measure on a quiet one, and first co
 
 ## Publish results
 
-With the Docker stack (`docker compose up -d`, `tm-core` on `:8080`) and the data in `data/` (`scripts/fetch-data.sh`), from the repo root:
+With the images built (`docker compose build`) and the data in `data/` (`scripts/fetch-data.sh`), from the repo root:
 
 ```bash
-# 1. Startup time and RSS on an isolated copy of the 3-feed stack (the running stack is untouched)
+# 1. Startup time and RSS on an isolated stack of three feeds, with nothing else running
 bench/measure-tm.sh > bench/results/tm-lifecycle.json
-# 2. Itineraries, latency and load
+# 2. Itineraries, latency and load, with tm-core on :8080
+docker compose up -d
 node bench/bench.ts --runs 30 --warmup 50
 # 3. Update the settings and numbers quoted in bench/notes.md, which opens results.md
 # 4. results.md and the chart (the chart needs matplotlib)
