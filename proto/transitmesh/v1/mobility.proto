@@ -337,6 +337,10 @@ message StopTime {
   optional string departure = 5;
   // State of this stop on the requested `date`.
   RealtimeState realtime_state = 6;
+  // Times of the timetable, written as `arrival` and `departure` and set like
+  // them. Not set for an added trip.
+  optional string scheduled_arrival = 7;
+  optional string scheduled_departure = 8;
 }
 
 message ListRouteTripsRequest {
