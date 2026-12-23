@@ -213,6 +213,34 @@ async fn stops_skip_stations_and_filter_by_bbox() {
 }
 
 #[tokio::test]
+async fn stops_say_where_their_timezone_is_not_that_of_the_feed() {
+    let dir = copy_fixture("stop-timezones");
+    let path = dir.join("stops.txt");
+    let text = std::fs::read_to_string(&path).unwrap();
+    // `A` is in the station `STA`; the feed is in Europe/Rome.
+    let zone = |line: &str| match line.split(',').next().unwrap() {
+        "STA" | "E" => "Europe/Zurich",
+        "B" => "Europe/Ljubljana",
+        "C" => "Europe/Rome",
+        "D" => "Europe/Mestre",
+        "F" | "A" => "",
+        _ => "stop_timezone",
+    };
+    let rows = text.lines().map(|line| format!("{line},{}\n", zone(line)));
+    std::fs::write(&path, rows.collect::<String>()).unwrap();
+    let app = app(AppState::ready(Feed::load(&dir, FeedMeta::actv("tiny")).unwrap()));
+    std::fs::remove_dir_all(&dir).unwrap();
+    let (_, body) = get(&app, "/v1/stops").await;
+    assert_eq!(
+        body["stop_timezones"],
+        json!([
+            {"timezone": "Europe/Ljubljana", "stops": [1]},
+            {"timezone": "Europe/Zurich", "stops": [0, 4]},
+        ])
+    );
+}
+
+#[tokio::test]
 async fn routes_are_sorted_with_normalised_colours() {
     let (status, body) = get(&fixture_app(), "/v1/routes").await;
     assert_eq!(status, 200);

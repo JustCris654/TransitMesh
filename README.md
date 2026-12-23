@@ -199,7 +199,7 @@ Everything lives in an immutable `Feed` struct shared across HTTP handlers:
 | Structure | In-memory contents |
 | --- | --- |
 | `FeedInfo` | `feed_id`, name, publisher, timezone, language, bounding box of served stops, `valid_from`/`valid_to`, `feed_version`, licence/attribution, counts (stops, routes, trips, patterns). |
-| `stops: Vec<StopRec>` | GTFS stops (coordinates, name, code, `parent_station`) with an `is_boarding` flag (`location_type` empty or `0`) and a sorted `boarding_stops` index. |
+| `stops: Vec<StopRec>` | GTFS stops (coordinates, name, code, `parent_station`) with an `is_boarding` flag (`location_type` empty or `0`), the timezone where it is not the feed's (`stop_timezone`) and a sorted `boarding_stops` index. |
 | `routes: Vec<Route>` | Routes with `route_id`, `agency_id`, `agency_name`, names, `route_type`, normalised `mode` (`bus`, `tram`, `rail`, `ferry`), colours. |
 | `trips: Vec<TripRec>` | Per-trip metadata (`trip_id`, references to route/service/shape/pattern and row inside the pattern, `headsign`, `id_rank` for deterministic tie-breaking without string comparisons, `shape_dist_traveled` per stop). |
 | `patterns: Vec<PatternRec>` | Stop sequence (`Vec<u32>`), positions where boarding or alighting is forbidden (`no_pickup`, `no_drop_off`), trips sorted by first departure and `id_rank`, `arrivals` and `departures` matrices in **contiguous row-major layout** (`rows = trips`, `columns = stops`), and a monotonic `max_last_arrival` vector for binary search. |
