@@ -80,7 +80,7 @@ fn leg_json(leg: &v1::Leg) -> Value {
         v1::RealtimeState::Unspecified => "scheduled",
         state => state.as_str_name(),
     };
-    json!({
+    let mut json = json!({
         "mode": leg.mode().as_str_name().trim_start_matches("MODE_").to_lowercase(),
         "feed_id": leg.feed_id,
         "from": place(&leg.from),
@@ -113,7 +113,12 @@ fn leg_json(leg: &v1::Leg) -> Value {
         "scheduled_departure": leg.scheduled_departure,
         "scheduled_arrival": leg.scheduled_arrival,
         "alerts": leg.alerts.iter().map(|a| &a.alert_id).collect::<Vec<_>>(),
-    })
+    });
+    if let (Some(from), Some(to)) = (leg.from_index, leg.to_index) {
+        json["from_index"] = from.into();
+        json["to_index"] = to.into();
+    }
+    json
 }
 
 #[tokio::test]

@@ -196,9 +196,18 @@ pub struct Leg {
     #[serde(default)]
     pub service_date: Option<NaiveDate>,
     pub headsign: Option<String>,
+    /// Transit legs: 0-based positions of `from` and `to` in the stops of the
+    /// trip. A trip can call at the same stop twice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_index: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_index: Option<u32>,
     /// Stops strictly between `from` and `to`.
     pub intermediate_stops: Vec<StopCall>,
     pub geometry: Geometry,
+    /// Transit legs: `geometry` is the real line, not straight from stop to stop.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub geometry_follows_line: bool,
     /// Whether `departure` and `arrival` are predicted.
     #[serde(default)]
     pub realtime_state: RealtimeState,
@@ -237,6 +246,9 @@ pub struct LegAlternative {
     pub trip_id: TripId,
     pub service_date: Option<NaiveDate>,
     pub headsign: Option<String>,
+    /// As in [`Leg`].
+    pub from_index: u32,
+    pub to_index: u32,
     /// It fits between the legs before and after this one. False for the next
     /// departure when it comes too late for the rest of the itinerary.
     pub keeps_connections: bool,
