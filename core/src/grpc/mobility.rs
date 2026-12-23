@@ -99,8 +99,10 @@ impl MobilityService for Mobility {
                     headsign: d.headsign,
                     arrival: convert::time(clock.at(d.arrival)),
                     departure: convert::time(clock.at(d.departure)),
+                    ..Default::default()
                 })
                 .collect(),
+            ..Default::default()
         }))
     }
 
@@ -190,9 +192,11 @@ impl MobilityService for Mobility {
                     departure_s: s.departure,
                     arrival: time(s.arrival),
                     departure: time(s.departure),
+                    ..Default::default()
                 })
                 .collect(),
             geometry: Some(convert::polyline(&detail.geometry)),
+            ..Default::default()
         }))
     }
 
@@ -241,19 +245,19 @@ impl MobilityService for Mobility {
 }
 
 /// The last item of a page; the next page starts after it.
-struct PageToken {
-    feed_id: String,
-    last_id: String,
+pub(super) struct PageToken {
+    pub(super) feed_id: String,
+    pub(super) last_id: String,
 }
 
 impl PageToken {
     /// Ids may hold any character of a CSV field; feed ids hold no NUL.
-    fn encode(feed_id: &str, last_id: &str) -> String {
+    pub(super) fn encode(feed_id: &str, last_id: &str) -> String {
         BASE64_URL_SAFE_NO_PAD.encode(format!("{feed_id}\0{last_id}"))
     }
 
     /// `None` for an empty token: the first page.
-    fn decode(raw: &str) -> Result<Option<PageToken>, ApiError> {
+    pub(super) fn decode(raw: &str) -> Result<Option<PageToken>, ApiError> {
         if raw.is_empty() {
             return Ok(None);
         }
@@ -276,7 +280,7 @@ impl PageToken {
     }
 }
 
-fn page_size(requested: i32, max: usize) -> Result<usize, ApiError> {
+pub(super) fn page_size(requested: i32, max: usize) -> Result<usize, ApiError> {
     match usize::try_from(requested) {
         Ok(0) => Ok(DEFAULT_PAGE_SIZE),
         Ok(size) if size <= max => Ok(size),
@@ -341,7 +345,7 @@ fn graphs_from<'a>(
 }
 
 /// The first `size` items, and the token of the last one if more follow.
-fn page<T>(
+pub(super) fn page<T>(
     items: impl IntoIterator<Item = T>,
     size: usize,
     token: impl Fn(&T) -> String,

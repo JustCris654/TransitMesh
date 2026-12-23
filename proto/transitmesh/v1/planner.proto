@@ -3,6 +3,8 @@ syntax = "proto3";
 package transitmesh.v1;
 
 import "transitmesh/v1/common.proto";
+import "transitmesh/v1/realtime.proto";
+import "transitmesh/v1/sharing.proto";
 
 // Journey planning over all loaded feeds.
 //
@@ -29,6 +31,13 @@ message PlanRequest {
   // 100 to 5000, default 1000. Longest walk to the first stop, and from the
   // last stop.
   optional uint32 max_access_m = 6;
+  // `departure` is the latest arrival at `to` instead of the earliest
+  // departure from `from`, and must be set. The search window then goes back
+  // from it.
+  bool arrive_by = 7;
+  // Shared vehicles the journey may use: MODE_BICYCLE, MODE_SCOOTER,
+  // MODE_MOPED, MODE_CAR. Empty: public transport and walking only.
+  repeated Mode sharing_modes = 8;
 }
 
 message PlanResponse {
@@ -64,8 +73,8 @@ message Itinerary {
   repeated Leg legs = 6;
 }
 
-// For a walk leg, `feed_id`, `route`, `trip_id` and `headsign` are not set and
-// `intermediate_stops` is empty.
+// For a walk leg and for a ride on a shared vehicle, `feed_id`, `route`,
+// `trip_id` and `headsign` are not set and `intermediate_stops` is empty.
 message Leg {
   Mode mode = 1;
   Place from = 2;
@@ -81,6 +90,18 @@ message Leg {
   Route route = 12;
   // The stops between `from` and `to`, both left out.
   repeated StopCall intermediate_stops = 13;
+  // Transit legs: whether `departure` and `arrival` are predicted.
+  RealtimeState realtime_state = 14;
+  // Transit legs with real-time data: the times of the timetable.
+  optional string scheduled_departure = 15;
+  optional string scheduled_arrival = 16;
+  // Transit legs: alerts in force for the trip, its route or the two stops.
+  repeated Alert alerts = 17;
+  // Set for the ride on a shared vehicle.
+  RentalVehicle rental = 18;
+  // Transit legs: service date of the trip, YYYY-MM-DD, as `GetTrip` takes it.
+  // After midnight it can be the day before `departure`.
+  optional string service_date = 19;
 }
 
 message Place {
@@ -91,6 +112,9 @@ message Place {
   // Set when the place is a stop.
   optional string feed_id = 4;
   optional string stop_id = 5;
+  // Set when the place is a sharing station, together with the `system_id` of
+  // the leg's `rental`.
+  optional string station_id = 6;
 }
 
 message StopCall {
@@ -100,6 +124,8 @@ message StopCall {
   double lon = 4;
   string arrival = 5;
   string departure = 6;
+  // REALTIME_STATE_CANCELED: the vehicle skips this stop.
+  RealtimeState realtime_state = 7;
 }
 
 message PlanTiming {
@@ -171,10 +197,4 @@ message Feed {
   repeated Mode modes = 8;
   // Feeds that can be reached from this one on foot between two stops.
   repeated string connected_feeds = 9;
-}
-
-message Licence {
-  string name = 1;
-  string url = 2;
-  string attribution = 3;
 }

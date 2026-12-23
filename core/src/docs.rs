@@ -27,4 +27,6 @@ pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/docs/transitmesh/v1/common.proto", proto!("transitmesh/v1/common.proto"))
         .route("/docs/transitmesh/v1/mobility.proto", proto!("transitmesh/v1/mobility.proto"))
         .route("/docs/transitmesh/v1/planner.proto", proto!("transitmesh/v1/planner.proto"))
+        .route("/docs/transitmesh/v1/realtime.proto", proto!("transitmesh/v1/realtime.proto"))
+        .route("/docs/transitmesh/v1/sharing.proto", proto!("transitmesh/v1/sharing.proto"))
 }

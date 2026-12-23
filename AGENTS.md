@@ -105,13 +105,17 @@ A graph that fails or times out (5 s) is dropped from that search with a `warnin
 - Graph order (static graphs in configuration order, then registered graphs in first-registration order) defines `GraphIdx`, the order of `/info` `feeds`, and the plan timezone (the first graph's).
 - `/admin/graphs` exists only when `TM_REGISTER_TOKEN` is set; without it the routes answer 404 like any unknown path. A `tm-graph` started with `--register-url` registers itself, repeats the request as a heartbeat and sends `DELETE` on SIGINT or SIGTERM (`graph/src/register.rs`). The registry lives only in memory.
 
+### Shared vehicles (`core/src/sharing/`)
+
+With `TM_SHARING_FILE` the core polls public GBFS systems, one task per system, and keeps their state in `Arc<sharing::Snapshot>`, apart from the planner generations. A request clones that `Arc` once, as it does with the planner. `core/README.md` describes the interface and the rules.
+
 ### Time model
 
 Times between core and graphs are `ServiceTime` (`i32` seconds) on the GTFS service-day clock of a reference date `D`. The graph folds the trips of `D-1` and `D+1` into the same response (shifted by -86 400 s and +86 400 s), so times can be negative or above 86 400 and the core has no midnight logic. This is also why `split_overtaking` (`graph/src/feed.rs`) checks the FIFO property under the same shifts. The public core API uses RFC 3339 timestamps with offset.
 
 ### Data pipeline (`feeds/`, `scripts/`)
 
-`feeds/catalog.json` (north-east Italy, 10 feeds) and `feeds/italy.json` (44 feeds) are the single source for feed ids, ports, files, licence texts and clip settings. `scripts/feeds.py` reads them for downloads and clipping (`scripts/fetch-data.sh`), for the feed list of `scripts/dev.sh`, and to generate both compose files.
+`feeds/catalog.json` (north-east Italy, 10 feeds) and `feeds/italy.json` (44 feeds) are the single source for feed ids, ports, files, licence texts and clip settings. `feeds/sharing.json` lists the GBFS systems of the core, for every stack. `scripts/feeds.py` reads the feed catalogs for downloads and clipping (`scripts/fetch-data.sh`), for the feed list of `scripts/dev.sh`, and to generate both compose files.
 
 ## Changes that span several files
 
@@ -119,5 +123,5 @@ Times between core and graphs are `ServiceTime` (`i32` seconds) on the GTFS serv
 - **rkyv schema.** A change to a graph API type or to its JSON example changes `RKYV_SCHEMA` (`contract/src/wire.rs`): `doc_examples.rs` fails and prints the new value. A new enum variant does not trigger it: change the value by hand.
 - **gRPC contract and web.** After a change in `proto/`, run `npm run generate` in `web/` and commit `web/src/api/gen/` (`Dockerfile.web` copies only `web/`, so a build cannot generate it). A new or changed field that the app uses also touches the conversions in `web/src/api/client.ts`, the types in `web/src/api/contract.ts` and the web mock (`web/src/api/mock/`).
 - **Compose files.** `docker-compose.yml` and `docker-compose.italy.yml` are generated. Do not edit them by hand; edit the catalog or `scripts/feeds.py` and regenerate. `scripts/tests/test_compose.py` fails when a committed file is stale.
-- **Feed catalogs.** Every feed must have `"usage": "open"`, and `request_headers` are rejected: this repository ships only feeds with an open licence. Adding or removing a feed also changes `EXPECTED_COUNTS` in `scripts/tests/test_feeds.py`, the generated compose file and the licence notes in `docs/data-licences.md`.
+- **Feed catalogs.** Every feed must have `"usage": "open"`, and `request_headers` are rejected: this repository ships only feeds with an open licence. Adding or removing a feed also changes `EXPECTED_COUNTS` in `scripts/tests/test_feeds.py`, the generated compose file and the licence notes in `docs/data-licences.md`. The same rules hold for the systems of `feeds/sharing.json`: its count is in the same test, and every system is in the tables of `docs/data-licences.md`.
 - **Web language.** UI strings and error texts shown to the user are in Italian (`web/src/api/errors.ts`, components). Code, comments and docs are in English.

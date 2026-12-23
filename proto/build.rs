@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let files = ["common", "mobility", "planner"].map(|f| format!("transitmesh/v1/{f}.proto"));
+    let files = ["common", "mobility", "planner", "realtime", "sharing"].map(|f| format!("transitmesh/v1/{f}.proto"));
     println!("cargo:rerun-if-changed=transitmesh");
     // `compile` keeps the comments: the API documentation page shows them.
     let descriptors = protox::compile(&files, ["."])?;

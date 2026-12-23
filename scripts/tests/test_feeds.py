@@ -57,6 +57,19 @@ class UsageTest(unittest.TestCase):
             with self.subTest(catalog=rel):
                 self.check_catalog(rel, expected)
 
+    def test_sharing_catalog_is_consistent(self):
+        systems = feeds.load_catalog(os.path.join(REPO, feeds.SHARING_CATALOG))["systems"]
+        self.assertEqual(len({s["id"] for s in systems}), 5)
+        with open(os.path.join(REPO, "docs", "data-licences.md"), encoding="utf-8") as f:
+            licences = f.read()
+        for s in systems:
+            feeds.check_feed(s)
+            for key in ("name", "website", "operator", "area", "licence_name", "attribution", "notes"):
+                self.assertTrue(s[key], f"{s['id']}: {key}")
+            for key in ("url", "licence_url"):
+                self.assertRegex(s[key], r"^https://[^@?]+$", s["id"])
+            self.assertIn(f"- `{s['id']}`: `{s['attribution']}`", licences)
+
     def check_catalog(self, rel, expected_count):
         with open(os.path.join(REPO, rel), encoding="utf-8") as f:
             cat = json.load(f)

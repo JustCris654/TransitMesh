@@ -10,6 +10,12 @@ use crate::{ApiError, Planner};
 /// Only what the proto types cannot express is checked here: the rest is
 /// validated by [`Planner::plan`], as for `POST /plan`.
 pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
+    if r.arrive_by {
+        return Err(ApiError::invalid_request("arrive_by is not supported yet"));
+    }
+    if !r.sharing_modes.is_empty() {
+        return Err(ApiError::invalid_request("sharing_modes is not supported yet"));
+    }
     let point = |p: Option<v1::LatLon>, field| {
         p.map(|p| LatLon {
             lat: p.lat,
@@ -135,7 +141,7 @@ pub fn time(t: DateTime<FixedOffset>) -> String {
     t.to_rfc3339_opts(SecondsFormat::AutoSi, true)
 }
 
-fn bounding_box([min_lon, min_lat, max_lon, max_lat]: Bbox) -> v1::BoundingBox {
+pub fn bounding_box([min_lon, min_lat, max_lon, max_lat]: Bbox) -> v1::BoundingBox {
     v1::BoundingBox {
         min_lon,
         min_lat,
@@ -185,8 +191,10 @@ fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
                 lon: s.lon,
                 arrival: time(s.arrival),
                 departure: time(s.departure),
+                ..Default::default()
             })
             .collect(),
+        ..Default::default()
     }
 }
 
@@ -197,6 +205,7 @@ fn place(p: plan::Place) -> v1::Place {
         lon: p.lon,
         feed_id: p.feed_id,
         stop_id: p.stop_id,
+        ..Default::default()
     }
 }
 

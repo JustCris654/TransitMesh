@@ -5,12 +5,15 @@
 //! `TM_GRAPH_URL` (the single-graph MVP setting). See `docs/interregional.md`.
 //! `TM_REGISTER_TOKEN` turns on graph registration (`docs/contracts.md` 3.5)
 //! and then also allows an empty or all-optional static graph list.
+//! `TM_SHARING_FILE` lists the sharing systems (`docs/contracts.md` 1.2).
 
 use std::path::PathBuf;
 use std::time::Duration;
 
 use tm_contract::plan::{DEFAULT_ACCESS_M, DEFAULT_SEARCH_WINDOW_S};
 use serde::Deserialize;
+
+use crate::sharing::{self, Polling, SystemSpec};
 
 pub const DEFAULT_ADDR: &str = "0.0.0.0:8080";
 pub const DEFAULT_GRAPH_URL: &str = "http://127.0.0.1:8081";
@@ -83,6 +86,9 @@ pub struct Config {
     pub params: Params,
     /// `TM_REGISTER_TOKEN`: enables the `/admin/graphs` endpoints.
     pub register_token: Option<RegisterToken>,
+    /// `TM_SHARING_FILE`: the sharing systems, by id. Empty when not set.
+    pub sharing: Vec<SystemSpec>,
+    pub sharing_polling: Polling,
 }
 
 impl Config {
@@ -94,6 +100,8 @@ impl Config {
             osm_path: osm_path.into(),
             params: Params::default(),
             register_token: None,
+            sharing: Vec::new(),
+            sharing_polling: Polling::default(),
         }
     }
 
@@ -111,8 +119,8 @@ impl Config {
 
     /// `TM_CORE_ADDR`, `TM_OSM_PATH`, the graphs (`TM_GRAPHS_FILE`,
     /// `TM_GRAPHS` or `TM_GRAPH_URL`), `TM_MAX_TRANSFERS`,
-    /// `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` and
-    /// `TM_REGISTER_TOKEN`.
+    /// `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S`, `TM_REGISTER_TOKEN`
+    /// and `TM_SHARING_FILE`.
     pub fn from_lookup(
         env: impl Fn(&str) -> Option<String>,
         read_file: impl Fn(&str) -> Result<String, String>,
@@ -143,12 +151,20 @@ impl Config {
             params.optional_graph_wait =
                 Duration::from_secs_f64(parse_num(&raw, "TM_OPTIONAL_GRAPH_WAIT_S", 0.0, 3600.0)?);
         }
+        let sharing = match env("TM_SHARING_FILE").filter(|path| !path.is_empty()) {
+            Some(path) => read_file(&path)
+                .and_then(|raw| sharing::parse_catalog(&raw))
+                .map_err(|e| format!("TM_SHARING_FILE {path}: {e}"))?,
+            None => Vec::new(),
+        };
         Ok(Config {
             addr: var("TM_CORE_ADDR", DEFAULT_ADDR),
             graphs,
             osm_path: var("TM_OSM_PATH", DEFAULT_OSM_PATH).into(),
             params,
             register_token,
+            sharing,
+            sharing_polling: Polling::default(),
         })
     }
 }
@@ -401,6 +417,22 @@ mod tests {
         assert!(config(&[("TM_GRAPHS_FILE", "f")], Some(unknown)).is_err());
         let no_id = r#"{"graphs": [{"url": "http://a:1"}]}"#;
         assert!(config(&[("TM_GRAPHS_FILE", "f")], Some(no_id)).is_err());
+    }
+
+    #[test]
+    fn sharing_file() {
+        assert!(config(&[], None).unwrap().sharing.is_empty());
+        assert!(config(&[("TM_SHARING_FILE", "")], None).unwrap().sharing.is_empty());
+        // The catalog of the repository, with the fields the core ignores.
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../feeds/sharing.json");
+        let catalog = std::fs::read_to_string(path).unwrap();
+        let systems = config(&[("TM_SHARING_FILE", "f")], Some(&catalog)).unwrap().sharing;
+        assert!(systems.windows(2).all(|s| s[0].id < s[1].id) && !systems.is_empty());
+        for (from, to) in [("nextbike-bergamo", "odh-merano"), ("odh-merano\"", "a b\""), ("https:", "ftp:")] {
+            let bad = catalog.replace(from, to);
+            let error = config(&[("TM_SHARING_FILE", "f")], Some(&bad)).unwrap_err();
+            assert!(error.starts_with("TM_SHARING_FILE f: "), "{error}");
+        }
     }
 
     #[test]

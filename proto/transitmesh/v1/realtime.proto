@@ -1,0 +1,103 @@
+syntax = "proto3";
+
+package transitmesh.v1;
+
+import "transitmesh/v1/common.proto";
+
+// Live state of the feeds that publish real-time data (GTFS Realtime or SIRI).
+// Predicted times are part of `MobilityService` and `PlannerService`; this
+// service has what does not belong to a timetable.
+service RealtimeService {
+  // Alerts in force now, ordered by `feed_id`, then `alert_id`.
+  rpc ListAlerts(ListAlertsRequest) returns (ListAlertsResponse);
+  // Last known positions of the transit vehicles, ordered by `feed_id`, then
+  // `vehicle_id`.
+  rpc ListVehiclePositions(ListVehiclePositionsRequest) returns (ListVehiclePositionsResponse);
+}
+
+message Alert {
+  enum Effect {
+    EFFECT_UNSPECIFIED = 0;
+    EFFECT_NO_SERVICE = 1;
+    EFFECT_REDUCED_SERVICE = 2;
+    EFFECT_SIGNIFICANT_DELAYS = 3;
+    EFFECT_DETOUR = 4;
+    EFFECT_ADDITIONAL_SERVICE = 5;
+    EFFECT_MODIFIED_SERVICE = 6;
+    EFFECT_STOP_MOVED = 7;
+    EFFECT_OTHER = 8;
+  }
+  string feed_id = 1;
+  string alert_id = 2;
+  // In the language of the feed, Italian or English first when it has several.
+  string header = 3;
+  string description = 4;
+  optional string url = 5;
+  Effect effect = 6;
+  // RFC 3339 with the offset of the feed timezone. Not set: no known limit.
+  optional string starts_at = 7;
+  optional string ends_at = 8;
+  // What the alert is about: any of these. Empty: the whole feed.
+  repeated AlertTarget targets = 9;
+}
+
+// Everything that is set must match: a route and a stop mean that route at
+// that stop.
+message AlertTarget {
+  // `Route.agency_name`.
+  optional string agency_name = 1;
+  optional string route_id = 2;
+  optional string trip_id = 3;
+  optional string stop_id = 4;
+}
+
+message ListAlertsRequest {
+  // Only the alerts of this feed. Empty: all feeds.
+  string feed_id = 1;
+  // At most this many alerts: 1 to 1000. 0 means 100.
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListAlertsResponse {
+  repeated Alert alerts = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+}
+
+message ListVehiclePositionsRequest {
+  // Only the vehicles of this feed. Empty: all feeds.
+  string feed_id = 1;
+  // Only the vehicles of this route. Needs `feed_id`.
+  string route_id = 2;
+  // Only the vehicles inside this box. Not set: everywhere.
+  BoundingBox bbox = 3;
+  // At most this many vehicles: 1 to 5000. 0 means 100.
+  int32 page_size = 4;
+  string page_token = 5;
+}
+
+message ListVehiclePositionsResponse {
+  repeated VehiclePosition vehicles = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+}
+
+message VehiclePosition {
+  string feed_id = 1;
+  string vehicle_id = 2;
+  // Name of the vehicle for passengers, such as its fleet number.
+  optional string label = 3;
+  double lat = 4;
+  double lon = 5;
+  // Degrees clockwise from north.
+  optional float bearing = 6;
+  optional string route_id = 7;
+  optional string trip_id = 8;
+  // The next stop, or the one where the vehicle stands.
+  optional string stop_id = 9;
+  // When the position was measured, RFC 3339 with offset.
+  string measured_at = 10;
+  // Service date of `trip_id`, YYYY-MM-DD.
+  optional string service_date = 11;
+}

@@ -1,0 +1,71 @@
+{
+  "checked_on": "2026-12-23",
+  "systems": [
+    {
+      "id": "nextbike-gorizia",
+      "name": "GO2GO Gorizia",
+      "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_cd/gbfs.json",
+      "website": "https://bikes.nomago.si/",
+      "operator": "Nomago d.o.o.",
+      "area": "Gorizia (Friuli-Venezia Giulia)",
+      "licence_name": "CC0 1.0",
+      "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "usage": "open",
+      "attribution": "Dati bike sharing: Nomago Bikes via nextbike (CC0)",
+      "notes": "GBFS 2.3, 3 stations. system_information: license_id CC0-1.0. The stations of Nova Gorica (Slovenia) are another system, nextbike_ce."
+    },
+    {
+      "id": "odh-merano",
+      "name": "Bike sharing Merano",
+      "url": "https://gbfs.otp.opendatahub.com/me/2.1/gbfs.json",
+      "website": "https://www.comune.merano.bz.it/it/Bikesharing",
+      "operator": "Comune di Merano",
+      "area": "Merano (Alto Adige / Südtirol)",
+      "licence_name": "CC0 1.0",
+      "licence_url": "https://gbfs.api.opendatahub.com/v1/dataset",
+      "usage": "open",
+      "attribution": "Dati bike sharing: Comune di Merano, via Open Data Hub (CC0)",
+      "notes": "GBFS 2.1, 6 virtual stations. The licence is in the dataset list of the Open Data Hub (bike-merano)."
+    },
+    {
+      "id": "nextbike-bergamo",
+      "name": "nextbike Bergamo",
+      "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_ib/gbfs.json",
+      "website": "https://www.nextbike.it/bergamo/",
+      "operator": "nextbike GmbH",
+      "area": "Bergamo (Lombardia)",
+      "licence_name": "CC0 1.0",
+      "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "usage": "open",
+      "attribution": "Dati bike sharing: nextbike Bergamo (CC0)",
+      "notes": "GBFS 2.3, stations, and bicycles left in the zones where that is allowed. system_information: license_id CC0-1.0."
+    },
+    {
+      "id": "cooltra-torino",
+      "name": "Cooltra Torino",
+      "url": "https://maas.zeus.cooltra.com/gbfs/turin/3.0/en/gbfs.json",
+      "website": "https://cooltra.com",
+      "operator": "Cooltra",
+      "area": "Torino (Piemonte)",
+      "mode": "moped",
+      "licence_name": "CC0 1.0",
+      "licence_url": "https://github.com/MobilityData/gbfs/blob/v3.0/gbfs.md#system_informationjson",
+      "usage": "open",
+      "attribution": "Dati scooter sharing: Cooltra (CC0)",
+      "notes": "GBFS 3.0, about 400 electric mopeds without stations. system_information names no licence, which GBFS 3.0 defines as CC0."
+    },
+    {
+      "id": "nextbike-senigallia",
+      "name": "Fa.Mo.Se",
+      "url": "https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_fa/gbfs.json",
+      "website": "https://www.comune.senigallia.an.it/aree-tematiche/mobilita/bike-sharing-fa-mo-se/",
+      "operator": "TIER Mobility SE Filiale Italiana (nextbike)",
+      "area": "Senigallia and Mondolfo (Marche)",
+      "licence_name": "CC0 1.0",
+      "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "usage": "open",
+      "attribution": "Dati bike sharing: Fa.Mo.Se via nextbike (CC0)",
+      "notes": "GBFS 2.3, 25 stations. system_information: license_id CC0-1.0."
+    }
+  ]
+}

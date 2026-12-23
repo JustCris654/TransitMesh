@@ -874,6 +874,8 @@ services:
     environment:
       TM_CORE_ADDR: "0.0.0.0:8080"
       TM_OSM_PATH: "data/osm/region-walk.osm.pbf"
+      # Shared vehicles, read live from public GBFS feeds; empty turns them off.
+      TM_SHARING_FILE: "feeds/sharing.json"
       # id=url per graph; id?=url marks a graph flagged optional in the catalog.
       TM_GRAPHS: >-
         actv-aut=http://graph-actv:8081,
@@ -922,6 +924,7 @@ services:
         swiss-crossborder?=http://graph-swiss:8156
     volumes:
       - ./data/italy:/app/data:ro
+      - ./feeds/sharing.json:/app/feeds/sharing.json:ro
     depends_on:
       graph-actv:
         condition: service_healthy
