@@ -2,6 +2,7 @@ import type { MapLibreMap } from 'maplibre-gl'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { apiClient } from './api/client.ts'
 import type { Itinerary, LatLon, MapStop, PlanRequest, PlanResponse, SharingMode, TransitMode } from './api/contract.ts'
+import { geocoder } from './api/geocoder.ts'
 import { CoverageLegend } from './components/coverage-legend.tsx'
 import { Credits } from './components/credits.tsx'
 import { GuidanceBoundary } from './components/guidance/boundary.tsx'
@@ -382,7 +383,7 @@ export function App() {
               onMore={(direction) => void searchMore({ current: planState, direction, timeZone })}
               />
             </section>
-            <Credits credits={credits} />
+            <Credits credits={credits} hasAddresses={geocoder !== null} />
           </aside>
         </>
       )}
