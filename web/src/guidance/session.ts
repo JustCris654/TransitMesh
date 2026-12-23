@@ -9,7 +9,7 @@ import { step } from './engine.ts'
 import { SIGNALS, type Message } from './messages.ts'
 import { isRecordingWanted, saveEvent } from './recorder.ts'
 import * as set from './settings.ts'
-import { getNeeds, type GuidanceEvent, type GuidanceState, type Needs } from './state.ts'
+import { getNeeds, isForgotten, type GuidanceEvent, type GuidanceState, type Needs } from './state.ts'
 
 /** An event without its time: the session adds it. */
 type WithoutTime<T> = T extends unknown ? Omit<T, 'atMs'> : never
@@ -94,6 +94,7 @@ export function startSession({ journey, onChange }: { journey: GuidedJourney; on
       void refresh(needs)
     }
     if (search && search !== searching && nowMs >= searchAtMs) void findJourneys(search)
+    if (isForgotten(view.state)) letScreenOff()
     // Long enough on the screen after the arrival.
     if (view.state.phase === 'done' && nowMs - view.state.phaseMs > set.CLOSE_AFTER_S * 1000) stopPosition?.()
   }

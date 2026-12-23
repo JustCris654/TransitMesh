@@ -361,13 +361,19 @@ export interface Needs {
   search: PlanRequest | null
 }
 
+/** The last ride is over for long, and nobody ended the guidance. */
+export function isForgotten(s: GuidanceState) {
+  const last = s.itinerary.legs.findLastIndex(isTransitLeg)
+  return last >= 0 && s.nowMs > getAlightMs(s, last) + set.FORGOTTEN_S * 1000
+}
+
 /** What to ask the core, and how often. */
 export function getNeeds(s: GuidanceState): Needs {
-  const rides = s.phase === 'done' ? [] : s.itinerary.legs.filter((leg, index) => index >= s.legIndex && isTransitLeg(leg))
+  const rides = s.phase === 'done' || isForgotten(s) ? [] : s.itinerary.legs.filter((leg, index) => index >= s.legIndex && isTransitLeg(leg))
   const nextMs = isAboard(s) ? getAlightMs(s, s.legIndex) : rides.length > 0 ? Date.parse(rides[0].departure) : Infinity
   const toNextS = (nextMs - s.nowMs) / 1000
   const isBeforeRide = !isAboard(s) && toNextS < set.SOON_S
-  const refreshS = toNextS > set.FAR_S ? set.REFRESH_FAR_S : isBeforeRide ? set.REFRESH_WAITING_S : set.REFRESH_S
+  const refreshS = toNextS > set.FAR_S || s.lost?.reason === 'missed' ? set.REFRESH_FAR_S : isBeforeRide ? set.REFRESH_WAITING_S : set.REFRESH_S
   const lines = rides.filter((ride) => !s.tracks[s.itinerary.legs.indexOf(ride)].isWhole)
   return { rides, vehicleOf: isAboard(s) ? null : (rides[0] ?? null), lines, refresh: toRefresh(s, rides), refreshS, search: s.search?.request ?? null }
 }
