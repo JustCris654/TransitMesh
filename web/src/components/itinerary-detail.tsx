@@ -12,12 +12,13 @@ import {
   resolveLegColors,
   type NetworkChange,
 } from '../lib/legs.ts'
-import { getArrivalTime, getDepartureTime, getLiveStatus, type LiveTime } from '../lib/realtime.ts'
+import { getArrivalTime, getDepartureTime, getLiveStatus } from '../lib/realtime.ts'
 import { describeRental } from '../lib/sharing.ts'
 import { AlertList } from './alert-list.tsx'
 import { ItinerarySummary } from './itinerary-list.tsx'
 import { LegChip, LegChips } from './leg-chips.tsx'
 import { LiveBadge } from './live-badge.tsx'
+import { LiveClock } from './live-clock.tsx'
 import { ModeIcon } from './mode-icon.tsx'
 import { RentalLink } from './rental-link.tsx'
 
@@ -112,9 +113,9 @@ function LegSteps({ leg, change, fromName, toName }: { leg: Leg; change: Network
   const transit = (
     <div className="step step--transit">
       <span className="step__time">
-        <StepTime time={getDepartureTime(leg)} />
+        <LiveClock time={getDepartureTime(leg)} />
         <span className="step__time-end">
-          <StepTime time={getArrivalTime(leg)} />
+          <LiveClock time={getArrivalTime(leg)} />
         </span>
       </span>
       <span className="step__rail" style={{ background: color }} aria-hidden="true" />
@@ -178,24 +179,6 @@ function LegSteps({ leg, change, fromName, toName }: { leg: Leg; change: Network
       </div>
       {transit}
     </>
-  )
-}
-
-/** The best known time, under the timetable's when they differ; struck through when the trip does not run. */
-function StepTime({ time: { state, time, scheduled } }: { time: LiveTime }) {
-  const clock = formatClock(time)
-  if (state === 'canceled') return <s>{clock}</s>
-  const isMoved = scheduled !== null && formatClock(scheduled) !== clock
-  return (
-    <span>
-      {isMoved && (
-        <s className="step__time-scheduled" title="Orario previsto">
-          <span className="visually-hidden">Orario previsto </span>
-          {formatClock(scheduled)}
-        </s>
-      )}
-      {clock}
-    </span>
   )
 }
 

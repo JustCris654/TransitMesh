@@ -3,7 +3,8 @@
 React + TypeScript (Vite) planner for the Venezia / Padova / Treviso area: a
 full-screen MapLibre map on OSM raster tiles. It calls the core with gRPC-web
 (binary format, `proto/transitmesh/v1/`): `PlannerService.GetInfo`,
-`PlannerService.Plan`, `MobilityService.ListStopsInBbox` and `ListRoutes`, all
+`PlannerService.Plan`, `MobilityService.ListStopsInBbox`, `GetStop` and
+`ListRoutes`, all
 of `SharingService`, and `RealtimeService.ListVehiclePositions`. The sharing
 and real-time services are optional: without them (`UNIMPLEMENTED`, or no
 data) the app says nothing about shared vehicles and live positions.
@@ -86,6 +87,12 @@ is a light dashed rectangle in the operator colour; the legend (top right,
 top left on phones) names them with their modes and has the "Aree delle reti"
 switch. With several graphs the map opens on the union of the coverages.
 
+A click on a stop opens its popup: network, stop id, "Parti da qui" /
+"Arriva qui" and, from `GetStop`, the next departures (5, on a phone 3) with
+their delays, the canceled trips (`soppressa`) and the alerts of the stop, read
+again every 30 s while the popup is open. `src/lib/next-departures.ts` joins the service days around midnight.
+Without `GetStop` the popup has no departures.
+
 Live layers, each with its switch in the legend (the switch shows only when
 the core has such data):
 
@@ -161,7 +168,8 @@ three-graph `GetInfo` of the real stack. `mock-core.ts` plans over it for any
 origin/destination with the contract's rules: contiguous legs, delayed first
 walk, rides on the invented shared vehicles of `mock-sharing.ts`,
 delays, a canceled, an added trip and alerts for the lines near the current
-time (press "Adesso"; MOM has no real-time data), live positions of the trips
+time (press "Adesso"; MOM has no real-time data), the departures of every
+stop, live positions of the trips
 under way (in service hours), `transfers`, `feed_id` / `agency_name`, per-graph
 `timing`, a walk-only
 option up to 2 km, a `graph_out_of_range` warning, and the

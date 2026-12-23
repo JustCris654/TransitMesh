@@ -16,7 +16,7 @@ import {
 import { getMapBbox } from '../lib/map-features.ts'
 import { STOPS_MIN_ZOOM } from '../lib/network-stops.ts'
 import { SHARING_COLOR } from '../lib/sharing.ts'
-import { SharedVehiclePopup, SharingStationPopup, TransitVehiclePopup } from './live-popups.tsx'
+import { SharedVehiclePopup, SharingStationPopup, TransitVehiclePopup } from './map-popups.tsx'
 import { createReactPopup } from './react-popup.ts'
 
 /**

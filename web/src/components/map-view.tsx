@@ -22,8 +22,9 @@ import { getItineraryBbox, toItineraryFeatures } from '../lib/map-features.ts'
 import { toCoverageFeatures, type CoverageEntry } from '../lib/networks.ts'
 import { addSharingLayers, addTransitVehicleLayers, useSharing, useTransitVehicles } from './live-layers.tsx'
 import { addMapImages } from './map-images.ts'
-import { createPointMenuPopup } from './map-point-menu.ts'
-import { addNetworkStopsLayer, createNetworkStopPopup, findNetworkStop, useNetworkStops } from './network-stops-layer.ts'
+import { createPointMenuPopup } from './map-point-menu.tsx'
+import { addNetworkStopsLayer, findNetworkStop, useNetworkStops } from './network-stops-layer.ts'
+import { createStopPopup } from './stop-popup.tsx'
 
 // MapLibre resolves its worker next to its own module, which breaks once Vite
 // pre-bundles or hashes it; ship the (self-contained) worker as an asset instead.
@@ -33,6 +34,8 @@ export interface MapViewProps {
   origin: Endpoint | null
   destination: Endpoint | null
   itinerary: Itinerary | null
+  /** Of the feeds: the departures of a stop are those of its day. */
+  timeZone: string
   /** Data credits (`Dati: ACTV ..., MOM ...`); OpenStreetMap is credited by the tile source. */
   dataCredits: string
   /** Start the map's credits folded (the `i` button), for long credit lists. */
@@ -78,6 +81,7 @@ export function MapView({
   origin,
   destination,
   itinerary,
+  timeZone,
   dataCredits,
   isCompactAttribution = false,
   coverage,
@@ -100,14 +104,14 @@ export function MapView({
   const [isStyleReady, setIsStyleReady] = useState(false)
   const findVehiclePopup = useTransitVehicles({ mapRef, isStyleReady, isEnabled: isVehiclesVisible, onSeen: onVehiclesSeen })
   const findSharingPopup = useSharing({ mapRef, isStyleReady, isEnabled: isSharingVisible, systems: sharingSystems })
-  const callbacksRef = useRef({ onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup })
+  const callbacksRef = useRef({ timeZone, onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup })
   /** The open popup, if any: a network stop's or the right-click menu. */
   const popupRef = useRef<Popup | null>(null)
   /** Set once the user pans or zooms, or an itinerary is framed: the startup view is then left alone. */
   const hasMovedRef = useRef(false)
 
   useEffect(() => {
-    callbacksRef.current = { onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup }
+    callbacksRef.current = { timeZone, onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup }
   })
 
   useEffect(() => {
@@ -136,17 +140,20 @@ export function MapView({
     })
     /** Shows `popup` as the one open popup of the map. */
     const showPopup = (popup: Popup) => {
+      popupRef.current = popup.addTo(map)
+      // Runs at once, and again when more content makes the popup grow.
+      const observer = new ResizeObserver(() => placePopup({ map, popup }))
+      observer.observe(popup.getElement())
       popup.on('close', () => {
+        observer.disconnect()
         if (popupRef.current === popup) popupRef.current = null
       })
-      popup.setPadding(getPopupPadding())
-      popupRef.current = popup.addTo(map)
     }
     /** A network stop under the pointer opens its popup; `false` when there is none. */
     const showStopPopup = (event: MapMouseEvent) => {
       const stop = findNetworkStop({ map, point: event.point })
       if (!stop) return false
-      showPopup(createNetworkStopPopup({ stop, onUse: (options) => callbacksRef.current.onUseStop(options) }))
+      showPopup(createStopPopup({ stop, timeZone: callbacksRef.current.timeZone, onUse: (options) => callbacksRef.current.onUseStop(options) }))
       return true
     }
     /** A live vehicle or a sharing station under the pointer; `false` when there is none. */
@@ -450,10 +457,27 @@ function getFitPadding(): PaddingOptions {
   return { top: 48, right: 32, bottom: Math.round(window.innerHeight * 0.55), left: 32 }
 }
 
-/** Lets a popup open on the side where neither the panel nor, on a phone, the legend covers it. */
-function getPopupPadding(): PaddingOptions {
-  if (window.innerWidth >= 768) return { top: 8, right: 8, bottom: 8, left: 416 }
-  return { top: 136, right: 8, bottom: Math.round(window.innerHeight * 0.55), left: 8 }
+/** Opens a popup on the side where it fits best, and moves the map when it still does not fit. */
+function placePopup({ map, popup }: { map: MapLibreMap; popup: Popup }) {
+  const free = getFreeArea()
+  popup.setPadding(free)
+  if (popup.options.closeOnMove) return
+  const outer = map.getContainer().getBoundingClientRect()
+  const inner = popup.getElement().getBoundingClientRect()
+  const getShift = (before: number, after: number) => (before < 0 ? before : Math.max(0, -after))
+  const shift: [number, number] = [
+    getShift(inner.left - outer.left - free.left, outer.right - free.right - inner.right),
+    getShift(inner.top - outer.top - free.top, outer.bottom - free.bottom - inner.bottom),
+  ]
+  if (shift[0] !== 0 || shift[1] !== 0) map.panBy(shift, { duration: 250 })
+}
+
+/** The part of the map that neither the panel nor the legend covers. */
+function getFreeArea() {
+  const legend = document.querySelector('.legend')?.getBoundingClientRect()
+  if (window.innerWidth >= 768) return { top: 8, right: legend ? window.innerWidth - legend.left + 8 : 60, bottom: 8, left: 416 }
+  // An open list of networks leaves no room below: it may cover a popup.
+  return { top: Math.min(136, legend ? legend.bottom + 6 : 8), right: 8, bottom: Math.round(window.innerHeight * 0.55), left: 8 }
 }
 
 const COVERAGE_SOURCE = 'coverage'

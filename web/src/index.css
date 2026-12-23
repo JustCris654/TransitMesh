@@ -832,7 +832,7 @@ select {
   color: var(--ink-soft);
 }
 
-.step__time-scheduled {
+.live-clock__scheduled {
   display: block;
   font-size: 0.74rem;
   font-weight: 500;
@@ -1016,9 +1016,9 @@ select {
 }
 
 .network-stop-popup__meta {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 2px 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
   margin: 0;
 }
 
@@ -1027,7 +1027,7 @@ select {
 }
 
 .network-stop-popup__meta dd {
-  margin: 0;
+  margin: 0 6px 0 0;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -1054,6 +1054,58 @@ select {
 .map-popup__muted {
   margin: 0;
   color: var(--ink-soft);
+}
+
+.departures {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.departures h3 {
+  margin: 0;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.departures ul:not(.alerts) {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.departures ul:not(.alerts) > li {
+  display: grid;
+  grid-template-columns: 2.9rem 1fr;
+  gap: 6px;
+  align-items: center;
+}
+
+.departures__time {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.departures__time small {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+
+.departures__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 6px;
+  font-size: 0.76rem;
 }
 
 /* «Parti da qui» / «Arriva qui»: a dot in the colour of the A / B pin. */
