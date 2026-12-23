@@ -625,6 +625,27 @@ async fn a_run_cut_short_does_not_leave_where_it_ends() {
 }
 
 #[tokio::test]
+async fn an_added_run_of_the_evening_before_is_still_to_come() {
+    let state = AppState::ready(load_fixture());
+    let app = app(state.clone());
+    // No trip of the timetable calls at F.
+    let calls = [("F", hm(0, 25)), ("C", hm(0, 40))].map(|(stop, time)| CallUpdate {
+        stop_id: Some(stop.into()),
+        arrival: at(time),
+        ..CallUpdate::default()
+    });
+    let mut extra = TripUpdate {
+        change: TripChange::Added,
+        ..update("EXTRA", Some("2026-12-01"), calls.to_vec())
+    };
+    extra.trip.route_id = Some("R1".into());
+    apply(&state, hm(0, 5), Snapshot { trips: vec![extra], ..Snapshot::default() });
+    for from in [-hm(0, 10), hm(0, 5)] {
+        assert_eq!(board(&app, "F", from, hm(1, 0)).await, ["EXTRA added"], "{from}");
+    }
+}
+
+#[tokio::test]
 async fn departures_have_the_number_of_a_train() {
     // The same trips as a train, a regional train of Trenord and a metro.
     for (route_type, name, number) in [
