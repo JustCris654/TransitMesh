@@ -115,7 +115,7 @@ Times between core and graphs are `ServiceTime` (`i32` seconds) on the GTFS serv
 
 ### Data pipeline (`feeds/`, `scripts/`)
 
-`feeds/catalog.json` (north-east Italy, 10 feeds) and `feeds/italy.json` (44 feeds) are the single source for feed ids, ports, files, licence texts and clip settings. `feeds/sharing.json` lists the GBFS systems of the core, for every stack. `scripts/feeds.py` reads the feed catalogs for downloads and clipping (`scripts/fetch-data.sh`), for the feed list of `scripts/dev.sh`, and to generate both compose files.
+`feeds/catalog.json` (north-east Italy, 10 feeds) and `feeds/italy.json` (44 feeds) are the single source for feed ids, ports, files, licence texts and clip settings. `feeds/sharing.json` lists the GBFS systems of the core, for every stack. `scripts/feeds.py` reads the feed catalogs for downloads and clipping (`scripts/fetch-data.sh`), for the feed list of `scripts/dev.sh`, and to generate both compose files. A feed with `"format": "netex"` is used as published, without clipping.
 
 ## Changes that span several files
 
