@@ -82,6 +82,9 @@ const BOLZANO: &[Row] = &[
     ("BZ", "BOLZANO", 7_000.0, 0.0, &["R1", "R2"]),
     ("BZC", "Bolzano Centrale", 7_000.0, 0.0, &["R3"]),
     ("bvc", "Bolzano Via Centrale", 7_100.0, 0.0, &["B1"]),
+    ("BZO", "BOLZANO OSPEDALE", 9_000.0, 0.0, &["R3"]),
+    // More than 10 km from the others, and in the same town.
+    ("BZS", "BOLZANO SUD", 13_500.0, -9_000.0, &["R1", "R2"]),
 ];
 
 fn at(north_m: f64, east_m: f64) -> LatLon {
@@ -297,8 +300,8 @@ async fn finds_places_by_name() {
 #[tokio::test]
 async fn finds_places_by_town() {
     let client = client_with(&["rail", "bus", "bolzano"], Some(boundaries_path())).await;
-    let search = |query: &str| {
-        let (mut client, request) = (client.clone(), request(query));
+    let search = |request: SearchStopsRequest| {
+        let mut client = client.clone();
         async move {
             let places = client.search_stops(request).await.unwrap().into_inner().places;
             let town = |p: &StopPlace| p.locality.clone().unwrap_or_default();
@@ -310,16 +313,16 @@ async fn finds_places_by_town() {
     for (query, expected) in [
         // On both sides of a border.
         ("via roma", &["Via Roma: vr3 (Bolzano)", via_roma, "Via Padova Incrocio Via Roma: vx ()"][..]),
-        // The name of a town is first of all the name of its places. The
-        // university is in an enclave.
+        // First a place of the town, then all that has the name, then the rest
+        // of the town. The university is in an enclave.
         (
             "padova",
             &[
+                "P.le Università: un (Padova)",
                 "PADOVA: PD ()",
                 "PADOVA S. LAZZARO: PDL ()",
                 "Via Padova Incrocio Via Roma: vx ()",
                 largo_romanin,
-                "P.le Università: un (Padova)",
                 via_roma,
             ],
         ),
@@ -345,8 +348,19 @@ async fn finds_places_by_town() {
         ("abroad", &[]),
         ("province", &[]),
     ] {
-        assert_eq!(search(query).await, expected, "{query:?}");
+        assert_eq!(search(request(query)).await, expected, "{query:?}");
     }
+
+    // The place of the town is there although others have the name, but for
+    // somebody next to a station of that name the station comes first.
+    let one = SearchStopsRequest { limit: 1, ..request("padova") };
+    assert_eq!(search(one.clone()).await, ["P.le Università: un (Padova)"]);
+    let at_station = SearchStopsRequest { near: Some(at(0.0, -20_000.0)), ..one };
+    assert_eq!(search(at_station).await, ["PADOVA: PD ()"]);
+    // All stations of the town, not only those near the first.
+    let stations = SearchStopsRequest { limit: 3, ..request("bolzano") };
+    let expected = ["BOLZANO: BZ BZC", "BOLZANO SUD: BZS", "BOLZANO OSPEDALE: BZO"];
+    assert_eq!(search(stations).await, expected.map(|place| format!("{place} (Bolzano)")));
 
     // Without the file there are no towns, and everything else is there.
     let missing = Some(PathBuf::from("no-such-file.osm.pbf"));

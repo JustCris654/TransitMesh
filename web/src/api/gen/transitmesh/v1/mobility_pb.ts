@@ -176,7 +176,12 @@ export const SearchStopsRequestSchema: GenMessage<SearchStopsRequest> = /*@__PUR
  */
 export type SearchStopsResponse = Message<"transitmesh.v1.SearchStopsResponse"> & {
   /**
-   * First come the places with the fewest words of the query that are only in
+   * For the whole name of a town, one place of the town comes first, together
+   * with the stations and the other places of that name that are in the town, or
+   * near it or `near`: "aosta" gives a stop of Aosta before a station "Aosta" in
+   * another city, but not for somebody in that city.
+   *
+   * Then come the places with the fewest words of the query that are only in
    * the town (none, when the query is their whole name with the town), then
    * those where every word of the query is a whole word (a last word of one or
    * two letters is half typed, and always counts as one), then those with the
