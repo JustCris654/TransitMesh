@@ -52,6 +52,9 @@ pub enum Mode {
 }
 
 impl Mode {
+    /// The modes of public transport.
+    pub const TRANSIT: [Mode; 4] = [Mode::Bus, Mode::Tram, Mode::Rail, Mode::Ferry];
+
     /// Maps a GTFS `route_type` (basic or extended) to a transit mode.
     /// Never returns [`Mode::Walk`] or a shared vehicle; unknown types fall back to [`Mode::Bus`].
     pub fn from_gtfs_route_type(route_type: i32) -> Mode {

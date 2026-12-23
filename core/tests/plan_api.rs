@@ -161,10 +161,31 @@ async fn plan_validation_errors() {
             }
         }
     }
+    for (field, value, status) in [
+        ("max_transfers", serde_json::json!(0), 200),
+        ("max_transfers", serde_json::json!(99), 200),
+        ("max_transfers", serde_json::json!(-1), 400),
+        ("walk_speed_mps", serde_json::json!(0.5), 200),
+        ("walk_speed_mps", serde_json::json!(2.1), 400),
+        (
+            "avoid_modes",
+            serde_json::json!(["bus", "tram", "rail", "ferry"]),
+            200,
+        ),
+        ("avoid_modes", serde_json::json!(["walk"]), 400),
+        ("avoid_modes", serde_json::json!(["bicycle"]), 400),
+    ] {
+        let mut body = body.clone();
+        body[field] = value;
+        let (got, _, json) = send(&router, post_json("/plan", &body.to_string())).await;
+        assert_eq!(got.as_u16(), status, "{body}: {json}");
+    }
     body["unknown_field"] = "ignored".into();
     body["max_itineraries"] = serde_json::Value::Null;
     body["search_window_s"] = serde_json::Value::Null;
     body["max_access_m"] = serde_json::Value::Null;
+    body["max_transfers"] = serde_json::Value::Null;
+    body["walk_speed_mps"] = serde_json::Value::Null;
     let (got, _, json) = send(&router, post_json("/plan", &body.to_string())).await;
     assert_eq!(got, StatusCode::OK, "{json}");
 }

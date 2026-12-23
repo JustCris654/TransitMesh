@@ -1,5 +1,8 @@
 //! Core HTTP API (`core/`), consumed by the frontend.
 
+use std::fmt::Display;
+use std::ops::RangeInclusive;
+
 use chrono::{DateTime, FixedOffset, NaiveDate};
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +21,10 @@ pub const DEFAULT_SEARCH_WINDOW_S: u32 = 10_800;
 pub const MIN_ACCESS_M: u32 = 100;
 pub const MAX_ACCESS_M: u32 = 5000;
 pub const DEFAULT_ACCESS_M: u32 = 1000;
+/// `walk_speed_mps` bounds and default: 1.8 to 7.2 km/h, default 4.7.
+pub const MIN_WALK_SPEED_MPS: f64 = 0.5;
+pub const MAX_WALK_SPEED_MPS: f64 = 2.0;
+pub const DEFAULT_WALK_SPEED_MPS: f64 = 1.3;
 
 /// `POST /plan`
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -48,6 +55,17 @@ pub struct PlanRequest {
     /// `car`. Empty: none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sharing_modes: Vec<Mode>,
+    /// Most changes of vehicle, 0 for direct journeys only. The limit of the
+    /// core (default 5) holds next to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_transfers: Option<u32>,
+    /// Public transport not to use: `bus`, `tram`, `rail`, `ferry`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub avoid_modes: Vec<Mode>,
+    /// 0.5..=2.0, default 1.3. Walks take longer or shorter, how far they may
+    /// go stays the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub walk_speed_mps: Option<f64>,
 }
 
 impl PlanRequest {
@@ -82,15 +100,25 @@ impl PlanRequest {
             DEFAULT_ACCESS_M,
         )
     }
+
+    /// The effective walking speed, or an error message for a 400.
+    pub fn walk_speed(&self) -> Result<f64, String> {
+        bounded(
+            "walk_speed_mps",
+            self.walk_speed_mps,
+            MIN_WALK_SPEED_MPS..=MAX_WALK_SPEED_MPS,
+            DEFAULT_WALK_SPEED_MPS,
+        )
+    }
 }
 
 /// `value` if inside `range`, `default` if absent, else the 400 message.
-fn bounded(
+fn bounded<T: PartialOrd + Display>(
     field: &str,
-    value: Option<u32>,
-    range: std::ops::RangeInclusive<u32>,
-    default: u32,
-) -> Result<u32, String> {
+    value: Option<T>,
+    range: RangeInclusive<T>,
+    default: T,
+) -> Result<T, String> {
     match value {
         None => Ok(default),
         Some(n) if range.contains(&n) => Ok(n),
@@ -381,6 +409,9 @@ mod tests {
             search_window_s: None,
             max_access_m: None,
             sharing_modes: Vec::new(),
+            max_transfers: None,
+            avoid_modes: Vec::new(),
+            walk_speed_mps: None,
         }
     }
 
@@ -424,5 +455,21 @@ mod tests {
             Err("max_access_m must be between 100 and 5000, got 99".into())
         );
         assert!(access(Some(5001)).access_limit().is_err());
+    }
+
+    #[test]
+    fn walk_speed_bounds() {
+        let speed = |mps| PlanRequest {
+            walk_speed_mps: mps,
+            ..request(None)
+        };
+        assert_eq!(speed(None).walk_speed(), Ok(1.3));
+        assert_eq!(speed(Some(0.5)).walk_speed(), Ok(0.5));
+        assert_eq!(speed(Some(2.0)).walk_speed(), Ok(2.0));
+        assert_eq!(
+            speed(Some(2.1)).walk_speed(),
+            Err("walk_speed_mps must be between 0.5 and 2, got 2.1".into())
+        );
+        assert!(speed(Some(f64::NAN)).walk_speed().is_err());
     }
 }

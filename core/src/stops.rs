@@ -32,6 +32,17 @@ pub struct StopWalk {
     pub duration_s: u32,
 }
 
+impl StopWalk {
+    /// The walk at another speed, `None` for the one it was made with.
+    #[inline]
+    pub fn at_speed(mut self, walk_mps: Option<f64>) -> StopWalk {
+        if let Some(speed) = walk_mps {
+            self.duration_s = walk_duration_s(self.distance_m, speed);
+        }
+        self
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LinkParams {
     /// Stops farther than this from any walkable edge stay unlinked.

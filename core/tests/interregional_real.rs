@@ -129,6 +129,9 @@ async fn plan(planner: &Arc<Planner>, from: [f64; 2], to: [f64; 2], max: u8) -> 
         search_window_s: None,
         max_access_m: None,
         sharing_modes: Vec::new(),
+        max_transfers: None,
+        avoid_modes: Vec::new(),
+        walk_speed_mps: None,
     };
     planner
         .clone()

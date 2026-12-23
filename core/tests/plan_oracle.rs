@@ -2,7 +2,8 @@
 //!
 //! Every seed gives two graphs with random bus lines over the fixture street
 //! grid, served by the mock graph and planned through the HTTP router. At some
-//! stops of a line nobody may get on, or off. The separate footway of the
+//! stops of a line nobody may get on, or off. Some requests allow fewer changes,
+//! avoid a mode or walk at another speed. The separate footway of the
 //! fixture (nodes 301-302) is an island: no street leads there, so journeys to
 //! and from it need the lines. [`reference`] lists every possible boarding by
 //! brute force and shares no code with the planner. A failure prints the seed
@@ -23,7 +24,7 @@ use tm_core::geo::haversine_m;
 use tm_core::mock_graph::{self, MockGraph, MockGraphData};
 use tm_core::{app, AppState, Config, GraphSpec, Planner};
 
-const SEEDS: usize = 100;
+const SEEDS: usize = 150;
 /// Networks planned at the same time.
 const TASKS: usize = 12;
 const QUERIES: usize = 10;
@@ -39,14 +40,12 @@ const DAY: i64 = 86_400;
 const ACCESS_M: f64 = 150.0;
 const TRANSFER_M: f64 = 150.0;
 const CROSS_TRANSFER_M: f64 = 240.0;
-const WALK_MPS: f64 = 1.3;
 /// Time to change vehicles, on top of the walk.
 const CHANGE_S: i64 = 60;
 /// What an itinerary has to save for every change it has more than another.
 const GAIN_PER_CHANGE_S: i64 = 120;
 /// How much later than the fastest it may arrive for every change less.
 const DELAY_PER_CHANGE_S: i64 = 1800;
-const MAX_RIDES: usize = 6;
 const WINDOW_S: i64 = 10_800;
 
 struct Rng(u64);
@@ -111,8 +110,33 @@ fn street_distances() -> Vec<Vec<f64>> {
     d
 }
 
-fn walk_s(distance_m: f64) -> i64 {
-    (distance_m / WALK_MPS).ceil() as i64
+/// What a request asks of its journeys.
+#[derive(Debug, Clone, Copy)]
+struct Options {
+    max_transfers: usize,
+    avoid: Option<Mode>,
+    walk_mps: f64,
+}
+
+/// Those of a request without any.
+const DEFAULTS: Options = Options {
+    max_transfers: 5,
+    avoid: None,
+    walk_mps: 1.3,
+};
+
+impl Options {
+    fn random(rng: &mut Rng) -> Options {
+        Options {
+            max_transfers: [5, 5, 5, 5, 1, 0][rng.below(6)],
+            avoid: [None, None, None, Some(Mode::Bus), Some(Mode::Tram)][rng.below(5)],
+            walk_mps: [1.3, 1.3, 0.7, 2.0][rng.below(4)],
+        }
+    }
+
+    fn walk_s(&self, distance_m: f64) -> i64 {
+        (distance_m / self.walk_mps).ceil() as i64
+    }
 }
 
 // ---------- networks ----------
@@ -121,6 +145,7 @@ fn walk_s(distance_m: f64) -> i64 {
 struct Trip {
     graph: usize,
     route: String,
+    mode: Mode,
     pattern: String,
     id: String,
     nodes: Vec<usize>,
@@ -219,6 +244,7 @@ impl Network {
                         trips.push(Trip {
                             graph,
                             route: route.clone(),
+                            mode: Mode::TRANSIT[line as usize % 4],
                             pattern: format!("{route}:{variant}"),
                             id: format!("{route}{variant}-{i}"),
                             nodes: nodes.clone(),
@@ -270,7 +296,7 @@ impl Network {
                     short_name: Some(trip.route.clone()),
                     long_name: None,
                     route_type: 3,
-                    mode: Mode::Bus,
+                    mode: trip.mode,
                     color: None,
                     text_color: None,
                 });
@@ -305,25 +331,27 @@ impl Network {
     }
 
     /// Seconds to change from a stop to another (or the same) stop.
-    fn change_s(&self, from: usize, to: usize) -> Option<i64> {
+    fn change_s(&self, options: &Options, from: usize, to: usize) -> Option<i64> {
         let limit = if self.owner[from] == self.owner[to] {
             TRANSFER_M
         } else {
             CROSS_TRANSFER_M
         };
         let distance = self.walk_m[from][to];
-        (distance <= limit).then(|| walk_s(distance) + CHANGE_S)
+        (distance <= limit).then(|| options.walk_s(distance) + CHANGE_S)
     }
 
-    fn access_s(&self, point: usize, stop: usize) -> Option<i64> {
+    fn access_s(&self, options: &Options, point: usize, stop: usize) -> Option<i64> {
         let distance = self.walk_m[point][stop];
-        (distance <= ACCESS_M).then(|| walk_s(distance))
+        (distance <= ACCESS_M).then(|| options.walk_s(distance))
     }
 
-    /// The trips of the given service days, with Unix times.
-    fn runs(&self, days: impl Iterator<Item = i64>) -> Vec<Run> {
+    /// The trips of the given service days, with Unix times, without those of
+    /// the mode `avoid`.
+    fn runs(&self, days: impl Iterator<Item = i64>, avoid: Option<Mode>) -> Vec<Run> {
         let at = |midnight: i64, times: &[i64]| times.iter().map(|t| midnight + t).collect();
         days.flat_map(|day| self.trips.iter().map(move |t| (t, DAY0 + day * DAY)))
+            .filter(|(trip, _)| Some(trip.mode) != avoid)
             .map(|(trip, midnight)| Run {
                 graph: trip.graph,
                 id: trip.id.clone(),
@@ -350,11 +378,18 @@ struct Best {
 
 /// The Pareto set over (rides, arrival) of the journeys that leave at
 /// `departure` or later, fewest rides first.
-fn reference(net: &Network, runs: &[Run], from: usize, to: usize, departure: i64) -> Vec<Best> {
+fn reference(
+    net: &Network,
+    runs: &[Run],
+    options: &Options,
+    from: usize,
+    to: usize,
+    departure: i64,
+) -> Vec<Best> {
     let mut out: Vec<Best> = Vec::new();
     // Rides that end somewhere, as (arrival, stop, latest origin departure).
     let mut alighted: Vec<(i64, usize, i64)> = Vec::new();
-    for rides in 1..=MAX_RIDES {
+    for rides in 1..=options.max_transfers + 1 {
         let mut next = Vec::new();
         for trip in runs {
             // Latest origin departure among all the ways to be on board.
@@ -368,14 +403,14 @@ fn reference(net: &Network, runs: &[Run], from: usize, to: usize, departure: i64
                 }
                 let boarding = trip.departures[i];
                 let way = if rides == 1 {
-                    net.access_s(from, node)
+                    net.access_s(options, from, node)
                         .map(|walk| boarding - walk)
                         .filter(|&left| left >= departure)
                 } else {
                     alighted
                         .iter()
                         .filter(|(arrival, stop, _)| {
-                            net.change_s(*stop, node)
+                            net.change_s(options, *stop, node)
                                 .is_some_and(|change| arrival + change <= boarding)
                         })
                         .map(|&(_, _, left)| left)
@@ -386,7 +421,9 @@ fn reference(net: &Network, runs: &[Run], from: usize, to: usize, departure: i64
         }
         let best = next
             .iter()
-            .filter_map(|&(arrival, stop, left)| Some((arrival + net.access_s(stop, to)?, left)))
+            .filter_map(|&(arrival, stop, left)| {
+                Some((arrival + net.access_s(options, stop, to)?, left))
+            })
             .min_by_key(|&(arrival, left)| (arrival, -left));
         if let Some((arrival, left)) = best {
             if out.last().is_none_or(|b| arrival < b.arrival) {
@@ -412,6 +449,7 @@ struct Case {
     /// The requested time.
     at: i64,
     arrive_by: bool,
+    options: Options,
     plan: PlanResponse,
     expected: Vec<Best>,
     /// What is wrong with the plan.
@@ -459,14 +497,14 @@ impl Case {
     /// one that start in the next 24 h.
     fn best_from(&self, departure: i64) -> Vec<Best> {
         let day = (self.at - DAY0).div_euclid(DAY);
-        let mut runs = self.net.runs(day - 1..=day + 1);
+        let mut runs = self.net.runs(day - 1..=day + 1, self.options.avoid);
         let (mut from, mut to) = (self.from, self.to);
         if self.arrive_by {
             runs = runs.into_iter().map(Run::mirrored).collect();
             (from, to) = (to, from);
         }
         runs.retain(|r| r.departures[0] <= self.departure() + DAY);
-        reference(&self.net, &runs, from, to, departure)
+        reference(&self.net, &runs, &self.options, from, to, departure)
     }
 
     fn transit(&self) -> impl Iterator<Item = &Itinerary> {
@@ -477,7 +515,7 @@ impl Case {
     fn walk_arrival(&self, departure: i64) -> i64 {
         let distance = self.net.walk_m[self.from][self.to];
         if distance.is_finite() {
-            departure + walk_s(distance)
+            departure + self.options.walk_s(distance)
         } else {
             i64::MAX
         }
@@ -523,7 +561,7 @@ impl Case {
 
     fn describe(&self) -> String {
         let mut out = format!(
-            "seed {} node {} -> node {} {} {}\n",
+            "seed {} node {} -> node {} {} {} {:?}\n",
             self.seed,
             self.from,
             self.to,
@@ -532,7 +570,8 @@ impl Case {
             } else {
                 "from"
             },
-            hms(self.at)
+            hms(self.at),
+            self.options
         );
         for best in &self.expected {
             let (left, arrival) = (hms(best.departure), hms(best.arrival));
@@ -575,9 +614,10 @@ async fn ask(
     (from, to): (usize, usize),
     at: i64,
     arrive_by: bool,
+    options: Options,
 ) -> Case {
     let point = |n: usize| serde_json::json!({ "lat": coord(n)[1], "lon": coord(n)[0] });
-    let body = serde_json::json!({
+    let mut body = serde_json::json!({
         "from": point(from),
         "to": point(to),
         "departure": DateTime::from_timestamp(at, 0).unwrap().to_rfc3339(),
@@ -586,6 +626,15 @@ async fn ask(
         "search_window_s": WINDOW_S,
         "max_access_m": ACCESS_M as u32,
     });
+    if options.max_transfers != DEFAULTS.max_transfers {
+        body["max_transfers"] = options.max_transfers.into();
+    }
+    if options.walk_mps != DEFAULTS.walk_mps {
+        body["walk_speed_mps"] = options.walk_mps.into();
+    }
+    if let Some(mode) = options.avoid {
+        body["avoid_modes"] = serde_json::json!([mode]);
+    }
     let (status, _, json) = send(router, post_json("/plan", &body.to_string())).await;
     assert_eq!(status, StatusCode::OK, "{json}");
     let mut case = Case {
@@ -595,6 +644,7 @@ async fn ask(
         to,
         at,
         arrive_by,
+        options,
         plan: serde_json::from_value(json).expect("matches the contract"),
         expected: Vec::new(),
         wrong: None,
@@ -642,8 +692,9 @@ async fn cases_of(seed: u64) -> Vec<Case> {
             _ => to = ISLAND[rng.below(2)],
         }
         let at = DAY0 + net.start + rng.between(-600, 5400);
-        out.push(ask(&router, &net, seed, (from, to), at, false).await);
-        out.push(ask(&router, &net, seed, (from, to), at + 1800, true).await);
+        let options = Options::random(&mut rng);
+        out.push(ask(&router, &net, seed, (from, to), at, false, options).await);
+        out.push(ask(&router, &net, seed, (from, to), at + 1800, true, options).await);
     }
     out
 }
@@ -774,6 +825,7 @@ async fn walking_can_beat_riding_on() {
         Trip {
             graph: 0,
             route: id[..1].into(),
+            mode: Mode::Bus,
             pattern: id[..1].into(),
             id: id.into(),
             nodes: calls.iter().map(|&(n, _)| n).collect(),
@@ -794,7 +846,7 @@ async fn walking_can_beat_riding_on() {
         walk_m: street_distances(),
     });
     let (_mocks, router) = serve(&net).await;
-    let case = ask(&router, &net, 0, (3, 16), DAY0 + start, false).await;
+    let case = ask(&router, &net, 0, (3, 16), DAY0 + start, false, DEFAULTS).await;
     assert_eq!(case.expected.len(), 1);
     report(&[case]);
 }
@@ -837,7 +889,7 @@ fn can_be_travelled(case: &Case, it: &Itinerary) -> Result<(), String> {
         it.transfers as usize == rides.saturating_sub(1),
         "wrong transfers",
     )?;
-    check(rides <= MAX_RIDES, "too many rides")?;
+    check(rides <= case.options.max_transfers + 1, "too many rides")?;
     for pair in it.legs.windows(2) {
         let wait = (pair[1].departure - pair[0].arrival).num_seconds();
         check(pair[0].to == pair[1].from, "legs do not touch")?;
@@ -862,7 +914,7 @@ fn can_be_travelled(case: &Case, it: &Itinerary) -> Result<(), String> {
         if walks(leg) {
             let distance = net.walk_m[from][to];
             check(
-                arrival - left >= walk_s(distance),
+                arrival - left >= case.options.walk_s(distance),
                 "walk faster than possible",
             )?;
             let limit = match (it.legs.len(), i) {
@@ -883,7 +935,7 @@ fn can_be_travelled(case: &Case, it: &Itinerary) -> Result<(), String> {
             )
             .chain([Some(to)])
             .collect();
-        let served = net.runs(-1..=2).iter().any(|trip| {
+        let served = net.runs(-1..=2, case.options.avoid).iter().any(|trip| {
             leg.trip_id.as_ref() == Some(&trip.id)
                 && leg.feed_id.as_deref() == Some(FEEDS[trip.graph])
                 && (0..trip.nodes.len().saturating_sub(calls.len() - 1)).any(|board| {
@@ -915,6 +967,7 @@ async fn a_short_ride_after_a_long_wait() {
         Trip {
             graph: 0,
             route: id[..1].into(),
+            mode: Mode::Bus,
             pattern: id[..1].into(),
             id: id.into(),
             nodes: calls.iter().map(|&(n, _)| n).collect(),
@@ -934,7 +987,7 @@ async fn a_short_ride_after_a_long_wait() {
         walk_m: street_distances(),
     });
     let (_mocks, router) = serve(&net).await;
-    let case = ask(&router, &net, 0, (3, 16), DAY0 + start, false).await;
+    let case = ask(&router, &net, 0, (3, 16), DAY0 + start, false, DEFAULTS).await;
     assert!(case.plan.warnings.is_empty(), "{:?}", case.plan.warnings);
     report(&[case]);
 }
