@@ -93,8 +93,8 @@ Static `TM_GRAPHS` is the source of truth in both. Graph self-registration
 deployment that wants hot add can set `TM_REGISTER_TOKEN` on the core and
 `TM_REGISTER_URL` on the graphs by hand.
 
-Memory for everything: 10 graphs 811 MB plus core 2.33 GB, about 3.1 GB; plan
-for about 4 GB free.
+Memory for everything: 10 graphs 811 MB plus core 0.9 GB, about 1.7 GB; plan
+for about 2.5 GB free.
 
 ## Configuration (core)
 
@@ -355,5 +355,5 @@ and the rail graph's answers are small (379 patterns in all).
 - One plan timezone (the first graph's); other timezones are shifted by a
   per-date offset, untested on real data.
 - The core holds all graphs' stops and the region street network in memory
-  (531 MB for this region; ~17.5 GB for the whole of Italy with 44 graphs, see
-  [`italy-feeds.md`](italy-feeds.md)).
+  (0.9 GB for the nord-est with ten graphs; 3.4 GB for the walk network of the
+  whole of Italy, see [`italy-feeds.md`](italy-feeds.md)).

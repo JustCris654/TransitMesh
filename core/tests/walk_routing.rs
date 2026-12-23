@@ -2,9 +2,9 @@ mod common;
 
 use common::{fixture_graph, grid};
 use tm_core::geo::{haversine_m, line_length_m};
-use tm_core::osm::{RawNode, RawOsm};
+use tm_core::osm::{RawOsm, MISSING};
 use tm_core::street::StreetGraph;
-use tm_core::walk::{bounded_dijkstra, shortest_path, snap_endpoints, walk_duration_s};
+use tm_core::walk::{bounded_dijkstra, shortest_path, walk_duration_s};
 
 const LAT_STEP_M: f64 = 111.2;
 const LON_STEP_M: f64 = 109.1;
@@ -34,7 +34,8 @@ fn snaps_to_nearest_edge() {
     let p = [12.2421, 45.4911];
     let snap = g.snap(p, 500.0).expect("near the grid");
     assert!((snap.distance_m - 11.1).abs() < 0.5, "{}", snap.distance_m);
-    assert!((snap.t - 0.5).abs() < 0.01, "{}", snap.t);
+    let half = LON_STEP_M / 2.0 * 1000.0;
+    assert!((snap.along_mm as f64 - half).abs() < 500.0, "{snap:?}");
     assert!((snap.point[1] - 45.491).abs() < 1e-9);
     assert!(
         g.snap([12.30, 45.52], 500.0).is_none(),
@@ -108,11 +109,9 @@ fn bounded_dijkstra_visits_in_order_within_radius() {
     let g = fixture_graph();
     let snap = g.snap(grid(0, 0), 500.0).unwrap();
     let mut visited = Vec::new();
-    bounded_dijkstra(&g, &snap_endpoints(&g, &snap), 250.0, |n, d| {
-        visited.push((n, d))
-    });
+    bounded_dijkstra(&g, &snap, 250_000, |n, d| visited.push((n, d)));
     assert!(visited.windows(2).all(|w| w[0].1 <= w[1].1));
-    assert!(visited.iter().all(|(_, d)| *d <= 250.0));
+    assert!(visited.iter().all(|(_, d)| *d <= 250_000));
     // (0,0), (0,1), (1,0), (0,2), (2,0), (1,1)
     assert_eq!(visited.len(), 6, "{visited:?}");
 }
@@ -120,39 +119,106 @@ fn bounded_dijkstra_visits_in_order_within_radius() {
 #[test]
 fn duration_uses_walking_speed() {
     assert_eq!(walk_duration_s(130.0, 1.3), 100);
+    assert_eq!(walk_duration_s(130.1, 1.3), 101, "never faster than 1.3 m/s");
     assert_eq!(walk_duration_s(0.0, 1.3), 0);
+}
+
+/// Points in 1e-7 degrees east and north of (12.24, 45.49), joined by ways.
+fn network(points: &[[i32; 2]], ways: &[&[u32]]) -> StreetGraph {
+    let mut raw = RawOsm {
+        points: points
+            .iter()
+            .map(|[east, north]| [122_400_000 + east, 454_900_000 + north])
+            .collect(),
+        ..RawOsm::default()
+    };
+    for way in ways {
+        raw.push_way(way.iter().copied());
+    }
+    StreetGraph::build(raw)
+}
+
+fn place(east: i32, north: i32) -> [f64; 2] {
+    [
+        (122_400_000 + east) as f64 / 1e7,
+        (454_900_000 + north) as f64 / 1e7,
+    ]
+}
+
+/// A hairpin whose ends are joined by a short street, a square that starts and
+/// ends at the same junction, and a way that leaves the extract in between.
+#[test]
+fn walks_between_points_of_one_edge_take_the_shorter_way_round() {
+    let g = network(
+        &[
+            [0, 0],
+            [0, 30_000],
+            [1_000, 30_000],
+            [1_000, 0],
+            [20_000, 0],
+            [20_000, 10_000],
+            [34_000, 10_000],
+            [34_000, 0],
+        ],
+        &[&[0, 1, 2, 3], &[0, 3], &[3, 4], &[4, 5, 6, 7, 4], &[0, MISSING, 4]],
+    );
+    assert_eq!(g.stats().nodes, 3, "bends are not vertices");
+    assert_eq!(g.stats().largest_component_nodes, 8, "bends count too");
+    assert_eq!(g.stats().edges, 4, "none over the missing node");
+    let walk = |from, to| {
+        let (from, to) = (g.snap(from, 5.0).unwrap(), g.snap(to, 5.0).unwrap());
+        let path = shortest_path(&g, &from, &to, 10_000.0).unwrap();
+        let back = shortest_path(&g, &to, &from, 10_000.0).unwrap();
+        assert!((path.distance_m - back.distance_m).abs() < 1e-6);
+        (from.edge == to.edge, path.distance_m, path.geometry)
+    };
+
+    // Near the open end of the hairpin: across the short street.
+    let (same_edge, metres, geometry) = walk(place(0, 3_000), place(1_000, 3_000));
+    assert!(same_edge);
+    assert!((metres - (2.0 * 33.4 + 7.8)).abs() < 0.5, "{metres}");
+    assert!(geometry.contains(&place(0, 0)) && geometry.contains(&place(1_000, 0)));
+    // Near the bend: along it, corners included.
+    let (_, metres, geometry) = walk(place(0, 27_000), place(1_000, 27_000));
+    assert!((metres - (2.0 * 33.4 + 7.8)).abs() < 0.5, "{metres}");
+    assert!(geometry.contains(&place(0, 30_000)) && geometry.contains(&place(1_000, 30_000)));
+    // Around the square through the junction, not along the three far sides.
+    let (same_edge, metres, _) = walk(place(20_000, 1_000), place(22_000, 0));
+    assert!(same_edge);
+    assert!((metres - (11.1 + 15.6)).abs() < 0.5, "{metres}");
+    // Out of the square over its nearest side, then half the hairpin.
+    let (_, metres, geometry) = walk(place(22_000, 0), place(0, 28_000));
+    let expected = 15.6 + 19_000.0 * 0.00779_45 + 7.8 + 28_000.0 * 0.011_119_5;
+    assert!((metres - expected).abs() < 0.5, "{metres} vs {expected}");
+    assert!((line_length_m(&geometry) - metres).abs() < 1e-6);
+}
+
+/// A dead end drawn out and back: each point of it is on both passes, and a walk
+/// between two of them must not take the long way round.
+#[test]
+fn a_way_that_doubles_back_makes_no_detour() {
+    let g = network(&[[0, 0], [7_000, 31_000]], &[&[0, 1, 0]]);
+    let along = |i: i32| place(700 * i, 3_100 * i);
+    let first = g.snap(along(1), 5.0).unwrap();
+    for i in 2..10 {
+        let to = g.snap(along(i), 5.0).unwrap();
+        let path = shortest_path(&g, &first, &to, 10_000.0).unwrap();
+        let expected = haversine_m(along(1), along(i));
+        assert!((path.distance_m - expected).abs() < 0.5, "{i}: {path:?}");
+    }
 }
 
 /// 15 x 15 grid (225 nodes, a "major" component) plus a 2-node stub closer
 /// to the query point than any grid street.
 fn grid_with_stub() -> StreetGraph {
-    let mut raw = RawOsm::default();
-    let id = |r: i64, c: i64| r * 100 + c + 1;
-    for r in 0..15 {
-        for c in 0..15 {
-            raw.nodes.push(RawNode {
-                id: id(r, c),
-                lat_e7: 454_900_000 + r as i32 * 10_000,
-                lon_e7: 122_400_000 + c as i32 * 14_000,
-            });
-        }
-        raw.ways.push((0..15).map(|c| id(r, c)).collect());
-    }
-    for c in 0..15 {
-        raw.ways.push((0..15).map(|r| id(r, c)).collect());
-    }
-    raw.nodes.push(RawNode {
-        id: 90_001,
-        lat_e7: 454_905_000,
-        lon_e7: 122_407_000,
-    });
-    raw.nodes.push(RawNode {
-        id: 90_002,
-        lat_e7: 454_905_000,
-        lon_e7: 122_407_100,
-    });
-    raw.ways.push(vec![90_001, 90_002]);
-    StreetGraph::build(raw)
+    let mut points: Vec<[i32; 2]> = (0..225)
+        .map(|i| [i % 15 * 14_000, i / 15 * 10_000])
+        .collect();
+    points.extend([[7_000, 5_000], [7_100, 5_000]]);
+    let rows = (0..15).map(|r| (0..15).map(|c| r * 15 + c).collect::<Vec<u32>>());
+    let cols = (0..15).map(|c| (0..15).map(|r| r * 15 + c).collect());
+    let ways: Vec<Vec<u32>> = rows.chain(cols).chain([vec![225, 226]]).collect();
+    network(&points, &ways.iter().map(Vec::as_slice).collect::<Vec<_>>())
 }
 
 #[test]
