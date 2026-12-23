@@ -109,7 +109,8 @@ pub struct StopSearch {
     /// Stop -> its place, [`NO_PLACE`] without one.
     place_of: Vec<u32>,
     /// Every place with its point, by [`PlaceKey`]. The points are here too so
-    /// that a scan stays in one block of memory.
+    /// that a scan stays in one block of memory: a whole country takes a
+    /// fraction of a millisecond, and needs no cells.
     ranked: Vec<([f64; 2], u32)>,
     /// Every word of the names, sorted; a word id is its position.
     words: Vec<Box<str>>,
