@@ -193,8 +193,8 @@ Sample open-feed plans, departure Thursday 2026-12-03 08:00 (`max_itineraries`
 | Domodossola | Santa Maria Maggiore | Vigezzina (swiss-crossborder, line 72) 08:26 to 09:11 |
 | Tirano | Sondrio | Trenord RE8 08:08 to 08:39 |
 | Como San Giovanni | Varese | Trenord S40 08:36 to 09:24 |
-| Milano Duomo | Roma Colosseo | none (over the 3 h window, see Limits) |
-| Bolzano | Trieste | none (over the 3 h window) |
+| Milano Duomo | Roma Colosseo | none (searched trips of 3 h only, then) |
+| Bolzano | Trieste | none (searched trips of 3 h only, then) |
 
 The web app on the Italy stack shows `Italia: 44 reti`, all 44 open networks
 in the legend, and plans Mestre stazione to Padova stazione (Italo, Trenitalia
@@ -238,13 +238,6 @@ between graphs) and the request fields `search_window_s` and `max_access_m`.
 
 ## Limits
 
-- The core fetches trips for a window after the departure: 3 h by default,
-  up to 12 h with the request field `search_window_s` (contract 3.3). With
-  the default, journeys longer than about 3 h find no itinerary: Milano
-  Duomo to Roma Colosseo or Bolzano to Trieste answered 200 with no
-  itinerary (measured above, before the field existed), while Milano
-  Centrale to Roma Termini (3 h 10 min door to door, Italo 08:15 to 11:25)
-  works. Italy-wide distances make the default visible.
 - Access and egress walks default to 1 km (`max_access_m`, up to 5 km per
   request), so places far from any stop of
   a loaded feed (for example most of Abruzzo, Molise, Umbria and Basilicata,

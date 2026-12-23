@@ -732,7 +732,7 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
 | `from`, `to` | `{lat, lon}` | Required. Outside coverage: 422 `outside_coverage`. |
 | `departure` | string | Optional, default now. RFC 3339 with offset, or a local wall-clock time without offset (`2026-11-30T06:15:00`) interpreted in the feed timezone. Unparseable: 400. Local date outside feed validity: 422 `date_out_of_range`. |
 | `max_itineraries` | int | Optional, `3..=5`, default 3, else 400. An upper bound. |
-| `search_window_s` | int | Optional, `1800..=43200` (30 min to 12 h), default 10800 (3 h), else 400 `invalid_request`. Trips are searched in `[departure, departure + search_window_s]`; a ride boarded inside the window may arrive after it. |
+| `search_window_s` | int | Optional, `1800..=43200` (30 min to 12 h), default 10800 (3 h), else 400 `invalid_request`. Itineraries leave in `[departure, departure + search_window_s]` and may arrive after it. |
 | `max_access_m` | int | Optional, `100..=5000`, default 1000, else 400 `invalid_request`. Longest walk, along the streets, from the origin to the first stop and from the last stop to the destination (each, not the sum). |
 
 <!-- example: core.plan.request -->
@@ -766,9 +766,14 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
   may fill remaining slots with later departures. No transit itinerary
   is dominated by another one (departure no earlier, arrival no later, no more
   transfers), and one with more transfers than another saves at least 2
-  minutes for each of them (later departure plus earlier arrival). A walk-only
+  minutes for each of them (later departure plus earlier arrival). One with
+  fewer transfers than the fastest arrives at most 30 minutes later for each
+  it spares. When nothing leaves in the search window and the direct walk is
+  longer than 5 km, the itineraries are the next departures, up to 24 hours
+  after the requested time. A walk-only
   itinerary (one `walk` leg, `transfers: 0`) is included when the direct walk
-  is at most 2 km or arrives first; it counts toward the limit.
+  is at most 2 km, or at most 5 km and arrives first; it counts toward the
+  limit.
 - Itinerary `departure` = first leg's departure, `arrival` = last leg's arrival,
   `duration_s = arrival - departure`, `transfers` = transit legs - 1 (min 0),
   `walk_distance_m` = sum of walk legs' `distance_m`.
@@ -1218,12 +1223,15 @@ Per `POST /plan` (departure resolved to local service date `D` and time `t`):
 1. Walk from origin and destination over OSM to find access and egress stops
    (up to the request's `max_access_m`, default 1 000 m).
 2. Round 1: `POST /v1/patterns-by-stops` with the access stops, `date = D`,
-   window `[t, t + search_window_s]` (request field, default 3 h, at most
-   12 h).
+   and a window from `t` that covers a trip of this distance (1.5 h plus the
+   distance at 30 km/h).
 3. Round k > 1: one more `POST /v1/patterns-by-stops` with the stops marked in
    round k-1 whose patterns are not yet known in this search, passing the
    known ones as `exclude_pattern_ids`. Stop when nothing is marked or after
    the transfer limit. The searches for later departures do the same.
+   When the best arrival is after the window, or there is none, one more call
+   asks for the following hours of all these stops, without exclusions, and
+   the search starts again from round 1.
 4. One `POST /v1/trip-segments` for all transit legs of the chosen
    itineraries.
 
@@ -1244,6 +1252,9 @@ hits must not be counted in `timing`.
 | Optional graph wait at startup | 30 s |
 | Graph selection corridor | `d(o,s) + d(s,d) <= 1.5 d(o,d) + 2 km` |
 | Search window | 3 h after departure, per request: `search_window_s` (30 min to 12 h) |
+| Later arrival of an itinerary for each transfer it has less than the fastest | at most 30 min |
+| Next departure when nothing leaves in the search window | up to 24 h after the requested one |
+| Longest direct walk | 5 km |
 | Graph call timeout | 5 s |
 | Snap radius for origin/destination | 500 m |
 

@@ -30,7 +30,7 @@ pub struct PlanRequest {
     /// 3..=5, default 3. Upper bound; fewer may be returned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_itineraries: Option<u8>,
-    /// 1800..=43200, default 10800. Trips are searched in
+    /// 1800..=43200, default 10800. Itineraries leave in
     /// `[departure, departure + search_window_s]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search_window_s: Option<u32>,
