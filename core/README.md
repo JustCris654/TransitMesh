@@ -91,11 +91,12 @@ the whole of Italy:
 | Read at startup | 45 ms | 45 ms |
 | Memory of the boundaries | 5 MB | 24 MB |
 | Places | 15 335 | 158 526 |
-| Index of the search, with the towns | 3.7 MB | 41 MB |
+| Index of the search, with the towns | 3.8 MB | 41 MB |
 | Index built, with the towns | 72 ms | 0.88 s |
 
-Over Italy a search takes 8 µs in the median of 55 queries of one to three words
-and 0.26 ms at most; a single letter takes up to 2.4 ms.
+Over Italy a search takes 17 µs in the median of 438 queries as people type them,
+and 0.13 ms at most in 95% of them. The name of a city looks at every place of the
+city, which takes 0.3 ms for `roma`. A single letter takes up to 2.8 ms.
 
 Against the boundaries that ISTAT publishes for 2026, 99.2% of the 158 526 places
 have the same municipality; of the others, four out of five are less than 50 m
