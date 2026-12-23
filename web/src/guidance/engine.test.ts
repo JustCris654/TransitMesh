@@ -287,7 +287,7 @@ describe('a jam', () => {
   it('that looks like a walk beside the road does not silence the alert to get off', () => {
     // The last 150 m to the second stop, with positions 40 m beside the road.
     const isJam = (atMs: number) => atMs >= at('16:59:30') && atMs < at('17:02:30')
-    const options = { lead: (traveller: Traveller) => traveller.stay(80).walk(0).ride(1, { jam: { hop: 1, metres: 150 } }).walk(2).stay(60), distort: (position: LatLon & { accuracyM: number }, atMs: number) => (isJam(atMs) ? { ...position, lon: position.lon + 0.0006 } : position) }
+    const options = { noiseM: 3, lead: (traveller: Traveller) => traveller.stay(80).walk(0).ride(1, { jam: { hop: 1, metres: 150 } }).walk(2).stay(60), distort: (position: LatLon & { accuracyM: number }, atMs: number) => (isJam(atMs) ? { ...position, lon: position.lon + 0.0006 } : position) }
     expect(playBus({ ...options, untilMs: at('17:01:45') }).state.lost).toMatchObject({ reason: 'early' })
     expect(ids(playBus(options))).toEqual(WHOLE)
   })

@@ -26,6 +26,8 @@ interface Move {
 const WALK_MPS = 1.3
 /** The timetable rounds the short hops of a town to zero minutes or one: no vehicle is faster than this there. */
 const DWELL_S = 12
+/** Boats stand longer at a pier, and are faster between two. */
+const PIER_S = 60
 const TOWN_MPS = 9
 const TOWN_HOP_M = 1000
 
@@ -37,6 +39,12 @@ export class Traveller {
   constructor({ journey, startMs }: { journey: Journey; startMs: number }) {
     this.journey = journey
     this.atMs = startMs
+  }
+
+  /** On foot along the line of a ride, from its stop. */
+  walkAlong(legIndex: number, metres: number, mps = WALK_MPS) {
+    const { path, stops, board } = this.getRide(legIndex).track
+    return this.move({ path, fromM: stops[board].alongM, toM: stops[board].alongM + metres, seconds: metres / mps })
   }
 
   /** On foot along the walk of a leg, or a part of it. */
@@ -61,16 +69,17 @@ export class Traveller {
   ride(legIndex: number, { lateS = 0, stopsMore = 0, jam }: { lateS?: number; stopsMore?: number; jam?: { hop: number; metres: number } } = {}) {
     const ride = this.getRide(legIndex)
     const { stops, path, board, alight } = ride.track
+    const dwellS = this.journey.itinerary.legs[legIndex].mode === 'ferry' ? PIER_S : DWELL_S
     const departureMs = stops[board].departureMs + lateS * 1000
     if (departureMs > this.atMs) this.stay((departureMs - this.atMs) / 1000)
     for (let index = board; index < alight + stopsMore; index++) {
       const [from, to] = [stops[index], stops[index + 1]]
       const hopM = to.alongM - from.alongM
-      const seconds = Math.max((to.arrivalMs - from.departureMs) / 1000, hopM < TOWN_HOP_M ? hopM / TOWN_MPS + DWELL_S : 0)
+      const seconds = Math.max((to.arrivalMs - from.departureMs) / 1000, hopM < TOWN_HOP_M ? hopM / TOWN_MPS + dwellS : 0)
       const slowM = index === board + (jam?.hop ?? -1) ? (jam?.metres ?? 0) : 0
-      this.move({ path, fromM: from.alongM, toM: to.alongM - slowM, seconds: ((seconds - DWELL_S) * (hopM - slowM)) / hopM })
+      this.move({ path, fromM: from.alongM, toM: to.alongM - slowM, seconds: ((seconds - dwellS) * (hopM - slowM)) / hopM })
       this.move({ path, fromM: to.alongM - slowM, toM: to.alongM, seconds: slowM })
-      this.stay(DWELL_S)
+      this.stay(dwellS)
     }
     return this
   }
@@ -111,9 +120,11 @@ export interface PlayOptions {
   traveller: Traveller
   startMs: number
   untilMs: number
-  /** Typical error of a position, that lasts some seconds as in a town. */
+  /** Typical error of a position, that lasts some seconds as in a town. The phone says one to two times as much. */
   noiseM?: number
-  /** `null`: no position at that second. */
+  /** Seconds from a position to the next. */
+  everyS?: number
+  /** `null`: no signal at that second. */
   distort?: (position: LatLon & { accuracyM: number }, atMs: number) => (LatLon & { accuracyM: number }) | null
   /** What the core knows of the trips then; `null` when it does not answer. */
   answer?: (atMs: number) => { trips: TripDetail[]; vehicles?: VehiclePosition[] } | null
@@ -131,8 +142,8 @@ export interface Played {
   state: GuidanceState
 }
 
-/** Runs the engine as the page does: a position and a tick every second, and the answers it asks for. */
-export function play({ journey, traveller, startMs, untilMs, noiseM = 5, distort = (position) => position, answer = () => ({ trips: journey.trips }), plan = () => [], events = [] }: PlayOptions): Played {
+/** Runs the engine as the page does: positions, a tick every second, and the answers it asks for. */
+export function play({ journey, traveller, startMs, untilMs, noiseM = 5, everyS = 1, distort = (position) => position, answer = () => ({ trips: journey.trips }), plan = () => [], events = [] }: PlayOptions): Played {
   const phases: Played['phases'] = []
   const messages: Played['messages'] = []
   const all: GuidanceEvent[] = []
@@ -161,8 +172,8 @@ export function play({ journey, traveller, startMs, untilMs, noiseM = 5, distort
     error = error.map((value) => value * 0.9 + (random() + random() - 1) * noiseM)
     if (isHidden) continue
     const { lat, lon } = traveller.getPosition(atMs)
-    const position = distort({ lat: lat + error[0] / 111_195, lon: lon + error[1] / 78_000, accuracyM: 12 }, atMs)
-    if (position) current = run({ type: 'position', atMs, measuredMs: atMs - 200, ...position })
+    const position = distort({ lat: lat + error[0] / 111_195, lon: lon + error[1] / 78_000, accuracyM: noiseM * (1 + random()) }, atMs)
+    if (position && (atMs - startMs) % (everyS * 1000) === 0) current = run({ type: 'position', atMs, measuredMs: atMs - 200, ...position })
     current = run({ type: 'tick', atMs })
     const needs = getNeeds(current)
     if (needs.search) current = run({ type: 'plan', atMs, itineraries: plan(needs.search) })
