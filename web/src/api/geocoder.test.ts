@@ -52,9 +52,9 @@ it('reads what a feature is and where, and says when only the street was found',
   ])
 })
 
-it('skips a feature that has no name or no position', async () => {
+it('skips a feature that has no name or no position, or is a region', async () => {
   const at = (coordinates: unknown) => ({ ...viaPiave, geometry: { coordinates } })
-  const features = [null, 'x', {}, { ...viaPiave, geometry: null }, { ...viaPiave, properties: { name: 7 } }, at(['12', '45']), at([12, 95]), at(5), at([]), viaPiave]
+  const features = [null, 'x', {}, { ...viaPiave, geometry: null }, { ...viaPiave, properties: { name: 7 } }, at(['12', '45']), at([12, 95]), at(5), at([]), { ...viaPiave, properties: { layer: 'macroregion', name: 'Veneto' } }, viaPiave]
   answer(JSON.stringify({ features }))
   expect(await search()).toHaveLength(1)
 })

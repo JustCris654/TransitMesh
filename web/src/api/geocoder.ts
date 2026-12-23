@@ -78,6 +78,9 @@ function createMockGeocoder({ mockLatencyMs }: ApiConfig): Geocoder {
   }
 }
 
+/** Nobody travels to the middle of Veneto. */
+const TOO_LARGE = ['country', 'macroregion', 'region', 'county']
+
 /** `null` without a name or a position on the Earth: the map does not take another one. */
 function toFoundAddress(feature: any): FoundAddress | null {
   const { geometry, properties } = feature ?? {}
@@ -85,6 +88,7 @@ function toFoundAddress(feature: any): FoundAddress | null {
   const name = toText(properties?.name)
   if (!name || !isWithin(lat, 90) || !isWithin(lon, 180)) return null
   const { layer, match_type: matchType } = properties
+  if (TOO_LARGE.includes(layer)) return null
   const kind = layer === 'address' || layer === 'street' ? 'address' : layer === 'venue' ? 'place' : 'town'
   // A town is its own locality: the municipality says which `Rovereto` it is.
   const town = (kind !== 'town' && toText(properties.locality)) || toText(properties.localadmin) || toText(properties.locality)
