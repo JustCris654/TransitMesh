@@ -70,8 +70,9 @@ export const OFF_PATH_M = 35
 export const OFF_PATH_S = 10
 export const REROUTE_EVERY_S = 30
 export const LATE_RISK_S = 60
-/** The pace wavers with the positions. */
+/** The pace wavers with the positions: a warning needs some time, and the screen a change of so much. */
 export const LATE_RISK_FOR_S = 30
+export const MARGIN_STEP_S = 20
 /** A walk that takes this much longer than there is time for misses the ride. */
 export const MISSED_GRACE_S = 30
 export const MISSED_AFTER_S = 180
