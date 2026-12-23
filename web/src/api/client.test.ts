@@ -17,7 +17,7 @@ import {
 import { Alert_Effect, RealtimeService } from './gen/transitmesh/v1/realtime_pb.ts'
 import { SharingService } from './gen/transitmesh/v1/sharing_pb.ts'
 
-const config = { baseUrl: 'http://core.test', isMockEnabled: false, mockLatencyMs: 0 }
+const config = { baseUrl: 'http://core.test', isMockEnabled: false, mockLatencyMs: 0, geocoderUrl: '' }
 const request = { from: { lat: 45.4915, lon: 12.243 }, to: { lat: 45.4365, lon: 12.317 } }
 
 /** A client of an in-memory core. */
@@ -32,15 +32,16 @@ function createFetchClient(fetch: typeof globalThis.fetch) {
 
 describe('config', () => {
   it('talks to the real core through the dev proxy unless VITE_TM_MOCK is switched on', () => {
-    expect(readApiConfig({})).toEqual({ baseUrl: '', isMockEnabled: false, mockLatencyMs: 450 })
+    expect(readApiConfig({})).toEqual({ baseUrl: '', isMockEnabled: false, mockLatencyMs: 450, geocoderUrl: '' })
     expect(readApiConfig({ VITE_TM_MOCK: 'false', VITE_TM_CORE_BASE_URL: '' }).isMockEnabled).toBe(false)
   })
 
-  it('parses the mock flag and trims the base URL', () => {
-    expect(readApiConfig({ VITE_TM_MOCK: 'TRUE', VITE_TM_CORE_BASE_URL: ' http://localhost:8080/ ' })).toEqual({
+  it('parses the mock flag and trims the URLs', () => {
+    expect(readApiConfig({ VITE_TM_MOCK: 'TRUE', VITE_TM_CORE_BASE_URL: ' http://localhost:8080/ ', VITE_TM_GEOCODER_URL: '/geocoder/' })).toEqual({
       baseUrl: 'http://localhost:8080',
       isMockEnabled: true,
       mockLatencyMs: 450,
+      geocoderUrl: '/geocoder',
     })
     expect(readApiConfig({ VITE_TM_MOCK_LATENCY_MS: '0' }).mockLatencyMs).toBe(0)
     expect(parseBooleanFlag('false')).toBe(false)
@@ -683,7 +684,7 @@ describe('failed calls', () => {
 
 describe('mock client', () => {
   const client = createApiClient({
-    config: { baseUrl: '', isMockEnabled: true, mockLatencyMs: 0 },
+    config: { baseUrl: '', isMockEnabled: true, mockLatencyMs: 0, geocoderUrl: '' },
     transport: createRouterTransport(() => {}),
   })
 

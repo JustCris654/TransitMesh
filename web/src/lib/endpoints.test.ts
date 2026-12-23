@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MapStop } from '../api/contract.ts'
-import { assignNextEndpoint, getNextRole, setEndpoint, toMapEndpoint, toSampleEndpoint, toStopEndpoint } from './endpoints.ts'
+import { assignNextEndpoint, getNextRole, nameEndpoint, setEndpoint, toMapEndpoint, toSampleEndpoint, toStopEndpoint } from './endpoints.ts'
 
 const stop: MapStop = { stop_id: '6027', name: 'MESTRE CENTRO A1', lat: 45.49316, lon: 12.245396, feed_id: 'actv-aut' }
 
@@ -39,6 +39,25 @@ describe('toMapEndpoint and toSampleEndpoint', () => {
       detail: '45.49150, 12.24300',
       isNamed: false,
     })
+  })
+})
+
+describe('nameEndpoint', () => {
+  const point = { lat: 45.4908, lon: 12.2355 }
+  const pair = { origin: toMapEndpoint(point), destination: toStopEndpoint(stop) }
+  const address = { kind: 'address' as const, name: 'Via Piave 12', town: 'Mestre (VE)', lat: 45.490723, lon: 12.235401, isStreetOnly: false }
+
+  it('names a point after the address next to it, without moving it', () => {
+    const named = nameEndpoint({ pair, point, address })
+    expect(named.origin).toEqual({ point, label: 'Via Piave 12', detail: 'Mestre (VE)', isNamed: true })
+    // The same object: a pin under a finger is not drawn again.
+    expect(named.origin?.point).toBe(point)
+    expect(named.destination).toBe(pair.destination)
+  })
+
+  it('leaves the point as it is when the address is far, or the point is another one by now', () => {
+    expect(nameEndpoint({ pair, point, address: { ...address, lat: 45.4914 } })).toEqual(pair)
+    expect(nameEndpoint({ pair, point: { lat: 45.4907, lon: 12.2354 }, address })).toEqual(pair)
   })
 })
 
