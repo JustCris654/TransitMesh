@@ -26,6 +26,7 @@ export const FOLLOW_BACK_M = 80
 // Speeds.
 export const SPEED_WINDOW_S = 10
 export const VEHICLE_MPS = 4
+export const TRAIN_MPS = 8
 export const BOAT_MPS = 1.7
 /** Only over a longer time can a boat be told from a walker. */
 export const BOAT_SPEED_S = 45
@@ -65,6 +66,8 @@ export const LATE_RISK_FOR_S = 30
 export const MISSED_GRACE_S = 30
 export const MISSED_AFTER_S = 180
 export const MISSED_FROM_M = 100
+/** From the point of a station to the far end of its platforms: who waits there is at the station. */
+export const PLATFORM_M = 300
 export const ARRIVED_M = 25
 export const ARRIVED_STILL_M = 40
 export const ARRIVED_STILL_S = 20
@@ -79,6 +82,8 @@ export const GONE_AFTER_S = 300
 /** The vehicle is this far past the stop, and the traveller is not. */
 export const VEHICLE_GONE_M = 100
 export const MAX_VEHICLE_AGE_S = 120
+/** A line with fewer points than one in so many metres is no line to follow. */
+export const SKETCH_M = 500
 /** The vehicle is looked for on its line where it is due, or behind and ahead of that by so much. */
 export const VEHICLE_LATE_S = 1200
 export const VEHICLE_EARLY_S = 300
@@ -109,6 +114,8 @@ export const OFF_POSITIONS = 3
 /** Nothing is said about the route so soon after boarding. */
 export const OFF_ROUTE_AFTER_S = 60
 export const BACKWARDS_M = 150
+/** Nearer than this to a stop, it is too late to press the button. */
+export const BUTTON_M = 100
 export const LEFT_EARLY_S = 45
 export const LEFT_EARLY_M = 60
 export const LEFT_EARLY_BESIDE_M = 25
@@ -154,6 +161,8 @@ export const REFRESH_FAR_S = 60
 export const SOON_S = 600
 export const FAR_S = 1200
 export const RETRY_S = 10
+/** Without an answer for so long, a search for another journey is built anew. */
+export const SEARCH_OLD_S = 60
 export const STALE_DATA_S = 90
 /** So long the last predictions of a trip stand when an answer has none. */
 export const KEEP_PREDICTION_S = 120

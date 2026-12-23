@@ -83,11 +83,11 @@ function JourneyScreen({ journey, map, onEnd }: Omit<GuidanceProps, 'onClose'> &
 }
 
 function Instruction({ view, screen, send }: { view: SessionView; screen: View; send: (event: SessionEvent) => void }) {
-  const { state, message, isPositionDenied, isScreenKept, isSearchFailed } = view
+  const { state, message, isPositionAllowed, isScreenKept, isSearchFailed } = view
   const { title, figure, details, rideIndex, taps } = screen
   const signal = message && state.nowMs - message.atMs < MESSAGE_MS ? SIGNALS[message.id] : null
   const notes = [
-    ...(isPositionDenied ? [describeDenied(state.phase === 'ready')] : listNotes(state)),
+    ...(isPositionAllowed === false ? [describeDenied(state.phase === 'ready')] : listNotes(state, isPositionAllowed === true)),
     ...(isSearchFailed && state.search ? ['Nessuna risposta: riprovo tra poco.'] : []),
     ...(!isScreenKept && state.phase !== 'done' ? ['Lo schermo può spegnersi da solo: tienilo acceso, o non posso avvisarti.'] : []),
     ...(isSoundLocked() && state.phase !== 'done' ? ['Tocca lo schermo per attivare il suono.'] : []),

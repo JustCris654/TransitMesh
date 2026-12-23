@@ -53,6 +53,7 @@ function describeParts(s: GuidanceState): Parts {
   if (s.placingMs !== null) return { title: 'Cerco dove sei…' }
   if (s.lost) return describeLost(s)
   if (s.phase === 'done') return { title: 'Sei arrivato' }
+  if (s.phase === 'board' && s.since.told !== undefined) return { ...describeOff(s), taps: [ABOARD, STILL_AT_STOP] }
   if (isRideUnknown(s) || (s.phase === 'board' && isOnLine(s) && (s.alongM ?? 0) - getBoardM(s.tracks[s.legIndex]) >= set.BOARDED_M)) return describeUnknown(s)
   if (s.phase === 'ready' && getRideIndex(s) >= 0) return describeReady(s)
   if (s.phase === 'wait' || s.phase === 'board') return describeWait(s)
@@ -64,6 +65,7 @@ function describeParts(s: GuidanceState): Parts {
 const ALREADY_ABOARD = { tap: 'boarded', label: 'Sono già a bordo' } as const
 const ABOARD = { tap: 'boarded', label: 'Sono a bordo' } as const
 const AT_STOP = { tap: 'at_stop', label: 'Sono alla fermata' } as const
+const STILL_AT_STOP = { tap: 'at_stop', label: 'Sono ancora alla fermata' } as const
 const GOT_OFF = { tap: 'got_off', label: 'Sono sceso' } as const
 const SEARCH = { tap: 'search', label: 'Cerca da qui' } as const
 
@@ -97,7 +99,10 @@ function describeWalk(s: GuidanceState): Parts {
   const leg = getLeg(s)
   // The turns with the names of the streets go here, before the goal, once the core gives the steps of a walk.
   const distance = formatDistance(Math.round(getWalkLeft(s) / 10) * 10)
-  if (index < 0) return { context: 'A piedi', title: 'Vai a destinazione', figure: distance, details: [`Arrivo alle ${toClock(s, getArrivalMs(s))}`] }
+  if (index < 0) {
+    const taps = s.legIndex > 0 ? [{ ...ABOARD, label: 'Sono ancora a bordo' }] : []
+    return { context: 'A piedi', title: 'Vai a destinazione', figure: distance, details: [`Arrivo alle ${toClock(s, getArrivalMs(s))}`], taps }
+  }
   const ride = s.itinerary.legs[index]
   const departureMs = getDepartureMs(s, index)
   if (leg.mode !== 'walk') {
@@ -134,7 +139,7 @@ function describeWait(s: GuidanceState): Parts {
       ...(others.length > 0 ? [`Dopo: ${others.map((other) => `${formatClock(other.departure)}${other.route.short_name === leg.route?.short_name ? '' : ` (${other.route.short_name})`}`).join(', ')}`] : []),
     ],
     rideIndex: index,
-    taps: s.phase === 'board' ? [ABOARD, { ...AT_STOP, label: 'Sono ancora alla fermata' }] : [ABOARD],
+    taps: s.phase === 'board' ? [ABOARD, STILL_AT_STOP] : [ABOARD],
   }
 }
 
@@ -195,7 +200,7 @@ function describeAfter(s: GuidanceState) {
 function describeLost(s: GuidanceState): Parts {
   const reason = s.lost?.reason
   const found = s.search ? ['Cerco un percorso…'] : s.proposals?.length === 0 ? ['Nessun percorso trovato da qui.'] : s.proposals ? ['Scegli come proseguire:'] : []
-  if (reason === 'passed') return { context: 'Hai passato la tua fermata', title: 'Scendi alla prossima', figure: s.lost?.nextStop ?? null, details: found, isAlert: true, taps: [GOT_OFF] }
+  if (reason === 'passed') return { context: 'Hai passato la tua fermata', title: s.lost?.nextStop ? 'Scendi a' : 'Scendi alla prossima', figure: s.lost?.nextStop ?? null, details: found, isAlert: true, taps: [GOT_OFF] }
   if (reason === 'early') return { title: 'Sei sceso prima della tua fermata?', details: found, taps: [SEARCH, { ...ABOARD, label: 'Sono ancora a bordo' }] }
   if (reason === 'off_route') return { title: 'Non sei più sul percorso previsto', details: found.length > 0 ? found : ['Se il mezzo torna sul percorso, continuo da lì.'], taps: [SEARCH, GOT_OFF, ABOARD] }
   return { title: 'Serve un altro percorso', details: found, taps: [SEARCH, ABOARD] }
@@ -212,7 +217,7 @@ export function describePlacement(s: GuidanceState, { phase, legIndex }: Placeme
 }
 
 /** What the app does not know, or cannot do now. */
-export function listNotes(s: GuidanceState): string[] {
+export function listNotes(s: GuidanceState, isPositionAllowed: boolean): string[] {
   const fix = getFix(s)
   const staleS = (s.nowMs - s.refreshedMs) / 1000
   const isDataUsed = s.phase !== 'done' && getRideIndex(s) >= 0
@@ -223,7 +228,9 @@ export function listNotes(s: GuidanceState): string[] {
       ? "Senza segnale: seguo l'orario."
       : fix
         ? "Senza segnale: la mappa mostra l'ultima posizione."
-        : 'Consenti la posizione: serve per seguirti e per dirti dove scendere.'
+        : isPositionAllowed
+          ? 'Cerco la tua posizione…'
+          : 'Consenti la posizione: serve per seguirti e per dirti dove scendere.'
   return [
     ...(hasSignal(s) || s.phase === 'done' || s.placingMs !== null ? [] : [noSignal]),
     ...(hasSignal(s) && fix && fix.accuracyM > set.GOOD_ACCURACY_M ? ['Posizione incerta.'] : []),

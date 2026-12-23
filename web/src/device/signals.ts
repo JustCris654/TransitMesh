@@ -8,13 +8,11 @@ const VOLUME = 0.6
 const VIBRATIONS = { none: [], short: [200], long: [400, 150, 400, 150, 400] }
 
 let audio: AudioContext | null = null
+let quietTimer: ReturnType<typeof setTimeout> | undefined
 
 /** Browsers play a sound only after a tap: call it in the handler of one. */
 export function unlockSound() {
   if (typeof AudioContext === 'undefined') return
-  // Else the silent switch of an iPhone turns the tones off too.
-  const { audioSession } = navigator as Navigator & { audioSession?: { type: string } }
-  if (audioSession) audioSession.type = 'playback'
   audio ??= new AudioContext()
   if (audio.state !== 'running') void audio.resume().catch(() => {})
 }
@@ -31,8 +29,20 @@ export function giveSignal({ isSound, vibration, isUrgent }: Signal) {
   if (isSound || (isUrgent && !canVibrate)) playTones(vibration === 'long' ? LONG_TONES : URGENT_TONES)
 }
 
+/**
+ * On an iPhone the silent switch mutes the sounds of a page, but for those of
+ * the type `playback`, which stops the music of the traveller: only for the tones.
+ */
+function setSession(type: 'playback' | 'ambient') {
+  const { audioSession } = navigator as Navigator & { audioSession?: { type: string } }
+  if (audioSession) audioSession.type = type
+}
+
 function playTones(tones: number[]) {
   if (audio?.state !== 'running') return
+  setSession('playback')
+  clearTimeout(quietTimer)
+  quietTimer = setTimeout(() => setSession('ambient'), tones.length * TONE_S * 1000 + 500)
   for (const [index, frequency] of tones.entries()) {
     const startS = audio.currentTime + index * TONE_S
     const tone = audio.createOscillator()
