@@ -62,6 +62,8 @@ export const PACE_WINDOW_S = 60
 /** Length of a walk that has no path, for each metre of straight line. */
 export const WALK_DETOUR = 1.3
 export const AT_STOP_M = 30
+/** This near, there is nothing between the traveller and the stop. */
+export const AT_STOP_SURE_M = 15
 export const NEAR_STOP_M = 50
 export const NEAR_STOP_STILL_S = 10
 export const OFF_PATH_M = 35
