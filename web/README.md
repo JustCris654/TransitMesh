@@ -151,15 +151,23 @@ hours, have no "Avvia".
   and turned to the walking direction on foot, else north up with what is to
   come. A move by hand stops it, "Centra su di me" brings it back. The way
   already covered is grey, and so is the mark when there is no signal.
+- On foot the instruction is the next turn, with its distance and an arrow, and
+  its corner is on the map; below it stand the goal and the time to spare. The
+  steps come from the core (`walk_steps`), the words from
+  `src/guidance/turns.ts`. A turn is told once, early enough for the pace, with
+  those that follow within 20 m; `CONTINUE` is not told, and of a manoeuvre that
+  the app does not know only the name of the street shows. After three new walks
+  in ten minutes the turns are only shown.
 - The chosen itinerary is the truth about the ride: whoever moves along the line
   of the planned ride is on it. The position of the phone says where the
   traveller is, the best known times say when the vehicles come. A trip without
   real-time data has the timetable, and only the live mark is missing.
 - The alert to get off follows the position on the line, not the clock: it comes
   when the vehicle leaves the stop before, or one stop earlier when the last hop
-  is short. Sound and vibration come with few messages
-  (`src/guidance/messages.ts`). On an iPhone only the tones of an alert ignore
-  the silent switch, because what ignores it stops the music.
+  is short, and then once more at the last one. Sound and vibration come with few
+  messages (`src/guidance/messages.ts`). On an iPhone only the tones of an alert
+  ignore the silent switch, because what ignores it stops the music. A turn has
+  one soft tone there, over the music.
 - For a train the whole platform is the station, 300 m from its point. Where a
   feed only sketches a railway with a few points, the line goes straight from
   stop to stop, and nobody can leave it.
@@ -168,6 +176,15 @@ hours, have no "Avvia".
   journeys when nothing else leaves, when one arrives 5 minutes earlier, when
   the stop was missed or when the traveller asks. After a missed stop it names
   the next one where there is still time to press the button.
+- On board, a change that gets tight is told once, in the last ten minutes before
+  it. One that is lost, or whose ride is canceled, gives way to the next
+  departure, or to other journeys. These start from the vehicle (`on_board`), and
+  the ride goes on when one is chosen. Two answers in a row must say so.
+- Two rides in a row on the same train, of which two feeds have a part each, are
+  one ride: nobody is told to get off (`goesOn` in `src/guidance/state.ts`).
+- The warning that the ride could be missed comes when there is a minute less to
+  spare than there was, or when the pace does not make it, not because the plan
+  is tight.
 - Without a signal the clock goes on: the alert says "dovrebbe essere", and comes
   again, sure, once the position is back. No ride is given up then, nor in the
   first seconds after a pause: the traveller can be on board, so the app asks.
@@ -185,11 +202,14 @@ hours, have no "Avvia".
 The engine (`src/guidance/engine.ts`) is a pure function: a state and an event
 give the next state and the messages. All its thresholds are starting values and
 are in `src/guidance/settings.ts`. `src/guidance/session.ts` connects it to the
-phone (`src/device/`) and to the core: `GetTrip` of the rides to come and
-`ListVehiclePositions` of the next one every 20 to 60 s, nothing while the page is
-hidden. The tests of the engine move simulated travellers
-(`src/guidance/simulation.ts`), whose phone can give a position every 1 to 10
-seconds, with errors and pauses.
+phone (`src/device/`) and to the core: `RefreshItinerary` for all rides to come
+every 20 to 60 s, and `GetTrip` once for each, because only it has the line
+before and after the ride. A refresh sends no position, only since when the
+traveller is at the stop, and nothing is asked while the page is hidden. On a
+core without `RefreshItinerary`, `GetTrip` and `ListVehiclePositions` do the same,
+and other journeys start from the next stop. The tests of the engine move
+simulated travellers (`src/guidance/simulation.ts`), whose phone can give a
+position every 1 to 10 seconds, with errors and pauses.
 
 "Registra il percorso per i test", before leaving, keeps every event with its
 positions in the IndexedDB of the browser. Nothing is sent: only the traveller
