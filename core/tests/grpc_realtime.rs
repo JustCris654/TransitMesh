@@ -2,8 +2,11 @@
 
 mod common;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
 use common::{fixture_path, grid, load_feed, serve};
 use tm_core::{Config, GraphSpec, Planner};
 use tm_graph::realtime::{
@@ -12,8 +15,10 @@ use tm_graph::realtime::{
 };
 use tm_proto::v1::mobility_service_client::MobilityServiceClient;
 use tm_proto::v1::planner_service_client::PlannerServiceClient;
+use tm_proto::v1::realtime_service_client::RealtimeServiceClient;
 use tm_proto::v1::{self, *};
 use tonic::transport::{Channel, Endpoint};
+use tonic::Code;
 
 const DAY: &str = "2026-12-16";
 const DAY_BEFORE: &str = "2026-12-15";
@@ -24,6 +29,8 @@ struct Stack {
     channel: Channel,
     /// The graph `live`, whose real-time state the test sets.
     live: tm_graph::AppState,
+    /// While set, graph `quiet` answers 503.
+    quiet_is_down: Arc<AtomicBool>,
 }
 
 /// Three stops in the corners of the street grid: `express` and `local` go from
@@ -48,7 +55,19 @@ async fn stack() -> Stack {
         &[("Q,ALL,Q1,,,", &[("Q1", "08:00:00"), ("Q2", "08:10:00")])],
     );
     let live = tm_graph::AppState::ready(live);
-    let quiet = tm_graph::app(tm_graph::AppState::ready(quiet));
+    let quiet_is_down = Arc::new(AtomicBool::new(false));
+    let down = quiet_is_down.clone();
+    let quiet = tm_graph::app(tm_graph::AppState::ready(quiet)).layer(
+        axum::middleware::from_fn(move |request, next: axum::middleware::Next| {
+            let is_down = down.load(Ordering::SeqCst);
+            async move {
+                match is_down {
+                    true => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+                    false => next.run(request).await,
+                }
+            }
+        }),
+    );
     let mut config = Config::single("127.0.0.1:0", "http://unused", fixture_path());
     config.graphs = vec![
         GraphSpec::required(Some("quiet"), &serve(quiet).await),
@@ -59,6 +78,7 @@ async fn stack() -> Stack {
     Stack {
         channel: Endpoint::from_shared(url).unwrap().connect().await.unwrap(),
         live,
+        quiet_is_down,
     }
 }
 
@@ -269,4 +289,65 @@ async fn stops_and_trips_tell_their_state() {
     assert_eq!(local.alerts[0].alert_id, "works");
     let undated = trip(&stack, "E1", "").await;
     assert_eq!(undated.realtime_state(), v1::RealtimeState::Unspecified);
+}
+
+#[tokio::test]
+async fn alerts_and_vehicles_come_from_every_graph_that_answers() {
+    let stack = stack().await;
+    set(&stack.live, disrupted());
+    stack.quiet_is_down.store(true, Ordering::SeqCst);
+    let mut client = RealtimeServiceClient::new(stack.channel.clone());
+
+    let alerts = client.list_alerts(ListAlertsRequest::default()).await;
+    let alerts = alerts.unwrap().into_inner().alerts;
+    let ids: Vec<_> = alerts.iter().map(|a| (&*a.feed_id, &*a.alert_id)).collect();
+    assert!(ids.contains(&("live", "works")) && !ids.contains(&("live", "one day")), "{ids:?}");
+    assert_eq!(alerts.last().unwrap().targets[0].route_id(), "local");
+
+    let vehicles = |feed_id: &str, route_id: &str, bbox: Option<BoundingBox>| {
+        let request = ListVehiclePositionsRequest {
+            feed_id: feed_id.into(),
+            route_id: route_id.into(),
+            bbox,
+            ..Default::default()
+        };
+        let mut client = client.clone();
+        async move {
+            let found = client.list_vehicle_positions(request).await?.into_inner();
+            Ok::<_, tonic::Status>(found.vehicles)
+        }
+    };
+    let ids = |found: Vec<VehiclePosition>| -> Vec<String> {
+        found.into_iter().map(|v| v.vehicle_id).collect()
+    };
+    let all = vehicles("", "", None).await.unwrap();
+    assert_eq!(all[0].route_id(), "express");
+    assert_eq!(all[0].service_date(), DAY);
+    assert_eq!(all[0].measured_at, "2026-12-16T08:00:00+01:00");
+    assert_eq!(ids(all), ["7", "8"]);
+    assert_eq!(ids(vehicles("live", "express", None).await.unwrap()), ["7"]);
+    let around_b = BoundingBox {
+        min_lon: 12.0,
+        min_lat: 45.0,
+        max_lon: 13.0,
+        max_lat: 46.0,
+    };
+    assert_eq!(ids(vehicles("", "", Some(around_b)).await.unwrap()), ["7"]);
+
+    let mut request = ListVehiclePositionsRequest {
+        page_size: 1,
+        ..Default::default()
+    };
+    for (id, has_more) in [("7", true), ("8", false)] {
+        let page = client.clone().list_vehicle_positions(request.clone()).await;
+        let page = page.unwrap().into_inner();
+        assert_eq!(ids(page.vehicles), [id]);
+        assert_eq!(!page.next_page_token.is_empty(), has_more);
+        request.page_token = page.next_page_token;
+    }
+
+    let code = |r: Result<Vec<VehiclePosition>, tonic::Status>| r.unwrap_err().code();
+    assert_eq!(code(vehicles("", "express", None).await), Code::InvalidArgument);
+    assert_eq!(code(vehicles("nope", "", None).await), Code::InvalidArgument);
+    assert_eq!(code(vehicles("quiet", "", None).await), Code::Unavailable);
 }

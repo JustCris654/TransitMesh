@@ -1358,6 +1358,10 @@ which is normative for this API:
 - [`sharing.proto`](../proto/transitmesh/v1/sharing.proto): `SharingService`,
   the shared vehicles of the systems in `TM_SHARING_FILE` (1.2). The core answers
   from memory, also while its planner is loading.
+- [`realtime.proto`](../proto/transitmesh/v1/realtime.proto): `RealtimeService`,
+  alerts and vehicle positions. The core asks the graphs (2.12, 2.13) when a
+  client asks, and uses an answer for 10 seconds, so data can be that much older
+  than in the graph.
 - [`common.proto`](../proto/transitmesh/v1/common.proto): shared messages.
 
 What differs from the JSON API: a graph id is always called `feed_id`, leg
@@ -1371,7 +1375,8 @@ while the feeds do not change no item is repeated or left out. Only
 the feed no longer has the last trip of the page on that route: start again from
 the first page. When a graph that the page needs does not answer, the call is
 `UNAVAILABLE`: a page never skips a graph. The same request can be sent again
-later. An unknown `feed_id` is `INVALID_ARGUMENT` in every call; an unknown
+later. Only in `RealtimeService` a call for all feeds leaves out the graphs that
+do not answer. An unknown `feed_id` is `INVALID_ARGUMENT` in every call; an unknown
 stop, route or trip is `NOT_FOUND`, and an id that is empty or longer than 1024
 bytes is `INVALID_ARGUMENT`.
 

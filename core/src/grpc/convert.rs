@@ -3,7 +3,7 @@
 use chrono::{DateTime, Datelike, FixedOffset, SecondsFormat, TimeZone};
 use chrono_tz::Tz;
 use tm_contract::plan::{self, GraphPlanStatus, GraphRole, WarningCode};
-use tm_contract::realtime::{Alert, Effect, RealtimeState};
+use tm_contract::realtime::{Alert, Effect, RealtimeState, Vehicle};
 use tm_contract::{Bbox, Geometry, LatLon, Mode};
 use tm_proto::v1;
 
@@ -188,6 +188,23 @@ pub fn alert(feed_id: &str, tz: Tz, a: Alert) -> v1::Alert {
                 stop_id: t.stop_id,
             })
             .collect(),
+    }
+}
+
+/// A vehicle of the graph `feed_id`, whose timezone is `tz`.
+pub fn vehicle(feed_id: &str, tz: Tz, v: &Vehicle) -> v1::VehiclePosition {
+    v1::VehiclePosition {
+        feed_id: feed_id.to_string(),
+        vehicle_id: v.vehicle_id.clone(),
+        label: v.label.clone(),
+        lat: v.lat,
+        lon: v.lon,
+        bearing: v.bearing,
+        route_id: v.route_id.clone(),
+        trip_id: v.trip_id.clone(),
+        service_date: v.service_date.map(|d| d.to_string()),
+        stop_id: v.stop_id.clone(),
+        measured_at: unix_time(v.measured_at, tz).unwrap_or_default(),
     }
 }
 
