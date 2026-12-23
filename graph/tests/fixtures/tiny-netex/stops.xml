@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PublicationDelivery xmlns="http://www.netex.org.uk/netex" version="1.1">
+  <PublicationTimestamp>2026-11-10T00:00:00</PublicationTimestamp>
+  <dataObjects>
+    <SiteFrame id="stops" version="1">
+      <stopPlaces>
+        <StopPlace id="STA" version="7">
+          <Name>Central Station</Name>
+          <Centroid>
+            <Location><Longitude>12.2320</Longitude><Latitude>45.4830</Latitude></Location>
+          </Centroid>
+          <quays>
+            <Quay id="A" version="3">
+              <Name>Station A</Name>
+              <Centroid>
+                <Location><Longitude>12.2316</Longitude><Latitude>45.4826</Latitude></Location>
+              </Centroid>
+              <PublicCode>A1</PublicCode>
+            </Quay>
+          </quays>
+        </StopPlace>
+        <StopPlace id="B" version="2">
+          <Name>Bravo</Name>
+          <Centroid>
+            <Location><Longitude>12.2400</Longitude><Latitude>45.4900</Latitude></Location>
+          </Centroid>
+        </StopPlace>
+        <StopPlace id="B" version="1">
+          <Name>Bravo as it was</Name>
+          <Centroid>
+            <Location><Longitude>12.2500</Longitude><Latitude>45.4000</Latitude></Location>
+          </Centroid>
+        </StopPlace>
+        <StopPlace id="C" version="1">
+          <Name>Charlie</Name>
+          <Centroid>
+            <Location><Longitude>12.2500</Longitude><Latitude>45.5000</Latitude></Location>
+          </Centroid>
+          <PublicCode>C3</PublicCode>
+        </StopPlace>
+        <StopPlace id="F" version="1">
+          <Name>Unserved</Name>
+          <Centroid>
+            <Location><Longitude>12.1000</Longitude><Latitude>45.6000</Latitude></Location>
+          </Centroid>
+        </StopPlace>
+      </stopPlaces>
+    </SiteFrame>
+  </dataObjects>
+</PublicationDelivery>

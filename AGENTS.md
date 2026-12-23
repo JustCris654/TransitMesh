@@ -80,8 +80,8 @@ The whole-Italy stack uses `CATALOG=feeds/italy.json scripts/fetch-data.sh` and 
 
 Three kinds of process, with a strict split of responsibilities:
 
-- **`tm-core`** (`core/`, Axum, `:8080`) owns the OSM walk network and runs the search. It links the stops of every graph into one index space, precomputes walk transfers inside and between graphs, selects the graphs relevant to a request, and runs one RAPTOR search over all of them. It never reads GTFS. `tm-graph` appears in its `dev-dependencies` only for tests that run real graph services in process (`tests/grpc_mobility.rs` and the ignored real-data tests) and the `ingest` example.
-- **`tm-graph`** (`graph/`, Axum, `:8081..`) is one process per GTFS feed. It loads the feed into memory, builds FIFO (non-overtaking) patterns and answers read-only `/v1/*` queries. It holds no street data, computes no transfers and runs no search.
+- **`tm-core`** (`core/`, Axum, `:8080`) owns the OSM walk network and runs the search. It links the stops of every graph into one index space, precomputes walk transfers inside and between graphs, selects the graphs relevant to a request, and runs one RAPTOR search over all of them. It never reads GTFS or NeTEx. `tm-graph` appears in its `dev-dependencies` only for tests that run real graph services in process (`tests/grpc_mobility.rs` and the ignored real-data tests) and the `ingest` example.
+- **`tm-graph`** (`graph/`, Axum, `:8081..`) is one process per GTFS or NeTEx feed. It loads the feed into memory (`gtfs.rs` and `netex.rs` fill the same `Tables` of `feed.rs`), builds FIFO (non-overtaking) patterns and answers read-only `/v1/*` queries. It holds no street data, computes no transfers and runs no search.
 - **`tm-contract`** (`contract/`) holds the wire types of both HTTP APIs and of `/admin/graphs`, and the JSON/rkyv negotiation of the graph API (`http.rs`, `wire.rs`).
 - **`web/`** talks only to `tm-core`, with gRPC-web (`PlannerService.GetInfo`, `PlannerService.Plan`, `MobilityService.ListStopsInBbox`). `web/src/api/client.ts` is the only module that knows the wire format; the rest of the app uses the types of `web/src/api/contract.ts`.
 
@@ -115,7 +115,7 @@ Times between core and graphs are `ServiceTime` (`i32` seconds) on the GTFS serv
 
 ### Data pipeline (`feeds/`, `scripts/`)
 
-`feeds/catalog.json` (north-east Italy, 10 feeds) and `feeds/italy.json` (44 feeds) are the single source for feed ids, ports, files, licence texts and clip settings. `feeds/sharing.json` lists the GBFS systems of the core, for every stack. `scripts/feeds.py` reads the feed catalogs for downloads and clipping (`scripts/fetch-data.sh`), for the feed list of `scripts/dev.sh`, and to generate both compose files.
+`feeds/catalog.json` (north-east Italy, 10 feeds) and `feeds/italy.json` (44 feeds) are the single source for feed ids, ports, files, licence texts and clip settings. `feeds/sharing.json` lists the GBFS systems of the core, for every stack. `scripts/feeds.py` reads the feed catalogs for downloads and clipping (`scripts/fetch-data.sh`), for the feed list of `scripts/dev.sh`, and to generate both compose files. A feed with `"format": "netex"` is used as published, without clipping.
 
 ## Changes that span several files
 

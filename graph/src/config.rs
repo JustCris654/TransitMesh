@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use crate::{FeedMeta, DEFAULT_ADDR, DEFAULT_FEED_ID, DEFAULT_GTFS_PATH};
 
 pub const USAGE: &str = "\
-Usage: tm-graph [--addr HOST:PORT] [--port PORT] [--gtfs PATH] [--feed-id ID]
+Usage: tm-graph [--addr HOST:PORT] [--port PORT] [--feed PATH] [--feed-id ID]
                 [--name NAME] [--licence-name NAME] [--licence-url URL] [--attribution TEXT]
 
   --register-url URL[,URL..]   core URLs (env TM_REGISTER_URL, default disabled)
@@ -14,7 +14,9 @@ Usage: tm-graph [--addr HOST:PORT] [--port PORT] [--gtfs PATH] [--feed-id ID]
   TM_REGISTER_TOKEN            bearer token (env only)
   --addr HOST:PORT  bind address (env TM_GRAPH_ADDR, default 0.0.0.0:8081)
   --port PORT       override only the port of the bind address
-  --gtfs PATH       GTFS zip or directory (env TM_GTFS_PATH, default data/gtfs/actv_aut.zip)
+  --feed PATH       GTFS zip or directory, or NeTEx dataset: XML file, plain, gzipped or
+                    in a zip, or a directory of them (env TM_FEED_PATH, default
+                    data/gtfs/actv_aut.zip); --gtfs and TM_GTFS_PATH mean the same
   --feed-id ID      feed_id reported by /v1/feed (env TM_FEED_ID, default actv-aut);
                     also picks built-in name and licence for actv-aut, mom-treviso,
                     trenitalia-veneto (other ids get the ACTV texts unless overridden)
@@ -30,7 +32,7 @@ pub struct Config {
     pub register_interval_s: u64,
     pub register_token: Option<String>,
     pub addr: String,
-    pub gtfs_path: PathBuf,
+    pub feed_path: PathBuf,
     pub feed_id: String,
     pub meta: MetaOverrides,
 }
@@ -79,7 +81,9 @@ pub fn parse_config(
     env: impl Fn(&str) -> Option<String>,
 ) -> Result<Command, String> {
     let mut addr = env("TM_GRAPH_ADDR").unwrap_or_else(|| DEFAULT_ADDR.into());
-    let mut gtfs_path = env("TM_GTFS_PATH").unwrap_or_else(|| DEFAULT_GTFS_PATH.into());
+    let mut feed_path = env("TM_FEED_PATH")
+        .or_else(|| env("TM_GTFS_PATH"))
+        .unwrap_or_else(|| DEFAULT_GTFS_PATH.into());
     let mut feed_id = env("TM_FEED_ID").unwrap_or_else(|| DEFAULT_FEED_ID.into());
     let mut meta = MetaOverrides {
         name: env("TM_FEED_NAME"),
@@ -118,7 +122,7 @@ pub fn parse_config(
                         .map_err(|_| format!("invalid port {raw:?}"))?,
                 );
             }
-            "--gtfs" => gtfs_path = value()?,
+            "--feed" | "--gtfs" => feed_path = value()?,
             "--feed-id" => feed_id = value()?,
             "--name" => meta.name = Some(value()?),
             "--licence-name" => meta.licence_name = Some(value()?),
@@ -156,7 +160,7 @@ pub fn parse_config(
         register_interval_s,
         register_token: env("TM_REGISTER_TOKEN").filter(|s| !s.is_empty()),
         addr,
-        gtfs_path: gtfs_path.into(),
+        feed_path: feed_path.into(),
         feed_id,
         meta,
     })))
@@ -198,14 +202,14 @@ mod tests {
         })
     }
 
-    fn config(addr: &str, gtfs: &str, feed_id: &str) -> Command {
+    fn config(addr: &str, feed_path: &str, feed_id: &str) -> Command {
         Command::Run(Box::new(Config {
             register_urls: vec![],
             advertise_url: default_advertise(addr),
             register_interval_s: 30,
             register_token: None,
             addr: addr.into(),
-            gtfs_path: gtfs.into(),
+            feed_path: feed_path.into(),
             feed_id: feed_id.into(),
             meta: MetaOverrides::default(),
         }))
@@ -232,6 +236,10 @@ mod tests {
         assert_eq!(
             run(&["--port", "9100", "--gtfs=b.zip", "--feed-id", "x"], &env),
             Ok(config("127.0.0.1:9100", "b.zip", "x"))
+        );
+        assert_eq!(
+            run(&["--feed", "c.xml"], &env),
+            Ok(config("127.0.0.1:9000", "c.xml", "actv-aut"))
         );
         assert_eq!(
             run(&["--addr", "[::1]:1", "--port=2"], &[]),

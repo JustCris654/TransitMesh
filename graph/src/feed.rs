@@ -1,4 +1,5 @@
-//! The in-memory feed: GTFS tables loaded once and RAPTOR patterns built from them.
+//! The in-memory feed: GTFS or NeTEx tables loaded once and RAPTOR patterns built
+//! from them.
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -17,6 +18,7 @@ use crate::{
         load_error, non_empty, parse_color, parse_date, parse_f64, parse_time, read_csv, LoadError,
         Source,
     },
+    netex,
 };
 
 /// Seconds in a service day; the date ± 1 shift of the contract.
@@ -28,7 +30,7 @@ const DAY_SHIFTS: [i32; 3] = [-DAY, 0, DAY];
 /// this many seconds; a trip that needs more has no believable times.
 const MAX_TIME_REPAIR_S: i32 = 300;
 
-/// Operator configuration that the GTFS itself does not carry.
+/// Operator configuration that the feed itself does not carry.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FeedMeta {
     pub feed_id: String,
@@ -166,7 +168,19 @@ pub struct Shape {
 
 const UNITS_PER_DEGREE: f64 = 1e7;
 
+fn to_units(degrees: [f64; 2]) -> [i32; 2] {
+    degrees.map(|v| (v * UNITS_PER_DEGREE).round() as i32)
+}
+
 impl Shape {
+    /// `points` are `[lon, lat]` in degrees.
+    pub(crate) fn new(points: &[[f64; 2]], dists: Vec<f32>) -> Shape {
+        Shape {
+            points: points.iter().copied().map(to_units).collect(),
+            dists: Some(dists.into()),
+        }
+    }
+
     /// `[lon, lat]` in degrees, in shape order.
     pub fn points(&self) -> Vec<[f64; 2]> {
         let degrees = |p: &[i32; 2]| p.map(|v| f64::from(v) / UNITS_PER_DEGREE);
@@ -187,7 +201,7 @@ pub struct LoadStats {
 }
 
 impl LoadStats {
-    fn skip(&mut self, reason: &str) {
+    pub(crate) fn skip(&mut self, reason: &str) {
         *self.skipped_rows.entry(reason.to_string()).or_default() += 1;
     }
 }
@@ -222,17 +236,11 @@ pub struct Feed {
 impl Feed {
     pub fn load(path: &Path, meta: FeedMeta) -> Result<Feed, LoadError> {
         let started = Instant::now();
-        let source = Source::open(path)?;
-        let feed_version = source.version()?;
-        let (tables, shapes) = std::thread::scope(|scope| {
-            let shapes = scope.spawn(|| read_shapes(&source));
-            let tables = read_tables(&source);
-            let shapes = shapes
-                .join()
-                .unwrap_or_else(|_| Err(load_error("shape loader panicked")));
-            (tables, shapes)
-        });
-        let mut feed = build_feed(tables?, shapes?, meta, feed_version)?;
+        let (tables, shapes, feed_version) = match netex::Dataset::open(path)? {
+            Some(dataset) => dataset.read()?,
+            None => read_gtfs(path)?,
+        };
+        let mut feed = build_feed(tables, shapes, meta, feed_version)?;
         feed.stats.load_ms = started.elapsed().as_millis() as u64;
         Ok(feed)
     }
@@ -242,60 +250,61 @@ impl Feed {
     }
 }
 
-struct Agency {
-    name: String,
+pub(crate) struct Agency {
+    pub name: String,
     /// `agency_id` -> `agency_name` for every row (`""` for a row without id).
-    names: HashMap<String, String>,
-    url: Option<String>,
-    timezone: String,
-    lang: Option<String>,
+    pub names: HashMap<String, String>,
+    pub url: Option<String>,
+    pub timezone: String,
+    pub lang: Option<String>,
 }
 
 /// The first `feed_info.txt` row.
-struct Publisher {
-    name: String,
-    url: Option<String>,
-    lang: Option<String>,
-    start_date: Option<chrono::NaiveDate>,
+pub(crate) struct Publisher {
+    pub name: String,
+    pub url: Option<String>,
+    pub lang: Option<String>,
+    pub start_date: Option<chrono::NaiveDate>,
 }
 
 /// A `shapes.txt` row: sequence, `[lon, lat]` as in [`Shape`],
 /// `shape_dist_traveled` (NaN: none).
 type ShapePoint = (u32, [i32; 2], f32);
 
-struct RawTrip {
-    trip_id: String,
-    route: u32,
-    service: u32,
+pub(crate) struct RawTrip {
+    pub trip_id: String,
+    pub route: u32,
+    pub service: u32,
     /// The `stop_headsign` of the trip, empty when it changes along the way.
-    stop_headsign: Option<String>,
-    headsign: Option<String>,
-    short_name: Option<String>,
-    direction_id: Option<u8>,
-    shape_id: Option<String>,
-    stop_times: Vec<RawStopTime>,
+    pub stop_headsign: Option<String>,
+    pub headsign: Option<String>,
+    pub short_name: Option<String>,
+    pub direction_id: Option<u8>,
+    pub shape_id: Option<String>,
+    pub stop_times: Vec<RawStopTime>,
 }
 
-struct RawStopTime {
-    sequence: u32,
-    stop: u32,
-    arrival: Option<i32>,
-    departure: Option<i32>,
-    dist: Option<f32>,
-    no_pickup: bool,
-    no_drop_off: bool,
+#[derive(Clone)]
+pub(crate) struct RawStopTime {
+    pub sequence: u32,
+    pub stop: u32,
+    pub arrival: Option<i32>,
+    pub departure: Option<i32>,
+    pub dist: Option<f32>,
+    pub no_pickup: bool,
+    pub no_drop_off: bool,
 }
 
-struct Tables {
-    agency: Agency,
-    publisher: Option<Publisher>,
-    stops: Vec<StopRec>,
-    stop_by_id: HashMap<String, u32>,
-    routes: Vec<Route>,
-    services: Vec<String>,
-    calendar: Calendar,
-    trips: Vec<RawTrip>,
-    stats: LoadStats,
+pub(crate) struct Tables {
+    pub agency: Agency,
+    pub publisher: Option<Publisher>,
+    pub stops: Vec<StopRec>,
+    pub stop_by_id: HashMap<String, u32>,
+    pub routes: Vec<Route>,
+    pub services: Vec<String>,
+    pub calendar: Calendar,
+    pub trips: Vec<RawTrip>,
+    pub stats: LoadStats,
 }
 
 /// Resolved stop times of one trip.
@@ -306,6 +315,22 @@ struct TripTimes {
     dists: Option<Box<[f32]>>,
     no_pickup: Vec<u32>,
     no_drop_off: Vec<u32>,
+}
+
+/// Tables, shapes by id and `feed_version` of a feed.
+pub(crate) type FeedData = (Tables, BTreeMap<String, Shape>, String);
+
+fn read_gtfs(path: &Path) -> Result<FeedData, LoadError> {
+    let source = Source::open(path)?;
+    let feed_version = source.version()?;
+    std::thread::scope(|scope| {
+        let shapes = scope.spawn(|| read_shapes(&source));
+        let tables = read_tables(&source)?;
+        let shapes = shapes
+            .join()
+            .unwrap_or_else(|_| Err(load_error("shape loader panicked")))?;
+        Ok((tables, shapes, feed_version))
+    })
 }
 
 fn read_tables(source: &Source) -> Result<Tables, LoadError> {
@@ -679,7 +704,7 @@ fn read_shapes(source: &Source) -> Result<BTreeMap<String, Shape>, LoadError> {
             let sequence = sequence
                 .parse()
                 .map_err(|_| load_error(format!("invalid shape_pt_sequence {sequence:?}")))?;
-            let point = [lon, lat].map(|v| (v * UNITS_PER_DEGREE).round() as i32);
+            let point = to_units([lon, lat]);
             let point = (sequence, point, dist.parse().unwrap_or(f32::NAN));
             if let Some(list) = points.get_mut(shape_id) {
                 list.push(point);
@@ -886,7 +911,7 @@ fn build_feed(
             }
             Err(reason) => {
                 stats.dropped_trips += 1;
-                stats.skip(&format!("trips.txt: dropped trip ({reason})"));
+                stats.skip(&format!("dropped trip ({reason})"));
             }
         }
     }
