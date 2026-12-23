@@ -42,7 +42,7 @@ pub struct Trip {
     pub trip_id: TripId,
     pub route_id: RouteId,
     pub headsign: Option<String>,
-    /// GTFS `trip_short_name`, such as a train number.
+    /// Number of the train, as [`StopDeparture::trip_short_name`].
     pub short_name: Option<String>,
     pub direction_id: Option<u8>,
     /// Empty for a trip that only the real-time data has.

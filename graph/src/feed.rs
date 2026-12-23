@@ -155,10 +155,17 @@ pub struct PatternRec {
     pub max_last_arrival: Vec<i32>,
 }
 
+/// Whether a trip can be boarded at stop `position`: not where it ends. Where it
+/// stands at a stop for several positions in a row, only at the last one possible.
+pub(crate) fn can_board(stops: &[u32], no_pickup: &[u32], position: usize) -> bool {
+    let next = (position..stops.len()).find(|&i| stops[i] != stops[position]);
+    let is_possible = |&i: &usize| !no_pickup.contains(&(i as u32));
+    next.is_some_and(|next| (position..next).rfind(is_possible) == Some(position))
+}
+
 impl PatternRec {
-    /// Whether its trips can be boarded at stop `position`: not where they end.
     pub fn can_board(&self, position: usize) -> bool {
-        position + 1 < self.stops.len() && !self.no_pickup.contains(&(position as u32))
+        can_board(&self.stops, &self.no_pickup, position)
     }
 
     pub fn arrivals(&self, row: usize) -> &[i32] {
