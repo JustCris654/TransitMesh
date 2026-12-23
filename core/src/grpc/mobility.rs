@@ -635,6 +635,7 @@ fn stop_place(planner: &Planner, p: &Place) -> v1::StopPlace {
         modes: p.modes.iter().map(|&m| convert::mode(m) as i32).collect(),
         stops: stops.collect(),
         route_count: p.routes,
+        locality: p.town.as_ref().map(|town| town.name.to_string()),
     }
 }
 

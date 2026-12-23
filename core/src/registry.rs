@@ -36,6 +36,7 @@ use tm_contract::admin::{
 use crate::config::{Config, GraphSpec, Params};
 use crate::fleets;
 use crate::graph_client::GraphClient;
+use crate::locality::Localities;
 use crate::planner::{
     fetch_graph_snapshot, fetch_static_graphs, load_street_graph, GraphInput, GraphSnapshot,
     Planner,
@@ -568,8 +569,12 @@ pub async fn run_worker(state: AppState, config: Config) -> Result<(), String> {
     let params = config.params;
     let osm_path = config.osm_path.clone();
     let street = tokio::task::spawn_blocking(move || load_street_graph(&osm_path));
+    let boundaries_path = config.boundaries_path.clone();
+    let localities =
+        tokio::task::spawn_blocking(move || Localities::load(boundaries_path.as_deref()));
     let statics = fetch_static_graphs(&config.graphs, &params).await?;
     let street = Arc::new(street.await.map_err(|e| e.to_string())??);
+    let localities = Arc::new(localities.await.map_err(|e| e.to_string())?);
     if !config.sharing.is_empty() {
         let worker = fleets::run_worker(state.clone(), street.clone(), params.walk_speed_mps);
         tokio::spawn(worker);
@@ -595,6 +600,7 @@ pub async fn run_worker(state: AppState, config: Config) -> Result<(), String> {
     let mut worker = Worker {
         state,
         street,
+        localities,
         params,
         built: None,
         started: Some(started),
@@ -609,6 +615,7 @@ pub async fn run_worker(state: AppState, config: Config) -> Result<(), String> {
 struct Worker {
     state: AppState,
     street: Arc<StreetGraph>,
+    localities: Arc<Localities>,
     params: Params,
     /// What the serving planner was built from (`None` before the first
     /// build).
@@ -673,9 +680,10 @@ impl Worker {
         };
         let (street, params, unavailable) =
             (self.street.clone(), self.params, plan.unavailable.clone());
+        let localities = self.localities.clone();
         let build_started = Instant::now();
         let result = tokio::task::spawn_blocking(move || {
-            Planner::build(street, inputs, unavailable, params)
+            Planner::build(street, &localities, inputs, unavailable, params)
         })
         .await
         .map_err(|e| e.to_string())

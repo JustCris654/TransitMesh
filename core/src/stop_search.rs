@@ -20,15 +20,25 @@
 //! neighbour to neighbour, so stops of the same name along a road through two
 //! towns do not chain into one place. Stops with one `parent_station` always
 //! stay together.
+//!
+//! A place also has the town of its main stop ([`crate::locality`]) and is found
+//! by the words of the town, in any of its languages. They never decide which
+//! stops share a place, and they count less than the words of the name
+//! ([`StopSearch::search`]): `rovereto` finds the station of Rovereto and what
+//! else has that name, and only then the other stops of the town. A whole name
+//! with the town counts as a whole name: `piazza dante trento` finds the
+//! `Piazza Dante` of Trento before a `Via Trento Piazza Dante` elsewhere.
 
 use std::cmp::Reverse;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 use tm_contract::{Bbox, Mode};
 
 use crate::geo::haversine_m;
+use crate::locality::{Localities, Town};
 use crate::stops::{LinkedStops, StopIdx};
 
 /// Farthest stop of the same name from the leading stop of its place.
@@ -54,6 +64,8 @@ pub struct Place {
     pub name: Box<str>,
     /// `[lon, lat]` of the leading stop.
     pub point: [f64; 2],
+    /// The municipality of that point.
+    pub town: Option<Arc<Town>>,
     /// Ascending, each once.
     pub modes: Box<[Mode]>,
     /// Routes of all its stops, each once per feed.
@@ -97,6 +109,19 @@ impl<T> Lists<T> {
     }
 }
 
+impl Lists<u32> {
+    /// For each number below `count`, the lists that hold it, ascending.
+    fn holders(&self, count: usize) -> Lists<u32> {
+        let mut holders = vec![Vec::new(); count];
+        for list in 0..self.starts.len() - 1 {
+            for &item in self.range(list, list + 1) {
+                holders[item as usize].push(list as u32);
+            }
+        }
+        Lists::new(holders)
+    }
+}
+
 /// The order of [`StopSearch::in_bbox`]: those served by rail first, then the
 /// most routes, then `feed_id` and `stop_id` of the leading stop. It is the same
 /// in every generation. By routes alone the bus stations of regional lines would
@@ -112,16 +137,21 @@ pub struct StopSearch {
     /// that a scan stays in one block of memory: a whole country takes a
     /// fraction of a millisecond, and needs no cells.
     ranked: Vec<([f64; 2], u32)>,
-    /// Every word of the names, sorted; a word id is its position.
+    /// Every word of the names and of the towns, sorted; a word id is its
+    /// position.
     words: Vec<Box<str>>,
-    /// Word id -> places, ascending.
+    /// Word id -> the places with it in a name, ascending.
     word_places: Lists<u32>,
-    /// Place -> word ids, ascending.
+    /// Word id -> the places with it in the town, ascending.
+    word_town_places: Lists<u32>,
+    /// Place -> ids of the words of its names, ascending.
     place_words: Lists<u32>,
+    /// Place -> ids of the words of its town, ascending.
+    town_words: Lists<u32>,
     /// Place -> ids of the words of its own name, as its members write it,
     /// without those that only a merged stop with another name has. Ascending.
     place_own: Lists<u32>,
-    /// Place -> [`key_hash`] of each of its names.
+    /// Place -> [`key_hash`] of each of its names, with and without the town.
     place_names: Lists<u64>,
 }
 
@@ -146,10 +176,15 @@ impl StopSearch {
         stops: &LinkedStops,
         feed_ids: &[&str],
         routes_of: &[Vec<(Mode, u32)>],
+        localities: &Localities,
     ) -> StopSearch {
         let names: Vec<Vec<String>> = stops.stops.iter().map(|s| split_words(&s.name)).collect();
+        // Per town its names.
+        let town_names: Vec<Vec<Vec<String>>> =
+            localities.towns.iter().map(|t| t.names().map(split_words).collect()).collect();
         let vocabulary: BTreeSet<&str> = names
             .iter()
+            .chain(town_names.iter().flatten())
             .flatten()
             .map(String::as_str)
             .chain(SAINTS)
@@ -161,12 +196,19 @@ impl StopSearch {
 
         let units = units(stops, routes_of, &names, key);
         let groups = group(stops, &units);
+        let point = |stop: StopIdx| [stops.stop(stop).lon, stops.stop(stop).lat];
+        let heads: Vec<[f64; 2]> = groups.iter().map(|m| point(units[m[0]].head)).collect();
+        let town_of = localities.towns_of(&heads);
 
+        let town_words = town_names.iter().map(|t| t.iter().flatten().flat_map(|w| spellings(w)));
+        let town_words: Vec<BTreeSet<u32>> = town_words.map(|w| w.map(id).collect()).collect();
+        let town_keys = town_names.iter().map(|t| t.iter().map(|name| key_ids(name, id)));
+        let town_keys: Vec<Vec<Vec<u32>>> = town_keys.map(Vec::from_iter).collect();
         let mut places = Vec::with_capacity(groups.len());
         let mut place_words: Vec<BTreeSet<u32>> = Vec::with_capacity(groups.len());
         let mut place_own: Vec<BTreeSet<u32>> = Vec::with_capacity(groups.len());
         let mut place_names: Vec<BTreeSet<u64>> = Vec::with_capacity(groups.len());
-        for members in groups {
+        for (members, &town) in groups.into_iter().zip(&town_of) {
             let leader = &units[members[0]];
             let mut all: Vec<StopIdx> = members
                 .iter()
@@ -186,34 +228,36 @@ impl StopSearch {
             if leader.has_rail {
                 found_by.extend(["fs", "stazione"].map(id));
             }
-            for word in all.iter().flat_map(|&s| &names[s as usize]) {
-                found_by.insert(id(word));
-                match word.as_str() {
-                    "fs" => found_by.extend([id("stazione")]),
-                    w if SAINTS.contains(&w) => found_by.extend(SAINTS.map(id)),
-                    _ => {}
-                }
-            }
+            let words = all.iter().flat_map(|&s| &names[s as usize]);
+            found_by.extend(words.flat_map(|w| spellings(w)).map(id));
             place_words.push(found_by);
             let own = members.iter().filter(|&&u| units[u].key == leader.key);
             let own = own.flat_map(|&u| &names[units[u].head as usize]);
             place_own.push(own.map(|w| id(w)).collect());
-            place_names.push(all.iter().map(|&s| key_hash(&key(s))).collect());
-            let head = stops.stop(leader.head);
+            let keys: BTreeSet<Vec<u32>> = all.iter().map(|&s| key(s)).collect();
+            let with_town = |key: &Vec<u32>, town: &Vec<u32>| {
+                let both: BTreeSet<u32> = key.iter().chain(town).copied().collect();
+                key_hash(&Vec::from_iter(both))
+            };
+            // Not for a stop that is only called `Stazione`: the name of the town
+            // alone is not its name.
+            let named = keys.iter().filter(|key| !key.is_empty());
+            let in_town = named.flat_map(|key| {
+                town.into_iter().flat_map(|t| &town_keys[t]).map(|town| with_town(key, town))
+            });
+            place_names.push(keys.iter().map(|key| key_hash(key)).chain(in_town).collect());
             places.push(Place {
                 name: place_name(stops, &units, &members).into(),
-                point: [head.lon, head.lat],
+                point: point(leader.head),
+                town: town.map(|t| localities.towns[t].clone()),
                 modes: modes.into_iter().collect(),
                 routes: routes.len() as u32,
                 stops: all.into(),
             });
         }
-        let mut word_places: Vec<Vec<u32>> = vec![Vec::new(); words.len()];
-        for (place, found_by) in place_words.iter().enumerate() {
-            for &word in found_by {
-                word_places[word as usize].push(place as u32);
-            }
-        }
+        let place_words = Lists::new(place_words);
+        let town_words = town_of.iter().map(|t| t.iter().flat_map(|&t| &town_words[t]).copied());
+        let town_words = Lists::new(town_words);
         let mut place_of = vec![NO_PLACE; stops.stops.len()];
         for (place, number) in places.iter().zip(0..) {
             for &stop in &place.stops {
@@ -227,8 +271,10 @@ impl StopSearch {
             places,
             place_of,
             ranked,
-            word_places: Lists::new(word_places),
-            place_words: Lists::new(place_words),
+            word_places: place_words.holders(words.len()),
+            word_town_places: town_words.holders(words.len()),
+            place_words,
+            town_words,
             place_own: Lists::new(place_own),
             place_names: Lists::new(place_names),
             words,
@@ -236,18 +282,21 @@ impl StopSearch {
     }
 
     /// The best `limit` places with, for every word of `query`, a word that
-    /// starts with it. In order:
+    /// starts with it, in the name or in the town. In order:
     ///
-    /// 1. every word of the query is a whole word of the place;
-    /// 2. rail;
-    /// 3. the fewest words of the query that are not in the own name of the
+    /// 1. some word of the query is in the name;
+    /// 2. every word of the query is a whole word of the place;
+    /// 3. the fewest words of the query that are only in the town, none when the
+    ///    query is the whole name with the town;
+    /// 4. rail;
+    /// 5. the fewest words of the query that are not in the own name of the
     ///    place, but only in that of a stop merged into it: `venezia` is not
     ///    first of all Vicenza, for its stop `Vicenza FS Viale Venezia`;
-    /// 4. the query is the whole name;
-    /// 5. the number of routes, in steps (1 to 3, 4 to 15, 16 to 63, ...), so
+    /// 6. the query is the whole name;
+    /// 7. the number of routes, in steps (1 to 3, 4 to 15, 16 to 63, ...), so
     ///    that one route more does not hide a place much closer to `near`;
-    /// 6. the distance to `near` (`[lon, lat]`);
-    /// 7. the number of routes.
+    /// 8. the distance to `near` (`[lon, lat]`);
+    /// 9. the number of routes.
     pub fn search(&self, query: &str, near: Option<[f64; 2]>, limit: usize) -> Vec<&Place> {
         let split = split_words(query);
         let mut wanted: Vec<&str> = split.iter().map(String::as_str).collect();
@@ -266,15 +315,25 @@ impl StopSearch {
                 (from as u32, (from + count) as u32)
             })
             .collect();
-        let places_of =
-            |&(from, to): &(u32, u32)| self.word_places.range(from as usize, to as usize);
+        let places_of = |&(from, to): &(u32, u32)| {
+            [&self.word_places, &self.word_town_places].map(|l| l.range(from as usize, to as usize))
+        };
         // No word at all finds nothing.
-        let Some(rarest) = ranges.iter().map(places_of).min_by_key(|p| p.len()) else {
+        let count = |[named, in_town]: &[&[u32]; 2]| named.len() + in_town.len();
+        let rarest = ranges.iter().map(places_of).min_by_key(count);
+        let Some([named, in_town]) = rarest else {
             return Vec::new();
         };
-        let mut candidates = rarest.to_vec();
-        candidates.sort_unstable();
-        candidates.dedup();
+        let distinct = |mut places: Vec<u32>| {
+            places.sort_unstable();
+            places.dedup();
+            places
+        };
+        let mut candidates = distinct(named.to_vec());
+        // With one word, the places that only have it in the town come last.
+        if ranges.len() > 1 || candidates.len() < limit {
+            candidates = distinct([&candidates, in_town].concat());
+        }
 
         let is_word = |w: &str| word_id(&self.words, w).is_some();
         let name = split
@@ -291,12 +350,18 @@ impl StopSearch {
                 let i = p as usize;
                 let words = self.place_words.range(i, i + 1);
                 let own = self.place_own.range(i, i + 1);
-                let (mut is_whole, mut foreign) = (true, 0);
+                let town = self.town_words.range(i, i + 1);
+                let (mut is_whole, mut by_town, mut foreign) = (true, 0, 0);
                 for (&(from, to), wanted) in ranges.iter().zip(&wanted) {
-                    let first = *words.get(words.partition_point(|&w| w < from))?;
-                    if first >= to {
-                        return None;
-                    }
+                    let first_of = |words: &[u32]| {
+                        let first = words.get(words.partition_point(|&w| w < from));
+                        first.copied().filter(|&w| w < to)
+                    };
+                    let Some(first) = first_of(words) else {
+                        is_whole &= first_of(town)? == from && *self.words[from as usize] == **wanted;
+                        by_town += 1;
+                        continue;
+                    };
                     is_whole &= first == from && *self.words[from as usize] == **wanted;
                     // Station marks and forms of "Saint" are not names.
                     let is_name =
@@ -309,7 +374,9 @@ impl StopSearch {
                 let distance_m = near.map_or(0, |n| haversine_m(n, place.point) as u32);
                 Some((
                     (
+                        by_town == wanted.len(),
                         Reverse(is_whole),
+                        if is_exact { 0 } else { by_town },
                         Reverse(place.has_rail()),
                         foreign,
                         Reverse(is_exact),
@@ -368,7 +435,9 @@ impl StopSearch {
             + self.place_of.capacity() * 4
             + self.ranked.capacity() * size_of::<([f64; 2], u32)>()
             + self.word_places.heap_bytes()
+            + self.word_town_places.heap_bytes()
             + self.place_words.heap_bytes()
+            + self.town_words.heap_bytes()
             + self.place_own.heap_bytes()
             + self.place_names.heap_bytes()
     }
@@ -535,6 +604,16 @@ fn is_platform(word_before: &str, word: &str) -> bool {
         [letter, digit] => matches!(letter, b'a'..=b'h') && digit.is_ascii_digit(),
         _ => false,
     }
+}
+
+/// The words that find this one.
+fn spellings(word: &str) -> impl Iterator<Item = &str> {
+    let more = match word {
+        "fs" => &["stazione"][..],
+        w if SAINTS.contains(&w) => &SAINTS,
+        _ => &[],
+    };
+    [word].into_iter().chain(more.iter().copied())
 }
 
 fn is_station_mark(word: &str) -> bool {

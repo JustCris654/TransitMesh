@@ -12,6 +12,9 @@
 //! Its streets are 500 m apart: 3 rows (south to north) and 11 columns (west to
 //! east), node `1 + 11 r + c` at lat `45.490 + 0.0045 r`, lon `12.240 + 0.0064 c`.
 //! One more street, nodes 101 to 103, is 18 km east of the others.
+//!
+//! `fixtures/boundaries.osm.pbf` holds municipalities along the road of
+//! `stop_search.rs`; `fixtures/boundaries.osm` says how it is generated.
 
 #![allow(dead_code)]
 
@@ -28,6 +31,10 @@ use tower::ServiceExt;
 
 pub fn fixture_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/grid.osm.pbf")
+}
+
+pub fn boundaries_path() -> PathBuf {
+    fixture_path().with_file_name("boundaries.osm.pbf")
 }
 
 pub fn fixture_graph() -> StreetGraph {

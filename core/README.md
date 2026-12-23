@@ -17,7 +17,8 @@ cargo run --release -p tm-core              # :8080, ready in ~0.3 s
 ```
 
 Env: `TM_CORE_ADDR` (`0.0.0.0:8080`), `TM_GRAPH_URL` (`http://127.0.0.1:8081`),
-`TM_OSM_PATH` (`data/osm/actv-walk.osm.pbf`), `RUST_LOG`. Several graphs:
+`TM_OSM_PATH` (`data/osm/actv-walk.osm.pbf`), `TM_BOUNDARIES_PATH` (unset; the
+towns, below), `RUST_LOG`. Several graphs:
 `TM_GRAPHS=actv-aut=http://127.0.0.1:8081,mom-treviso=http://127.0.0.1:8082,trenitalia-veneto=http://127.0.0.1:8083`
 (`id?=url` for an optional graph) or `TM_GRAPHS_FILE` (JSON), with
 `TM_OSM_PATH=data/osm/region-walk.osm.pbf`; also `TM_CROSS_TRANSFER_M` (1000),
@@ -45,9 +46,10 @@ stops by default, or the stops of a `GET /v1/stops`-shaped JSON file given in
 | `ride` | Searches by time on foot, on a vehicle, or on a vehicle that is left to walk on: `Router` (from several places at once, forward or backward, A* with geometry), `Places` to be found, `VertexSet` for zones. |
 | `rental` | Journeys on shared vehicles, "Journeys on shared vehicles" below: `Fleet` with `trip`, `access` and `egress`. |
 | `fleets` | The vehicles of every sharing system linked to the streets, kept up to date by one task, and the trips on them that `/plan` offers. |
-| `config` | Env parsing: `GraphSpec` list (`TM_GRAPH_URL`, `TM_GRAPHS`, `TM_GRAPHS_FILE`), `TM_REGISTER_TOKEN`, `TM_SHARING_FILE` and `Params`. |
+| `config` | Env parsing: `GraphSpec` list (`TM_GRAPH_URL`, `TM_GRAPHS`, `TM_GRAPHS_FILE`), `TM_BOUNDARIES_PATH`, `TM_REGISTER_TOKEN`, `TM_SHARING_FILE` and `Params`. |
 | `stops` | Global `StopIdx` over `(graph, stop_id)`, stop linking, transfers (1 km same graph, 1 km across graphs), access/egress walks (request `max_access_m`, default 1 km). |
-| `stop_search` | The places: stops of all graphs grouped into what a traveller sees as one station or stop, by name and distance. Found by name, by stop, or by area, those served by rail first and then those with the most routes: a call that scans 158 000 places takes 0.2 ms, so there is no spatial index. |
+| `stop_search` | The places: stops of all graphs grouped into what a traveller sees as one station or stop, by name and distance. Found by name and town, by stop, or by area, those served by rail first and then those with the most routes: a call that scans 158 000 places takes 0.2 ms, so there is no spatial index. |
+| `locality` | The town of every place, "Towns of the places" below: the boundaries of the Italian municipalities and the points inside them. |
 | `graphs` | `RegionalGraph` (client, feed, routes, tz, calendar cache), graph adjacency, per-plan graph selection. |
 | `graph_client` | Graph API client labelled with its graph id; each call adds to a `CallStats` (per graph and total, mergeable across parallel tasks). Asks for rkyv and falls back to JSON (contract 1.3); `get` and `post` work for any endpoint whose types implement `WireType`. |
 | `raptor` | `PatternStore` (patterns fetched for one search, from all graphs, partitioned per graph per round) and the round-driven RAPTOR `Search`. The store keeps the graphs' rkyv answers and reads trips in place through `StoredPattern`; only stop ids are resolved when an answer is added. |
@@ -59,6 +61,42 @@ stops by default, or the stops of a `GET /v1/stops`-shaped JSON file given in
 | `sharing` | Shared vehicles, "Shared vehicles" below: `mod` (the state and its spatial index), `gbfs` (documents of GBFS 1.1, 2.x and 3.0), `zones` (geofencing), `poll` (one task per system). |
 | `docs` | Documentation page of the gRPC API at `GET /` (`docs/index.html`, no build step), the descriptor set it is built from at run time and the `.proto` files, under `/docs/`. |
 | `admin` | `/admin/graphs` handlers: bearer token check (constant-time), the synchronous checks of `POST`, `GET`, `DELETE`. |
+
+## Towns of the places
+
+`locality::Localities` holds the Italian municipalities of `TM_BOUNDARIES_PATH`
+(`docs/contracts.md` 1.2), read once and shared by every planner generation.
+`StopSearch::build` asks it for the municipality of the main stop of every place.
+A point is inside when a line from it to the east crosses the boundary an odd
+number of times, so the ways of a boundary are never joined into rings, and
+enclaves need no special case.
+
+The boundaries come from the OpenStreetMap extract of the streets: no other
+download and no other licence, and every municipality has its names in both
+languages. The nearest place node would be wrong along the borders. The boundaries
+of ISTAT are another file, format and projection.
+
+On an Apple M4 Max, with the ten feeds of the north-east and with 219 777 stops of
+the whole of Italy:
+
+| | North-east | Italy |
+| --- | --- | --- |
+| File | 4.0 MB | 17.6 MB |
+| Municipalities | 1 394, and 133 cut by the edge of the extract | 7 894 |
+| Read at startup | 45 ms | 45 ms |
+| Memory of the boundaries | 5 MB | 24 MB |
+| Places | 15 335 | 158 526 |
+| Index of the search, with the towns | 3.7 MB | 41 MB |
+| Index built, with the towns | 72 ms | 0.88 s |
+
+Over Italy a search takes 8 µs in the median of 55 queries of one to three words
+and 0.26 ms at most; a single letter takes up to 2.4 ms.
+
+Against the boundaries that ISTAT publishes for 2026, 99.2% of the 158 526 places
+have the same municipality; of the others, four out of five are less than 50 m
+from a border, where the two sources draw it differently. Of the 111 places
+without a town, 71 are in Switzerland; most of the others have a position in the
+sea in their feed.
 
 ## Shared vehicles
 
@@ -480,7 +518,7 @@ same with `arrive_by`, seen in a mirror.
 API on a real socket, natively and as gRPC-web; `tests/grpc_mobility.rs` walks the
 mobility lists over three real graph services with small feeds and asks them
 for the next departures, also at night, when the clock changes and while one of
-them is down; `tests/stop_search.rs` finds places by name, area and stop;
+them is down; `tests/stop_search.rs` finds places by name, town, area and stop;
 `tests/grpc_realtime.rs` plans before and after a delay.
 `tests/rental_trips.rs` checks the searches for shared vehicles in hand-made
 towns (oneways, cycleways, steps, zones, stations) and against an exhaustive
