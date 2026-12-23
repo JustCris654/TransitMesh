@@ -46,6 +46,8 @@ export function startSession({ journey, onChange }: { journey: GuidedJourney; on
   // An older core can have none of the two.
   let hasRefresh = true
   let hasVehicles = true
+  /** Trips that a new timetable does not have. */
+  const unknownTrips = new Set<string | null>()
 
   // What cannot be started or drawn must not come back with the next visit: it is saved below, once it runs.
   deleteJourney()
@@ -100,9 +102,10 @@ export function startSession({ journey, onChange }: { journey: GuidedJourney; on
   async function refresh({ rides, vehicleOf, lines, refresh }: Needs) {
     isRefreshing = true
     const request = hasRefresh ? refresh : null
+    const asked = request ? lines.filter((ride) => !unknownTrips.has(ride.trip_id)) : rides
     const [updates, trips, vehicles] = await Promise.all([
       request && ask((signal) => apiClient.refreshItinerary({ request, signal })),
-      Promise.all((request ? lines : rides).map((ride) => ask((signal) => apiClient.fetchTrip({ feedId: ride.feed_id ?? '', tripId: ride.trip_id ?? '', date: ride.service_date ?? '', signal })))),
+      Promise.all(asked.map((ride) => ask((signal) => apiClient.fetchTrip({ feedId: ride.feed_id ?? '', tripId: ride.trip_id ?? '', date: ride.service_date ?? '', signal })))),
       !request && vehicleOf && hasVehicles ? ask((signal) => apiClient.fetchVehiclePositions({ feedId: vehicleOf.feed_id ?? '', routeId: vehicleOf.route?.route_id ?? '', signal })) : null,
     ])
     isRefreshing = false
@@ -112,8 +115,9 @@ export function startSession({ journey, onChange }: { journey: GuidedJourney; on
       hasRefresh = false
       refreshAtMs = 0
     }
-    // A trip that a new timetable does not have keeps its times.
-    const isFailed = updates ? updates.value === null : trips.every(({ value, isUnknown }) => value === null && !isUnknown)
+    for (const [index, ride] of asked.entries()) if (trips[index].isUnknown) unknownTrips.add(ride.trip_id)
+    // A feed that is down does not fail the call: with no ride known, nothing is new.
+    const isFailed = updates ? !updates.value?.some(({ state }) => state !== 'unavailable') : trips.every(({ value, isUnknown }) => value === null && !isUnknown)
     send({ type: 'refresh', trips: trips.flatMap(({ value }) => value ?? []), vehicles: vehicles?.value ?? [], updates: updates?.value ?? undefined, isFailed })
   }
 
