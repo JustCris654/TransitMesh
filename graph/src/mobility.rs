@@ -1,30 +1,40 @@
-//! Trips and the timetable of one stop (contract 2.8 to 2.10), alerts and
-//! vehicles (2.12, 2.13), for the public mobility and real-time APIs of the
-//! core.
+//! Trips, the timetable of one stop and the next departures of several (contract
+//! 2.8 to 2.10, 2.14), alerts and vehicles (2.12, 2.13), for the public mobility
+//! and real-time APIs of the core.
+
+use std::collections::{BTreeMap, HashMap};
+use std::slice::from_ref;
 
 use axum::{
     extract::{rejection::QueryRejection, Path, Query, State},
-    routing::get,
+    routing::{get, post},
     Router,
 };
-use chrono::{NaiveDate, Utc};
+use chrono::{Days, NaiveDate, Utc};
 use tm_contract::{
-    graph::Route,
-    http::{WireFormat, WireResponse},
+    graph::{Route, MAX_WINDOW_SECONDS},
+    http::{WireBody, WireFormat, WireResponse},
     mobility::{
-        StopDeparture, StopDetail, StopDetailQuery, Trip, TripDetail, TripDetailQuery,
-        TripStopTime, TripsQuery, TripsResponse, MAX_TRIPS_PER_REQUEST,
+        DatedDeparture, DeparturesRequest, DeparturesResponse, StopDeparture, StopDetail,
+        StopDetailQuery, Trip, TripDetail, TripDetailQuery, TripStopTime, TripsQuery,
+        TripsResponse, MAX_STOPS_PER_DEPARTURES, MAX_TRIPS_PER_REQUEST,
     },
     realtime::{AlertsResponse, RealtimeState, VehiclesResponse},
-    ErrorCode, Geometry,
+    ErrorBody, ErrorCode, Geometry,
 };
 
 use crate::{
     api::{ApiResult, AppState},
     feed::{Feed, TripRec, DAY},
     geometry::segment_geometry,
-    query::{invalid_request, query_error, routes_at, stop_and_station, QueryError, Ride},
-    realtime::{alerts::Subject, overlay::Overlay},
+    query::{
+        invalid_request, query_error, routes_at, rows_departing_by, stop_and_station, QueryError,
+        Ride,
+    },
+    realtime::{
+        alerts::Subject,
+        overlay::{date_of, day_start, Overlay, MAX_OFFSET_S},
+    },
 };
 
 pub fn router() -> Router<AppState> {
@@ -34,6 +44,7 @@ pub fn router() -> Router<AppState> {
         .route("/v1/stops/{stop_id}", get(stop))
         .route("/v1/alerts", get(alerts))
         .route("/v1/vehicles", get(vehicles))
+        .route("/v1/departures", post(departures))
 }
 
 async fn trips(
@@ -70,6 +81,17 @@ async fn stop(
     let overlay = state.overlay(None);
     stop_detail(feed, overlay.as_deref(), &stop_id, query.date)
         .map(|found| WireResponse(format, found))
+}
+
+async fn departures(
+    State(state): State<AppState>,
+    format: WireFormat,
+    body: Result<WireBody<DeparturesRequest>, ErrorBody>,
+) -> ApiResult<DeparturesResponse> {
+    let feed = state.feed()?;
+    let WireBody(request) = body?;
+    let overlay = state.overlay(None);
+    next_departures(feed, overlay.as_deref(), &request).map(|found| WireResponse(format, found))
 }
 
 /// `GET /v1/alerts`: those in force now.
@@ -269,7 +291,7 @@ fn stop_detail(
         let day = (start, start + i64::from(DAY));
         let subject = Subject {
             stop_ids: Some(stop_and_station(feed, stop).collect()),
-            agency_names: routes.iter().filter_map(|r| r.agency_name.as_deref()).collect(),
+            agency_names: agencies(&routes),
             ..Subject::default()
         };
         overlay.alerts.about(&subject, day)
@@ -282,22 +304,182 @@ fn stop_detail(
     })
 }
 
-fn departures_at(feed: &Feed, ride: &Ride, stop: u32) -> Vec<StopDeparture> {
-    let call = |i: usize| {
-        let (arrival, departure) = ride.expected(i);
-        let (scheduled_arrival, scheduled_departure) = ride.planned(i).unzip();
-        StopDeparture {
-            trip_id: ride.trip_id.to_string(),
-            route_id: feed.routes[ride.route as usize].route_id.clone(),
-            headsign: ride.headsign.cloned(),
-            arrival,
-            departure,
-            scheduled_arrival,
-            scheduled_departure,
-            realtime_state: ride.state(i),
+fn departures_at<'a>(
+    feed: &'a Feed,
+    ride: &'a Ride,
+    stop: u32,
+) -> impl Iterator<Item = StopDeparture> + 'a {
+    (0..ride.stops.len())
+        .filter(move |&i| ride.stops[i] == stop && ride.can_board(i))
+        .map(|i| departure_at(feed, ride, i))
+}
+
+fn departure_at(feed: &Feed, ride: &Ride, position: usize) -> StopDeparture {
+    let (arrival, departure) = ride.expected(position);
+    let (scheduled_arrival, scheduled_departure) = ride.planned(position).unzip();
+    StopDeparture {
+        trip_id: ride.trip_id.to_string(),
+        route_id: feed.routes[ride.route as usize].route_id.clone(),
+        headsign: ride.headsign.cloned(),
+        arrival,
+        departure,
+        scheduled_arrival,
+        scheduled_departure,
+        realtime_state: ride.state(position),
+    }
+}
+
+/// A departure of `ride` from one of its stops.
+struct Call<'a> {
+    /// Unix time.
+    at: i64,
+    date: NaiveDate,
+    position: usize,
+    ride: Ride<'a>,
+}
+
+/// `POST /v1/departures`.
+fn next_departures(
+    feed: &Feed,
+    overlay: Option<&Overlay>,
+    request: &DeparturesRequest,
+) -> Result<DeparturesResponse, QueryError> {
+    let &DeparturesRequest { from, to, max_per_line, .. } = request;
+    if request.stop_ids.is_empty() {
+        return Err(invalid_request("stop_ids must not be empty"));
+    }
+    if request.stop_ids.len() > MAX_STOPS_PER_DEPARTURES {
+        return Err(query_error(
+            ErrorCode::PayloadTooLarge,
+            format!("at most {MAX_STOPS_PER_DEPARTURES} stop_ids per request"),
+        ));
+    }
+    if !(0..=i64::from(MAX_WINDOW_SECONDS)).contains(&to.saturating_sub(from)) {
+        return Err(invalid_request(format!(
+            "to - from must be between 0 and {MAX_WINDOW_SECONDS} s"
+        )));
+    }
+    if max_per_line == Some(0) {
+        return Err(invalid_request("max_per_line must be at least 1"));
+    }
+
+    let ids = request.stop_ids.iter();
+    let stops: Vec<Option<u32>> = ids.map(|id| feed.stop_by_id.get(id).copied()).collect();
+    let mut calls = calls_between(feed, overlay, stops.iter().flatten().copied(), from, to)
+        .ok_or_else(|| invalid_request("from and to must be unix times in seconds"))?;
+    for calls in calls.values_mut() {
+        calls.sort_unstable_by_key(|c| (c.at, c.ride.trip_id, c.date, c.position));
+        if let Some(max) = max_per_line {
+            let mut counts: HashMap<_, u32> = HashMap::new();
+            calls.retain(|c| {
+                let count = counts.entry((c.ride.route, c.ride.headsign)).or_default();
+                let has_room = *count < max;
+                let runs = c.ride.state(c.position) != RealtimeState::Canceled;
+                *count += u32::from(runs);
+                has_room
+            });
         }
+    }
+
+    // Routes are numbered by `route_id`.
+    let mut routes: Vec<u32> = calls.values().flatten().map(|c| c.ride.route).collect();
+    routes.sort_unstable();
+    routes.dedup();
+    let routes: Vec<Route> = routes
+        .into_iter()
+        .map(|r| feed.routes[r as usize].clone())
+        .collect();
+    let alerts = overlay.map_or(Vec::new(), |overlay| {
+        let stop_ids: Vec<&str> =
+            calls.keys().flat_map(|&stop| stop_and_station(feed, stop)).collect();
+        let subject = |route_id, routes| Subject {
+            route_id,
+            stop_ids: Some(stop_ids.clone()),
+            agency_names: agencies(routes),
+            ..Subject::default()
+        };
+        let mut subjects = vec![subject(None, &routes[..])];
+        subjects.extend(routes.iter().map(|r| subject(Some(r.route_id.as_str()), from_ref(r))));
+        overlay.alerts.about_any(&subjects, (from, to))
+    });
+    let dated = |c: &Call| DatedDeparture {
+        service_date: c.date,
+        departure: departure_at(feed, &c.ride, c.position),
     };
-    ride.boarding_positions(stop).into_iter().map(call).collect()
+    Ok(DeparturesResponse {
+        departures: stops
+            .iter()
+            .map(|stop| stop.iter().flat_map(|stop| &calls[stop]).map(dated).collect())
+            .collect(),
+        routes,
+        alerts,
+    })
+}
+
+/// The departures from each of `stops` in `from..to` (unix times), in no order.
+/// `None` when these are no times of a calendar.
+fn calls_between<'a>(
+    feed: &'a Feed,
+    overlay: Option<&'a Overlay>,
+    stops: impl Iterator<Item = u32>,
+    from: i64,
+    to: i64,
+) -> Option<BTreeMap<u32, Vec<Call<'a>>>> {
+    let mut calls: BTreeMap<u32, Vec<Call>> =
+        stops.map(|stop| (stop, Vec::new())).collect();
+
+    // The first service day that can still have a departure in the window: by
+    // its last trip, the largest delay and an hour for a change of the clock.
+    let patterns = calls.keys().flat_map(|&stop| &feed.boarding_patterns[stop as usize]);
+    let ends = patterns.filter_map(|&p| feed.patterns[p as usize].max_last_arrival.last());
+    let latest = i64::from(ends.max().copied().unwrap_or(0)) + MAX_OFFSET_S + 3600;
+    let days_before = Days::new((latest / i64::from(DAY)) as u64);
+    let tz = feed.tz();
+    let first = date_of(from, tz)?.checked_sub_days(days_before)?;
+    // A service day can start an hour before midnight.
+    let last = date_of(to, tz)?.succ_opt()?;
+
+    for date in first.iter_days().take_while(|&date| date <= last) {
+        let start = day_start(date, tz);
+        let active = feed.calendar.active_services(date);
+        for (&stop, calls) in &mut calls {
+            for &pattern in &feed.boarding_patterns[stop as usize] {
+                let pattern = &feed.patterns[pattern as usize];
+                let is_boarding = |&i: &usize| pattern.stops[i] == stop && pattern.can_board(i);
+                for position in (0..pattern.stops.len()).filter(is_boarding) {
+                    let rows_before = |t| rows_departing_by(pattern, position, t - start - 1);
+                    for row in rows_before(from)..rows_before(to) {
+                        let trip = &feed.trips[pattern.trips[row] as usize];
+                        let is_listed = active[trip.service as usize]
+                            && overlay.is_none_or(|o| o.run(&trip.trip_id, date).is_none());
+                        if is_listed {
+                            calls.push(Call {
+                                at: start + i64::from(pattern.departures(row)[position]),
+                                date,
+                                position,
+                                ride: Ride::of_trip(feed, trip),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        for run in overlay.into_iter().flat_map(|o| o.runs_on(date)) {
+            for (position, stop) in run.stops.iter().enumerate() {
+                let Some(calls) = calls.get_mut(stop) else { continue };
+                let ride = Ride::of_run(feed, run);
+                let at = start + i64::from(ride.expected(position).1);
+                if (from..to).contains(&at) && ride.can_board(position) {
+                    calls.push(Call { at, date, position, ride });
+                }
+            }
+        }
+    }
+    Some(calls)
+}
+
+fn agencies(routes: &[Route]) -> Vec<&str> {
+    routes.iter().filter_map(|r| r.agency_name.as_deref()).collect()
 }
 
 fn find_trip<'a>(feed: &'a Feed, trip_id: &str) -> Option<&'a TripRec> {

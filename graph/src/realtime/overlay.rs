@@ -19,7 +19,7 @@ use crate::feed::{Feed, TripRec, DAY};
 /// A prediction farther than this from the timetable is a mistake of its
 /// source (`time: 0`, another day), and so is an update without a date for a
 /// trip that does not run this close to now.
-const MAX_OFFSET_S: i64 = 12 * 3600;
+pub(crate) const MAX_OFFSET_S: i64 = 12 * 3600;
 
 /// How close to now a run has to be to count as the one that a source gives the
 /// date of the next day.
@@ -85,7 +85,7 @@ impl Overlay {
         now: DateTime<Utc>,
     ) -> Overlay {
         let clock = Clock {
-            tz: feed.info.timezone.parse().unwrap_or(Tz::UTC),
+            tz: feed.tz(),
             now,
         };
         // The last update of a run counts, and one with an id of the feed more
@@ -245,12 +245,12 @@ impl Clock {
     }
 }
 
-pub(super) fn date_of(at: i64, tz: Tz) -> Option<NaiveDate> {
+pub(crate) fn date_of(at: i64, tz: Tz) -> Option<NaiveDate> {
     Some(tz.timestamp_opt(at, 0).single()?.date_naive())
 }
 
 /// Unix time of second 0 of a service day: noon minus 12 hours.
-pub(super) fn day_start(date: NaiveDate, tz: Tz) -> i64 {
+pub(crate) fn day_start(date: NaiveDate, tz: Tz) -> i64 {
     let noon = date.and_hms_opt(12, 0, 0).expect("noon exists");
     let noon = tz
         .from_local_datetime(&noon)

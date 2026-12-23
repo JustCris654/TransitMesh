@@ -7,6 +7,7 @@ use std::{
     time::Instant,
 };
 
+use chrono_tz::Tz;
 use tm_contract::{
     graph::{FeedCounts, FeedInfo, Licence, Route, Stop},
     Bbox, Mode,
@@ -275,6 +276,10 @@ impl Feed {
 
     pub fn stop_id(&self, stop: u32) -> &str {
         &self.stops[stop as usize].stop.stop_id
+    }
+
+    pub fn tz(&self) -> Tz {
+        self.info.timezone.parse().unwrap_or(Tz::UTC)
     }
 
     pub fn agency_name(&self, agency_id: &str) -> Option<&str> {

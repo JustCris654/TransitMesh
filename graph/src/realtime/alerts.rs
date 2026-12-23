@@ -1,6 +1,7 @@
 //! The alerts of the feed, by what they are about.
 
 use std::collections::{BTreeMap, HashMap};
+use std::slice::from_ref;
 
 use tm_contract::realtime as wire;
 
@@ -138,21 +139,28 @@ impl Alerts {
     /// The alerts about `subject` or the whole feed that are in force at some
     /// moment of `during` (unix times).
     pub fn about(&self, subject: &Subject, during: (i64, i64)) -> Vec<wire::Alert> {
-        let lists = (subject.stop_ids.iter().flatten().map(|&id| (&self.by_stop, id)))
-            .chain(subject.trip_id.map(|id| (&self.by_trip, id)))
-            .chain(subject.route_id.map(|id| (&self.by_route, id)))
-            .chain(subject.agency_names.iter().map(|&id| (&self.by_agency, id)));
+        self.about_any(from_ref(subject), during)
+    }
+
+    /// Those [`about`](Self::about) one or more of `subjects`, each once.
+    pub fn about_any(&self, subjects: &[Subject], during: (i64, i64)) -> Vec<wire::Alert> {
         let mut found = self.whole_feed.clone();
-        found.extend(
-            lists
-                .filter_map(|(map, id)| map.get(id))
-                .flatten()
-                .filter(|&&(alert, target)| {
-                    let (alert, _) = &self.list[alert as usize];
-                    subject.is_met_by(&alert.targets[target as usize])
-                })
-                .map(|&(alert, _)| alert),
-        );
+        for subject in subjects {
+            let lists = (subject.stop_ids.iter().flatten().map(|&id| (&self.by_stop, id)))
+                .chain(subject.trip_id.map(|id| (&self.by_trip, id)))
+                .chain(subject.route_id.map(|id| (&self.by_route, id)))
+                .chain(subject.agency_names.iter().map(|&id| (&self.by_agency, id)));
+            found.extend(
+                lists
+                    .filter_map(|(map, id)| map.get(id))
+                    .flatten()
+                    .filter(|&&(alert, target)| {
+                        let (alert, _) = &self.list[alert as usize];
+                        subject.is_met_by(&alert.targets[target as usize])
+                    })
+                    .map(|&(alert, _)| alert),
+            );
+        }
         found.sort_unstable();
         found.dedup();
         self.select(found, during)

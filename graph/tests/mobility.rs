@@ -247,3 +247,59 @@ async fn stop_detail_has_routes_and_departures_of_the_day() {
         assert_eq!((got.as_u16(), error_code(&body)), (status, code), "{path}");
     }
 }
+
+#[tokio::test]
+async fn next_departures_cross_the_service_days() {
+    let app = mobility_app();
+    // A Monday after a day of service XP only, the night from a Monday on, and
+    // the night to a Saturday.
+    for (date, midnight) in [
+        ("2026-12-21", 1_797_807_600),
+        ("2026-12-01", 1_796_079_600),
+        ("2026-12-05", 1_796_425_200),
+    ] {
+        let stops = ["A", "B", "D", ODD_STOP];
+        assert_departures_are_those_of_the_stops(&app, date, midnight, &stops).await;
+    }
+
+    // Tuesday from 00:30, of two service days. The last trip of a line and the
+    // unknown stops count for nothing; a stop can come twice.
+    let midnight = 1_796_079_600;
+    let night = json!({
+        "stop_ids": ["A", "NOPE", "STA", "A", "C"],
+        "from": midnight + i64::from(hm(0, 30)),
+        "to": midnight + i64::from(hm(8, 10)),
+        "max_per_line": 3
+    });
+    let (_, body) = post(&app, "/v1/departures", night).await;
+    let lists = body["departures"].as_array().unwrap().iter();
+    let lists: Vec<Vec<_>> = lists
+        .map(|list| {
+            let line = |d: &Value| {
+                format!("{} {} {}", d["service_date"], d["trip_id"], d["departure"]).replace('"', "")
+            };
+            list.as_array().unwrap().iter().map(line).collect()
+        })
+        .collect();
+    let at_a = [
+        format!("2026-11-30 R1_LATE {}", hm(24, 30)),
+        format!("2026-12-01 R1_0035_FAST {}", hm(0, 35)),
+        format!("2026-12-01 R1_0800 {}", hm(8, 0)),
+    ];
+    assert_eq!(lists, [&at_a[..], &[], &[], &at_a, &[]]);
+
+    let request = |stop_ids: Vec<&str>, to: i64, max: u32| {
+        json!({"stop_ids": stop_ids, "from": 0, "to": to, "max_per_line": max})
+    };
+    for (body, status, code) in [
+        (request(vec![], 0, 1), 400, "invalid_request"),
+        (request(vec!["A"; 201], 0, 1), 413, "payload_too_large"),
+        (request(vec!["A"], -1, 1), 400, "invalid_request"),
+        (request(vec!["A"], 129_601, 1), 400, "invalid_request"),
+        (request(vec!["A"], 0, 0), 400, "invalid_request"),
+        (json!({"stop_ids": ["A"], "from": i64::MAX, "to": i64::MAX}), 400, "invalid_request"),
+    ] {
+        let (got, answer) = post(&app, "/v1/departures", body.clone()).await;
+        assert_eq!((got.as_u16(), error_code(&answer)), (status, code), "{body}");
+    }
+}

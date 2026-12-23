@@ -7,8 +7,8 @@
 //! `/v1/patterns-by-stops` returns the trips of `date - 1`, `date` and
 //! `date + 1` shifted onto the reference date.
 //!
-//! The endpoints behind the mobility API (2.8 to 2.10) are not faked: its test
-//! (`tests/grpc_mobility.rs`) runs the real graph.
+//! The endpoints behind the mobility API (2.8 to 2.10, 2.14) are not faked: its
+//! test (`tests/grpc_mobility.rs`) runs the real graph.
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
