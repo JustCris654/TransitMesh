@@ -4,11 +4,19 @@
 //! rest of the graph sees only these types. Ids are those of the static feed.
 
 pub mod alerts;
+pub mod fetch;
+pub mod gtfs_rt;
 pub mod overlay;
+pub mod poll;
+
+use std::time::Duration;
 
 use chrono::NaiveDate;
 pub use tm_contract::realtime::Effect;
 use tm_contract::ServiceTime;
+
+/// What a source said is dropped when it is older than this.
+pub const MAX_AGE: Duration = Duration::from_secs(300);
 
 /// Everything a source says at one moment. A source that receives only changes
 /// keeps the full state itself.
@@ -106,5 +114,7 @@ pub struct AlertTarget {
     pub route_type: Option<i32>,
     pub route_id: Option<String>,
     pub trip_id: Option<String>,
+    /// Service day of the run. It counts when the alert has no `active`.
+    pub start_date: Option<NaiveDate>,
     pub stop_id: Option<String>,
 }

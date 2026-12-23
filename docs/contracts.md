@@ -71,7 +71,7 @@ Every non-2xx response from either service has this body:
 
 | Service | Default bind | Env vars |
 | --- | --- | --- |
-| graph (`tm-graph`) | `0.0.0.0:8081` | `TM_GRAPH_ADDR`, `TM_FEED_PATH` (default `TM_GTFS_PATH`, else `data/gtfs/actv_aut.zip`), `TM_FEED_ID` (default `actv-aut`; also selects built-in name and licence for `actv-aut`, `mom-treviso`, `trenitalia-veneto`), `TM_FEED_NAME`, `TM_FEED_LICENCE_NAME`, `TM_FEED_LICENCE_URL`, `TM_FEED_ATTRIBUTION`; registration (3.5): `TM_REGISTER_URL`, `TM_ADVERTISE_URL`, `TM_REGISTER_INTERVAL_S`, `TM_REGISTER_TOKEN` |
+| graph (`tm-graph`) | `0.0.0.0:8081` | `TM_GRAPH_ADDR`, `TM_FEED_PATH` (default `TM_GTFS_PATH`, else `data/gtfs/actv_aut.zip`), `TM_FEED_ID` (default `actv-aut`; also selects built-in name and licence for `actv-aut`, `mom-treviso`, `trenitalia-veneto`), `TM_FEED_NAME`, `TM_FEED_LICENCE_NAME`, `TM_FEED_LICENCE_URL`, `TM_FEED_ATTRIBUTION`; real time (2.11): `TM_REALTIME`, `TM_REALTIME_INTERVAL_S`; registration (3.5): `TM_REGISTER_URL`, `TM_ADVERTISE_URL`, `TM_REGISTER_INTERVAL_S`, `TM_REGISTER_TOKEN` |
 | core (`tm-core`) | `0.0.0.0:8080` | `TM_CORE_ADDR`, `TM_GRAPH_URL` (default `http://127.0.0.1:8081`), `TM_OSM_PATH` (default `data/osm/actv-walk.osm.pbf`); M4a: `TM_GRAPHS`, `TM_GRAPHS_FILE`, `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` (below); registration (3.5): `TM_REGISTER_TOKEN`; shared vehicles (below): `TM_SHARING_FILE` |
 | web (Vite dev) | `localhost:5173` | `TM_CORE_URL` (default `http://127.0.0.1:8080`); the dev server proxies the gRPC-web calls to the core. |
 
@@ -110,6 +110,15 @@ GBFS discovery document. `website` and `mode` are optional: `mode` (`bicycle`,
 `scooter`, `moped` or `car`) says what a vehicle is when the feed does not
 describe its type; default: the first type of the feed, or `bicycle` when it
 describes none. A file that cannot be read stops the core at startup.
+
+`TM_REALTIME` is a comma-separated list of real-time sources of the graph, each
+`kind=url` (`http` or `https`), read every `TM_REALTIME_INTERVAL_S` seconds
+(default 30). The kind `gtfs-rt` is a GTFS Realtime feed with any mix of trip
+updates, vehicle positions and alerts. Example:
+
+```
+TM_REALTIME=gtfs-rt=https://tpl.actv.it/aut/GTFSRT/tripUpdates,gtfs-rt=https://tpl.actv.it/aut/GTFSRT/vehiclePositions
+```
 
 `RUST_LOG` controls logging for both Rust services. The core sends
 `Access-Control-Allow-Origin: *` so the web app can also call it directly.
@@ -725,8 +734,9 @@ of a station or entrance: 404.
 
 ### 2.11 Real-time data
 
-A graph can lay what real-time sources say over its timetable. The timetable
-itself never changes, and without a source every endpoint answers from it alone.
+A graph started with `--realtime` reads one or more sources and lays what they
+say over the timetable. The timetable itself never changes, and without a
+source, or while no source answers, every endpoint answers from it alone.
 
 - **Runs.** Real-time data is about one run: a trip on one service date. A run
   whose times or stops differ from the timetable is left out of its pattern and
@@ -741,7 +751,8 @@ itself never changes, and without a source every endpoint answers from it alone.
   with a known `trip_id` for the same run wins. Some sources give a run that
   starts after 24:00 the date of the next day: when the run of the day before is
   less than an hour from now, it is that one. Predictions for a run that starts
-  more than 12 h from now are ignored.
+  more than 12 h from now are ignored, and so is an added run more than 3 days
+  from now.
 - **Patterns** of real-time runs keep every rule of 2.6. Their ids are never
   used again for other runs.
 - **Predictions.** A stop without a prediction has the delay of the last one
@@ -753,6 +764,8 @@ itself never changes, and without a source every endpoint answers from it alone.
   last two, so that all calls of one search see the same state: the core sends
   back the version of its first answer. The graph answers with the current state
   when it does not know the version, or gets none.
+- **Age.** A source that stops answering, or whose data is old, counts for 5
+  more minutes. After that its trips have the timetable again.
 
 ### 2.12 `GET /v1/alerts`
 

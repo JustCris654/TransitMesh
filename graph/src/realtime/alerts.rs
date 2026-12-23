@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use tm_contract::realtime as wire;
 
-use super::{Alert, AlertTarget};
-use crate::feed::Feed;
+use super::{overlay::Clock, Alert, AlertTarget};
+use crate::feed::{Feed, DAY};
 
 /// Unix times in seconds, both included; `None`: no limit.
 type Period = (Option<i64>, Option<i64>);
@@ -53,7 +53,11 @@ pub struct Alerts {
 }
 
 impl Alerts {
-    pub fn new<'a>(feed: &Feed, alerts: impl Iterator<Item = &'a Alert>) -> Alerts {
+    pub(super) fn new<'a>(
+        feed: &Feed,
+        clock: &Clock,
+        alerts: impl Iterator<Item = &'a Alert>,
+    ) -> Alerts {
         // Two sources can use the same id; a page of the list ends at one.
         let mut by_id: BTreeMap<String, &Alert> = BTreeMap::new();
         let mut counts: HashMap<&str, u32> = HashMap::new();
@@ -73,12 +77,24 @@ impl Alerts {
             if targets.is_empty() && !alert.targets.is_empty() {
                 continue;
             }
-            all.add(id, alert, targets);
+            let mut active = alert.active.clone();
+            if active.is_empty() {
+                // About runs of some days only: in force on those days.
+                let days = alert.targets.iter().map(|t| day_of_run(feed, clock, t));
+                active = days.collect::<Option<_>>().unwrap_or_default();
+            }
+            all.add(id, alert, targets, active);
         }
         all
     }
 
-    fn add(&mut self, alert_id: String, alert: &Alert, targets: Vec<wire::AlertTarget>) {
+    fn add(
+        &mut self,
+        alert_id: String,
+        alert: &Alert,
+        targets: Vec<wire::AlertTarget>,
+        active: Vec<Period>,
+    ) {
         let index = self.list.len() as u32;
         if targets.is_empty() || targets.contains(&wire::AlertTarget::default()) {
             self.whole_feed.push(index);
@@ -107,7 +123,7 @@ impl Alerts {
             ends_at: None,
             targets,
         };
-        self.list.push((listed, alert.active.clone()));
+        self.list.push((listed, active));
     }
 
     pub fn len(&self) -> usize {
@@ -166,6 +182,19 @@ impl Alerts {
             })
             .collect()
     }
+}
+
+/// The calendar day on which the run of `target` starts, if it has a date.
+fn day_of_run(feed: &Feed, clock: &Clock, target: &AlertTarget) -> Option<Period> {
+    let start = clock.start_of(target.start_date?);
+    let trip = target.trip_id.as_ref().and_then(|id| feed.trip_by_id.get(id));
+    let days = trip.map_or(0, |&t| {
+        let trip = &feed.trips[t as usize];
+        let pattern = &feed.patterns[trip.pattern as usize];
+        pattern.first_departure(trip.row as usize).div_euclid(DAY)
+    });
+    let start = start + i64::from(days * DAY);
+    Some((Some(start), Some(start + i64::from(DAY) - 1)))
 }
 
 /// `target` as the answers have it: an agency by its name, and a type of route

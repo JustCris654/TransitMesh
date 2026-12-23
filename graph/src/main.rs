@@ -2,7 +2,7 @@ mod register;
 use tm_contract::admin::RegisterRequest;
 use tm_graph::{
     config::{parse_config, Command, USAGE},
-    AppState, Feed,
+    realtime, AppState, Feed,
 };
 use std::time::Duration;
 use tracing_subscriber::EnvFilter;
@@ -63,6 +63,11 @@ async fn main() -> std::io::Result<()> {
                     url: config.advertise_url,
                 };
                 loader_state.set_feed(feed);
+                if !config.realtime.is_empty() {
+                    let period = Duration::from_secs(config.realtime_interval_s);
+                    let poll = realtime::poll::run(loader_state, config.realtime, period);
+                    tokio::runtime::Handle::current().spawn(poll);
+                }
                 let _ = ready.send(request);
             }
             Err(error) => {

@@ -81,7 +81,7 @@ The whole-Italy stack uses `CATALOG=feeds/italy.json scripts/fetch-data.sh` and 
 Three kinds of process, with a strict split of responsibilities:
 
 - **`tm-core`** (`core/`, Axum, `:8080`) owns the OSM walk network and runs the search. It links the stops of every graph into one index space, precomputes walk transfers inside and between graphs, selects the graphs relevant to a request, and runs one RAPTOR search over all of them. It never reads GTFS or NeTEx. `tm-graph` appears in its `dev-dependencies` only for tests that run real graph services in process (`tests/grpc_mobility.rs` and the ignored real-data tests) and the `ingest` example.
-- **`tm-graph`** (`graph/`, Axum, `:8081..`) is one process per GTFS or NeTEx feed. It loads the feed into memory (`gtfs.rs` and `netex.rs` fill the same `Tables` of `feed.rs`), builds FIFO (non-overtaking) patterns and answers read-only `/v1/*` queries. It holds no street data, computes no transfers and runs no search.
+- **`tm-graph`** (`graph/`, Axum, `:8081..`) is one process per GTFS or NeTEx feed. It loads the feed into memory (`gtfs.rs` and `netex.rs` fill the same `Tables` of `feed.rs`), builds FIFO (non-overtaking) patterns and answers read-only `/v1/*` queries. The loaded `Feed` never changes; with `--realtime` the graph polls GTFS Realtime sources and lays them over it (see "Real time"). It holds no street data, computes no transfers and runs no search.
 - **`tm-contract`** (`contract/`) holds the wire types of both HTTP APIs and of `/admin/graphs`, and the JSON/rkyv negotiation of the graph API (`http.rs`, `wire.rs`).
 - **`web/`** talks only to `tm-core`, with gRPC-web (`PlannerService.GetInfo`, `PlannerService.Plan`, `MobilityService.ListStopsInBbox`). `web/src/api/client.ts` is the only module that knows the wire format; the rest of the app uses the types of `web/src/api/contract.ts`.
 
@@ -112,6 +112,12 @@ With `TM_SHARING_FILE` the core polls public GBFS systems, one task per system, 
 ### Time model
 
 Times between core and graphs are `ServiceTime` (`i32` seconds) on the GTFS service-day clock of a reference date `D`. The graph folds the trips of `D-1` and `D+1` into the same response (shifted by -86 400 s and +86 400 s), so times can be negative or above 86 400 and the core has no midnight logic. This is also why `split_overtaking` (`graph/src/feed.rs`) checks the FIFO property under the same shifts. The public core API uses RFC 3339 timestamps with offset.
+
+### Real time (`graph/src/realtime/`)
+
+- Every source format becomes a `Snapshot` (`mod.rs`, format-independent). `Overlay::build` lays the snapshots of all sources over the `Feed`, off the request path, once per change; `AppState::set_realtime` swaps it as an `Arc`.
+- A changed run (a trip on one service date) is hidden from its timetable pattern on that date and listed in a pattern of the overlay. Never put it back in a pattern of the `Feed`: it may overtake there, and the search relies on FIFO patterns.
+- A handler reads the overlay once. The calls of one search must see the same one: the graph keeps the last two, and `realtime_version` in requests and answers names it.
 
 ### Data pipeline (`feeds/`, `scripts/`)
 
