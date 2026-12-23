@@ -1,5 +1,6 @@
-//! Times the walk network in process: load, stop linking and transfers, snaps,
-//! access searches and direct walks, with the heap they use.
+//! Times the street network in process: load, stop linking and transfers, snaps,
+//! access searches and direct walks, journeys on shared vehicles, with the heap
+//! they use.
 //!
 //! ```text
 //! cargo run --release -p tm-core --example street_bench -- data/osm/region-walk.osm.pbf stops.json...
@@ -14,9 +15,13 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use tm_contract::graph::StopsResponse;
+use tm_core::access::Profile;
 use tm_core::geo::haversine_m;
 use tm_core::planner::load_street_graph;
+use tm_core::rental::{Fleet, Limits, Returns, Spots};
+use tm_core::ride::{Paces, Places, VertexSet};
 use tm_core::stops::{LinkParams, LinkedStops};
+use tm_core::street::StreetGraph;
 use tm_core::walk::shortest_path;
 
 /// The system allocator, counting the bytes in use and their peak. Blocks
@@ -172,4 +177,96 @@ fn main() {
         });
     }
     memory("end", started.elapsed());
+    rentals(&graph, &linked);
+}
+
+/// Centres of towns with shared vehicles.
+const TOWNS: [(&str, [f64; 2]); 4] = [
+    ("Bologna", [11.3426, 44.4938]),
+    ("Padova", [11.8768, 45.4080]),
+    ("Verona", [10.9916, 45.4386]),
+    ("Mestre", [12.2400, 45.4930]),
+];
+
+/// `count` points spread evenly over the 4 km around `center`.
+fn spread(center: [f64; 2], count: usize) -> Vec<[f64; 2]> {
+    let spiral = |i: usize| {
+        let (angle, radius) = (i as f64 * 2.399_963, (i as f64 / count as f64).sqrt());
+        [
+            center[0] + 0.0509 * radius * angle.cos(),
+            center[1] + 0.036 * radius * angle.sin(),
+        ]
+    };
+    (0..count).map(spiral).collect()
+}
+
+/// Journeys with every kind of vehicle in four towns: 1000 vehicles left
+/// anywhere, or 100 stations.
+fn rentals(graph: &StreetGraph, linked: &LinkedStops) {
+    let started = Instant::now();
+    let stops = Places::new(graph, linked.snaps.clone());
+    memory("places of the stops", started.elapsed());
+    let limits = Limits {
+        max_ms: 15 * 60_000,
+        max_walk_ms: 15 * 60_000,
+        pick_up_ms: 60_000,
+        return_ms: 30_000,
+    };
+    for profile in Profile::ALL {
+        for has_stations in [false, true] {
+            let returns = if has_stations {
+                "stations"
+            } else {
+                "free floating"
+            };
+            let mut points = Vec::new();
+            let mut pairs = Vec::new();
+            let mut fleets = Vec::new();
+            let started = Instant::now();
+            for (town, (_, center)) in TOWNS.iter().enumerate() {
+                let spots = |count| Spots::new(graph, profile, &spread(*center, count));
+                fleets.push(Fleet {
+                    paces: Paces::new(profile, 1.3),
+                    pick_ups: spots(if has_stations { 100 } else { 1000 }),
+                    returns: if has_stations {
+                        Returns::At(spots(100))
+                    } else {
+                        Returns::Anywhere {
+                            except: VertexSet::EMPTY,
+                        }
+                    },
+                    no_ride: VertexSet::EMPTY,
+                });
+                let snaps: Vec<_> = spread(*center, 77)
+                    .into_iter()
+                    .filter_map(|p| Some((town, graph.snap(p, 500.0)?)))
+                    .collect();
+                for (i, a) in snaps.iter().enumerate() {
+                    for b in &snaps[i + 1..] {
+                        if (4_500.0..5_500.0).contains(&haversine_m(a.1.query, b.1.query)) {
+                            pairs.push((town, a.1, b.1));
+                        }
+                    }
+                }
+                points.extend(snaps);
+            }
+            let name = format!("{profile:?}, {returns}");
+            println!("{name}: 4 fleets linked in {} ms", started.elapsed().as_millis());
+            let step = (pairs.len() / 300).max(1);
+            let pairs: Vec<_> = pairs.into_iter().step_by(step).collect();
+            let whole_day = Limits {
+                max_ms: 60 * 60_000,
+                ..limits
+            };
+            time(&format!("{name}, 5 km"), &pairs, |(town, a, b)| {
+                fleets[*town].trip(graph, a, b, &whole_day)
+            });
+            time(&format!("{name}, access 15 min"), &points, |(town, p)| {
+                fleets[*town].access(graph, p, &stops, &limits)
+            });
+            time(&format!("{name}, egress 15 min"), &points, |(town, p)| {
+                fleets[*town].egress(graph, &stops, p, &limits)
+            });
+        }
+    }
 }
