@@ -63,6 +63,7 @@ pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
         avoid_modes: avoid_modes(&r.avoid_modes)?,
         walk_speed_mps: r.walk_speed_mps,
         leg_alternatives: r.leg_alternatives,
+        walk_steps: r.walk_steps,
     })
 }
 
@@ -331,9 +332,56 @@ fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
         rental: l.rental.map(rental),
         alternatives: l.alternatives.into_iter().map(|a| leg_alternative(a, planner)).collect(),
         tight_change: l.tight_change,
+        steps: l.steps.into_iter().map(walk_step).collect(),
         from_index: l.from_index,
         to_index: l.to_index,
         geometry_follows_line: l.geometry_follows_line,
+    }
+}
+
+fn walk_step(s: plan::WalkStep) -> v1::WalkStep {
+    use plan::{Direction as D, Maneuver as M, NameSource, WayKind as W};
+    use v1::walk_step::{Direction, Maneuver, NameSource as Source, WayKind};
+    v1::WalkStep {
+        maneuver: match s.maneuver {
+            M::Depart => Maneuver::Depart,
+            M::Turn => Maneuver::Turn,
+            M::Continue => Maneuver::Continue,
+            M::Cross => Maneuver::Cross,
+            M::Roundabout => Maneuver::Roundabout,
+            M::Stairs => Maneuver::Stairs,
+            M::Elevator => Maneuver::Elevator,
+            M::Bridge => Maneuver::Bridge,
+            M::Underpass => Maneuver::Underpass,
+            M::Arrive => Maneuver::Arrive,
+        } as i32,
+        direction: s.direction.map_or(Direction::Unspecified, |d| match d {
+            D::Straight => Direction::Straight,
+            D::SlightLeft => Direction::SlightLeft,
+            D::Left => Direction::Left,
+            D::SharpLeft => Direction::SharpLeft,
+            D::SlightRight => Direction::SlightRight,
+            D::Right => Direction::Right,
+            D::SharpRight => Direction::SharpRight,
+        }) as i32,
+        start_index: s.start_index,
+        distance_m: s.distance_m,
+        way: s.way.map_or(WayKind::Unspecified, |w| match w {
+            W::Street => WayKind::Street,
+            W::PedestrianStreet => WayKind::PedestrianStreet,
+            W::Square => WayKind::Square,
+            W::Footway => WayKind::Footway,
+            W::Cycleway => WayKind::Cycleway,
+            W::Path => WayKind::Path,
+            W::Steps => WayKind::Steps,
+        }) as i32,
+        name: s.name,
+        name_source: s.name_source.map_or(Source::Unspecified, |n| match n {
+            NameSource::Way => Source::Way,
+            NameSource::StreetAlongside => Source::StreetAlongside,
+        }) as i32,
+        crossed_street: s.crossed_street,
+        traffic_lights: s.traffic_lights,
     }
 }
 

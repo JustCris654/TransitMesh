@@ -220,6 +220,7 @@ pub fn street_leg(
         rental: None,
         alternatives: Vec::new(),
         tight_change: false,
+        steps: Vec::new(),
     }
 }
 
@@ -300,6 +301,7 @@ pub fn transit_leg(
         rental: None,
         alternatives: Vec::new(),
         tight_change: false,
+        steps: Vec::new(),
     })
 }
 

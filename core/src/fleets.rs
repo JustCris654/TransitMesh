@@ -20,6 +20,7 @@ use crate::raptor::Journey;
 use crate::rental::{Fleet, Limits, Returns, Spots, Trip};
 use crate::ride::{Motion, Paces, Part, Places, VertexSet};
 use crate::sharing::{Modes, RentalMode, ReturnRule, RideRules, Snapshot, System, Zones};
+use crate::steps::walk_steps;
 use crate::stops::{StopIdx, StopWalk};
 use crate::street::{Snap, StreetGraph};
 use crate::walk::WalkPath;
@@ -810,8 +811,14 @@ impl Rental {
 
     /// The legs between two places, without the walks of no length. The ride
     /// begins when the traveller is at the vehicle and ends when it is given
-    /// back.
-    pub fn legs(&self, from: Place, to: Place, departure: DateTime<FixedOffset>) -> Vec<Leg> {
+    /// back. With `street` the walks have their steps.
+    pub fn legs(
+        &self,
+        from: Place,
+        to: Place,
+        departure: DateTime<FixedOffset>,
+        street: Option<&StreetGraph>,
+    ) -> Vec<Leg> {
         let [before, ride, after] = self.trip.legs();
         let ms = |parts: &[Part]| parts.iter().map(|p| p.ms).sum::<u32>();
         let taken_ms = ms(before);
@@ -836,14 +843,17 @@ impl Rental {
         };
         let mut legs = Vec::new();
         if !before.is_empty() {
-            legs.push(leg(Mode::Walk, from, pick_up.clone(), before, at(0), at(taken_ms)));
+            let (end, times) = (pick_up.clone(), [at(0), at(taken_ms)]);
+            legs.push(leg(Mode::Walk, from, end, before, times, street));
         }
         let mode = self.mode.into();
-        let mut ride = leg(mode, pick_up, give_back.clone(), ride, at(taken_ms), at(given_ms));
+        let times = [at(taken_ms), at(given_ms)];
+        let mut ride = leg(mode, pick_up, give_back.clone(), ride, times, None);
         ride.rental = Some(rental);
         legs.push(ride);
         if !after.is_empty() {
-            legs.push(leg(Mode::Walk, give_back, to, after, at(given_ms), at(self.trip.ms)));
+            let times = [at(given_ms), at(self.trip.ms)];
+            legs.push(leg(Mode::Walk, give_back, to, after, times, street));
         }
         legs
     }
@@ -877,18 +887,21 @@ fn leg(
     from: Place,
     to: Place,
     parts: &[Part],
-    departure: DateTime<FixedOffset>,
-    arrival: DateTime<FixedOffset>,
+    [departure, arrival]: [DateTime<FixedOffset>; 2],
+    street: Option<&StreetGraph>,
 ) -> Leg {
-    let mut geometry: Vec<[f64; 2]> = Vec::new();
+    let mut path = WalkPath {
+        distance_m: parts.iter().map(|p| p.distance_m).sum(),
+        geometry: Vec::new(),
+        edges: Vec::new(),
+    };
     for part in parts {
         // A part starts where the one before ends.
-        let known = usize::from(!geometry.is_empty());
-        geometry.extend(part.geometry.iter().skip(known));
+        let known = path.geometry.len().saturating_sub(1);
+        path.geometry.truncate(known);
+        path.geometry.extend(&part.geometry);
+        path.edges.extend(part.edges.iter().map(|edge| edge.shifted(known as u32)));
     }
-    let path = WalkPath {
-        distance_m: parts.iter().map(|p| p.distance_m).sum(),
-        geometry,
-    };
-    street_leg(mode, from, to, path, departure, arrival)
+    let steps = street.map_or(Vec::new(), |street| walk_steps(street, &path));
+    Leg { steps, ..street_leg(mode, from, to, path, departure, arrival) }
 }

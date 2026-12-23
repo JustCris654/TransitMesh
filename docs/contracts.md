@@ -1032,6 +1032,7 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
 | `avoid_modes` | array | Optional, default `[]`. Public transport not to use: `bus`, `tram`, `rail`, `ferry`, else 400 `invalid_request`. |
 | `walk_speed_mps` | number | Optional, `0.5..=2.0`, default 1.3, else 400 `invalid_request`. Every walk takes longer or shorter; the limits of a walk are distances and stay the same. The walks to and from a shared vehicle keep the default. |
 | `leg_alternatives` | bool | Optional, default false. True: every transit leg lists its `alternatives`. |
+| `walk_steps` | bool | Optional, default false. True: every walk leg lists its `steps`. |
 
 <!-- example: core.plan.request -->
 ```json
@@ -1044,7 +1045,8 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
   "max_access_m": 1000,
   "max_transfers": 2,
   "avoid_modes": ["ferry"],
-  "walk_speed_mps": 1.0
+  "walk_speed_mps": 1.0,
+  "walk_steps": true
 }
 ```
 
@@ -1171,6 +1173,36 @@ for.
   that is a risk: after the walk there is less time than a fifteenth of the time
   on vehicles (at least 2 minutes, at most 5), and as far as the search knows the
   next departure arrives more than 30 minutes later.
+- With `walk_steps` a walk leg has `steps`, what to do along the way as data: the
+  client writes the sentences. The first is `depart`, the last `arrive`, and
+  their `distance_m` add up to that of the leg. `start_index` is the point of the
+  leg's `geometry` where a step starts. Between the two there is a step where the
+  traveller could go wrong:
+  - `turn`: a turn with another way to take, a fork, or the corner of a street. A
+    bend without a choice is none. Neither is a move of less than 10 m to one
+    side, unless another way goes on straighter;
+  - `continue`: nothing to do, a street with a name starts here and lasts for at
+    least 40 m. It can have a `direction`: a client shows it, without an alert;
+  - `cross`: over `crossed_street`, with `traffic_lights` or without. Left out
+    when the walk goes straight on along the same street and only passes a side
+    street, and when it only goes from the middle of a street to its side;
+  - `roundabout`: over it into the street of the step;
+  - `stairs`, `elevator`, `bridge` and `underpass`. The last two include the
+    stairs at their ends, and a bridge is one for pedestrians. When a street with
+    a name follows, its `continue` or `turn` is where they end.
+
+  `direction` is the change of direction where the step starts: `straight`,
+  `slight_left`, `left`, `sharp_left` and the same to the right. For `arrive` it is
+  the side of the place. For `depart` it is `null`: a client takes the first
+  heading from the line. `way` is the kind of way that the step takes: `street`,
+  `pedestrian_street`, `square`, `footway` (sidewalks and crossings included),
+  `cycleway`, `path` or `steps`. It is `null` for `arrive`, which leaves the
+  streets, and for a `depart` that only leads to where the next step starts.
+  `name` is what the way is called, `null` when that is not known. `name_source`
+  tells where the name comes from: `way`, the way itself has it, or
+  `street_alongside`, the way has none and it is that of the street next to it,
+  as for most sidewalks. `maneuver` and `way` can get new values: a client that
+  does not know one shows the `name` and goes on along the line.
 - Shared vehicles: a ride has the `mode` of the vehicle, the fields of a walk leg
   and `rental`, which walk and transit legs do not have. `rental` tells what to
   take: `system_id`, `system_name`, `mode`, `vehicle_id` (`null` when it is taken
@@ -1245,12 +1277,17 @@ for.
           "intermediate_stops": [],
           "geometry": {
             "type": "LineString",
-            "coordinates": [[12.243, 45.4915], [12.2441, 45.4921], [12.245396, 45.49316]]
+            "coordinates": [[12.243, 45.4915], [12.2441, 45.4921], [12.2453, 45.4932], [12.245396, 45.49316]]
           },
           "realtime_state": "scheduled",
           "scheduled_departure": null,
           "scheduled_arrival": null,
-          "alerts": []
+          "alerts": [],
+          "steps": [
+            { "maneuver": "depart", "direction": null, "start_index": 0, "distance_m": 109, "way": "street", "name": "Via Mestrina", "name_source": "way" },
+            { "maneuver": "cross", "direction": "slight_left", "start_index": 1, "distance_m": 142, "way": "footway", "name": "Corso del Popolo", "name_source": "street_alongside", "crossed_street": "Via Pio X", "traffic_lights": true },
+            { "maneuver": "arrive", "direction": "right", "start_index": 2, "distance_m": 9, "way": null, "name": null }
+          ]
         },
         {
           "mode": "tram",
