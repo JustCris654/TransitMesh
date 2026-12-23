@@ -323,10 +323,11 @@ function toErrorCode({ code, metadata, cause, rawMessage }: ConnectError): Clien
   const contractCode = metadata.get('tm-error-code')
   if (isErrorCode(contractCode)) return contractCode
   // `fetch` reports a network failure as a TypeError. Unavailable without a
-  // contract code is an HTTP 429 or 502 to 504 of a proxy in front of the core.
-  if (cause instanceof TypeError || code === Code.Unavailable) return 'network'
+  // contract code is an HTTP 429 or 502 to 504 of a proxy in front of the core,
+  // and an HTTP 404 comes from a proxy too: a core answers with a gRPC status.
+  if (cause instanceof TypeError || code === Code.Unavailable || rawMessage === 'HTTP 404') return 'network'
   if (/^HTTP 5\d\d$/.test(rawMessage)) return 'internal'
-  // No such service at this address (also HTTP 404). The rest is not an answer of the core.
+  // The core has no such service. The rest is not an answer of the core.
   return code === Code.Unimplemented ? 'not_found' : 'bad_response'
 }
 
