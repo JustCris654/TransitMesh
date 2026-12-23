@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { apiClient } from './api/client.ts'
-import type { LatLon, MapStop, PlanRequest, PlanResponse, SharingMode } from './api/contract.ts'
+import type { LatLon, MapStop, PlanRequest, PlanResponse, SharingMode, StopPlace } from './api/contract.ts'
 import { CoverageLegend } from './components/coverage-legend.tsx'
 import { MapView } from './components/map-view.tsx'
 import { PlannerForm } from './components/planner-form.tsx'
@@ -13,6 +13,7 @@ import {
   getNextRole,
   setEndpoint,
   toMapEndpoint,
+  toPlaceEndpoint,
   toSampleEndpoint,
   toStopEndpoint,
   type EndpointPair,
@@ -40,6 +41,7 @@ import { toDatePart, toDateTimeInputValue, toDepartureParam } from './lib/time.t
 const MAX_ITINERARIES = 5
 
 const NO_GRAPHS: string[] = []
+const NO_POINTS: LatLon[] = []
 
 /** "Arriva entro" now would find only journeys of the past: suggest an hour from now. */
 const ARRIVE_BY_LEAD_MS = 3_600_000
@@ -84,6 +86,8 @@ export function App() {
   const [hasVehicles, setHasVehicles] = useState(false)
   const [isSharingVisible, setIsSharingVisible] = useState(true)
 
+  const [pointsToShow, setPointsToShow] = useState<LatLon[]>(NO_POINTS)
+
   const coverage = useMemo(() => getCoverageEntries(feeds), [feeds])
   const regionBbox = useMemo(() => getRegionBbox(feeds), [feeds])
   const dataCredits = useMemo(() => getDataCredits(feeds, sharingSystems), [feeds, sharingSystems])
@@ -100,6 +104,13 @@ export function App() {
     if (planState.status !== 'success' || selectedKey === null) return null
     return planState.response.itineraries.find((itinerary) => getItineraryKey(itinerary) === selectedKey) ?? null
   }, [planState, selectedKey])
+
+  /** Read by the search field, never drawn. */
+  const mapCenterRef = useRef<LatLon | null>(null)
+  const handleMapMove = useCallback((center: LatLon) => {
+    mapCenterRef.current = center
+  }, [])
+  const getMapCenter = useCallback(() => mapCenterRef.current, [])
 
   const updateEndpoints = useCallback(
     (update: (pair: EndpointPair) => EndpointPair) => {
@@ -128,6 +139,13 @@ export function App() {
       updateEndpoints((pair) => setEndpoint({ pair, role, endpoint: toStopEndpoint(stop) })),
     [updateEndpoints],
   )
+
+  /** A place found by name can be anywhere: show it, together with the other end. */
+  function handlePickPlace({ role, place }: { role: EndpointRole; place: StopPlace }) {
+    const pair = setEndpoint({ pair: endpoints, role, endpoint: toPlaceEndpoint(place) })
+    updateEndpoints(() => pair)
+    setPointsToShow([pair.origin, pair.destination].flatMap((endpoint) => endpoint?.point ?? []))
+  }
 
   const handleToggleStopFeed = useCallback(
     ({ feedId, isVisible }: { feedId: string; isVisible: boolean }) =>
@@ -231,6 +249,8 @@ export function App() {
         onStopsZoomChange={setIsStopsZoom}
         onStopsFeedIds={handleStopsFeedIds}
         onEndpointDrag={handleUsePoint}
+        onMove={handleMapMove}
+        pointsToShow={pointsToShow}
       />
       <CoverageLegend
         coverage={coverage}
@@ -273,6 +293,8 @@ export function App() {
           validity={validity}
           // The error box of a refused search already names the valid dates.
           showValidityWarning={planState.status !== 'error'}
+          getMapCenter={getMapCenter}
+          onPickPlace={handlePickPlace}
           onPickTrip={handlePickTrip}
           onClear={handleClear}
           onSwap={handleSwap}

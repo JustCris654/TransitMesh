@@ -1,4 +1,4 @@
-import type { Alert, Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingArea, SharingMode, SharingSystem, StopDeparture, StopsResponse, StopTimetable, TransitRoute, VehiclePosition } from '../contract.ts'
+import type { Alert, Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingArea, SharingMode, SharingSystem, StopDeparture, StopPlace, StopsResponse, StopTimetable, TransitRoute, VehiclePosition } from '../contract.ts'
 import { createApiError } from '../errors.ts'
 import { haversineMetres, isInsideBbox, lineLengthMetres, toLonLat } from '../../lib/geo.ts'
 import {
@@ -129,6 +129,36 @@ export function buildMockStops({ bbox }: { bbox: Bbox }): StopsResponse {
   }
   const stops = [...byKey.values()].sort((a, b) => compareText(a.feed_id, b.feed_id) || compareText(a.stop_id, b.stop_id))
   return { stops }
+}
+
+/** `SearchStops`: every word starts a word of the name; rail first, then more lines, then the nearest. */
+export function searchMockStops({ query, near, limit }: { query: string; near: LatLon | null; limit: number }): StopPlace[] {
+  const words = toWords(query)
+  if (words.length === 0) return []
+  const places = new Map<string, StopPlace>()
+  const lines = new Map<string, number>()
+  for (const pattern of Object.values(MOCK_PATTERNS)) {
+    for (const stop of pattern.stops) {
+      const nameWords = toWords(stop.name)
+      if (!words.every((word) => nameWords.some((nameWord) => nameWord.startsWith(word)))) continue
+      // A platform code at the end does not make another place: `MESTRE CENTRO A1`.
+      const name = stop.name.replace(/ [A-Z]\d$/, '')
+      const place = places.get(name) ?? { name, lat: stop.lat, lon: stop.lon, modes: [], stops: [] }
+      if (!place.modes.includes(pattern.mode)) place.modes.push(pattern.mode)
+      if (!place.stops.some(({ stop_id }) => stop_id === stop.stop_id)) place.stops.push({ ...stop, feed_id: pattern.feed_id })
+      places.set(name, place)
+      lines.set(name, (lines.get(name) ?? 0) + 1)
+    }
+  }
+  const rank = (place: StopPlace) => (place.modes.includes('rail') ? 0 : 1)
+  const distance = (place: StopPlace) => (near ? haversineMetres(near, place) : 0)
+  return [...places.values()].sort((a, b) => rank(a) - rank(b) || (lines.get(b.name) ?? 0) - (lines.get(a.name) ?? 0) || distance(a) - distance(b) || compareText(a.name, b.name)).slice(0, limit)
+}
+
+/** Words without case and accents; `S.LUCIA` is `santa lucia`. */
+function toWords(text: string) {
+  const words = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\d]+/gu) ?? []
+  return words.map((word) => (word === 's' ? 'santa' : word))
 }
 
 /** `GetStop`: every trip of the day through the stop, both ways, but for those that end there. */

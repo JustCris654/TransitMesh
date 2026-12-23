@@ -1,5 +1,6 @@
 import {
   AttributionControl,
+  LngLatBounds,
   MapLibreMap,
   Marker,
   NavigationControl,
@@ -64,6 +65,10 @@ export interface MapViewProps {
   /** Called with the `feed_id`s of each `ListStopsInBbox` response so `GetInfo` can refresh on a new graph. */
   onStopsFeedIds?: (feedIds: string[]) => void
   onEndpointDrag: (options: { role: EndpointRole; point: LatLon }) => void
+  /** Called with the centre of the map after each move. */
+  onMove: (center: LatLon) => void
+  /** Points to bring into view, each time a new array comes. */
+  pointsToShow: LatLon[]
 }
 
 /**
@@ -98,20 +103,22 @@ export function MapView({
   onStopsZoomChange,
   onStopsFeedIds,
   onEndpointDrag,
+  onMove,
+  pointsToShow,
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const [isStyleReady, setIsStyleReady] = useState(false)
   const findVehiclePopup = useTransitVehicles({ mapRef, isStyleReady, isEnabled: isVehiclesVisible, onSeen: onVehiclesSeen })
   const findSharingPopup = useSharing({ mapRef, isStyleReady, isEnabled: isSharingVisible, systems: sharingSystems })
-  const callbacksRef = useRef({ timeZone, onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup })
+  const callbacksRef = useRef({ onMove, timeZone, onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup })
   /** The open popup, if any: a network stop's or the right-click menu. */
   const popupRef = useRef<Popup | null>(null)
   /** Set once the user pans or zooms, or an itinerary is framed: the startup view is then left alone. */
   const hasMovedRef = useRef(false)
 
   useEffect(() => {
-    callbacksRef.current = { timeZone, onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup }
+    callbacksRef.current = { onMove, timeZone, onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup }
   })
 
   useEffect(() => {
@@ -207,6 +214,12 @@ export function MapView({
       // Only moves made by the user carry the original DOM event.
       if (event.originalEvent) hasMovedRef.current = true
     })
+    const reportCenter = () => {
+      const { lat, lng } = map.getCenter()
+      callbacksRef.current.onMove({ lat, lon: lng })
+    }
+    reportCenter()
+    map.on('moveend', reportCenter)
     mapRef.current = map
     return () => {
       map.remove()
@@ -250,6 +263,15 @@ export function MapView({
     if (!map || !regionBbox || hasMovedRef.current) return
     map.fitBounds(regionBbox, { padding: getFitPadding(), duration: 0 })
   }, [regionBbox])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || pointsToShow.length === 0) return
+    hasMovedRef.current = true
+    const bounds = new LngLatBounds()
+    for (const { lat, lon } of pointsToShow) bounds.extend([lon, lat])
+    map.fitBounds(bounds, { padding: getFitPadding(), maxZoom: 15, duration: 700 })
+  }, [pointsToShow])
 
   useNetworkStops({
     mapRef,

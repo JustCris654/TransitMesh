@@ -435,6 +435,26 @@ describe('fetchSharingSystems', () => {
   })
 })
 
+describe('searchStops', () => {
+  it('sends the text and the point, and converts the places', async () => {
+    const stop = { stopId: '830002589', name: 'VENEZIA MESTRE', lat: 45.482, lon: 12.232, feedId: 'trenitalia-veneto' }
+    const client = createTestClient(({ service }) => {
+      service(MobilityService, {
+        searchStops: ({ query, near, limit }) => ({
+          places: [{ name: `${query} ${near?.lat} ${limit}`, position: { lat: stop.lat, lon: stop.lon }, modes: [Mode.RAIL, Mode.BUS], stops: [stop] }],
+        }),
+      })
+    })
+    expect(await client.searchStops({ query: 'mestre', near: { lat: 45.5, lon: 12.2 }, limit: 8 })).toEqual([
+      {
+        name: 'mestre 45.5 8', lat: 45.482, lon: 12.232, modes: ['rail', 'bus'],
+        stops: [{ stop_id: '830002589', name: 'VENEZIA MESTRE', lat: 45.482, lon: 12.232, feed_id: 'trenitalia-veneto' }],
+      },
+    ])
+    await expect(createTestClient(() => {}).searchStops({ query: 'mestre', near: null, limit: 8 })).rejects.toMatchObject({ code: 'not_found' })
+  })
+})
+
 describe('fetchStopTimetable', () => {
   it('joins each departure with its route', async () => {
     const client = createTestClient(({ service }) => {

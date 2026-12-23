@@ -3,8 +3,8 @@
 React + TypeScript (Vite) planner for the Venezia / Padova / Treviso area: a
 full-screen MapLibre map on OSM raster tiles. It calls the core with gRPC-web
 (binary format, `proto/transitmesh/v1/`): `PlannerService.GetInfo`,
-`PlannerService.Plan`, `MobilityService.ListStopsInBbox`, `GetStop` and
-`ListRoutes`, all
+`PlannerService.Plan`, `MobilityService.ListStopsInBbox`, `SearchStops`,
+`GetStop` and `ListRoutes`, all
 of `SharingService`, and `RealtimeService.ListVehiclePositions`. The sharing
 and real-time services are optional: without them (`UNIMPLEMENTED`, or no
 data) the app says nothing about shared vehicles and live positions.
@@ -36,7 +36,10 @@ VITE_TM_MOCK=true npm run dev   # offline: no Rust services, see "Mock"
 
 ## Click path
 
-1. Click the map for the origin (A), then the destination (B), or pick one of
+1. Type the name of a station or a stop in the origin (A) and destination (B)
+   fields (`SearchStops`; arrows, Enter and Escape work, and of places alike
+   the nearest to the centre of the map comes first), or click the map for the
+   origin, then the destination, or pick one of
    the "Esempi": ready-made trips across Italy (`src/lib/sample-trips.ts`:
    Milano → Brindisi, Trento → Napoli, Campione d'Italia → Firenze, Genova →
    Napoli, ...) that set origin, destination, date and time, search window and
@@ -168,8 +171,8 @@ three-graph `GetInfo` of the real stack. `mock-core.ts` plans over it for any
 origin/destination with the contract's rules: contiguous legs, delayed first
 walk, rides on the invented shared vehicles of `mock-sharing.ts`,
 delays, a canceled, an added trip and alerts for the lines near the current
-time (press "Adesso"; MOM has no real-time data), the departures of every
-stop, live positions of the trips
+time (press "Adesso"; MOM has no real-time data), the search by name and the
+departures of every stop, live positions of the trips
 under way (in service hours), `transfers`, `feed_id` / `agency_name`, per-graph
 `timing`, a walk-only
 option up to 2 km, a `graph_out_of_range` warning, and the
@@ -186,5 +189,5 @@ separate chunk that is never fetched when `VITE_TM_MOCK` is off.
 | --- | --- |
 | `src/api/` | App types, config, gRPC-web client (errors → `ApiError`), generated messages, Italian error texts, mock. |
 | `src/lib/` | Pure helpers: time zones, formatting, legs/colours/network changes, shared vehicles, real-time delays and alerts, networks (operators, coverage, credits), geometry, map features, the poller of the live layers, endpoints, search options, feed validity. |
-| `src/hooks/` | `useInfo` (retried until the core answers, refetched on unknown `feed_id`), `usePlan` (abortable request state), `useSharingSystems`. |
-| `src/components/` | Map and its layers, popups, coverage legend, planner form, itinerary list/detail, leg chips. |
+| `src/hooks/` | `useInfo` (retried until the core answers, refetched on unknown `feed_id`), `usePlan` (abortable request state), `useSharingSystems`, `useStopSearch`. |
+| `src/components/` | Map and its layers, popups, coverage legend, planner form, stop search field, itinerary list/detail, leg chips. |

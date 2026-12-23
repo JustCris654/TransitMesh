@@ -11,6 +11,7 @@ import type {
   GraphTiming,
   InfoResponse,
   Itinerary,
+  LatLon,
   Leg,
   LegRoute,
   MapStop,
@@ -24,6 +25,7 @@ import type {
   SharingArea,
   SharingMode,
   SharingSystem,
+  StopPlace,
   StopTimetable,
   StopsResponse,
   TransitRoute,
@@ -46,6 +48,8 @@ export interface ApiClient {
   fetchPlan: (options: { request: PlanRequest; signal?: AbortSignal }) => Promise<PlanResponse>
   /** Every stop of the loaded graphs inside `bbox`: all pages of `MobilityService.ListStopsInBbox`. */
   fetchStops: (options: { bbox: Bbox; signal?: AbortSignal }) => Promise<StopsResponse>
+  /** `MobilityService.SearchStops`: the best places first; `not_found` when the core has no such call. */
+  searchStops: (options: { query: string; near: LatLon | null; limit: number; signal?: AbortSignal }) => Promise<StopPlace[]>
   /** `MobilityService.GetStop`: the departures of one service day (`YYYY-MM-DD`). */
   fetchStopTimetable: (options: { feedId: string; stopId: string; date: string; signal?: AbortSignal }) => Promise<StopTimetable>
   /** `SharingService.ListSharingSystems`; `not_found` when the core has no such service. */
@@ -119,7 +123,20 @@ export function createApiClient({
       const page = await mobilityClient.listStopsInBbox(message, { signal })
       return { items: page.stops, nextPageToken: page.nextPageToken }
     })
-    return { stops: stops.map(({ stopId, name, lat, lon, feedId }): MapStop => ({ stop_id: stopId, name, lat, lon, feed_id: feedId })) }
+    return { stops: stops.map(toMapStop) }
+  }
+
+  async function searchStops({ query, near, limit, signal }: { query: string; near: LatLon | null; limit: number; signal?: AbortSignal }) {
+    if (config.isMockEnabled) {
+      const mock = await import('./mock/mock-core.ts')
+      await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
+      return mock.searchMockStops({ query, near, limit })
+    }
+    const { places } = await call({ request: mobilityClient.searchStops({ query, near: near ?? undefined, limit }, { signal }), signal })
+    return places.map(({ name, position, modes, stops }): StopPlace => {
+      const { lat, lon } = required(position, 'position')
+      return { name, lat, lon, modes: modes.map((mode) => MODES[mode]), stops: stops.map(toMapStop) }
+    })
   }
 
   async function fetchStopTimetable({ feedId, stopId, date, signal }: { feedId: string; stopId: string; date: string; signal?: AbortSignal }) {
@@ -228,7 +245,7 @@ export function createApiClient({
     )
   }
 
-  return { config, fetchInfo, fetchPlan, fetchStops, fetchStopTimetable, fetchSharingSystems, fetchSharingArea, fetchVehiclePositions, fetchRoutes }
+  return { config, fetchInfo, fetchPlan, fetchStops, searchStops, fetchStopTimetable, fetchSharingSystems, fetchSharingArea, fetchVehiclePositions, fetchRoutes }
 }
 
 export const apiClient = createApiClient({ config: readApiConfig(import.meta.env) })
@@ -356,6 +373,10 @@ function toFeedSummary(feed: planner.Feed): FeedSummary {
 
 function toBbox({ minLon, minLat, maxLon, maxLat }: common.BoundingBox): Bbox {
   return [minLon, minLat, maxLon, maxLat]
+}
+
+function toMapStop({ stopId, name, lat, lon, feedId }: common.Stop): MapStop {
+  return { stop_id: stopId, name, lat, lon, feed_id: feedId }
 }
 
 function toBoundingBox([minLon, minLat, maxLon, maxLat]: Bbox) {
