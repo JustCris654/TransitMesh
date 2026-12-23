@@ -7,6 +7,7 @@ import {
   countStopsLeft,
   getAlightMs,
   getArrivalMs,
+  getChangeTime,
   getDepartureMs,
   getFix,
   getLeaveMs,
@@ -187,8 +188,8 @@ function describeRide(s: GuidanceState): Parts {
     context: `A bordo del ${nameVehicle(s, s.legIndex)}`,
     title: `Scendi a ${getLeg(s).to.name}`,
     figure: `tra ${formatStopCount(countStopsLeft(s))}`,
-    details: [`Arrivo alla fermata alle ${toClock(s, getAlightMs(s, s.legIndex))}`],
-    taps: [GOT_OFF],
+    details: [`Arrivo alla fermata alle ${toClock(s, getAlightMs(s, s.legIndex))}`, ...describeChange(s)],
+    taps: [GOT_OFF, ...(isChangeLost(s) && s.proposals?.length === 0 ? [SEARCH] : [])],
   }
 }
 
@@ -207,10 +208,33 @@ function describeOff(s: GuidanceState): Parts {
     context: `A bordo del ${nameVehicle(s, s.legIndex)}`,
     title: isHere ? 'Scendi qui' : isSure ? `Scendi ${next}` : `La tua fermata dovrebbe essere ${stopsLeft > 1 ? next : 'la prossima'}`,
     figure: getLeg(s).to.name,
-    details: [...(isSure ? [] : ['Controlla il nome della fermata.']), describeAfter(s)],
+    details: [...(isSure ? [] : ['Controlla il nome della fermata.']), ...(isChangeLost(s) ? [] : [describeAfter(s)]), ...describeChange(s)],
     isAlert: true,
     taps: [GOT_OFF],
   }
+}
+
+function isChangeLost(s: GuidanceState) {
+  return s.change !== null && s.change.kind !== 'tight' && s.change.seen >= set.AGREEING_REFRESHES
+}
+
+/** What is wrong with the next change. When its ride is lost, what to do instead. */
+function describeChange(s: GuidanceState): string[] {
+  if (!s.change || s.change.seen < set.AGREEING_REFRESHES) return []
+  const { index, kind } = s.change
+  if (kind === 'tight') {
+    const { time, walk } = getChangeTime(s, index)
+    return [`Al cambio hai ${time}${walk ? `, ${walk} di cammino` : ''}.`]
+  }
+  const ride = `${nameVehicle(s, index)} delle ${toClock(s, getDepartureMs(s, index))}`
+  return [kind === 'canceled' ? `Il ${ride} è soppresso.` : `Perdi il ${ride}.`, ...describeSearch(s)]
+}
+
+/** How the search of another way stands. */
+function describeSearch(s: GuidanceState): string[] {
+  if (s.search) return ['Cerco un percorso…']
+  if (!s.proposals) return []
+  return [s.proposals.length === 0 ? 'Nessun percorso trovato da qui.' : 'Scegli come proseguire:']
 }
 
 /** What follows the ride. */
@@ -225,7 +249,7 @@ function describeAfter(s: GuidanceState) {
 
 function describeLost(s: GuidanceState): Parts {
   const reason = s.lost?.reason
-  const found = s.search ? ['Cerco un percorso…'] : s.proposals?.length === 0 ? ['Nessun percorso trovato da qui.'] : s.proposals ? ['Scegli come proseguire:'] : []
+  const found = describeSearch(s)
   if (reason === 'passed') return { context: 'Hai passato la tua fermata', title: s.lost?.nextStop ? 'Scendi a' : 'Scendi alla prossima', figure: s.lost?.nextStop ?? null, details: found, isAlert: true, taps: [GOT_OFF] }
   if (reason === 'early') return { title: 'Sei sceso prima della tua fermata?', details: found, taps: [SEARCH, { ...ABOARD, label: 'Sono ancora a bordo' }] }
   if (reason === 'off_route') return { title: 'Non sei più sul percorso previsto', details: found.length > 0 ? found : ['Se il mezzo torna sul percorso, continuo da lì.'], taps: [SEARCH, GOT_OFF, ABOARD] }

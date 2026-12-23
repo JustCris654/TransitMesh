@@ -1,4 +1,4 @@
-import type { Itinerary, LatLon, PlanRequest, TripDetail, VehiclePosition } from '../api/contract.ts'
+import type { Itinerary, LatLon, PlanRequest, RefreshRequest, RideUpdate, TripDetail, VehiclePosition } from '../api/contract.ts'
 import { isTransitLeg } from '../lib/legs.ts'
 import { step } from './engine.ts'
 import { getLength, getPointAt, toPath, type Path } from './path.ts'
@@ -128,6 +128,8 @@ export interface PlayOptions {
   distort?: (position: LatLon & { accuracyM: number }, atMs: number) => (LatLon & { accuracyM: number }) | null
   /** What the core knows of the trips then; `null` when it does not answer. */
   answer?: (atMs: number) => { trips: TripDetail[]; vehicles?: VehiclePosition[] } | null
+  /** `false`: an older core, without `RefreshItinerary`. */
+  hasRefresh?: boolean
   /** The answer to a new search. */
   plan?: (request: PlanRequest) => Itinerary[]
   /** Taps, a page that is hidden or loaded again. */
@@ -143,7 +145,7 @@ export interface Played {
 }
 
 /** Runs the engine as the page does: positions, a tick every second, and the answers it asks for. */
-export function play({ journey, traveller, startMs, untilMs, noiseM = 5, everyS = 1, distort = (position) => position, answer = () => ({ trips: journey.trips }), plan = () => [], events = [] }: PlayOptions): Played {
+export function play({ journey, traveller, startMs, untilMs, noiseM = 5, everyS = 1, distort = (position) => position, answer = () => ({ trips: journey.trips }), hasRefresh = true, plan = () => [], events = [] }: PlayOptions): Played {
   const phases: Played['phases'] = []
   const messages: Played['messages'] = []
   const all: GuidanceEvent[] = []
@@ -179,12 +181,38 @@ export function play({ journey, traveller, startMs, untilMs, noiseM = 5, everyS 
     if (needs.search) current = run({ type: 'plan', atMs, itineraries: plan(needs.search) })
     if (atMs < refreshMs || needs.rides.length === 0) continue
     const found = answer(atMs)
-    const wanted = needs.rides.map((ride) => ride.trip_id)
-    const trips = found?.trips.filter((trip) => wanted.includes(trip.trip_id)) ?? []
-    current = run({ type: 'refresh', atMs, trips, vehicles: found?.vehicles ?? [], isFailed: found === null })
+    const { trips = [], vehicles = [] } = found ?? {}
+    const pick = (legs: { trip_id: string | null }[]) => trips.filter((trip) => legs.some((leg) => leg.trip_id === trip.trip_id))
+    if (hasRefresh && needs.refresh && found) current = run({ type: 'refresh', atMs, trips: pick(needs.lines), vehicles: [], updates: refresh({ request: needs.refresh, trips, vehicles, timetable: journey.trips }), isFailed: false })
+    else current = run({ type: 'refresh', atMs, trips: pick(needs.rides), vehicles, isFailed: found === null })
     refreshMs = atMs + needs.refreshS * 1000
   }
   return { phases, messages, events: all, state: current }
+}
+
+/** `RefreshItinerary` of a core that knows these trips, with the verdicts of its contract but for the rule of rare departures. */
+function refresh({ request: { rides, ready_at }, trips, vehicles, timetable }: { request: RefreshRequest; trips: TripDetail[]; vehicles: VehiclePosition[]; timetable: TripDetail[] }): RideUpdate[] {
+  let readyMs = ready_at === null ? null : Date.parse(ready_at)
+  return rides.map(({ feed_id, trip_id, service_date, from_index, to_index, walk_after_s: walkS }) => {
+    const scheduled = timetable.find((other) => other.trip_id === trip_id)?.stops
+    const trip = trips.find((other) => other.trip_id === trip_id)
+    const stops = trip?.stops.slice(from_index, to_index + 1) ?? []
+    const canBeTaken = trip && trip.realtime_state !== 'canceled' && !stops[0].is_skipped && !stops[stops.length - 1].is_skipped
+    const spareS = canBeTaken && readyMs !== null ? (Date.parse(stops[0].departure) - readyMs) / 1000 : null
+    readyMs = canBeTaken ? Date.parse(stops[stops.length - 1].arrival) + walkS * 1000 : null
+    return {
+      feed_id,
+      trip_id,
+      service_date,
+      alternatives: [],
+      scheduled_departure: scheduled?.[from_index].departure ?? null,
+      scheduled_arrival: scheduled?.[to_index].arrival ?? null,
+      state: !trip ? 'unavailable' : trip.realtime_state === null ? 'scheduled' : trip.realtime_state === 'canceled' ? 'canceled' : 'live',
+      stops,
+      vehicle: vehicles.find((vehicle) => vehicle.trip_id === trip_id) ?? null,
+      change: spareS === null ? null : { spare_s: spareS, verdict: spareS < 0 ? 'lost' : spareS < 60 ? 'tight' : 'safe' },
+    }
+  })
 }
 
 /** A trip with predictions, as many seconds late (negative: early). */

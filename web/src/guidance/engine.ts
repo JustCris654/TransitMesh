@@ -1,4 +1,4 @@
-import type { Itinerary, LatLon, Leg, VehiclePosition } from '../api/contract.ts'
+import type { Itinerary, LatLon, Leg, RideUpdate, VehiclePosition } from '../api/contract.ts'
 import { formatClock, formatDistance, formatDuration, formatStopCount } from '../lib/format.ts'
 import { haversineMetres } from '../lib/geo.ts'
 import { getLineLabel, isTransitLeg } from '../lib/legs.ts'
@@ -12,15 +12,18 @@ import {
   getAlightMs,
   getArrivalMs,
   getBesideLimit,
+  getChangeTime,
   getDepartureMs,
   getFix,
   getGoal,
   getLeaveMs,
   getLeg,
   getMarginS,
+  getNextStop,
   getPace,
   getRideAlong,
   getRideIndex,
+  getWalkAfterS,
   getWalkLeft,
   hasSignal,
   isAboard,
@@ -29,6 +32,7 @@ import {
   isRideUnknown,
   nameVehicle,
   toClock,
+  type ChangeProblem,
   type Fix,
   type GuidanceEvent,
   type GuidanceState,
@@ -38,7 +42,7 @@ import {
   type Tap,
   type Vehicle,
 } from './state.ts'
-import { applyTrip, getAlightM, getAlongAt, getBoardM, getTimeAt, takeAlternative, toTrack, type Track } from './track.ts'
+import { applyTrip, applyUpdate, getAlightM, getAlongAt, getBoardM, getTimeAt, takeAlternative, toTrack, type Track } from './track.ts'
 import { describeJoined, describeTurn, getNextTurns } from './turns.ts'
 
 /**
@@ -64,7 +68,7 @@ export function step(previous: GuidanceState | null, event: GuidanceEvent): { st
     messages.push({ id, text })
   }
   if (event.type === 'position') keepPosition(s, event)
-  if (event.type === 'refresh') readRefresh(s, event)
+  if (event.type === 'refresh') readRefresh(s, event, say)
   if (event.type === 'tick') renewSearch(s)
   if (event.type === 'plan') readPlan(s, event.itineraries, say)
   if (event.type === 'choose') choose(s, event.index)
@@ -125,6 +129,9 @@ function begin({ atMs, itinerary, request, timeZone, isResumed }: Extract<Guidan
     toldDepartureMs: null,
     refreshedMs: atMs,
     ...NOT_LOST,
+    atStopMs: null,
+    isWayNeeded: false,
+    change: null,
     rerouteMs: [],
     hiddenMs: null,
     placingMs: isUnderWay ? atMs : null,
@@ -363,7 +370,7 @@ function checkAtStop(s: GuidanceState, index: number, say: Say) {
 function arriveAtStop(s: GuidanceState, index: number, { lat, lon }: LatLon, say: Say) {
   const { from, headsign } = s.itinerary.legs[index]
   enter(s, 'wait', index)
-  s.waitingAt = { lat, lon }
+  Object.assign(s, { waitingAt: { lat, lon }, atStopMs: s.nowMs })
   // The walk here is not the start of a ride.
   s.trail = s.trail.slice(-1)
   say('at_stop', `${index} ${from.stop_id}`, TEXTS.at_stop({ stop: from.name, vehicle: nameVehicle(s, index), headsign }))
@@ -428,7 +435,7 @@ function checkMissed(s: GuidanceState, index: number, say: Say) {
   return true
 }
 
-const GIVEN_UP = ['missed', 'gone', 'canceled'] as const
+const GIVEN_UP = ['missed', 'gone', 'canceled', 'change_lost'] as const
 
 function isToldGivenUp(s: GuidanceState, index: number) {
   return GIVEN_UP.some((id) => s.said.includes(`${id} ${getTripKey(s, index)}`))
@@ -440,8 +447,15 @@ function isToldGivenUp(s: GuidanceState, index: number) {
  */
 function replaceRide(s: GuidanceState, index: number, reason: (typeof GIVEN_UP)[number], say: Say) {
   if (s.lost) return
-  const leg = s.itinerary.legs[index]
   const readyMs = s.nowMs + (s.phase === 'wait' ? 0 : (getWalkLeft(s) / set.HURRY_MPS) * 1000)
+  if (!takeNext(s, index, reason, readyMs, say)) return lose(s, 'missed', null)
+  Object.assign(s, { vehicle: null, toldDepartureMs: getDepartureMs(s, index) })
+  searchJourney(s, getArrivalMs(s) - set.BETTER_S * 1000)
+}
+
+/** The same line from the same stop, for who is there at `readyMs`; `false` when it does not leave again in time. */
+function takeNext(s: GuidanceState, index: number, reason: (typeof GIVEN_UP)[number], readyMs: number, say: Say) {
+  const leg = s.itinerary.legs[index]
   const next = leg.alternatives.find(
     (other) =>
       other.keeps_connections &&
@@ -452,13 +466,65 @@ function replaceRide(s: GuidanceState, index: number, reason: (typeof GIVEN_UP)[
   const replaced = { vehicle: nameVehicle(s, index), time: toClock(s, getDepartureMs(s, index)), next: next ? formatClock(next.departure) : null }
   // Once for a ride, also when it was taken back for a moment.
   if (!isToldGivenUp(s, index)) say(reason, getTripKey(s, index), TEXTS[reason](replaced))
-  if (!next) return lose(s, 'missed', null)
+  if (!next) return false
   if (reason !== 'canceled') s.givenUp = { leg, track: s.tracks[index] }
   setLeg(s, index, takeAlternative({ leg, alternative: next }))
   // What was measured on the line of the other trip says nothing on this one.
   if (index === s.legIndex) Object.assign(s, NEW_LEG, { waitingAt: s.waitingAt })
-  Object.assign(s, { vehicle: null, toldDepartureMs: Date.parse(next.departure) })
-  searchJourney(s, null, getArrivalMs(s) - set.BETTER_S * 1000)
+  return true
+}
+
+/**
+ * Whether the rides after the next change can still be taken. The core judges
+ * the times that it knows; the phone knows better how late the vehicle is that
+ * the traveller is on, and which predictions a source has only lost for a moment.
+ */
+function checkChange(s: GuidanceState, updates: RideUpdate[], say: Say) {
+  const problem = findChangeProblem(s, updates)
+  const isSame = problem !== null && s.change?.index === problem.index && s.change.kind === problem.kind
+  // It works again: what was proposed instead is of no use.
+  if (!problem && s.change !== null && s.change.kind !== 'tight' && !s.lost) Object.assign(s, NOT_LOST)
+  s.change = problem && { ...problem, seen: isSame ? (s.change?.seen ?? 0) + 1 : 1 }
+  if (!s.change || s.change.seen < set.AGREEING_REFRESHES || s.lost) return
+  const { index, kind } = s.change
+  if (kind === 'tight') {
+    if (isAlmostThere(s)) say('change_risk', getTripKey(s, index), TEXTS.change_risk(getChangeTime(s, index)))
+    return
+  }
+  if (isToldGivenUp(s, index)) return
+  const hasNext = takeNext(s, index, kind === 'canceled' ? 'canceled' : 'change_lost', getReadyMs(s, index), say)
+  if (hasNext) s.change = null
+  searchJourney(s, hasNext ? getArrivalMs(s) - set.BETTER_S * 1000 : Infinity)
+}
+
+function findChangeProblem(s: GuidanceState, updates: RideUpdate[]): Omit<ChangeProblem, 'seen'> | null {
+  const current = getRideIndex(s)
+  if (current < 0) return null
+  for (const [index, leg] of s.itinerary.legs.entries()) {
+    if (index <= current || !isTransitLeg(leg)) continue
+    const { stops, board, alight } = s.tracks[index]
+    if (leg.realtime_state === 'canceled' || stops[board].isSkipped || stops[alight].isSkipped) return { index, kind: 'canceled' }
+    const spareS = (getDepartureMs(s, index) - getReadyMs(s, index)) / 1000
+    if (spareS < (isAlmostThere(s) ? 0 : -set.LOST_FAR_S)) return { index, kind: 'lost' }
+    // Of a ride that seldom leaves, the core calls tight also a little more.
+    if (spareS < set.TIGHT_S || updates.find((update) => isOfRide(update, leg))?.change?.verdict === 'tight') return { index, kind: 'tight' }
+  }
+  return null
+}
+
+/** Soon at the change: the times are good now, and there is still something to do. */
+function isAlmostThere(s: GuidanceState) {
+  return isAboard(s) && getAlightMs(s, s.legIndex) - s.nowMs <= set.CHANGE_SOON_S * 1000
+}
+
+/** When the traveller is at the stop of a ride after a change. */
+function getReadyMs(s: GuidanceState, index: number) {
+  const before = s.itinerary.legs.findLastIndex((leg, at) => at < index && isTransitLeg(leg))
+  return getAlightMs(s, before) + getWalkAfterS(s, before) * 1000
+}
+
+function isOfRide(ride: { feed_id: string; trip_id: string; service_date: string }, leg: Leg) {
+  return ride.trip_id === leg.trip_id && ride.feed_id === leg.feed_id && ride.service_date === leg.service_date
 }
 
 function setLeg(s: GuidanceState, index: number, leg: Leg, track = toTrack(leg)) {
@@ -654,7 +720,7 @@ function isTimeToGetOff(s: GuidanceState) {
 function advanceOff(s: GuidanceState, say: Say) {
   const fix = getFix(s)
   // Still on board after the stop that was named instead.
-  if (s.lost?.reason === 'passed' && isOnLine(s) && s.fastCount >= 2 && (s.alongM ?? 0) >= s.lost.nextM + set.PASSED_STOP_M) loseStop(s, s.alongM ?? 0)
+  if (s.lost?.reason === 'passed' && isOnLine(s) && s.fastCount >= 2 && (s.alongM ?? 0) >= s.lost.nextM + set.PASSED_STOP_M) loseStop(s)
   if (!fix || !hasSignal(s) || s.lost || checkPassed(s, say)) return
   // The alert came by the clock: from now on the position says when it is time.
   if (s.since.guessed !== undefined && isOnLine(s)) return enter(s, 'ride')
@@ -690,7 +756,7 @@ function getOff(s: GuidanceState, say: Say) {
   const next = s.itinerary.legs[s.legIndex + 1]
   if (!next) return finish(s, say)
   enter(s, isTransitLeg(next) ? 'wait' : 'walk', s.legIndex + 1)
-  Object.assign(s, NOT_LOST, { toldDepartureMs: null, waitingAt: next.from })
+  Object.assign(s, NOT_LOST, { toldDepartureMs: null, waitingAt: next.from, atStopMs: s.nowMs })
   const fix = getFix(s)
   if (fix && hasSignal(s)) follow(s, fix)
 }
@@ -715,40 +781,49 @@ function checkPassed(s: GuidanceState, say: Say) {
   if (!holds(s, 'passed', isUnderWay, isBoat(s, index) ? set.BOAT_PASSED_S : set.PASSED_S)) return false
   if (s.phase === 'walk') enter(s, 'off', index)
   Object.assign(s, { alongM, alongMs: fix.atMs, furthestM: alongM })
-  say('passed', null, TEXTS.passed({ next: loseStop(s, alongM) }))
+  say('passed', null, TEXTS.passed({ next: loseStop(s) }))
   return true
 }
 
 /** Past the stop: the name of the next one where there is still time to press the button, and the way from there. */
-function loseStop(s: GuidanceState, alongM: number) {
-  const { stops, alight } = s.tracks[s.legIndex]
-  const next = stops.slice(alight + 1).find((stop) => !stop.isSkipped && stop.alongM > alongM + set.BUTTON_M)
-  lose(s, 'passed', next ? { ...next, atMs: Math.max(s.nowMs, next.arrivalMs + s.lagMs) } : null)
+function loseStop(s: GuidanceState) {
+  const next = getNextStop(s)
+  lose(s, 'passed', next)
   return next?.name ?? null
 }
 
 // Without the ride of the plan.
 
 /** The journey cannot go on as planned. Where the traveller can do nothing else, a new one is looked for at once. */
-function lose(s: GuidanceState, reason: LostReason, next: (LatLon & { name: string; atMs: number; alongM: number }) | null) {
+function lose(s: GuidanceState, reason: LostReason, next: { name: string; alongM: number } | null) {
   Object.assign(s, NOT_LOST, { lost: { reason, nextStop: next?.name ?? null, nextM: next?.alongM ?? Infinity } })
-  if (reason === 'missed' || reason === 'passed') searchJourney(s, next, Infinity)
+  if (reason === 'missed' || reason === 'passed') searchJourney(s, Infinity)
 }
 
-/** From a stop the traveller will be at, else from here and now. */
-function searchJourney(s: GuidanceState, from: (LatLon & { atMs: number }) | null, mustArriveBeforeMs: number) {
-  const { lat, lon } = from ?? getFix(s) ?? s.waitingAt ?? getLeg(s).from
-  const departure = formatRfc3339({ epochMs: from?.atMs ?? s.nowMs, timeZone: s.timeZone })
-  s.proposals = null
-  s.search = { kind: 'journey', request: { ...s.request, from: { lat, lon }, departure, arrive_by: false, sharing_modes: undefined, leg_alternatives: true, walk_steps: true }, mustArriveBeforeMs }
+/** From the next stop of the vehicle that the traveller is on, else from here and now. */
+function searchJourney(s: GuidanceState, mustArriveBeforeMs: number) {
+  const isOnVehicle = isAboard(s) && s.lost?.reason !== 'off_route' && s.lost?.reason !== 'early'
+  const next = isOnVehicle ? getNextStop(s) : null
+  const { lat, lon } = next ?? getFix(s) ?? s.waitingAt ?? getLeg(s).from
+  const atMs = next ? Math.max(s.nowMs, next.arrivalMs + s.lagMs) : s.nowMs
+  const request = {
+    ...s.request,
+    from: { lat, lon },
+    departure: formatRfc3339({ epochMs: atMs, timeZone: s.timeZone }),
+    arrive_by: false,
+    sharing_modes: undefined,
+    leg_alternatives: true,
+    walk_steps: true,
+  }
+  Object.assign(s, { proposals: null, isWayNeeded: mustArriveBeforeMs === Infinity, search: { kind: 'journey', request, mustArriveBeforeMs } })
 }
 
 /** A search that nobody could answer for a while starts again from here and now: the first one offers vehicles that have left. */
 function renewSearch(s: GuidanceState) {
   const { search } = s
   if (search?.kind !== 'journey' || s.nowMs - Date.parse(search.request.departure ?? '') < set.SEARCH_OLD_S * 1000) return
-  if (s.lost?.reason === 'passed') loseStop(s, getRideAlong(s))
-  else searchJourney(s, null, search.mustArriveBeforeMs)
+  if (s.lost?.reason === 'passed') loseStop(s)
+  else searchJourney(s, search.mustArriveBeforeMs)
 }
 
 function readPlan(s: GuidanceState, itineraries: Itinerary[], say: Say) {
@@ -782,28 +857,37 @@ function choose(s: GuidanceState, index: number) {
 
 // Answers of the core.
 
-function readRefresh(s: GuidanceState, { trips, vehicles, isFailed }: Extract<GuidanceEvent, { type: 'refresh' }>) {
+function readRefresh(s: GuidanceState, { trips, vehicles, updates, isFailed }: Extract<GuidanceEvent, { type: 'refresh' }>, say: Say) {
   if (!isFailed) s.refreshedMs = s.nowMs
-  for (const [index, leg] of s.itinerary.legs.entries()) {
-    const track = s.tracks[index]
-    const trip = trips.find((other) => other.trip_id === leg.trip_id && other.feed_id === leg.feed_id && other.service_date === leg.service_date)
-    const fresh = trip && applyTrip({ leg, track, trip, nowMs: s.nowMs, isAboard: isAboard(s) && index === s.legIndex })
-    if (!fresh) continue
-    setLeg(s, index, fresh.leg, fresh.track)
-    if (index !== s.legIndex || s.alongM === null) continue
-    // The plan knows the line from the traveller's stop, the trip from its first one.
-    const shiftM = getBoardM(fresh.track) - getBoardM(track)
-    s.alongM += shiftM
-    s.furthestM += shiftM
-    s.entry &&= { ...s.entry, alongM: s.entry.alongM + shiftM }
-    // The part of the delay that the new times have already is not counted twice.
-    const laterMs = fresh.track.stops[fresh.track.alight].arrivalMs - track.stops[track.alight].arrivalMs
-    if (laterMs * s.lagMs > 0) s.lagMs -= Math.sign(laterMs) * Math.min(Math.abs(laterMs), Math.abs(s.lagMs))
+  for (const index of s.itinerary.legs.keys()) {
+    const trip = trips.find((other) => isOfRide(other, s.itinerary.legs[index]))
+    const update = updates?.find((other) => isOfRide(other, s.itinerary.legs[index]))
+    const options = { nowMs: s.nowMs, isAboard: isAboard(s) && index === s.legIndex }
+    if (trip) renewLeg(s, index, applyTrip({ leg: s.itinerary.legs[index], track: s.tracks[index], trip, ...options }))
+    if (update) renewLeg(s, index, applyUpdate({ leg: s.itinerary.legs[index], track: s.tracks[index], update, ...options }))
   }
   const ride = isAboard(s) ? undefined : s.itinerary.legs[getRideIndex(s)]
-  const found = ride && vehicles.find((vehicle) => vehicle.trip_id === ride.trip_id && vehicle.service_date === ride.service_date)
+  const known = [...vehicles, ...(updates ?? []).flatMap(({ vehicle }) => vehicle ?? [])]
+  const found = ride && known.find((vehicle) => vehicle.trip_id === ride.trip_id && vehicle.service_date === ride.service_date)
   if (found) s.vehicle = toVehicle(s.tracks[getRideIndex(s)], found)
   if (s.vehicle && s.nowMs - s.vehicle.measuredMs > set.MAX_VEHICLE_AGE_S * 1000) s.vehicle = null
+  if (!isFailed) checkChange(s, updates ?? [], say)
+}
+
+/** A leg with its new times or its whole line. The progress on it stays where it was. */
+function renewLeg(s: GuidanceState, index: number, fresh: { leg: Leg; track: Track } | null) {
+  if (!fresh) return
+  const track = s.tracks[index]
+  setLeg(s, index, fresh.leg, fresh.track)
+  if (index !== s.legIndex || s.alongM === null) return
+  // The plan knows the line from the traveller's stop, the trip from its first one.
+  const shiftM = getBoardM(fresh.track) - getBoardM(track)
+  s.alongM += shiftM
+  s.furthestM += shiftM
+  s.entry &&= { ...s.entry, alongM: s.entry.alongM + shiftM }
+  // The part of the delay that the new times have already is not counted twice.
+  const laterMs = fresh.track.stops[fresh.track.alight].arrivalMs - track.stops[track.alight].arrivalMs
+  if (laterMs * s.lagMs > 0) s.lagMs -= Math.sign(laterMs) * Math.min(Math.abs(laterMs), Math.abs(s.lagMs))
 }
 
 /** The vehicle on its line, near where it is due; `null` when it is somewhere else. */
@@ -823,7 +907,7 @@ function correct(s: GuidanceState, tap: Tap, say: Say) {
   s.question = null
   if (tap === 'confirm') return
   s.placingMs = null
-  if (tap === 'search') return searchJourney(s, null, Infinity)
+  if (tap === 'search') return searchJourney(s, Infinity)
   if (tap === 'got_off') {
     const fix = getFix(s)
     const isBefore = s.phase === 'ride' || (s.phase === 'off' && s.since.at_alight === undefined)
@@ -832,7 +916,7 @@ function correct(s: GuidanceState, tap: Tap, say: Say) {
     // Tapped by mistake on the alert, the ride goes on once the vehicle does.
     if (isBefore) enter(s, 'ride')
     lose(s, 'early', null)
-    return searchJourney(s, null, Infinity)
+    return searchJourney(s, Infinity)
   }
   const next = getRideIndex(s)
   // On the last walk, they are still on the ride before it.
@@ -885,7 +969,7 @@ function settle(s: GuidanceState, { phase, legIndex }: Placement, waitingAt: Lat
   const { alongM, alongMs, furthestM, lagMs } = s
   enter(s, phase, legIndex)
   Object.assign(s, NEW_LEG, NOT_LOST, { placingMs: null }, isSameRide && { alongM, alongMs, furthestM, lagMs })
-  if (phase === 'wait') s.waitingAt = waitingAt ?? getLeg(s).from
+  if (phase === 'wait') Object.assign(s, { waitingAt: waitingAt ?? getLeg(s).from, atStopMs: s.nowMs })
   const fix = getFix(s)
   if (phase === 'ride') getOnBoard(s, null)
   else if (fix && hasSignal(s)) follow(s, fix)

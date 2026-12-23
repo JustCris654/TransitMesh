@@ -172,6 +172,15 @@ export const PLACE_CLEAR = 1
 /** A guess that nobody corrects in this time is taken as right. */
 export const QUESTION_S = 30
 
+// Changes.
+/** Less than this between the arrival at the stop and the departure is little, as in a plan. */
+export const TIGHT_S = 60
+/** Shortly before getting off the times are good. Until then a change counts as lost only when this much is missing. */
+export const CHANGE_SOON_S = 600
+export const LOST_FAR_S = 180
+/** One refresh can be wrong. */
+export const AGREEING_REFRESHES = 2
+
 // Data.
 export const REFRESH_WAITING_S = 20
 export const REFRESH_S = 30
