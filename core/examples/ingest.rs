@@ -10,7 +10,7 @@ use std::time::Instant;
 use tm_contract::graph::{PatternsByStopsRequest, PatternsByStopsResponse};
 use tm_contract::wire::{encode, AlignedVec, ValidatedArchive};
 use tm_core::planner::load_street_graph;
-use tm_core::raptor::{PatternStore, RaptorParams, Search};
+use tm_core::raptor::{PatternStore, Search};
 use tm_core::stops::{LinkParams, LinkedStops, StopIdx, StopWalk};
 use tm_graph::{query, Feed, FeedMeta, DEFAULT_GTFS_PATH};
 
@@ -66,13 +66,10 @@ fn main() {
                 let read = started.elapsed();
                 store.add(&linked, 0, &stops, response).unwrap();
                 let added = started.elapsed();
-                let params = RaptorParams {
-                    max_rounds: 6,
-                    min_transfer_s: 60,
-                };
-                let mut search = Search::new(&linked, params, FROM, &access, &[]);
-                while search.next_round().is_some() {
-                    search.scan_round(&store);
+                let mut search = Search::new(&linked, 60, false, &access, &[]);
+                search.begin(FROM, 6, i32::MAX, None);
+                while !search.marked().is_empty() {
+                    search.scan_round(&store, None);
                 }
                 let steps = [read, added - read, started.elapsed() - added];
                 for (times, step) in times.iter_mut().zip(steps) {

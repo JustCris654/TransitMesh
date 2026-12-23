@@ -240,7 +240,8 @@ graph, joined before the next step):
    `PatternStore` (patterns tagged with their graph) before the round is
    scanned. A graph in another timezone gets a clock offset so all times
    share the plan clock (all three real feeds are Europe/Rome, offset 0).
-3. The later-departure reruns reuse the fetched patterns (no calls).
+3. The searches for later departures go on with the same store: they call a
+   graph only for stops that no search marked before.
 4. One `POST /v1/trip-segments` per graph that has rides in the chosen
    itineraries.
 

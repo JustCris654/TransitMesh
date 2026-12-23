@@ -1,23 +1,25 @@
-//! RAPTOR over transit data fetched on demand from the graph
+//! RAPTOR over transit data fetched on demand from the graphs
 //! (`docs/contracts.md` 2.6 and 4).
 //!
-//! The search is synchronous and driven round by round by the caller, so the
-//! one `POST /v1/patterns-by-stops` per round happens outside of it:
+//! A search is synchronous and driven round by round by the caller, so the
+//! `POST /v1/patterns-by-stops` calls of a round happen outside of it:
 //!
 //! ```text
-//! let mut search = Search::new(...);
-//! while let Some(stops) = search.next_round() {
-//!     // fetch the patterns of `store.unfetched(&stops)` into `store` (or not)
-//!     search.scan_round(&store);
+//! search.begin(departure, max_rides, latest, None);
+//! while !search.marked().is_empty() {
+//!     // fetch the patterns of `store.unfetched(search.marked())` into `store`
+//!     search.scan_round(&store, None);
 //! }
 //! ```
 //!
-//! Times are graph service times (seconds on the reference date's service
-//! clock). A stop is "reached" in round `k` with at most `k` trips; walking
-//! transfers (precomputed by the core, at most one between two trips) are
-//! relaxed after each round's route scan.
+//! After round `k` the search knows the earliest arrival at every stop with at
+//! most `k` rides and at most one walk between two of them. It runs from the
+//! origin forward in time, or from the destination backward. The backward one
+//! gives the latest departure for an arrival that a forward one found: it
+//! looks only at stops which that one reached in time, so it needs no pattern
+//! that is not in the store.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 use chrono::NaiveDate;
 use tm_contract::graph::{
@@ -31,16 +33,9 @@ use crate::stops::{GraphIdx, LinkedStops, StopIdx, StopWalk};
 
 /// Pattern stop position whose `stop_id` the core does not know (never boarded).
 const UNKNOWN_STOP: StopIdx = StopIdx::MAX;
-const INF: ServiceTime = ServiceTime::MAX;
-
-/// Search tunables (`docs/contracts.md` 5).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RaptorParams {
-    /// Rounds = max trips per journey = max transfers + 1.
-    pub max_rounds: usize,
-    /// Time to change vehicles, on top of the walk between the two stops.
-    pub min_transfer_s: ServiceTime,
-}
+/// Later than any time, with room to add one to it.
+const NEVER: ServiceTime = ServiceTime::MAX / 2;
+const NONE: u32 = u32::MAX;
 
 /// A pattern held by a [`PatternStore`], read in place from the graph's
 /// answer. Trips are sorted by departure and named by their position; times
@@ -106,6 +101,15 @@ impl<'a> StoredPattern<'a> {
         let trips = &self.archived.trips;
         let first = trips.partition_point(|t| t.departures[pos].to_native() < time);
         (first < self.trip_count()).then_some(first)
+    }
+
+    /// The last trip that reaches stop position `pos` at `time` or earlier.
+    #[inline]
+    pub fn last_trip_to(&self, pos: usize, time: ServiceTime) -> Option<usize> {
+        let time = time - self.offset;
+        let trips = &self.archived.trips;
+        let after = trips.partition_point(|t| t.arrivals[pos].to_native() <= time);
+        after.checked_sub(1)
     }
 }
 
@@ -327,42 +331,6 @@ fn check_trips(pattern: &ArchivedPattern) -> Result<(), String> {
     }
 }
 
-/// How a stop was reached in a round.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Via {
-    Ride,
-    Walk,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct RideLabel {
-    arrival: ServiceTime,
-    pattern: u32,
-    trip: u32,
-    board_pos: u32,
-    alight_pos: u32,
-    /// The label boarded from: `(round, how)` at the boarding stop.
-    boarded_from: (u8, Via),
-}
-
-#[derive(Debug, Clone, Copy)]
-struct WalkLabel {
-    arrival: ServiceTime,
-    /// `None`: access walk from the origin (round 0); else a transfer from
-    /// a stop reached by a ride in the same round.
-    from: Option<StopIdx>,
-    duration_s: u32,
-    distance_m: f64,
-}
-
-/// Earliest time a stop can be left with the trips of earlier rounds.
-#[derive(Debug, Clone, Copy)]
-struct Ready {
-    time: ServiceTime,
-    round: u8,
-    via: Via,
-}
-
 /// One leg of a [`Journey`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum JourneyLeg {
@@ -401,6 +369,44 @@ pub struct Journey {
 }
 
 impl Journey {
+    /// The journey along `legs`, an access walk first and an egress walk last.
+    /// After the first ride every vehicle is the first one that can be caught:
+    /// a backward search leaves no time between two rides.
+    fn new(
+        store: &PatternStore,
+        mut legs: Vec<JourneyLeg>,
+        change_s: ServiceTime,
+    ) -> Option<Journey> {
+        let (mut departure, mut time) = (None, 0);
+        for leg in &mut legs {
+            match leg {
+                JourneyLeg::Access { duration_s, .. }
+                | JourneyLeg::Transfer { duration_s, .. }
+                | JourneyLeg::Egress { duration_s, .. } => time += *duration_s as ServiceTime,
+                JourneyLeg::Ride {
+                    pattern,
+                    trip,
+                    board_pos,
+                    alight_pos,
+                } => {
+                    let p = store.pattern(*pattern);
+                    let board = *board_pos as usize;
+                    if departure.is_none() {
+                        departure = Some(p.departure(*trip as usize, board) - time);
+                    } else {
+                        *trip = p.first_trip_from(board, time + change_s)? as u32;
+                    }
+                    time = p.arrival(*trip as usize, *alight_pos as usize);
+                }
+            }
+        }
+        Some(Journey {
+            departure: departure?,
+            arrival: time,
+            legs,
+        })
+    }
+
     pub fn rides(&self) -> usize {
         self.legs
             .iter()
@@ -437,332 +443,478 @@ impl Journey {
         }
         out
     }
+}
 
-    /// Identity for de-duplication: the trips ridden. The same trips
-    /// boarded at another stop do not make a different option.
-    pub fn key(&self, store: &PatternStore) -> Vec<String> {
-        self.legs
-            .iter()
-            .filter_map(|l| match *l {
-                JourneyLeg::Ride { pattern, trip, .. } => {
-                    let p = store.pattern(pattern);
-                    Some(format!("{}/{}", p.graph, p.trip_id(trip as usize)))
-                }
-                _ => None,
-            })
-            .collect()
+/// A pattern as a search reads it. A backward search is a forward one in a
+/// mirror: time is negated, stops are counted from the last one, and getting
+/// on and off change places.
+#[derive(Clone, Copy)]
+struct Line<'a, const BACKWARD: bool>(StoredPattern<'a>);
+
+impl<const BACKWARD: bool> Line<'_, BACKWARD> {
+    /// Stop position in the pattern of the `i`-th stop, and the other way round.
+    #[inline]
+    fn position(&self, i: usize) -> usize {
+        if BACKWARD {
+            self.0.stops.len() - 1 - i
+        } else {
+            i
+        }
+    }
+
+    #[inline]
+    fn no_getting_on(&self, i: usize) -> bool {
+        let pos = self.position(i);
+        if BACKWARD {
+            self.0.no_drop_off(pos)
+        } else {
+            self.0.no_pickup(pos)
+        }
+    }
+
+    #[inline]
+    fn no_getting_off(&self, i: usize) -> bool {
+        let pos = self.position(i);
+        if BACKWARD {
+            self.0.no_pickup(pos)
+        } else {
+            self.0.no_drop_off(pos)
+        }
+    }
+
+    /// Time of getting on `trip` at the `i`-th stop.
+    #[inline]
+    fn on(&self, trip: usize, i: usize) -> ServiceTime {
+        let pos = self.position(i);
+        if BACKWARD {
+            -self.0.arrival(trip, pos)
+        } else {
+            self.0.departure(trip, pos)
+        }
+    }
+
+    /// Time of getting off `trip` at the `i`-th stop.
+    #[inline]
+    fn off(&self, trip: usize, i: usize) -> ServiceTime {
+        let pos = self.position(i);
+        if BACKWARD {
+            -self.0.departure(trip, pos)
+        } else {
+            self.0.arrival(trip, pos)
+        }
+    }
+
+    /// The first trip to get on at the `i`-th stop at `time` or later.
+    #[inline]
+    fn first_trip(&self, i: usize, time: ServiceTime) -> Option<usize> {
+        let pos = self.position(i);
+        if BACKWARD {
+            self.0.last_trip_to(pos, -time)
+        } else {
+            self.0.first_trip_from(pos, time)
+        }
     }
 }
 
-/// One RAPTOR search from a departure time.
+/// How a label was reached from the one before it.
+#[derive(Debug, Clone, Copy)]
+enum Step {
+    /// The walk of this index in [`Search::start`].
+    Start(u32),
+    /// Positions as the search counts them ([`Line`]).
+    Ride {
+        pattern: u32,
+        trip: u32,
+        on: u32,
+        off: u32,
+    },
+    /// The walk of this index in the transfers of the stop before.
+    Walk(u32),
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Label {
+    stop: StopIdx,
+    /// The label it continues, [`NONE`] for a start walk.
+    from: u32,
+    /// Walked so far.
+    walk_s: u32,
+    step: Step,
+}
+
+/// What a search knows of a stop so far.
+#[derive(Debug, Clone, Copy)]
+struct StopState {
+    /// Earliest end of a ride here, and its label. Rides are compared with
+    /// rides only: the destination and other stops are reached on foot from a
+    /// ride, never from another walk, so a walk that gets here first must not
+    /// hide a ride.
+    ride: ServiceTime,
+    ride_label: u32,
+    /// Earliest time to get on a vehicle here, and the label that gives it.
+    ready: ServiceTime,
+    ready_label: u32,
+}
+
+const UNREACHED: StopState = StopState {
+    ride: NEVER,
+    ride_label: NONE,
+    ready: NEVER,
+    ready_label: NONE,
+};
+
+/// A way to reach the other end of the search: no other one is there as early
+/// with as few rides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Found {
+    /// On the clock of the search.
+    pub time: ServiceTime,
+    pub rides: usize,
+    /// The last ride.
+    label: u32,
+}
+
+/// One RAPTOR search at a time, over buffers that the next one reuses. Its
+/// clock is the one of the plan, negated for a backward search.
 #[derive(Debug)]
 pub struct Search<'a> {
     linked: &'a LinkedStops,
-    params: RaptorParams,
-    /// Egress walk per stop (`None`: destination not reachable on foot).
-    egress: Vec<Option<StopWalk>>,
-    rides: Vec<Vec<Option<RideLabel>>>,
-    walks: Vec<Vec<Option<WalkLabel>>>,
-    /// Best arrival by a ride over all rounds so far: prunes rides.
-    best_ride: Vec<ServiceTime>,
-    /// Best arrival by any means (access, ride, transfer): prunes walks.
-    best: Vec<ServiceTime>,
-    ready: Vec<Option<Ready>>,
+    /// Time to change vehicles, on top of the walk.
+    change_s: ServiceTime,
+    backward: bool,
+    /// Walks between stops and the point where the search starts: the access
+    /// stops, or the egress stops of a backward search.
+    start: &'a [StopWalk],
+    /// Walks between stops and the point where it ends.
+    end: &'a [StopWalk],
+    /// Per stop: index of its fastest walk in `end`, or [`NONE`].
+    end_of: Vec<u32>,
+    stops: Vec<StopState>,
+    /// Every label made so far, oldest first; `round_labels` is the first one
+    /// of the last round.
+    labels: Vec<Label>,
+    round_labels: usize,
+    /// Stops whose `ready` got better in the last round.
     marked: Vec<StopIdx>,
     round: usize,
-    /// Best destination arrival so far (target pruning).
-    target_best: ServiceTime,
-    /// `(round, egress stop)` of each round that improved the destination.
-    results: Vec<(usize, StopIdx)>,
+    max_rides: usize,
+    /// Nothing after this time is of use: the best time found (target
+    /// pruning), before that the latest one of interest. What is there just in
+    /// time is kept for the opposite search, which may prefer it.
+    limit: ServiceTime,
+    found: Vec<Found>,
+    /// First stop to scan per pattern, [`NONE`] outside of a scan.
+    scan_from: Vec<u32>,
 }
 
 impl<'a> Search<'a> {
-    /// Round 0: the access walks from the origin, leaving at `departure`.
     pub fn new(
         linked: &'a LinkedStops,
-        params: RaptorParams,
-        departure: ServiceTime,
-        access: &[StopWalk],
-        egress: &[StopWalk],
+        change_s: ServiceTime,
+        backward: bool,
+        access: &'a [StopWalk],
+        egress: &'a [StopWalk],
     ) -> Search<'a> {
-        let n = linked.stops.len();
-        let mut egress_by_stop = vec![None; n];
-        for w in egress {
-            egress_by_stop[w.stop as usize] = Some(*w);
-        }
-        let mut search = Search {
-            linked,
-            params,
-            egress: egress_by_stop,
-            rides: vec![vec![None; n]],
-            walks: vec![vec![None; n]],
-            best_ride: vec![INF; n],
-            best: vec![INF; n],
-            ready: vec![None; n],
-            marked: Vec::new(),
-            round: 0,
-            target_best: INF,
-            results: Vec::new(),
+        let (start, end) = if backward {
+            (egress, access)
+        } else {
+            (access, egress)
         };
-        // Walk arrivals (access here, transfers later) never prune rides:
-        // the destination is only reached by an egress walk after a ride, so
-        // walking to a stop near the destination must not hide the rides to
-        // it. (The walk-only journey is offered separately as the direct walk.)
-        for w in access {
-            let arrival = departure + w.duration_s as ServiceTime;
-            let s = w.stop as usize;
-            if arrival < search.best[s] {
-                search.best[s] = arrival;
-                search.walks[0][s] = Some(WalkLabel {
-                    arrival,
-                    from: None,
-                    duration_s: w.duration_s,
-                    distance_m: w.distance_m,
-                });
-                search.ready[s] = Some(Ready {
-                    time: arrival,
-                    round: 0,
-                    via: Via::Walk,
-                });
-                search.marked.push(w.stop);
+        let mut end_of = vec![NONE; linked.stops.len()];
+        for (i, w) in end.iter().enumerate() {
+            let best = &mut end_of[w.stop as usize];
+            if *best == NONE || w.duration_s < end[*best as usize].duration_s {
+                *best = i as u32;
             }
         }
-        search
-    }
-
-    /// The stops marked by the last round, whose patterns the next round
-    /// scans; `None` when the search is over.
-    pub fn next_round(&self) -> Option<Vec<StopIdx>> {
-        if self.marked.is_empty() || self.round >= self.params.max_rounds {
-            return None;
+        Search {
+            linked,
+            change_s,
+            backward,
+            start,
+            end,
+            end_of,
+            stops: vec![UNREACHED; linked.stops.len()],
+            labels: Vec::new(),
+            round_labels: 0,
+            marked: Vec::new(),
+            round: 0,
+            max_rides: 0,
+            limit: NEVER,
+            found: Vec::new(),
+            scan_from: Vec::new(),
         }
-        Some(self.marked.clone())
     }
 
-    /// Rounds scanned so far.
+    /// Starts a search at `time` for ways of at most `max_rides` rides that
+    /// reach the other end by `latest`. `opposite` is a finished search of the
+    /// other direction: stops that it did not reach in time to continue from
+    /// here are left out.
+    pub fn begin(
+        &mut self,
+        time: ServiceTime,
+        max_rides: usize,
+        latest: ServiceTime,
+        opposite: Option<&Search>,
+    ) {
+        for label in self.labels.drain(..) {
+            self.stops[label.stop as usize] = UNREACHED;
+        }
+        self.round_labels = 0;
+        self.marked.clear();
+        self.found.clear();
+        (self.round, self.max_rides) = (0, max_rides);
+        self.limit = latest.min(NEVER);
+        for (i, w) in self.start.iter().enumerate() {
+            let ready = time + w.duration_s as ServiceTime;
+            if self.is_useful(w.stop, ready, opposite) {
+                self.labels.push(Label {
+                    stop: w.stop,
+                    from: NONE,
+                    walk_s: w.duration_s,
+                    step: Step::Start(i as u32),
+                });
+                self.set_ready(w.stop, ready, self.labels.len() as u32 - 1);
+            }
+        }
+    }
+
+    /// The stops whose patterns the next round scans, none when the search is
+    /// over.
+    pub fn marked(&self) -> &[StopIdx] {
+        if self.round < self.max_rides {
+            &self.marked
+        } else {
+            &[]
+        }
+    }
+
+    /// Rounds scanned since [`Search::begin`].
     pub fn rounds(&self) -> usize {
         self.round
     }
 
-    /// Scans every pattern in `store` through a marked stop, then relaxes
-    /// walking transfers from the stops improved by a ride.
-    pub fn scan_round(&mut self, store: &PatternStore) {
-        let k = self.round + 1;
-        let n = self.linked.stops.len();
-        // Pattern -> earliest position of a marked stop.
-        let mut queue: BTreeMap<u32, u32> = BTreeMap::new();
+    /// What was found, fewest rides first, each earlier than the one before.
+    pub fn found(&self) -> &[Found] {
+        &self.found
+    }
+
+    /// Scans every pattern in `store` through a marked stop, then the walks
+    /// from the stops where a ride got better. `opposite` as in
+    /// [`Search::begin`].
+    pub fn scan_round(&mut self, store: &PatternStore, opposite: Option<&Search>) {
+        if self.backward {
+            self.scan::<true>(store, opposite);
+        } else {
+            self.scan::<false>(store, opposite);
+        }
+    }
+
+    fn scan<const BACKWARD: bool>(&mut self, store: &PatternStore, opposite: Option<&Search>) {
+        let round = self.round + 1;
+        self.round = round;
+        let marked_from = self.round_labels as u32;
+        self.round_labels = self.labels.len();
+        self.scan_from.resize(store.pattern_count(), NONE);
+        let mut patterns: Vec<u32> = Vec::new();
         for &s in &self.marked {
             for &(p, pos) in &store.by_stop[s as usize] {
-                queue
-                    .entry(p)
-                    .and_modify(|e| *e = (*e).min(pos))
-                    .or_insert(pos);
+                let i = Line::<BACKWARD>(store.pattern(p)).position(pos as usize) as u32;
+                let first = &mut self.scan_from[p as usize];
+                if *first == NONE {
+                    patterns.push(p);
+                }
+                *first = i.min(*first);
             }
         }
-        let mut rides: Vec<Option<RideLabel>> = vec![None; n];
-        let mut in_ride_marked = vec![false; n];
-        let mut ride_marked: Vec<StopIdx> = Vec::new();
 
-        for (&p, &start) in &queue {
-            let pattern = store.pattern(p);
-            // (trip, boarding position, boarded from)
-            let mut current: Option<(usize, usize, (u8, Via))> = None;
-            for pos in start as usize..pattern.stops.len() {
-                let s = pattern.stops[pos];
+        let mut improved: Vec<StopIdx> = Vec::new();
+        for p in patterns {
+            let first = std::mem::replace(&mut self.scan_from[p as usize], NONE);
+            let line = Line::<BACKWARD>(store.pattern(p));
+            // (trip, where it was got on, the label before)
+            let mut current: Option<(usize, usize, u32)> = None;
+            for i in first as usize..line.0.stops.len() {
+                let s = line.0.stops[line.position(i)];
                 if s == UNKNOWN_STOP {
                     continue;
                 }
-                let su = s as usize;
-                if let Some((trip, board_pos, from)) = current.filter(|_| !pattern.no_drop_off(pos)) {
-                    let arrival = pattern.arrival(trip, pos);
-                    if arrival < self.best_ride[su] && arrival < self.target_best {
-                        self.best_ride[su] = arrival;
-                        self.best[su] = self.best[su].min(arrival);
-                        rides[su] = Some(RideLabel {
-                            arrival,
-                            pattern: p,
-                            trip: trip as u32,
-                            board_pos: board_pos as u32,
-                            alight_pos: pos as u32,
-                            boarded_from: from,
+                let state = &mut self.stops[s as usize];
+                if let Some((trip, on, from)) = current {
+                    let time = line.off(trip, i);
+                    if time < state.ride
+                        && time <= self.limit
+                        && !line.no_getting_off(i)
+                        && opposite.is_none_or(|o| o.stops[s as usize].ready + time <= 0)
+                    {
+                        if state.ride_label == NONE || state.ride_label < self.round_labels as u32 {
+                            improved.push(s);
+                        }
+                        let label = self.labels.len() as u32;
+                        (state.ride, state.ride_label) = (time, label);
+                        self.labels.push(Label {
+                            stop: s,
+                            from,
+                            walk_s: self.labels[from as usize].walk_s,
+                            step: Step::Ride {
+                                pattern: p,
+                                trip: trip as u32,
+                                on: on as u32,
+                                off: i as u32,
+                            },
                         });
-                        if !in_ride_marked[su] {
-                            in_ride_marked[su] = true;
-                            ride_marked.push(s);
+                        if let Some(walk) = self.end.get(self.end_of[s as usize] as usize) {
+                            let time = time + walk.duration_s as ServiceTime;
+                            let best = self.found.last().map_or(NEVER, |f| f.time);
+                            if time <= self.limit && time < best {
+                                self.limit = time;
+                                self.found.retain(|f| f.rides < round);
+                                self.found.push(Found {
+                                    time,
+                                    rides: round,
+                                    label,
+                                });
+                            }
                         }
                     }
                 }
-                let Some(ready) = self.ready[su] else {
-                    continue;
-                };
-                if pattern.no_pickup(pos) {
-                    continue;
-                }
-                let can_board =
-                    current.is_none_or(|(trip, _, _)| ready.time <= pattern.departure(trip, pos));
-                if !can_board {
+                // Trips from a stop that is not marked were ridden in an
+                // earlier round.
+                if state.ready_label == NONE
+                    || state.ready_label < marked_from
+                    || current.is_some_and(|(trip, _, _)| line.on(trip, i) < state.ready)
+                    || line.no_getting_on(i)
+                {
                     continue;
                 }
-                let Some(first) = pattern.first_trip_from(pos, ready.time) else {
-                    continue;
-                };
-                let better = current.is_none_or(|(trip, _, _)| {
-                    pattern.departure(first, pos) < pattern.departure(trip, pos)
-                });
-                if better {
-                    current = Some((first, pos, (ready.round, ready.via)));
+                if let Some(trip) = line.first_trip(i, state.ready) {
+                    let walk_s = |label: u32| self.labels[label as usize].walk_s;
+                    // The search that gives the journeys gets on the same
+                    // trip where that takes less walking.
+                    if current.is_none_or(|(t, _, from)| {
+                        line.on(trip, i) < line.on(t, i)
+                            || opposite.is_some()
+                                && trip == t
+                                && walk_s(state.ready_label) < walk_s(from)
+                    }) {
+                        current = Some((trip, i, state.ready_label));
+                    }
                 }
             }
         }
 
-        // Walking transfers from the stops improved by a ride this round.
-        let mut walks: Vec<Option<WalkLabel>> = vec![None; n];
-        let mut walk_marked: Vec<StopIdx> = Vec::new();
-        for &s in &ride_marked {
-            let Some(ride) = rides[s as usize] else {
-                continue;
-            };
-            for w in &self.linked.transfers[s as usize] {
-                let arrival = ride.arrival + w.duration_s as ServiceTime;
-                let t = w.stop as usize;
-                if arrival < self.best[t] && arrival < self.target_best {
-                    self.best[t] = arrival;
-                    walks[t] = Some(WalkLabel {
-                        arrival,
-                        from: Some(s),
+        self.marked.clear();
+        let linked = self.linked;
+        for s in improved {
+            let state = self.stops[s as usize];
+            let ready = state.ride + self.change_s;
+            if self.is_useful(s, ready, opposite) {
+                self.set_ready(s, ready, state.ride_label);
+            }
+            for (i, w) in linked.transfers[s as usize].iter().enumerate() {
+                let ready = ready + w.duration_s as ServiceTime;
+                if ready > self.limit {
+                    break; // nearest first
+                }
+                if self.is_useful(w.stop, ready, opposite) {
+                    self.labels.push(Label {
+                        stop: w.stop,
+                        from: state.ride_label,
+                        walk_s: self.labels[state.ride_label as usize].walk_s + w.duration_s,
+                        step: Step::Walk(i as u32),
+                    });
+                    self.set_ready(w.stop, ready, self.labels.len() as u32 - 1);
+                }
+            }
+        }
+    }
+
+    /// Whether getting on a vehicle at `stop` at `ready` is earlier than what
+    /// is known, and can still lead to the other end.
+    fn is_useful(&self, stop: StopIdx, ready: ServiceTime, opposite: Option<&Search>) -> bool {
+        ready < self.stops[stop as usize].ready
+            && ready <= self.limit
+            && opposite.is_none_or(|o| o.stops[stop as usize].ride + ready <= 0)
+    }
+
+    fn set_ready(&mut self, stop: StopIdx, ready: ServiceTime, label: u32) {
+        let state = &mut self.stops[stop as usize];
+        if state.ready_label == NONE || state.ready_label < self.round_labels as u32 {
+            self.marked.push(stop);
+        }
+        (state.ready, state.ready_label) = (ready, label);
+    }
+
+    /// The journey of `found`.
+    pub fn journey(&self, store: &PatternStore, found: &Found) -> Option<Journey> {
+        let mut legs = Vec::with_capacity(2 * found.rides + 1);
+        let mut at = found.label;
+        let last = self.labels[at as usize].stop;
+        let walk = self.end[self.end_of[last as usize] as usize];
+        legs.push(self.point_walk(walk, !self.backward));
+        while at != NONE {
+            let Label {
+                stop, from, step, ..
+            } = self.labels[at as usize];
+            legs.push(match step {
+                Step::Start(i) => self.point_walk(self.start[i as usize], self.backward),
+                Step::Ride {
+                    pattern,
+                    trip,
+                    on,
+                    off,
+                } => {
+                    let (board_pos, alight_pos) = if self.backward {
+                        let last = store.pattern(pattern).stops.len() as u32 - 1;
+                        (last - off, last - on)
+                    } else {
+                        (on, off)
+                    };
+                    JourneyLeg::Ride {
+                        pattern,
+                        trip,
+                        board_pos,
+                        alight_pos,
+                    }
+                }
+                Step::Walk(i) => {
+                    let before = self.labels[from as usize].stop;
+                    let w = self.linked.transfers[before as usize][i as usize];
+                    let (from, to) = if self.backward {
+                        (stop, before)
+                    } else {
+                        (before, stop)
+                    };
+                    JourneyLeg::Transfer {
+                        from,
+                        to,
                         duration_s: w.duration_s,
                         distance_m: w.distance_m,
-                    });
-                    walk_marked.push(w.stop);
-                }
-            }
-        }
-
-        // Destination: egress walks from stops reached by a ride.
-        let mut round_best: Option<(ServiceTime, StopIdx)> = None;
-        for &s in &ride_marked {
-            let (Some(ride), Some(egress)) = (rides[s as usize], self.egress[s as usize]) else {
-                continue;
-            };
-            let arrival = ride.arrival + egress.duration_s as ServiceTime;
-            if arrival < self.target_best && round_best.is_none_or(|(b, _)| arrival < b) {
-                round_best = Some((arrival, s));
-            }
-        }
-        if let Some((arrival, s)) = round_best {
-            self.target_best = arrival;
-            self.results.push((k, s));
-        }
-
-        // The next round scans the stops whose boarding time improved.
-        let mut marked = Vec::with_capacity(ride_marked.len() + walk_marked.len());
-        let mut queued = vec![false; n];
-        for &s in &ride_marked {
-            if let Some(ride) = rides[s as usize] {
-                let ready = ride.arrival + self.params.min_transfer_s;
-                if self.offer_ready(s, ready, k, Via::Ride) && !queued[s as usize] {
-                    queued[s as usize] = true;
-                    marked.push(s);
-                }
-            }
-        }
-        for &s in &walk_marked {
-            if let Some(walk) = walks[s as usize] {
-                let ready = walk.arrival + self.params.min_transfer_s;
-                if self.offer_ready(s, ready, k, Via::Walk) && !queued[s as usize] {
-                    queued[s as usize] = true;
-                    marked.push(s);
-                }
-            }
-        }
-        self.rides.push(rides);
-        self.walks.push(walks);
-        self.marked = marked;
-        self.round = k;
-    }
-
-    /// Records a boarding time at `s`; `true` if it is the best so far.
-    fn offer_ready(&mut self, s: StopIdx, time: ServiceTime, round: usize, via: Via) -> bool {
-        let slot = &mut self.ready[s as usize];
-        if slot.is_some_and(|r| r.time <= time) {
-            return false;
-        }
-        *slot = Some(Ready {
-            time,
-            round: round as u8,
-            via,
-        });
-        true
-    }
-
-    /// The Pareto set over (arrival, rides): one journey per round that
-    /// improved the destination arrival, fewest rides first.
-    pub fn journeys(&self, store: &PatternStore) -> Vec<Journey> {
-        self.results
-            .iter()
-            .filter_map(|&(k, s)| self.reconstruct(store, k, s))
-            .collect()
-    }
-
-    fn reconstruct(&self, store: &PatternStore, round: usize, egress: StopIdx) -> Option<Journey> {
-        let egress_walk = self.egress[egress as usize]?;
-        let mut legs = vec![JourneyLeg::Egress {
-            from: egress,
-            duration_s: egress_walk.duration_s,
-            distance_m: egress_walk.distance_m,
-        }];
-        let arrival =
-            self.rides[round][egress as usize]?.arrival + egress_walk.duration_s as ServiceTime;
-        let (mut k, mut s, mut via) = (round, egress, Via::Ride);
-        let mut first_board: Option<ServiceTime> = None;
-        // At most two labels per round plus the access walk.
-        for _ in 0..=(2 * round + 1) {
-            match via {
-                Via::Ride => {
-                    let ride = self.rides[k][s as usize]?;
-                    let pattern = store.pattern(ride.pattern);
-                    legs.push(JourneyLeg::Ride {
-                        pattern: ride.pattern,
-                        trip: ride.trip,
-                        board_pos: ride.board_pos,
-                        alight_pos: ride.alight_pos,
-                    });
-                    first_board =
-                        Some(pattern.departure(ride.trip as usize, ride.board_pos as usize));
-                    s = pattern.stops[ride.board_pos as usize];
-                    (k, via) = (ride.boarded_from.0 as usize, ride.boarded_from.1);
-                }
-                Via::Walk => {
-                    let walk = self.walks[k][s as usize]?;
-                    match walk.from {
-                        None => {
-                            legs.push(JourneyLeg::Access {
-                                to: s,
-                                duration_s: walk.duration_s,
-                                distance_m: walk.distance_m,
-                            });
-                            legs.reverse();
-                            let departure = first_board? - walk.duration_s as ServiceTime;
-                            return Some(Journey {
-                                departure,
-                                arrival,
-                                legs,
-                            });
-                        }
-                        Some(from) => {
-                            legs.push(JourneyLeg::Transfer {
-                                from,
-                                to: s,
-                                duration_s: walk.duration_s,
-                                distance_m: walk.distance_m,
-                            });
-                            (s, via) = (from, Via::Ride);
-                        }
                     }
                 }
+            });
+            at = from;
+        }
+        if !self.backward {
+            legs.reverse();
+        }
+        Journey::new(store, legs, self.change_s)
+    }
+
+    fn point_walk(&self, w: StopWalk, egress: bool) -> JourneyLeg {
+        if egress {
+            JourneyLeg::Egress {
+                from: w.stop,
+                duration_s: w.duration_s,
+                distance_m: w.distance_m,
+            }
+        } else {
+            JourneyLeg::Access {
+                to: w.stop,
+                duration_s: w.duration_s,
+                distance_m: w.distance_m,
             }
         }
-        None
     }
 }
 
@@ -855,15 +1007,15 @@ mod tests {
         a: &[StopWalk],
         e: &[StopWalk],
     ) -> Vec<Journey> {
-        let params = RaptorParams {
-            max_rounds: 5,
-            min_transfer_s: 60,
-        };
-        let mut search = Search::new(linked, params, dep, a, e);
-        while search.next_round().is_some() {
-            search.scan_round(store);
+        let mut search = Search::new(linked, 60, false, a, e);
+        search.begin(dep, 5, ServiceTime::MAX, None);
+        while !search.marked().is_empty() {
+            search.scan_round(store, None);
         }
-        search.journeys(store)
+        let found = search.found().iter();
+        found
+            .map(|f| search.journey(store, f).expect("it can be ridden"))
+            .collect()
     }
 
     #[test]
@@ -1018,14 +1170,12 @@ mod tests {
         assert_eq!((linked.idx(0, "A"), linked.idx(1, "A")), (Some(0), Some(2)));
         assert_eq!(linked.graph(3), 1);
         let mut store = PatternStore::new(&linked, "2026-11-30".parse().unwrap(), 900, 9_000);
-        let params = RaptorParams {
-            max_rounds: 5,
-            min_transfer_s: 60,
-        };
-        let mut search = Search::new(&linked, params, 900, &[walk(0, 10)], &[walk(3, 20)]);
+        let (access, egress) = ([walk(0, 10)], [walk(3, 20)]);
+        let mut search = Search::new(&linked, 60, false, &access, &egress);
+        search.begin(900, 5, ServiceTime::MAX, None);
         let mut calls: Vec<Vec<GraphIdx>> = Vec::new();
-        while let Some(marked) = search.next_round() {
-            let needed = store.unfetched(&linked, &marked);
+        while !search.marked().is_empty() {
+            let needed = store.unfetched(&linked, search.marked());
             let parts = PatternStore::partition(&linked, &needed);
             calls.push(parts.iter().map(|(g, _)| *g).collect());
             for (g, stops) in parts {
@@ -1042,7 +1192,7 @@ mod tests {
                 let answer = response(vec![pattern("L:0", &["A", "B"], trips)]);
                 store.add(&linked, g, &stops, answer).unwrap();
             }
-            search.scan_round(&store);
+            search.scan_round(&store, None);
         }
         // Round 1 asks graph 0 only; round 2 has new stops in both graphs
         // (graph 0's B by ride, graph 1's A by the interchange walk): one
@@ -1051,13 +1201,11 @@ mod tests {
         assert_eq!(calls[1], [0, 1]);
         assert!(calls.iter().all(|c| c.len() <= 2));
         assert_eq!(store.pattern_count(), 2, "same pattern id, two graphs");
-        let journeys = search.journeys(&store);
-        let j = journeys.last().unwrap();
+        let j = search.journey(&store, &search.found()[0]).unwrap();
         assert_eq!(j.graphs(&store), [0, 1]);
         // B (graph 0) at 1200 + 100 s walk + 60 s -> A (graph 1) at 1360:
         // g1-early (1250) is missed, g1 (1400) is taken.
         assert_eq!(j.arrival, 1620);
-        assert_eq!(j.key(&store), ["0/g0", "1/g1"]);
     }
 
     #[test]
