@@ -220,7 +220,7 @@ not mention addresses.
   (`looksLikeAddress` in `src/lib/place-search.ts`).
 - Each section fills when its source answers. A source that fails, or needs more
   than 5 s, says so in its own section. A feature without a name or a position is
-  skipped.
+  skipped, and so are whole regions and countries.
 - "senza numero civico" marks a street found in the place of a house number that
   the geocoder does not know. A distance, from the centre of the map, shows only
   on rows that say the same.
