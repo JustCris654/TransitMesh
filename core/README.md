@@ -516,7 +516,9 @@ the only place the search starts from: staying on board, getting off and
 changing are then a ride like any other. When the vehicle should already have
 left its next stop, it is that much late from there on. If the run stayed in its
 pattern too, a late vehicle could be overtaken by itself. The direct walk and
-the later departures are left out: there is one departure.
+the later departures are left out: there is one departure. Of a train the stops
+near its last one are asked for too: another feed or version can have it going on
+("One train in several feeds" below).
 
 With `sharing_modes`, step 1 also finds the fastest trip from door to door on a
 shared vehicle of each mode, and the stops that one feeds ("Journeys on shared
@@ -561,11 +563,20 @@ train is worse than to show it twice.
   option when the numbers of an option are those of another, or when the list ends
   with a train, whose better copy can be next. The choice is made on the legs, which
   have the timetable and the state in real time.
+- **On board** (`RunOnBoard` in `raptor.rs`): the other versions of the train that
+  the traveller is on are taken out of their patterns with its run, or the plan
+  would say to get off and board the same train. One that goes on after the end of
+  the run starts from the vehicle too, in a pattern of its own that nobody leaves
+  before that end. It departs with the run, because the search prefers what departs
+  later, and is at least as late. One that has only the end of the way is the last
+  choice, and leaves its first stop when the others do: the run does not say how long
+  the train stays where it ends.
 
 A train stays twice when its feeds give it different numbers, as trains that
 change their number at a border, or when the times of two versions are farther
 apart. When only one copy is found by a search, it can be the one without real
-time.
+time. When only the feed of the other version knows that the train on board is more
+than two minutes late, that version stays a vehicle to change to.
 
 ## Following a journey
 
@@ -651,7 +662,7 @@ them is down; `tests/stop_search.rs` finds places by name, town, area and stop;
 `tests/grpc_live_journey.rs` follows a journey through delays, canceled trips,
 skipped stops and a graph that is down, and plans from on board.
 `tests/same_train.rs` has a train in two feeds and in two versions, with and
-without real time, and one that only shares its number.
+without real time and from on board, and one that only shares its number.
 `tests/walk_steps.rs` checks the steps of walks through a small quarter made by
 hand (`quarter.osm.pbf`): turns, also just before a bridge or where a path
 meets a street, a crossing with lights, bridges, underpasses with a lift or

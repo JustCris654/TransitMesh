@@ -14,7 +14,7 @@ use tm_contract::graph::{
     FeedInfo, Pattern, PatternTrip, Route, Stop, StopsResponse, TripSegment, TripSegmentRef,
     TripSegmentsRequest, MAX_SEGMENTS_PER_REQUEST,
 };
-use tm_contract::mobility::TripDetail;
+use tm_contract::mobility::{TripDetail, TripStopTime};
 use tm_contract::plan::{
     self, FeedSummary, GraphPlanStatus, GraphRole, GraphTiming, InfoResponse, Itinerary, Leg,
     LegAlternative, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, Timing, WarningCode,
@@ -36,7 +36,9 @@ use crate::plan::{
     origin_place, resolve_departure, stop_place, timed_walk_leg, transit_leg, DirectWalk,
     Selection, ServiceClock, MIN_GAIN_PER_CHANGE_S,
 };
-use crate::raptor::{Journey, JourneyLeg, PatternStore, Ride, RunOnBoard, Search, StoredPattern};
+use crate::raptor::{
+    GoingOn, Journey, JourneyLeg, PatternStore, Ride, RunOnBoard, Search, StoredPattern,
+};
 use crate::ride::Places;
 use crate::same_train::drop_copies;
 use crate::sharing::{Modes, RentalMode};
@@ -1378,45 +1380,83 @@ impl Planner {
         stats: &mut CallStats,
     ) -> Result<(), ApiError> {
         let OnBoard { graph, date, next, detail } = on_board;
+        let shift = (*date - store.date).num_days() as ServiceTime * 86_400 + store.offset(*graph);
+        // By its timetable a late run can be over: these calls ask for it too.
+        let TripStopTime { arrival, realtime_arrival, .. } = &detail.stop_times[*next];
+        let predicted = realtime_arrival.unwrap_or(*arrival);
+        let late_s = predicted.max(now - shift) - predicted.min(*arrival);
+        if (0..MAX_LATE_S).contains(&late_s) {
+            store.from_time -= late_s;
+        }
+        let calls = |departure: fn(&TripStopTime) -> ServiceTime| {
+            let call = |s: &TripStopTime| (departure(s) + shift, [s.stop.lon, s.stop.lat]);
+            detail.stop_times.iter().map(call).collect()
+        };
         store.on_board = Some(RunOnBoard {
             graph: *graph,
             trip_id: detail.trip.trip_id.clone(),
             service_date: *date,
+            next: *next,
+            calls: [
+                calls(|s| s.departure),
+                calls(|s| s.realtime_departure.unwrap_or(s.departure)),
+            ],
+            number: None,
             found: None,
+            going_on: Vec::new(),
         });
-        let known = on_board.run(store.date);
-        let now = now - store.offset(*graph);
-        // A run that should be over by now is late: this call asks for it too.
-        let over_s = now - known.0.trips[0].arrivals[detail.stop_times.len() - 1];
-        if (0..MAX_LATE_S).contains(&over_s) {
-            store.from_time -= over_s;
-        }
         // The stop before the next one has the pattern of a run that ends next. Where
         // nobody gets on any more, a stop behind has it: the traveller got on.
-        let (behind, ahead) = detail.stop_times.split_at(*next - 1);
-        for calls in [ahead, behind] {
+        let ids = detail.stop_times.iter().map(|s| &s.stop.stop_id);
+        let stops: Vec<_> = ids.map(|id| self.stops.idx(*graph, id)).collect();
+        let (behind, ahead) = stops.split_at(*next - 1);
+        for stops in [ahead, behind] {
             if store.on_board.as_ref().is_some_and(|run| run.found.is_none()) {
-                let ids = calls.iter().map(|s| &s.stop.stop_id);
-                let stops: Vec<_> = ids.filter_map(|id| self.stops.idx(*graph, id)).collect();
+                let stops: Vec<_> = stops.iter().flatten().copied().collect();
                 let stops = store.unfetched(&self.stops, &stops);
                 self.fetch(&stops, None, store, pg, stats).await?;
             }
         }
-        let found = store.on_board.as_mut().and_then(|run| run.found.take());
-        let found = found.filter(|(run, _)| run.stop_ids.len() == detail.stop_times.len());
-        let (mut run, route) = found.unwrap_or(known);
-        // The traveller is on it, wherever it takes passengers.
-        run.no_pickup.clear();
-        let PatternTrip { arrivals, departures, .. } = &mut run.trips[0];
-        // The next stop is not left before now, whatever the timetable says. The
-        // vehicle may stand there.
-        let late_s = (now - departures[*next]).max(0);
-        for time in arrivals[*next + 1..].iter_mut().chain(&mut departures[*next..]) {
-            *time += late_s;
+        // Another feed can have a train going on, from a stop near the last one.
+        let is_train = store.on_board.as_ref().is_some_and(|run| run.number.is_some());
+        if let Some(last) = stops[stops.len() - 1].filter(|_| is_train) {
+            let near: Vec<_> = self.stops.transfers[last as usize].iter().map(|w| w.stop).collect();
+            let near = store.unfetched(&self.stops, &near);
+            self.fetch(&near, None, store, pg, stats).await?;
         }
-        arrivals[*next] = arrivals[*next].max(now);
-        departures[next - 1] = departures[next - 1].clamp(now, arrivals[*next]);
-        store.board(&self.stops, *graph, run, route, next - 1).map_err(ApiError::internal)
+        let (found, mut going_on) = store.on_board.as_mut().map_or((None, Vec::new()), |run| {
+            (run.found.take(), std::mem::take(&mut run.going_on))
+        });
+        let found = found.filter(|(run, _)| run.stop_ids.len() == detail.stop_times.len());
+        let (mut run, route) = found.unwrap_or_else(|| on_board.run(store.date));
+        let now = now - store.offset(*graph);
+        let at = sit_down(&mut run, *next, now);
+        let PatternTrip { arrivals, departures, .. } = &mut run.trips[0];
+        departures[at] = departures[at].clamp(now, arrivals[*next]);
+        let departure = departures[at];
+        let last = run.stop_ids.len() - 1;
+        // First those with a stop behind: they say when the train leaves the last stop of
+        // the run, where others start.
+        going_on.sort_by_key(|other| (other.ahead[1] == 0, other.ahead[0]));
+        for GoingOn { graph: g, run: other, ahead: [own, next], end, .. } in &mut going_on {
+            // It leaves with the run, is at least as late, and of use after its end.
+            other.no_drop_off.extend(0..=*end as u32);
+            let shift = store.offset(*graph) - store.offset(*g);
+            let PatternTrip { arrivals, departures, .. } = &mut run.trips[0];
+            let there = if *next > 0 { arrivals[*own] } else { departures[*own] };
+            let at = sit_down(other, *next, there + shift);
+            let leaves = &mut other.trips[0].departures;
+            leaves[at] = departure + shift;
+            if *next > 0 {
+                departures[last] = departures[last].max(leaves[*end] - shift);
+            }
+        }
+        // Of equal rides the search takes the one boarded last.
+        for GoingOn { graph: g, run: other, route, ahead, .. } in going_on.into_iter().rev() {
+            let at = ahead[1].saturating_sub(1);
+            store.board(&self.stops, g, other, route, at).map_err(ApiError::internal)?;
+        }
+        store.board(&self.stops, *graph, run, route, at).map_err(ApiError::internal)
     }
 
     /// An empty store for trips from `from_time` to `to_time` on `clock`.
@@ -1951,8 +1991,9 @@ impl Planner {
                         .map(|&s| self.stops.stops.get(s as usize))
                         .collect();
                     let is_on_board = p.stops[board_pos as usize] == self.stops.vehicle();
-                    if let Some(on_board) = prepared.on_board.as_ref().filter(|_| is_on_board) {
-                        stops[board_pos as usize] = Some(on_board.stop(on_board.next - 1));
+                    if is_on_board {
+                        let stop = self.stops.idx(p.graph, p.stop_id(board_pos as usize));
+                        stops[board_pos as usize] = stop.map(|s| self.stops.stop(s));
                     }
                     let r = segment_ref(&p, trip, board_pos, alight_pos);
                     let segment = segments.get(&(p.graph, r)).cloned();
@@ -2050,6 +2091,21 @@ fn train_numbers<'a>(store: &'a PatternStore, journey: &Journey) -> Vec<Option<&
     let mut numbers: Vec<_> = rides.map(number).collect();
     numbers.dedup_by(|a, b| a.is_some() && a == b);
     numbers
+}
+
+/// Puts the traveller on the only trip of `run`, whose `next` stop is not left before
+/// `there`, whatever the timetable says: the vehicle may stand there. Returns the
+/// position of the stop where the ride starts, the one before.
+fn sit_down(run: &mut Pattern, next: usize, there: ServiceTime) -> usize {
+    // The traveller is on it, wherever it takes passengers.
+    run.no_pickup.clear();
+    let PatternTrip { arrivals, departures, .. } = &mut run.trips[0];
+    let late_s = (there - departures[next]).max(0);
+    for time in arrivals[next + 1..].iter_mut().chain(&mut departures[next..]) {
+        *time += late_s;
+    }
+    arrivals[next] = arrivals[next].max(there);
+    next.saturating_sub(1)
 }
 
 /// Names a ride of the journeys in `POST /v1/trip-segments`.

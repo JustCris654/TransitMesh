@@ -1167,6 +1167,16 @@ for.
   can be left at every stop, because its restrictions (2.6) are not known then.
   There are no later departures and no direct walk, so the answer is the Pareto
   set over arrival and transfers.
+- A train can go on after the end of the trip of `on_board`, as a trip of another
+  feed or another version of it. Who gets off later than that has a first leg on
+  that trip and no change: nobody leaves the train. Its `from` and `from_index` are
+  those of the stop before the next one that both trips have, or of its first stop
+  when it starts farther ahead: such a trip is not taken when another one arrives
+  as early. Its `departure` is always that of a leg on the trip of `on_board`, and
+  it is at least as late as that trip. Both have the same `trip_short_name`, leave a
+  station (at most 1 km apart) within 2 minutes of each other, and one of them ends
+  where the other calls: the parts of a train that splits on the way stay two
+  trains, with a change between them.
 - With `leg_alternatives` a transit leg has `alternatives`, left out when there
   are none: other departures of any line between its two stops, or other stops
   of the same stations (`parent_station`), by `departure`. Those with
