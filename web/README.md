@@ -94,8 +94,7 @@ VITE_TM_MOCK=true npm run dev   # offline: no Rust services, see "Mock"
    a line open on their full text, period and link.
 5. Under the results: the core's `timing` (total ms, graph ms, graph calls)
    and, with several graphs, calls and ms per graph. The plan's `warnings` (a
-   network without a timetable on that date, or not answering) show above
-   the results.
+   network without a timetable on that date, or not answering) show above it.
 
 Networks on the map: the coverage of each graph (`feeds[].bbox` of `GetInfo`)
 is a light dashed rectangle in the operator colour; the legend (top right,
