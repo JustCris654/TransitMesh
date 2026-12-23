@@ -76,6 +76,10 @@ fn leg_json(leg: &v1::Leg) -> Value {
         let p = p.as_ref().unwrap();
         json!({ "name": p.name, "lat": p.lat, "lon": p.lon, "stop_id": p.stop_id, "feed_id": p.feed_id })
     };
+    let state = |state: v1::RealtimeState| match state {
+        v1::RealtimeState::Unspecified => "scheduled",
+        state => state.as_str_name(),
+    };
     json!({
         "mode": leg.mode().as_str_name().trim_start_matches("MODE_").to_lowercase(),
         "feed_id": leg.feed_id,
@@ -94,6 +98,7 @@ fn leg_json(leg: &v1::Leg) -> Value {
             "text_color": r.text_color,
         })),
         "trip_id": leg.trip_id,
+        "service_date": leg.service_date,
         "headsign": leg.headsign,
         "intermediate_stops": leg.intermediate_stops.iter().map(|s| json!({
             "stop_id": s.stop_id,
@@ -102,7 +107,12 @@ fn leg_json(leg: &v1::Leg) -> Value {
             "lon": s.lon,
             "arrival": s.arrival,
             "departure": s.departure,
+            "realtime_state": state(s.realtime_state()),
         })).collect::<Vec<_>>(),
+        "realtime_state": state(leg.realtime_state()),
+        "scheduled_departure": leg.scheduled_departure,
+        "scheduled_arrival": leg.scheduled_arrival,
+        "alerts": leg.alerts.iter().map(|a| &a.alert_id).collect::<Vec<_>>(),
     })
 }
 

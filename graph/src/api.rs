@@ -1,7 +1,7 @@
 //! Axum routes for the graph API (contract section 2).
 
 use std::{
-    sync::{Arc, OnceLock},
+    sync::{Arc, OnceLock, RwLock},
     time::Instant,
 };
 
@@ -12,6 +12,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use chrono::{DateTime, Utc};
 use tm_contract::{
     graph::{
         CalendarQuery, CalendarResponse, FeedInfo, PatternsByStopsRequest, PatternsByStopsResponse,
@@ -25,13 +26,18 @@ use crate::{
     feed::Feed,
     mobility,
     query::{self, invalid_request, QueryError},
+    realtime::{overlay::Overlay, Snapshot},
     SERVICE_NAME,
 };
 
-/// Shared handler state: empty while the feed loads, then the feed.
+/// Shared handler state: empty while the feed loads, then the feed, and what
+/// the real-time sources say about it.
 #[derive(Clone, Default)]
 pub struct AppState {
     feed: Arc<OnceLock<Arc<Feed>>>,
+    /// The current one, then the one before it for the requests of a search
+    /// that has begun with it. Empty without real-time data.
+    overlays: Arc<RwLock<Vec<Arc<Overlay>>>>,
 }
 
 impl AppState {
@@ -55,6 +61,29 @@ impl AppState {
             code: ErrorCode::NotReady,
             message: "the GTFS feed is still loading".into(),
         })
+    }
+
+    /// Lays the state of all sources over the timetable, for the requests that
+    /// arrive from now on. `now` tells which run an update without a date means.
+    pub fn set_realtime(&self, snapshots: &[Arc<Snapshot>], now: DateTime<Utc>) {
+        let Ok(feed) = self.feed() else { return };
+        let version = self.overlay(None).map_or(1, |o| o.version.wrapping_add(1));
+        let overlay = Arc::new(Overlay::build(feed, snapshots, version, now));
+        let mut kept = self.overlays.write().expect("overlays lock");
+        kept.insert(0, overlay);
+        // Freed after the lock.
+        let count = kept.len().min(2);
+        let outdated = kept.split_off(count);
+        drop(kept);
+        drop(outdated);
+    }
+
+    /// The real-time state for one request: the one it names as `version`, if
+    /// the graph still has it, else the current one.
+    pub(crate) fn overlay(&self, version: Option<u32>) -> Option<Arc<Overlay>> {
+        let kept = self.overlays.read().expect("overlays lock");
+        let named = kept.iter().find(|o| Some(o.version) == version);
+        named.or(kept.first()).cloned()
     }
 }
 
@@ -162,7 +191,8 @@ async fn patterns_by_stops(
 ) -> ApiResult<PatternsByStopsResponse> {
     let feed = state.feed()?;
     let WireBody(request) = body?;
-    query::patterns_by_stops(feed, &request).map(|found| WireResponse(format, found))
+    let overlay = state.overlay(request.realtime_version);
+    query::patterns_by_stops(feed, overlay.as_deref(), &request).map(|found| WireResponse(format, found))
 }
 
 async fn trip_segments(
@@ -172,7 +202,8 @@ async fn trip_segments(
 ) -> ApiResult<TripSegmentsResponse> {
     let feed = state.feed()?;
     let WireBody(request) = body?;
-    query::trip_segments(feed, &request).map(|found| WireResponse(format, found))
+    let overlay = state.overlay(request.realtime_version);
+    query::trip_segments(feed, overlay.as_deref(), &request).map(|found| WireResponse(format, found))
 }
 
 async fn not_found() -> QueryError {

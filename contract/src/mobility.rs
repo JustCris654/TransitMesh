@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::common::{Geometry, RouteId, ServiceId, ServiceTime, TripId};
 use crate::graph::{Route, Stop};
+use crate::realtime::{Alert, RealtimeState};
 
 /// Max `limit` of `GET /v1/trips`.
 pub const MAX_TRIPS_PER_REQUEST: u32 = 5000;
@@ -40,6 +41,7 @@ pub struct Trip {
     /// GTFS `trip_short_name`, such as a train number.
     pub short_name: Option<String>,
     pub direction_id: Option<u8>,
+    /// Empty for a trip that only the real-time data has.
     pub service_id: ServiceId,
     /// Departure from the first stop.
     pub start_time: ServiceTime,
@@ -61,14 +63,28 @@ pub struct TripDetail {
     pub stop_times: Vec<TripStopTime>,
     /// From the first to the last stop.
     pub geometry: Geometry,
+    /// State of the run on the requested date.
+    #[serde(default)]
+    pub realtime_state: RealtimeState,
+    /// About the trip, its route, its agency or the whole feed: in force during
+    /// the run on the requested date, or now without a date.
+    #[serde(default)]
+    pub alerts: Vec<Alert>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct TripStopTime {
     pub stop: Stop,
+    /// Timetable, or the prediction for a trip that has none.
     pub arrival: ServiceTime,
     pub departure: ServiceTime,
+    /// Best known times, when `realtime_state` is `updated` or `added`.
+    pub realtime_arrival: Option<ServiceTime>,
+    pub realtime_departure: Option<ServiceTime>,
+    /// Of this stop on the requested date.
+    #[serde(default)]
+    pub realtime_state: RealtimeState,
 }
 
 /// `GET /v1/stops/{stop_id}?date=YYYY-MM-DD`
@@ -85,16 +101,26 @@ pub struct StopDetail {
     pub routes: Vec<Route>,
     /// Sorted by `departure`, then `trip_id`.
     pub departures: Vec<StopDeparture>,
+    /// About the stop, its station, an agency of `routes` or the whole feed, in
+    /// force at some moment of the requested date.
+    #[serde(default)]
+    pub alerts: Vec<Alert>,
 }
 
-/// A trip that takes passengers at the stop. Times are on the clock of the
-/// requested date.
+/// A trip that takes passengers at the stop, or would without a cancellation.
+/// Times are on the clock of the requested date.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct StopDeparture {
     pub trip_id: TripId,
     pub route_id: RouteId,
     pub headsign: Option<String>,
+    /// Best known times; those of the timetable when canceled.
     pub arrival: ServiceTime,
     pub departure: ServiceTime,
+    /// Timetable; `null` for an added trip.
+    pub scheduled_arrival: Option<ServiceTime>,
+    pub scheduled_departure: Option<ServiceTime>,
+    #[serde(default)]
+    pub realtime_state: RealtimeState,
 }

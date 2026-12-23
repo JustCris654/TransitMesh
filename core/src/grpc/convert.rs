@@ -1,7 +1,9 @@
 //! Conversion between the contract types of the JSON API and the proto messages.
 
-use chrono::{DateTime, FixedOffset, SecondsFormat};
+use chrono::{DateTime, Datelike, FixedOffset, SecondsFormat, TimeZone};
+use chrono_tz::Tz;
 use tm_contract::plan::{self, GraphPlanStatus, GraphRole, WarningCode};
+use tm_contract::realtime::{Alert, Effect, RealtimeState, Vehicle};
 use tm_contract::{Bbox, Geometry, LatLon, Mode};
 use tm_proto::v1;
 
@@ -139,6 +141,73 @@ pub fn time(t: DateTime<FixedOffset>) -> String {
     t.to_rfc3339_opts(SecondsFormat::AutoSi, true)
 }
 
+/// Unix seconds as [`time`] in `tz`; `None` for a year that RFC 3339 has not.
+pub fn unix_time(seconds: i64, tz: Tz) -> Option<String> {
+    let t = tz.timestamp_opt(seconds, 0).single()?;
+    (1..=9999).contains(&t.year()).then(|| time(t.fixed_offset()))
+}
+
+pub fn realtime_state(state: RealtimeState) -> i32 {
+    let state = match state {
+        RealtimeState::Scheduled => v1::RealtimeState::Unspecified,
+        RealtimeState::Updated => v1::RealtimeState::Updated,
+        RealtimeState::Canceled => v1::RealtimeState::Canceled,
+        RealtimeState::Added => v1::RealtimeState::Added,
+    };
+    state as i32
+}
+
+/// An alert of the graph `feed_id`, whose timezone is `tz`.
+pub fn alert(feed_id: &str, tz: Tz, a: Alert) -> v1::Alert {
+    use v1::alert::Effect as E;
+    v1::Alert {
+        feed_id: feed_id.to_string(),
+        alert_id: a.alert_id,
+        header: a.header,
+        description: a.description,
+        url: a.url,
+        effect: match a.effect {
+            Effect::NoService => E::NoService,
+            Effect::ReducedService => E::ReducedService,
+            Effect::SignificantDelays => E::SignificantDelays,
+            Effect::Detour => E::Detour,
+            Effect::AdditionalService => E::AdditionalService,
+            Effect::ModifiedService => E::ModifiedService,
+            Effect::StopMoved => E::StopMoved,
+            Effect::Other => E::Other,
+        } as i32,
+        starts_at: a.starts_at.and_then(|t| unix_time(t, tz)),
+        ends_at: a.ends_at.and_then(|t| unix_time(t, tz)),
+        targets: a
+            .targets
+            .into_iter()
+            .map(|t| v1::AlertTarget {
+                agency_name: t.agency_name,
+                route_id: t.route_id,
+                trip_id: t.trip_id,
+                stop_id: t.stop_id,
+            })
+            .collect(),
+    }
+}
+
+/// A vehicle of the graph `feed_id`, whose timezone is `tz`.
+pub fn vehicle(feed_id: &str, tz: Tz, v: &Vehicle) -> v1::VehiclePosition {
+    v1::VehiclePosition {
+        feed_id: feed_id.to_string(),
+        vehicle_id: v.vehicle_id.clone(),
+        label: v.label.clone(),
+        lat: v.lat,
+        lon: v.lon,
+        bearing: v.bearing,
+        route_id: v.route_id.clone(),
+        trip_id: v.trip_id.clone(),
+        service_date: v.service_date.map(|d| d.to_string()),
+        stop_id: v.stop_id.clone(),
+        measured_at: unix_time(v.measured_at, tz).unwrap_or_default(),
+    }
+}
+
 pub fn bounding_box([min_lon, min_lat, max_lon, max_lat]: Bbox) -> v1::BoundingBox {
     v1::BoundingBox {
         min_lon,
@@ -149,10 +218,10 @@ pub fn bounding_box([min_lon, min_lat, max_lon, max_lat]: Bbox) -> v1::BoundingB
 }
 
 fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
+    let graph = l.feed_id.as_deref().and_then(|id| planner.graph_idx(id));
+    let graph = graph.map(|g| &planner.graphs[g as usize]);
     let route = l.route.zip(l.feed_id.clone()).map(|(r, feed_id)| {
-        let known = planner
-            .graph_idx(&feed_id)
-            .and_then(|g| planner.graphs[g as usize].routes.get(&r.route_id));
+        let known = graph.and_then(|g| g.routes.get(&r.route_id));
         v1::Route {
             feed_id,
             route_id: r.route_id,
@@ -177,6 +246,7 @@ fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
         geometry: Some(polyline(&l.geometry)),
         feed_id: l.feed_id,
         trip_id: l.trip_id,
+        service_date: l.service_date.map(|d| d.to_string()),
         headsign: l.headsign,
         route,
         intermediate_stops: l
@@ -189,9 +259,15 @@ fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
                 lon: s.lon,
                 arrival: time(s.arrival),
                 departure: time(s.departure),
-                ..Default::default()
+                realtime_state: realtime_state(s.realtime_state),
             })
             .collect(),
+        realtime_state: realtime_state(l.realtime_state),
+        scheduled_departure: l.scheduled_departure.map(time),
+        scheduled_arrival: l.scheduled_arrival.map(time),
+        alerts: graph.map_or(Vec::new(), |g| {
+            l.alerts.into_iter().map(|a| alert(&g.id, g.tz, a)).collect()
+        }),
         ..Default::default()
     }
 }

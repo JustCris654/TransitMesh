@@ -19,6 +19,10 @@
       "port": 8081,
       "file": "data/gtfs/actv_aut.zip",
       "url": "https://actv.avmspa.it/sites/default/files/attachments/opendata/automobilistico/actv_aut.zip",
+      "realtime": [
+        "gtfs-rt=https://tpl.actv.it/aut/GTFSRT/tripUpdates",
+        "gtfs-rt=https://tpl.actv.it/aut/GTFSRT/vehiclePositions"
+      ],
       "operator": "ACTV S.p.A. (AVM group)",
       "area": "Venezia, Mestre, Lido, Chioggia and the Riviera del Brenta (Veneto)",
       "modes": [
@@ -83,6 +87,10 @@
       "port": 8084,
       "file": "data/gtfs/actv_nav.zip",
       "url": "https://actv.avmspa.it/sites/default/files/attachments/opendata/navigazione/actv_nav.zip",
+      "realtime": [
+        "gtfs-rt=https://tpl.actv.it/nav/GTFSRT/tripUpdates",
+        "gtfs-rt=https://tpl.actv.it/nav/GTFSRT/vehiclePositions"
+      ],
       "operator": "ACTV S.p.A. (AVM group)",
       "area": "Venice lagoon: vaporetti and motonavi (Venezia, Lido, Murano, Burano, Punta Sabbioni, Chioggia)",
       "modes": [

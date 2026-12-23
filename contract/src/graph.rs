@@ -1,12 +1,14 @@
 //! Graph service HTTP API (`graph/`), consumed only by the core.
 
 use chrono::NaiveDate;
+use rkyv::with::Map;
 use rkyv::Archive;
 use serde::{Deserialize, Serialize};
 
 use crate::common::{
     Bbox, Geometry, Mode, PatternId, RouteId, ServiceId, ServiceTime, StopId, TripId,
 };
+use crate::realtime::{Alert, RealtimeState};
 use crate::wire::DateAsDays;
 
 /// Max `stop_ids` per `POST /v1/patterns-by-stops`.
@@ -167,6 +169,10 @@ pub struct PatternsByStopsRequest {
     /// instead of those that can be boarded there.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub alighting: bool,
+    /// `realtime_version` of an earlier answer, to go on with the same
+    /// real-time state. The graph keeps the last two.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub realtime_version: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -180,6 +186,10 @@ pub struct PatternsByStopsResponse {
     pub routes: Vec<Route>,
     /// Requested ids the graph does not know.
     pub unknown_stop_ids: Vec<StopId>,
+    /// Names the real-time state of this answer; `null` when the graph has
+    /// none and answers from the timetable.
+    #[serde(default)]
+    pub realtime_version: Option<u32>,
 }
 
 /// A RAPTOR route: trips sharing one exact stop sequence and the same
@@ -206,27 +216,38 @@ pub struct Pattern {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct PatternTrip {
+    /// An id of the timetable, or of a trip that only the real-time data has.
     pub trip_id: TripId,
     /// The trip's own GTFS service date (may be the reference date ± 1).
     #[rkyv(with = DateAsDays)]
     pub service_date: NaiveDate,
     pub headsign: Option<String>,
-    /// Same length as the pattern's `stop_ids`, relative to the reference date.
+    /// Best known times, relative to the reference date. Same length as the
+    /// pattern's `stop_ids`.
     pub arrivals: Vec<ServiceTime>,
     pub departures: Vec<ServiceTime>,
 }
 
-/// `POST /v1/trip-segments`: geometry for the transit legs of final itineraries.
+/// `POST /v1/trip-segments`: geometry and real-time state for the transit legs
+/// of final itineraries.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct TripSegmentsRequest {
     pub segments: Vec<TripSegmentRef>,
+    /// As in [`PatternsByStopsRequest`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub realtime_version: Option<u32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct TripSegmentRef {
     pub trip_id: TripId,
+    /// Service date of the run (`PatternTrip::service_date`). Without it the
+    /// answer has no real-time state and no alerts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[rkyv(with = Map<DateAsDays>)]
+    pub service_date: Option<NaiveDate>,
     /// 0-based indices into the trip's stop sequence (= its pattern's
     /// `stop_ids`), `from_index < to_index`.
     pub from_index: u32,
@@ -253,4 +274,19 @@ pub struct TripSegment {
     /// `false` when the trip has no usable shape and `geometry` is straight
     /// lines between stops.
     pub from_shape: bool,
+    #[serde(default)]
+    pub realtime_state: RealtimeState,
+    /// Times of the timetable on the clock of `service_date`, only when
+    /// `realtime_state` is `updated`.
+    #[serde(default)]
+    pub scheduled_departure: Option<ServiceTime>,
+    #[serde(default)]
+    pub scheduled_arrival: Option<ServiceTime>,
+    /// One per entry of `stop_ids`; `canceled` where the run does not stop.
+    #[serde(default)]
+    pub stop_states: Vec<RealtimeState>,
+    /// In force during the ride: about the trip, its route, its agency, one of
+    /// the two stops or the whole feed.
+    #[serde(default)]
+    pub alerts: Vec<Alert>,
 }

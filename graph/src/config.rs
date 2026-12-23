@@ -2,12 +2,16 @@
 
 use std::path::PathBuf;
 
-use crate::{FeedMeta, DEFAULT_ADDR, DEFAULT_FEED_ID, DEFAULT_GTFS_PATH};
+use crate::{realtime::poll::Source, FeedMeta, DEFAULT_ADDR, DEFAULT_FEED_ID, DEFAULT_GTFS_PATH};
 
 pub const USAGE: &str = "\
 Usage: tm-graph [--addr HOST:PORT] [--port PORT] [--feed PATH] [--feed-id ID]
                 [--name NAME] [--licence-name NAME] [--licence-url URL] [--attribution TEXT]
+                [--realtime KIND=URL].. [--realtime-interval-s N]
 
+  --realtime KIND=URL          real-time source of the feed, repeatable (env TM_REALTIME,
+                               comma-separated, default none); KIND is gtfs-rt
+  --realtime-interval-s N      seconds between two requests (env TM_REALTIME_INTERVAL_S, default 30)
   --register-url URL[,URL..]   core URLs (env TM_REGISTER_URL, default disabled)
   --advertise-url URL          graph URL (env TM_ADVERTISE_URL, default from bind address)
   --register-interval-s N      heartbeat seconds (env TM_REGISTER_INTERVAL_S, default 30)
@@ -35,6 +39,8 @@ pub struct Config {
     pub feed_path: PathBuf,
     pub feed_id: String,
     pub meta: MetaOverrides,
+    pub realtime: Vec<Source>,
+    pub realtime_interval_s: u64,
 }
 
 /// Feed name and licence texts that replace the `feed_id` preset.
@@ -94,6 +100,8 @@ pub fn parse_config(
     let mut cores = env("TM_REGISTER_URL").unwrap_or_default();
     let mut advertised = env("TM_ADVERTISE_URL");
     let mut interval = env("TM_REGISTER_INTERVAL_S").unwrap_or_else(|| "30".into());
+    let mut realtime = Vec::new();
+    let mut realtime_interval = env("TM_REALTIME_INTERVAL_S").unwrap_or_else(|| "30".into());
     let mut port = None;
     let mut args = args.into_iter();
     while let Some(flag) = args.next() {
@@ -114,6 +122,8 @@ pub fn parse_config(
             "--register-url" => cores = value()?,
             "--advertise-url" => advertised = Some(value()?),
             "--register-interval-s" => interval = value()?,
+            "--realtime" => realtime.push(value()?),
+            "--realtime-interval-s" => realtime_interval = value()?,
             "--addr" => addr = value()?,
             "--port" => {
                 let raw = value()?;
@@ -149,11 +159,16 @@ pub fn parse_config(
         Some(url) => base_url(&url, false)?,
         None => default_advertise(&addr),
     };
-    let register_interval_s = interval
-        .parse()
-        .ok()
-        .filter(|n| (1..=3600).contains(n))
-        .ok_or("registration interval must be 1..=3600 seconds")?;
+    let seconds = |raw: &str, max| raw.parse().ok().filter(|n| (1..=max).contains(n));
+    let register_interval_s =
+        seconds(&interval, 3600).ok_or("registration interval must be 1..=3600 seconds")?;
+    let realtime_interval_s =
+        seconds(&realtime_interval, 300).ok_or("real-time interval must be 1..=300 seconds")?;
+    if realtime.is_empty() {
+        let sources = env("TM_REALTIME").unwrap_or_default();
+        let sources = sources.split(',').filter(|s| !s.trim().is_empty());
+        realtime = sources.map(str::to_string).collect();
+    }
     Ok(Command::Run(Box::new(Config {
         register_urls,
         advertise_url,
@@ -163,6 +178,11 @@ pub fn parse_config(
         feed_path: feed_path.into(),
         feed_id,
         meta,
+        realtime: realtime
+            .iter()
+            .map(|source| source.parse())
+            .collect::<Result<_, _>>()?,
+        realtime_interval_s,
     })))
 }
 
@@ -212,6 +232,8 @@ mod tests {
             feed_path: feed_path.into(),
             feed_id: feed_id.into(),
             meta: MetaOverrides::default(),
+            realtime: vec![],
+            realtime_interval_s: 30,
         }))
     }
 
@@ -311,6 +333,22 @@ mod tests {
         ] {
             assert!(run(&[flag], &[]).is_err());
         }
+    }
+
+    #[test]
+    fn realtime_sources() {
+        let sources = |args: &[&str], env: &[(&str, &str)]| match run(args, env) {
+            Ok(Command::Run(c)) => c.realtime.iter().map(|s| s.uri.to_string()).collect(),
+            other => vec![format!("{other:?}")],
+        };
+        let env = [("TM_REALTIME", "gtfs-rt=http://a/tu?k=1, gtfs-rt=https://a/vp")];
+        assert_eq!(sources(&[], &env), ["http://a/tu?k=1", "https://a/vp"]);
+        let args = ["--realtime", "gtfs-rt=http://b/?x=y", "--realtime=gtfs-rt=http://c/"];
+        assert_eq!(sources(&args, &env), ["http://b/?x=y", "http://c/"]);
+        for bad in ["http://a", "nope=http://a", "gtfs-rt=ftp://a", "gtfs-rt=a.pb"] {
+            assert!(run(&["--realtime", bad], &[]).is_err(), "{bad}");
+        }
+        assert!(run(&["--realtime-interval-s=0"], &[]).is_err());
     }
 
     #[test]

@@ -38,6 +38,7 @@ services:
       TM_FEED_LICENCE_NAME: "IODL 2.0 / CC BY (Comune di Venezia open data regulation, art. 6)"
       TM_FEED_LICENCE_URL: "https://actv.avmspa.it/sites/default/files/Regolamento%20COdiVE_open_data.pdf"
       TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: ACTV S.p.A. / Comune di Venezia"
+      TM_REALTIME: "gtfs-rt=https://tpl.actv.it/aut/GTFSRT/tripUpdates,gtfs-rt=https://tpl.actv.it/aut/GTFSRT/vehiclePositions"
     ports:
       - "8081:8081"
     healthcheck:
@@ -95,6 +96,7 @@ services:
       TM_FEED_LICENCE_NAME: "IODL 2.0 / CC BY (Comune di Venezia open data regulation, art. 6)"
       TM_FEED_LICENCE_URL: "https://actv.avmspa.it/sites/default/files/Regolamento%20COdiVE_open_data.pdf"
       TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: ACTV S.p.A. / Comune di Venezia"
+      TM_REALTIME: "gtfs-rt=https://tpl.actv.it/nav/GTFSRT/tripUpdates,gtfs-rt=https://tpl.actv.it/nav/GTFSRT/vehiclePositions"
     ports:
       - "8084:8084"
     healthcheck:
@@ -475,6 +477,7 @@ services:
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://dati.comune.roma.it/catalog/dataset/a7dadb4a-66ae-4eff-8ded-a102064702ba"
       TM_FEED_ATTRIBUTION: "Dati: Roma Servizi per la Mobilita / Roma Capitale (CC BY 4.0)"
+      TM_REALTIME: "gtfs-rt=https://romamobilita.it/sites/default/files/rome_rtgtfs_trip_updates_feed.pb,gtfs-rt=https://romamobilita.it/sites/default/files/rome_rtgtfs_vehicle_positions_feed.pb"
     ports:
       - "8116:8116"
     healthcheck:

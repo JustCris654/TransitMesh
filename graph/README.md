@@ -22,6 +22,8 @@ cargo run --release -p tm-graph -- --port 9081 --feed path/to/feed.zip
 | `--licence-name NAME` | `TM_FEED_LICENCE_NAME` | preset |
 | `--licence-url URL` | `TM_FEED_LICENCE_URL` | preset |
 | `--attribution TEXT` | `TM_FEED_ATTRIBUTION` | preset |
+| `--realtime KIND=URL` (repeatable) | `TM_REALTIME` (comma-separated) | no real time |
+| `--realtime-interval-s N` | `TM_REALTIME_INTERVAL_S` | 30 seconds (1..=300) |
 | `--register-url URL[,URL..]` | `TM_REGISTER_URL` | disabled |
 | `--advertise-url URL` | `TM_ADVERTISE_URL` | bind URL, wildcard hosts become 127.0.0.1 |
 | `--register-interval-s N` | `TM_REGISTER_INTERVAL_S` | 30 seconds (1..=3600) |
@@ -123,6 +125,34 @@ The GTFS of the Norwegian operators is what Entur makes from the same NeTEx:
 stops, trips, times, restrictions, patterns and running days are the same in both
 (`tests/netex_real.rs`).
 
+## Real time
+
+```bash
+cargo run --release -p tm-graph -- \
+  --realtime gtfs-rt=https://tpl.actv.it/aut/GTFSRT/tripUpdates \
+  --realtime gtfs-rt=https://tpl.actv.it/aut/GTFSRT/vehiclePositions
+```
+
+Each source is a URL with its kind. `gtfs-rt` is a GTFS Realtime message with
+any mix of trip updates, vehicle positions and alerts. All sources are read at
+start and then every interval, with a conditional request when the server sends
+an `ETag` or a `Last-Modified`. A source that fails, or whose message is older
+than 5 minutes, is logged once; its last state counts for 5 more minutes, then
+its trips have the timetable again.
+
+A source must be of the feed that is loaded. A trip whose id the feed does not
+have is still found when its route, direction, date and first departure name one
+trip (contract 2.11), as when the source is ahead of the static feed.
+`RUST_LOG=tm_graph=debug` logs after every change how many updates matched a run
+and how many vehicles are on a known trip.
+
+Without a source nothing gets slower. With 1,432 runs off their timetable (ACTV
+bus and tram, release build, medians of 200 interleaved requests)
+`patterns-by-stops` for 100 stops and 3 hours takes 1.05 ms instead of 0.93 ms.
+
+The feed catalogs have the open sources of their feeds (`realtime`), which
+`scripts/dev.sh` and the compose files pass on.
+
 ## Registration
 
 Set `TM_REGISTER_TOKEN` to the core’s shared secret. On the same host, run:
@@ -141,7 +171,7 @@ reachable from the core. See [graph registration](../docs/graph-registration.md)
 `GET /health`, `GET /v1/feed`, `GET /v1/stops[?bbox=]`, `GET /v1/routes`,
 `GET /v1/calendar?from=[&to=]`, `POST /v1/patterns-by-stops`,
 `POST /v1/trip-segments`, `GET /v1/trips?limit=`, `GET /v1/trips/{trip_id}`,
-`GET /v1/stops/{stop_id}?date=`. Every error, including unknown paths and wrong
+`GET /v1/stops/{stop_id}?date=`, `GET /v1/alerts`, `GET /v1/vehicles`. Every error, including unknown paths and wrong
 methods (404 `not_found`), has the contract's JSON error body.
 
 Bodies are JSON by default. A client with the same rkyv schema can ask for
@@ -189,6 +219,22 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
   lines and `from_shape: false`.
 - `pattern_id` is `{route_id}:{n}`, numbered per route in a deterministic
   order (direction, first departure, `trip_id`).
+- `src/realtime/`: the feed in memory never changes. What the real-time sources
+  say (`Snapshot`) is laid over it as an `Overlay`, built once per change, off
+  the request path, and swapped as an `Arc`:
+  - Each update is matched with one run, a trip on one service date. Without a
+    date it is the run nearest to now, at most 12 h away.
+  - Runs with other times or stops than the timetable are flagged per service
+    date, and `patterns-by-stops` leaves them out of their pattern. They come
+    back grouped in patterns of their own, `{route_id}:rt{version}.{n}`, in
+    which again no run overtakes another. Canceled ones do not come back.
+  - A run on time stays in its pattern; only its state is kept.
+  - `gtfs_rt.rs` reads the messages (types generated from the official
+    `proto/gtfs-realtime.proto`), `fetch.rs` is the HTTP client, `poll.rs` the
+    task that asks all sources and builds the overlay. A new format is a new
+    `Kind` there with a function from bytes to `Snapshot`.
+  - `AppState` holds the last two overlays. A request reads the `Arc` once; the
+    calls of one search name the version of the first answer.
 
 ## Tests
 

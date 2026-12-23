@@ -4,6 +4,7 @@
 mod convert;
 mod mobility;
 mod planner;
+mod realtime;
 mod sharing;
 
 use std::time::Duration;
@@ -15,6 +16,7 @@ use axum::response::Response;
 use axum::Router;
 use tm_proto::v1::mobility_service_server::MobilityServiceServer;
 use tm_proto::v1::planner_service_server::PlannerServiceServer;
+use tm_proto::v1::realtime_service_server::RealtimeServiceServer;
 use tm_proto::v1::sharing_service_server::SharingServiceServer;
 use tonic::codec::CompressionEncoding::Gzip;
 use tonic::service::Routes;
@@ -39,6 +41,11 @@ pub fn router(state: AppState) -> Router {
         )
         .add_service(
             MobilityServiceServer::new(mobility::Mobility(state.clone()))
+                .accept_compressed(Gzip)
+                .send_compressed(Gzip),
+        )
+        .add_service(
+            RealtimeServiceServer::new(realtime::Realtime::new(state.clone()))
                 .accept_compressed(Gzip)
                 .send_compressed(Gzip),
         )

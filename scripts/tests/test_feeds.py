@@ -55,6 +55,12 @@ class UsageTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 feeds.check_feed(feed("x", **bad))
 
+    def test_realtime_sources_are_checked(self):
+        feeds.check_feed(feed("a", realtime=["gtfs-rt=https://x.example/tu", "gtfs-rt=http://y.example/vp"]))
+        for bad in ("https://x.example/tu", "gtfs=https://x.example", "gtfs-rt=https://a,b", "gtfs-rt=https://u:p@x"):
+            with self.assertRaises(SystemExit):
+                feeds.check_feed(feed("b", realtime=[bad]))
+
     def test_selected_filters_by_id(self):
         cat = {"feeds": [feed("a"), feed("b"), feed("c")]}
         self.assertEqual([f["id"] for f in feeds.selected(cat)], ["a", "b", "c"])

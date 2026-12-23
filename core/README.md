@@ -53,7 +53,7 @@ stops by default, or the stops of a `GET /v1/stops`-shaped JSON file given in
 | `plan`, `planner` | Departure parsing, service clock, journey selection, itinerary assembly, the `/plan` flow, graph snapshots, `Planner::build` over the shared street network. |
 | `serve` | The server: HTTP/1.1 and h2c on one port, the limit of requests per connection, the end of silent connections, graceful shutdown. |
 | `registry` | Graph registry keyed by `feed_id` (static and registered entries, states, stored snapshots, `graphs_version`) and the single rebuild worker that builds and swaps every planner generation. |
-| `grpc` | gRPC and gRPC-web on the HTTP port: `mod` (services, reflection), `planner` (`PlannerService`), `mobility` (`MobilityService`), `sharing` (`SharingService`), `convert` (contract types to proto messages). |
+| `grpc` | gRPC and gRPC-web on the HTTP port: `mod` (services, reflection), `planner` (`PlannerService`), `mobility` (`MobilityService`), `sharing` (`SharingService`), `realtime` (`RealtimeService`, which keeps each graph's answer for 10 s), `convert` (contract types to proto messages). |
 | `sharing` | Shared vehicles, "Shared vehicles" below: `mod` (the state and its spatial index), `gbfs` (documents of GBFS 1.1, 2.x and 3.0), `zones` (geofencing), `poll` (one task per system). |
 | `docs` | Documentation page of the gRPC API at `GET /` (`docs/index.html`, no build step), the descriptor set it is built from at run time and the `.proto` files, under `/docs/`. |
 | `admin` | `/admin/graphs` handlers: bearer token check (constant-time), the synchronous checks of `POST`, `GET`, `DELETE`. |
@@ -327,6 +327,8 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    stops asked so far and the search runs again. Then routes are scanned and walking transfers (precomputed
    at startup, 1 km) relaxed. A change takes 60 s plus the walk. Walk arrivals
    never prune rides, since the destination is only reached after a ride.
+   Times are the best known ones (contract 2.11); the calls after a graph's
+   first answer name its `realtime_version`, so one plan sees one state.
 5. For each option of that search (Pareto set of arrival x transfers) a
    backward RAPTOR from its arrival gives its latest departure, over the
    patterns already held and only through stops that the forward search
@@ -344,7 +346,8 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    at least as far as the direct walk are dropped.
    With `arrive_by` steps 4 and 5 run in a mirror: back from the destination
    at the requested arrival, then forward from each departure found.
-6. One `POST /v1/trip-segments` for the rides of the kept itineraries,
+6. One `POST /v1/trip-segments` for the rides of the kept itineraries
+   (geometry, real-time state and alerts),
    A* for the walk legs (timed with the search's walk durations, so legs
    stay contiguous).
 
@@ -451,7 +454,8 @@ departure, no journey beats a returned one, and every change is worth it; the
 same with `arrive_by`, seen in a mirror.
 `tests/grpc_api.rs` calls the gRPC
 API on a real socket, natively and as gRPC-web; `tests/grpc_mobility.rs` walks the
-mobility lists over three real graph services with small feeds.
+mobility lists over three real graph services with small feeds;
+`tests/grpc_realtime.rs` plans before and after a delay.
 `tests/rental_trips.rs` checks the searches for shared vehicles in hand-made
 towns (oneways, cycleways, steps, zones, stations) and against an exhaustive
 search in random ones. The A* vs Dijkstra checks on the real extract, on foot
