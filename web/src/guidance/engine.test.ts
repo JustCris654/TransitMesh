@@ -563,6 +563,16 @@ describe('corrections by the traveller', () => {
     expect(played.state.phase).toBe('wait')
   })
 
+  it('does not lose the ride after «Sono sceso» for the alert, before the stop', () => {
+    const tapMs = find(playBus(), 'next_off').atMs + 4000
+    const events: GuidanceEvent[] = [{ type: 'tap', tap: 'got_off', atMs: tapMs }]
+    // The bus moves on, and with it the traveller: the alert stays.
+    expect(describeScreen(playBus({ events, untilMs: tapMs + 2000 }).state)).toMatchObject({ title: 'Scendi tra 2 fermate', figure: 'VENEZIA' })
+    expect(ids(playBus({ events }))).toEqual(WHOLE)
+    const played = playBus({ journey: change, events, lead: (traveller) => traveller.stay(80).walk(0).ride(1).walk(2) })
+    expect(ids(played)).not.toContain('missed')
+  })
+
   it('starts on board', () => {
     const boardedMs = at('17:02:00')
     const traveller = new Traveller({ journey: bus, startMs: at('16:50:00') }).ride(1).walk(2).stay(60)
