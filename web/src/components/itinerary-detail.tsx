@@ -301,8 +301,8 @@ function NetworkChangeBadge({ change }: { change: NetworkChange }) {
 }
 
 /**
- * The core names request points `Origin`/`Destination`: show the sample's name
- * when the user picked one, else "Partenza" / "Destinazione".
+ * The core names request points `Origin`/`Destination`: show the name of
+ * the chosen place or address, else "Partenza" / "Destinazione".
  */
 function getPlaceName({ place, origin, destination }: { place: Place; origin: Endpoint | null; destination: Endpoint | null }) {
   if (place.stop_id !== null || place.station_id !== null) return place.name
