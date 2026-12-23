@@ -24,6 +24,8 @@ the catalog's "compose.data_dir", else data/; catalog paths "data/..." are
 mapped into it), --only ID[,ID..].
 
 Every feed must have "usage": "open" (open licence stated by the publisher).
+"licence_url" is the text of the licence, "licence_page" where the publisher
+states it.
 Custom "request_headers" are not allowed. An optional "realtime" list holds the
 real-time sources of a feed as tm-graph takes them ("gtfs-rt=https://..."): only
 public ones, under the licence of the feed.

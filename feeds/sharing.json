@@ -22,7 +22,8 @@
       "operator": "Comune di Merano",
       "area": "Merano (Alto Adige / Südtirol)",
       "licence_name": "CC0 1.0",
-      "licence_url": "https://gbfs.api.opendatahub.com/v1/dataset",
+      "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "licence_page": "https://gbfs.api.opendatahub.com/v1/dataset",
       "usage": "open",
       "attribution": "Dati bike sharing: Comune di Merano, via Open Data Hub (CC0)",
       "notes": "GBFS 2.1, 6 virtual stations. The licence is in the dataset list of the Open Data Hub (bike-merano)."
@@ -49,7 +50,8 @@
       "area": "Torino (Piemonte)",
       "mode": "moped",
       "licence_name": "CC0 1.0",
-      "licence_url": "https://github.com/MobilityData/gbfs/blob/v3.0/gbfs.md#system_informationjson",
+      "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "licence_page": "https://github.com/MobilityData/gbfs/blob/v3.0/gbfs.md#system_informationjson",
       "usage": "open",
       "attribution": "Dati scooter sharing: Cooltra (CC0)",
       "notes": "GBFS 3.0, about 400 electric mopeds without stations. system_information names no licence, which GBFS 3.0 defines as CC0."

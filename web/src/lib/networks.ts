@@ -1,5 +1,6 @@
 import type { Feature, FeatureCollection, Polygon } from 'geojson'
-import type { Bbox, FeedSummary, InfoResponse, Mode, PlanWarning, SharingSystem } from '../api/contract.ts'
+import type { Bbox, FeedSummary, Mode, PlanWarning, SharingSystem } from '../api/contract.ts'
+import { toWebUrl } from './links.ts'
 
 /**
  * The regional networks (one graph = one GTFS feed each) the core plans
@@ -36,13 +37,11 @@ const FEED_LABELS: Record<string, string> = {
   italo: 'Italo',
 }
 
-/** Above this many sources the credits fold away (panel and map control). */
-export const COMPACT_CREDITS_THRESHOLD = 4
-
 /** Outline colours for graphs this file does not know. */
 const EXTRA_COLORS = ['#EF6C00', '#00838F', '#5D4037', '#455A64']
 
-export const OSM_CREDIT = '© OpenStreetMap contributors'
+const OSM_CREDIT = '© OpenStreetMap contributors'
+const OSM_LICENCE_URL = 'https://www.openstreetmap.org/copyright'
 
 /** `S.p.A.` glued to or after the name (`ACTVs.p.a`, `MOM S.p.A.`, `Foo SpA`). */
 const COMPANY_SUFFIX = /(\s+s\.?p\.?a\.?|s\.p\.a\.?)$/i
@@ -172,27 +171,21 @@ export function getRegionBbox(feeds: FeedSummary[] | undefined): Bbox | null {
   ]
 }
 
-/**
- * `Dati: ACTV S.p.A. / Comune di Venezia (CC BY), MOM ... (CC BY 4.0), ...`:
- * see {@link getDataCredits}. `''` without feeds.
- */
-export function formatDataCredits(feeds: FeedSummary[] | undefined, sharingSystems: SharingSystem[] = []) {
-  const credits = getDataCredits(feeds, sharingSystems)
-  return credits.length > 0 ? `Dati: ${credits.join(', ')}` : ''
+export interface Credit {
+  text: string
+  /** The licence, which CC BY wants next to the credit. */
+  url: string | null
 }
 
-/** One credit per feed and sharing system (duplicates dropped), the licence's own attribution for unknown feeds. */
-export function getDataCredits(feeds: FeedSummary[] | undefined, sharingSystems: SharingSystem[] = []) {
+/** One credit per feed and sharing system (duplicates dropped), the licence's own attribution for unknown feeds; OpenStreetMap last. */
+export function getCredits(feeds: FeedSummary[] | undefined, sharingSystems: SharingSystem[] = []): Credit[] {
   const credits = [
-    ...(feeds ?? []).map((feed) => KNOWN_NETWORKS[feed.feed_id]?.credit ?? feed.licence?.attribution ?? feed.name),
-    ...sharingSystems.map((system) => system.licence?.attribution || system.name),
+    ...(feeds ?? []).map(({ feed_id, name, licence }) => ({ text: KNOWN_NETWORKS[feed_id]?.credit ?? licence?.attribution ?? name, url: licence?.url })),
+    ...sharingSystems.map(({ name, licence }) => ({ text: licence?.attribution || name, url: licence?.url })),
+    { text: OSM_CREDIT, url: OSM_LICENCE_URL },
   ]
-  return [...new Set(credits.filter(Boolean))]
-}
-
-/** Whether so many sources are credited that the credits should fold away. */
-export function isCompactCredits(feeds: FeedSummary[] | undefined, sharingSystems: SharingSystem[] = []) {
-  return (feeds?.length ?? 0) + sharingSystems.length > COMPACT_CREDITS_THRESHOLD
+  const byText = new Map(credits.map(({ text, url }) => [text, { text, url: toWebUrl(url ?? null) }]))
+  return [...byText.values()].filter(({ text }) => text)
 }
 
 /**
@@ -204,12 +197,6 @@ export function formatNetworksSubtitle(operators: string[], region = 'Nord-est')
   if (operators.length > 3) return `${region}: ${operators.length} reti`
   if (operators.length > 1) return `Veneto: ${formatOperatorList(operators)}`
   return 'Venezia · Mestre: bus e tram ACTV'
-}
-
-/** The full credit line: every feed, then OpenStreetMap. */
-export function formatAttribution(info: Pick<InfoResponse, 'feeds'> | null, sharingSystems: SharingSystem[] = []) {
-  const credits = formatDataCredits(info?.feeds, sharingSystems)
-  return credits ? `${credits}, ${OSM_CREDIT}` : OSM_CREDIT
 }
 
 /** `ACTV, MOM e Trenitalia` */

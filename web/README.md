@@ -120,11 +120,10 @@ the core has such data):
 the interval, one request at a time, never while the tab is hidden or the map
 is too far out. A core that answers `UNIMPLEMENTED` is not asked again.
 
-Attribution: the map control and the panel footer credit every source in
-use, built from the `GetInfo` feeds and the licences of the sharing systems
-(`src/lib/networks.ts`): "Dati: ACTV S.p.A.
-/ Comune di Venezia (CC BY), MOM Mobilità di Marca (CC BY 4.0), Trenitalia
-via deryclem/trenitalia-gtfs (CC BY 4.0), © OpenStreetMap contributors". If a
+Attribution: the map always shows that of OpenStreetMap, unfolded, as the policy
+of its tiles wants. The panel footer credits every source in use, each with a
+link to its licence, built from the `GetInfo` feeds and the licences of the
+sharing systems (`getCredits` in `src/lib/networks.ts`). If a
 plan or a stop list mentions a `feed_id` not yet in `GetInfo` (for example a
 graph registered after startup), the app calls `GetInfo` again once and
 updates credits, legend and timetable validity.

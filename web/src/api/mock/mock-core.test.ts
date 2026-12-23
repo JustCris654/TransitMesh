@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Itinerary, PlanRequest } from '../contract.ts'
-import { formatAttribution, getRegionBbox } from '../../lib/networks.ts'
+import { getRegionBbox } from '../../lib/networks.ts'
 import { countNetworkChanges, getItineraryOperators, getNetworkChange } from '../../lib/legs.ts'
 import { buildMockInfo, buildMockPlan, buildMockTrip, searchMockStops } from './mock-core.ts'
 
@@ -181,7 +181,6 @@ describe('buildMockPlan, interregional', () => {
     }
     expect(info.unavailable_graphs).toEqual([])
     expect(getRegionBbox(info.feeds)).not.toBeNull()
-    expect(formatAttribution(info)).toContain('Trenitalia via deryclem/trenitalia-gtfs (CC BY 4.0)')
   })
 
   it('boards every ride inside search_window_s', () => {
