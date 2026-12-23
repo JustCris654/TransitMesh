@@ -22,6 +22,11 @@ export const FOLLOW_M = 300
 export const FOLLOW_VEHICLE_MPS = 40
 /** Farther back than this from the furthest point, a road that the line uses twice is the later one. */
 export const FOLLOW_BACK_M = 80
+/** On foot first only as far as somebody can have walked since then, so much before and after it, and this near the path. */
+export const REACH_M = 15
+export const REACH_BACK_M = 30
+export const REACH_FIRST_M = 45
+export const REACH_BESIDE_M = 20
 
 // Speeds.
 export const SPEED_WINDOW_S = 10

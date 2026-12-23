@@ -187,7 +187,7 @@ function follow(s: GuidanceState, fix: Fix) {
   const part = { path: track.path, point: fix, ...getWindow(s, fix.atMs) }
   const ahead = projectOn({ ...part, fromM: Math.max(part.fromM, s.furthestM - set.FOLLOW_BACK_M) })
   // Nobody turns back on the way, unless there is nothing ahead.
-  const { alongM, besideM } = ahead.besideM <= getBesideLimit(s) ? ahead : projectOn(part)
+  const { alongM, besideM } = (isRide ? null : findWithinReach(s, fix)) ?? (ahead.besideM <= getBesideLimit(s) ? ahead : projectOn(part))
   s.besideM = besideM
   if (besideM > getBesideLimit(s)) return
   s.alongM = alongM
@@ -196,6 +196,14 @@ function follow(s: GuidanceState, fix: Fix) {
   s.furthestM = Math.max(s.furthestM, alongM)
   s.entry ??= { atMs: fix.atMs, alongM }
   if (isRide) s.lagMs = fix.atMs - getTimeAt(track, alongM)
+}
+
+/** Where somebody on foot can have got to: a path often comes back close beside itself. `null` when they are not there. */
+function findWithinReach(s: GuidanceState, fix: Fix) {
+  const toM = s.alongM === null ? set.REACH_FIRST_M : s.alongM + (set.MAX_FOOT_MPS * (fix.atMs - s.alongMs)) / 1000 + set.REACH_M
+  const found = projectOn({ path: s.tracks[s.legIndex].path, point: fix, fromM: Math.max(0, s.furthestM - set.REACH_BACK_M), toM })
+  const isBeyond = s.alongM === null && found.alongM >= toM
+  return !isBeyond && found.besideM <= Math.max(set.REACH_BESIDE_M, fix.accuracyM) ? found : null
 }
 
 /** Where on the line of the current leg to look for the traveller, and where they should be: a line can use a road twice. */

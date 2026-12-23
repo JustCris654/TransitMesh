@@ -548,6 +548,15 @@ describe('the turns of a walk', () => {
     expect(shown).toEqual(shown.toSorted((a, b) => a - b))
   })
 
+  it('are those ahead where the path comes back beside itself', () => {
+    // 110 m to the east, and back on the other side of the road.
+    const leg = walk.itinerary.legs[0]
+    const coordinates = [[0, 0], [110, 0], [110, 10], [30, 10], [30, 200]].map(([eastM, northM]): [number, number] => [leg.from.lon + eastM / 77_400, leg.from.lat + northM / 111_195])
+    const steps = (['left', 'left', 'right'] as const).map((direction, index) => ({ ...leg.steps[0], maneuver: 'turn' as const, direction, name: `Via ${index + 1}`, start_index: index + 1 }))
+    const journey = withLeg(walk, 0, { steps, distance_m: 390, duration_s: 300, geometry: { type: 'LineString', coordinates } })
+    expect(playWalk({ noiseM: 10 }, journey).messages.map(({ text }) => text)).toEqual(['Tra 30 m gira a sinistra in Via 1, poi subito a sinistra', 'Tra 30 m gira a destra in Via 3'])
+  })
+
   it('show only the name of the street for a step that this app does not know', () => {
     const leg = walk.itinerary.legs[0]
     const steps = leg.steps.map((step, index) => (index === 14 ? { ...step, maneuver: null } : step))
