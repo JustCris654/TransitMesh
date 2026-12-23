@@ -1661,9 +1661,10 @@ the feed no longer has the last trip of the page on that route: start again from
 the first page. When a graph that the page needs does not answer, the call is
 `UNAVAILABLE`: a page never skips a graph. The same request can be sent again
 later. Only in `RealtimeService` a call for all feeds leaves out the graphs that
-do not answer. An unknown `feed_id` is `INVALID_ARGUMENT` in every call; an unknown
-stop, route or trip is `NOT_FOUND`, and an id that is empty or longer than 1024
-bytes is `INVALID_ARGUMENT`. Calls that take a list of stops do not fail for an
+do not answer. An unknown stop, route or trip is `NOT_FOUND`, and so is an unknown
+`feed_id` in `GetStop`, `GetTrip` and `ListRouteTrips`; in every other call it is
+`INVALID_ARGUMENT`. An id that is empty or longer than 1024 bytes is
+`INVALID_ARGUMENT`. Calls that take a list of stops do not fail for an
 unknown feed or stop: a client can have saved it long ago. `ListDepartures` does
 not fail when a graph does not answer either: like `Plan`, it has a `warnings`
 entry for each feed that is missing, and for each feed whose timetable does not

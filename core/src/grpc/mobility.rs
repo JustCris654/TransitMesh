@@ -164,6 +164,7 @@ impl MobilityService for Mobility {
         request: Request<v1::GetStopRequest>,
     ) -> Result<Response<v1::GetStopResponse>, Status> {
         let r = request.into_inner();
+        check_id("feed_id", &r.feed_id)?;
         check_id("stop_id", &r.stop_id)?;
         let date = parse_date(&r.date)?;
         let planner = self.0.planner()?;
@@ -357,6 +358,7 @@ impl MobilityService for Mobility {
         request: Request<v1::GetTripRequest>,
     ) -> Result<Response<v1::GetTripResponse>, Status> {
         let r = request.into_inner();
+        check_id("feed_id", &r.feed_id)?;
         check_id("trip_id", &r.trip_id)?;
         let date = parse_date(&r.date)?;
         let planner = self.0.planner()?;
@@ -398,6 +400,8 @@ impl MobilityService for Mobility {
         request: Request<v1::ListRouteTripsRequest>,
     ) -> Result<Response<v1::ListRouteTripsResponse>, Status> {
         let r = request.into_inner();
+        // Empty means all feeds only in the calls on the mesh.
+        check_id("feed_id", &r.feed_id)?;
         check_id("route_id", &r.route_id)?;
         let size = page_size(r.page_size, MAX_TRIPS_PER_PAGE)?;
         let date = parse_date(&r.date)?;
@@ -411,7 +415,6 @@ impl MobilityService for Mobility {
         };
         let token = PageToken::decode(&r.page_token)?;
         let planner = self.0.planner()?;
-        // An empty `feed_id` means all feeds only in the calls on the mesh.
         let graph = graph(&planner, &r.feed_id)?;
         let after = graphs_from(&planner, &r.feed_id, token.as_ref())?[0].1;
         let known = graph.routes.get(&r.route_id).ok_or_else(|| {
@@ -531,7 +534,9 @@ fn graph<'a>(planner: &'a Planner, feed_id: &str) -> Result<&'a RegionalGraph, A
     planner
         .graph_idx(feed_id)
         .map(|g| &planner.graphs[g as usize])
-        .ok_or_else(|| ApiError::invalid_request(format!("unknown feed_id {feed_id:?}")))
+        .ok_or_else(|| {
+            ApiError::new(ErrorCode::NotFound, format!("unknown feed_id {feed_id:?}"))
+        })
 }
 
 /// The graphs a page can take items from, by `feed_id`: all of them, or the
@@ -545,7 +550,7 @@ pub(super) fn graphs_from<'a>(
     let mut graphs: Vec<&RegionalGraph> = if feed_id.is_empty() {
         planner.graphs.iter().collect()
     } else {
-        vec![graph(planner, feed_id)?]
+        vec![graph(planner, feed_id).map_err(|e| ApiError::invalid_request(e.message))?]
     };
     graphs.sort_by(|a, b| a.id.cmp(&b.id));
     if let Some(token) = token {
