@@ -1,14 +1,13 @@
-import { Popup, type GeoJSONSource, type MapLibreMap, type Point as ScreenPoint } from 'maplibre-gl'
+import type { GeoJSONSource, MapLibreMap, Point as ScreenPoint } from 'maplibre-gl'
 import { useEffect, useRef, type RefObject } from 'react'
 import { apiClient, isAbortError } from '../api/client.ts'
 import type { Bbox, MapStop } from '../api/contract.ts'
-import type { EndpointRole } from '../lib/endpoints.ts'
 import { collectStopsFeedIds } from '../lib/feeds.ts'
+import { getMapBbox } from '../lib/map-features.ts'
 import {
   STOPS_MIN_ZOOM,
   containsBbox,
   getStopColors,
-  getStopOperator,
   padBbox,
   shouldShowStops,
   toMapStop,
@@ -16,7 +15,6 @@ import {
   toStopFeedFilter,
 } from '../lib/network-stops.ts'
 import type { CoverageEntry } from '../lib/networks.ts'
-import { createEndpointActions } from './endpoint-actions.ts'
 
 /**
  * The stops of every loaded graph (`ListStopsInBbox`), as one GeoJSON source and
@@ -81,47 +79,6 @@ export function findNetworkStop({ map, point }: { map: MapLibreMap; point: Scree
     }
   }
   return nearest
-}
-
-/**
- * Popup of a network stop: name, network, stop id and the two buttons that
- * set it as origin or destination. Built with `textContent`, so GTFS names
- * are never parsed as HTML. Closes itself after a button click.
- */
-export function createNetworkStopPopup({
-  stop,
-  onUse,
-}: {
-  stop: MapStop
-  onUse: (options: { role: EndpointRole; stop: MapStop }) => void
-}) {
-  const popup = new Popup({ closeOnClick: false, offset: 10, maxWidth: '280px', className: 'network-stop-popup' })
-
-  const name = document.createElement('strong')
-  name.className = 'network-stop-popup__name'
-  name.textContent = stop.name || 'Fermata senza nome'
-
-  const meta = document.createElement('dl')
-  meta.className = 'network-stop-popup__meta'
-  meta.append(...createMetaRow('Rete', getStopOperator(stop)), ...createMetaRow('Fermata', stop.stop_id))
-
-  const actions = createEndpointActions((role) => {
-    onUse({ role, stop })
-    popup.remove()
-  })
-
-  const content = document.createElement('div')
-  content.className = 'network-stop-popup__body'
-  content.append(name, meta, actions)
-  return popup.setLngLat([stop.lon, stop.lat]).setDOMContent(content)
-}
-
-function createMetaRow(term: string, value: string) {
-  const dt = document.createElement('dt')
-  dt.textContent = term
-  const dd = document.createElement('dd')
-  dd.textContent = value
-  return [dt, dd]
 }
 
 /**
@@ -201,7 +158,7 @@ export function useNetworkStops({
     let hasLoggedFailure = false
 
     function load(target: MapLibreMap) {
-      const view = toBbox(target)
+      const view = getMapBbox(target)
       if (loadedBboxRef.current && containsBbox({ outer: loadedBboxRef.current, inner: view })) return
       const bbox = padBbox({ bbox: view })
       const request = new AbortController()
@@ -248,10 +205,4 @@ export function useNetworkStops({
 
 function setStopsData({ map, stops, coverage }: { map: MapLibreMap; stops: MapStop[]; coverage: CoverageEntry[] }) {
   map.getSource<GeoJSONSource>(NETWORK_STOPS_SOURCE)?.setData(toNetworkStopFeatures({ stops, colors: getStopColors(coverage) }))
-}
-
-/** The visible area as `[min_lon, min_lat, max_lon, max_lat]`. */
-function toBbox(map: MapLibreMap): Bbox {
-  const bounds = map.getBounds()
-  return [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]
 }

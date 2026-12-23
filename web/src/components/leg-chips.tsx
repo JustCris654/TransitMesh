@@ -1,13 +1,15 @@
 import { Fragment } from 'react'
-import type { Leg } from '../api/contract.ts'
+import type { Leg, Mode } from '../api/contract.ts'
 import { formatDuration, formatNetworkChange, formatNetworkChangeWalk } from '../lib/format.ts'
-import { describeTransitLeg, getLegLabel, getLegOperator, getNetworkChange, isTransitLeg, MODE_LABELS, resolveLegColors, type NetworkChange } from '../lib/legs.ts'
+import { describeTransitLeg, getLegLabel, getLegOperator, getNetworkChange, isTransitLeg, MODE_LABELS, resolveLegColors, type LegColors, type NetworkChange } from '../lib/legs.ts'
+import { getDepartureTime, getLiveStatus } from '../lib/realtime.ts'
+import { LiveBadge } from './live-badge.tsx'
 import { ModeIcon } from './mode-icon.tsx'
 
 /**
  * Compact leg summary: walk chips with minutes, transit chips in line colour
- * with the operator, and a "cambio rete" chip where the itinerary switches
- * regional network.
+ * and shared-vehicle chips with the operator, and a "cambio rete" chip where the itinerary switches
+ * regional network. A leg with real-time data carries its delay.
  */
 export function LegChips({ legs }: { legs: Leg[] }) {
   return (
@@ -26,7 +28,16 @@ export function LegChips({ legs }: { legs: Leg[] }) {
                 <Separator />
               </>
             )}
-            <li>{change && !isTransitLeg(leg) ? <NetworkChangeChip change={change} /> : <LegChip leg={leg} />}</li>
+            <li>
+              {change && leg.mode === 'walk' ? (
+                <NetworkChangeChip change={change} />
+              ) : (
+                <span className="leg-chips__leg">
+                  <LegChip leg={leg} />
+                  <LiveBadge status={getLiveStatus(getDepartureTime(leg))} />
+                </span>
+              )}
+            </li>
           </Fragment>
         )
       })}
@@ -35,21 +46,36 @@ export function LegChips({ legs }: { legs: Leg[] }) {
 }
 
 export function LegChip({ leg }: { leg: Leg }) {
-  if (!isTransitLeg(leg))
+  if (leg.mode === 'walk')
     return (
       <span className="chip chip--walk" title={`${MODE_LABELS.walk}, ${formatDuration(leg.duration_s)}`}>
         <ModeIcon mode="walk" size={14} />
         {formatMinutes(leg.duration_s)}
       </span>
     )
-  const { color, textColor } = resolveLegColors(leg)
-  const operator = getLegOperator(leg)
+  return <LineChip mode={leg.mode} label={getLegLabel(leg)} operator={getLegOperator(leg)} colors={resolveLegColors(leg)} title={describeTransitLeg(leg)} />
+}
+
+/** Icon, operator and name of a line or of a shared vehicle, on its colour. */
+export function LineChip({
+  mode,
+  label,
+  operator = null,
+  colors: { color, textColor },
+  title,
+}: {
+  mode: Mode
+  label: string
+  operator?: string | null
+  colors: LegColors
+  title?: string
+}) {
   return (
-    <span className={`chip chip--${leg.mode}`} style={{ background: color, color: textColor }} title={describeTransitLeg(leg)}>
-      <ModeIcon mode={leg.mode} size={14} />
+    <span className={`chip chip--${mode}`} style={{ background: color, color: textColor }} title={title}>
+      <ModeIcon mode={mode} size={14} />
       {operator && <span className="chip__operator">{operator}</span>}
       {/* A route without short name falls back to its long name: clipped by CSS. */}
-      <span className="chip__label">{getLegLabel(leg)}</span>
+      <span className="chip__label">{label}</span>
     </span>
   )
 }

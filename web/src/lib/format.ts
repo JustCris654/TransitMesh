@@ -123,6 +123,12 @@ export function formatPoint(point: LatLon) {
   return `${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}`
 }
 
+/** How long ago an RFC 3339 time was: `12 s fa`, `4 min fa`. */
+export function formatAge({ dateTime, nowMs }: { dateTime: string; nowMs: number }) {
+  const seconds = Math.max(0, Math.round((nowMs - Date.parse(dateTime)) / 1000))
+  return seconds < 90 ? `${seconds} s fa` : `${formatDuration(seconds)} fa`
+}
+
 function parseDatePart(dateTime: string) {
   const match = DATE.exec(dateTime)
   if (!match) return null

@@ -13,7 +13,10 @@ export type DateString = string
 /** `[min_lon, min_lat, max_lon, max_lat]` */
 export type Bbox = [number, number, number, number]
 
-export type Mode = 'walk' | 'bus' | 'tram' | 'rail' | 'ferry'
+/** `scooter` is a kick scooter (monopattino), `moped` a sit-on one. */
+export type SharingMode = 'bicycle' | 'scooter' | 'moped' | 'car'
+
+export type Mode = 'walk' | 'bus' | 'tram' | 'rail' | 'ferry' | SharingMode
 
 export interface LatLon {
   lat: number
@@ -31,12 +34,16 @@ export interface PlanRequest {
   to: LatLon
   /** RFC 3339, or local Europe/Rome time without offset. Omit for now. */
   departure?: string
+  /** `departure` is the latest arrival instead; the search window goes back from it. */
+  arrive_by?: boolean
   /** 3 to 5, default 3. */
   max_itineraries?: number
-  /** Seconds after `departure` to search for trips: 1800 to 43200, default 10800 (3 h). */
+  /** Seconds after `departure` (before it with `arrive_by`) to search for trips: 1800 to 43200, default 10800 (3 h). */
   search_window_s?: number
   /** Longest street walk to the first stop and from the last stop (each): 100 to 5000 m, default 1000. */
   max_access_m?: number
+  /** Shared vehicles the journey may use. Omit or leave empty for none. */
+  sharing_modes?: SharingMode[]
 }
 
 export interface PlanResponse {
@@ -66,7 +73,7 @@ export interface Itinerary {
 
 export interface Leg {
   mode: Mode
-  /** Graph (= GTFS feed) of a transit leg; `null` for walk legs. */
+  /** Graph (= GTFS feed) of a transit leg; `null` for walks and shared vehicles. */
   feed_id: string | null
   from: Place
   to: Place
@@ -74,12 +81,68 @@ export interface Leg {
   arrival: DateTimeString
   duration_s: number
   distance_m: number
-  /** `null` for walk legs. */
+  /** `null` for walks and shared vehicles. */
   route: LegRoute | null
   trip_id: string | null
   headsign: string | null
   intermediate_stops: StopCall[]
   geometry: LineString
+  /** `null` without real-time data: `departure` and `arrival` are then the timetable's. */
+  realtime_state: RealtimeState | null
+  /** Times of the timetable, with real-time data only. */
+  scheduled_departure: DateTimeString | null
+  scheduled_arrival: DateTimeString | null
+  /** In force for the trip, its route or the two stops. */
+  alerts: Alert[]
+  /** Set for the ride on a shared vehicle. */
+  rental: RentalVehicle | null
+}
+
+/** `updated`: predicted or measured; `added`: a trip that is not in the timetable. */
+export type RealtimeState = 'updated' | 'canceled' | 'added'
+
+export type AlertEffect =
+  | 'no_service'
+  | 'reduced_service'
+  | 'significant_delays'
+  | 'detour'
+  | 'additional_service'
+  | 'modified_service'
+  | 'stop_moved'
+  | 'other'
+
+/** A service alert, in the language of the feed. */
+export interface Alert {
+  feed_id: string
+  alert_id: string
+  header: string
+  description: string
+  url: string | null
+  effect: AlertEffect
+  /** `null`: no known limit. */
+  starts_at: DateTimeString | null
+  ends_at: DateTimeString | null
+}
+
+/** A shared vehicle, or a kind of vehicle at a station, that can be rented. */
+export interface RentalVehicle {
+  system_id: string
+  /** Name of the operator. */
+  system_name: string
+  mode: SharingMode
+  /** `null` for a vehicle taken at a station. */
+  vehicle_id: string | null
+  type_name: string | null
+  /** Has a motor: electric, assisted or fuel. */
+  motorized: boolean
+  /** Distance it can still go. */
+  range_m: number | null
+  /** Links that open the rental in the operator's app or site, as the operator gives them. */
+  android_url: string | null
+  ios_url: string | null
+  web_url: string | null
+  /** As the operator describes it. */
+  price: string | null
 }
 
 export interface LegRoute {
@@ -100,6 +163,8 @@ export interface Place {
   stop_id: string | null
   /** Graph (= feed) of `stop_id` (ids are unique per feed only); `null` for request points. */
   feed_id: string | null
+  /** Set when the place is a sharing station, of the `system_id` of the leg's `rental`. */
+  station_id: string | null
 }
 
 export interface StopCall {
@@ -109,6 +174,8 @@ export interface StopCall {
   lon: number
   arrival: DateTimeString
   departure: DateTimeString
+  /** The vehicle does not stop here on this trip. */
+  is_skipped: boolean
 }
 
 export interface Timing {
@@ -148,6 +215,34 @@ export interface MapStop {
   feed_id: string
 }
 
+/** What `GetStop` says about one service day of a stop. */
+export interface StopTimetable {
+  /** In time order; canceled ones included, with their timetable times. */
+  departures: StopDeparture[]
+  /** In force for the stop. */
+  alerts: Alert[]
+}
+
+export interface StopDeparture {
+  trip_id: string
+  feed_id: string
+  route: TransitRoute | null
+  headsign: string | null
+  /** Best known time: predicted with real-time data, else the timetable's. */
+  departure: DateTimeString
+  /** Time of the timetable; `null` for an added trip. */
+  scheduled_departure: DateTimeString | null
+  realtime_state: RealtimeState | null
+}
+
+/** A station, or a group of stops that a traveller sees as one. */
+export interface StopPlace extends LatLon {
+  name: string
+  modes: Mode[]
+  /** At least one; the main one first. */
+  stops: MapStop[]
+}
+
 export interface StopsResponse {
   /** Sorted by `feed_id`, then `stop_id`. */
   stops: MapStop[]
@@ -183,6 +278,60 @@ export interface Licence {
   name: string
   url: string
   attribution: string
+}
+
+/** A route as `MobilityService` gives it, outside an itinerary. */
+export interface TransitRoute extends LegRoute {
+  feed_id: string
+  mode: Mode
+}
+
+/** Last known position of a bus, tram, train or boat. */
+export interface VehiclePosition {
+  feed_id: string
+  vehicle_id: string
+  /** Name for passengers, such as the fleet number. */
+  label: string | null
+  lat: number
+  lon: number
+  /** Degrees clockwise from north. */
+  bearing: number | null
+  route_id: string | null
+  measured_at: DateTimeString
+}
+
+/** A vehicle outside stations that can be rented now. */
+export interface SharedVehicle extends LatLon {
+  rental: RentalVehicle
+}
+
+export interface SharingStation extends LatLon {
+  system_id: string
+  station_id: string
+  name: string
+  /** What can be rented here now; a mode with none may be missing. */
+  vehicles: { mode: SharingMode; count: number }[]
+  /** Free places to return a vehicle; `null` when the operator does not say. */
+  free_docks: number | null
+  is_renting: boolean
+  is_returning: boolean
+}
+
+/** The shared vehicles and stations of an area. */
+export interface SharingArea {
+  vehicles: SharedVehicle[]
+  stations: SharingStation[]
+}
+
+/** An operator of shared vehicles the core reads. */
+export interface SharingSystem {
+  system_id: string
+  name: string
+  /** What it rents. */
+  modes: SharingMode[]
+  licence: Licence | null
+  /** When the core last read its data; `null`: not yet. */
+  updated_at: DateTimeString | null
 }
 
 /** Error codes of the core, sent in the `tm-error-code` trailer. */

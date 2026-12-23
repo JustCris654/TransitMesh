@@ -8,12 +8,12 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      '/transitmesh.v1.PlannerService': coreUrl,
-      '/transitmesh.v1.MobilityService': coreUrl,
+      // Every gRPC-web service of the core.
+      '/transitmesh.v1.': coreUrl,
     },
   },
   build: {
     // maplibre-gl alone is ~1 MB minified.
-    chunkSizeWarningLimit: 1500,
+    chunkSizeWarningLimit: 1700,
   },
 })

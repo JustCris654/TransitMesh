@@ -1,4 +1,4 @@
-import type { InfoResponse, LegRoute, Mode } from '../contract.ts'
+import type { Alert, InfoResponse, LegRoute, Mode } from '../contract.ts'
 
 /**
  * A small hand-drawn slice of three regional networks (one graph each):
@@ -29,6 +29,11 @@ export interface MockPattern {
   headway_s: number
   /** First-stop departures are at `phase_s` modulo `headway_s` (local clock). */
   phase_s: number
+  /**
+   * What real-time data says of consecutive trips, over and over: seconds of
+   * delay (negative: early), or a state. Left out: the feed has no such data.
+   */
+  realtime?: (number | 'canceled' | 'added')[]
 }
 
 export interface MockTemplate {
@@ -67,6 +72,7 @@ const BUS_2: MockPattern = {
   hops_s: [60, 60, 120, 60, 60, 120],
   headway_s: 600,
   phase_s: 180,
+  realtime: [250, 120, 0, 30],
 }
 
 const TRAM_T2: MockPattern = {
@@ -93,6 +99,7 @@ const TRAM_T2: MockPattern = {
   hops_s: [120, 120, 60, 60, 60, 120],
   headway_s: 480,
   phase_s: 120,
+  realtime: [-70, 0, 'canceled', 0, 60],
 }
 
 const BUS_7: MockPattern = {
@@ -116,6 +123,7 @@ const BUS_7: MockPattern = {
   hops_s: [120, 120, 120],
   headway_s: 900,
   phase_s: 300,
+  realtime: ['added', 0],
 }
 
 const TRAM_T1: MockPattern = {
@@ -145,6 +153,7 @@ const TRAM_T1: MockPattern = {
   hops_s: [120, 60, 60, 120, 60, 60, 60, 120, 540],
   headway_s: 600,
   phase_s: 180,
+  realtime: [0, 180, 0, -60],
 }
 
 const RAIL_MESTRE: MockStop = { stop_id: 'IT::ScheduledStopPoint:otherTRENITALIA:830002589', name: 'VENEZIA MESTRE', lat: 45.482031, lon: 12.23208 }
@@ -170,6 +179,7 @@ const RAIL_PADOVA: MockPattern = {
   hops_s: [720, 900],
   headway_s: 1800,
   phase_s: 660,
+  realtime: [0, 'canceled', 720],
 }
 
 /** Regionale Venezia Mestre - Treviso Centrale. */
@@ -196,6 +206,7 @@ const RAIL_TREVISO: MockPattern = {
   hops_s: [420, 300, 300, 240, 180],
   headway_s: 1800,
   phase_s: 1500,
+  realtime: [480, 300],
 }
 
 /** MOM urban line 1 in Treviso, station to Piazza dei Signori. */
@@ -220,6 +231,57 @@ const MOM_1: MockPattern = {
   headway_s: 600,
   phase_s: 240,
 }
+
+/** An alert, with what it is about. */
+export interface MockAlert extends Omit<Alert, 'starts_at' | 'ends_at'> {
+  route_ids: string[]
+  stop_ids: string[]
+  /** It started this long ago and ends this far from now; `null`: open. */
+  since_s: number | null
+  until_s: number | null
+}
+
+/** San Marco Musatti, which the alert of line T1 closes. */
+export const MOCK_CLOSED_STOP_ID = '6059'
+
+export const MOCK_ALERTS: MockAlert[] = [
+  {
+    feed_id: ACTV,
+    alert_id: 'actv-101',
+    header: 'Linea T1: lavori in Via San Marco',
+    description: 'Per lavori alla sede tranviaria la fermata San Marco Musatti è sospesa.\nUtilizzare la fermata San Marco Sansovino, a 300 metri.',
+    url: 'https://example.org/actv/avvisi/101',
+    effect: 'detour',
+    route_ids: ['T1_UM'],
+    stop_ids: [MOCK_CLOSED_STOP_ID],
+    since_s: 86400 * 2,
+    until_s: 86400 * 5,
+  },
+  {
+    feed_id: ACTV,
+    alert_id: 'actv-102',
+    header: 'Fermata Stazione MESTRE FS C1 spostata',
+    description: 'La fermata è spostata di 40 metri verso Via Piave.',
+    url: null,
+    effect: 'stop_moved',
+    route_ids: [],
+    stop_ids: ['5001'],
+    since_s: null,
+    until_s: 3600 * 9,
+  },
+  {
+    feed_id: TRENITALIA,
+    alert_id: 'rfi-7',
+    header: 'Rallentamenti tra Venezia Mestre e Treviso',
+    description: 'Per un inconveniente tecnico alla linea i treni possono registrare ritardi fino a 10 minuti.',
+    url: null,
+    effect: 'significant_delays',
+    route_ids: ['IT::Line:railTRENITALIA:0083_10083'],
+    stop_ids: [],
+    since_s: 2400,
+    until_s: null,
+  },
+]
 
 export const MOCK_PATTERNS: Record<string, MockPattern> = {
   bus2: BUS_2,

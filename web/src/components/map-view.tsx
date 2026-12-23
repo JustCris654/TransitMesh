@@ -1,5 +1,6 @@
 import {
   AttributionControl,
+  LngLatBounds,
   MapLibreMap,
   Marker,
   NavigationControl,
@@ -14,13 +15,17 @@ import {
 import 'maplibre-gl/dist/maplibre-gl.css'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import type { Bbox, Itinerary, LatLon, MapStop } from '../api/contract.ts'
+import type { Bbox, Itinerary, LatLon, MapStop, Mode, SharingSystem } from '../api/contract.ts'
 import type { Endpoint, EndpointRole } from '../lib/endpoints.ts'
 import { TEST_AREA_BBOX } from '../lib/endpoints.ts'
+import { MODE_PATHS } from '../lib/mode-paths.ts'
 import { getItineraryBbox, toItineraryFeatures } from '../lib/map-features.ts'
 import { toCoverageFeatures, type CoverageEntry } from '../lib/networks.ts'
-import { createPointMenuPopup } from './map-point-menu.ts'
-import { addNetworkStopsLayer, createNetworkStopPopup, findNetworkStop, useNetworkStops } from './network-stops-layer.ts'
+import { addSharingLayers, addTransitVehicleLayers, useSharing, useTransitVehicles } from './live-layers.tsx'
+import { addMapImages } from './map-images.ts'
+import { createPointMenuPopup } from './map-point-menu.tsx'
+import { addNetworkStopsLayer, findNetworkStop, useNetworkStops } from './network-stops-layer.ts'
+import { createStopPopup } from './stop-popup.tsx'
 
 // MapLibre resolves its worker next to its own module, which breaks once Vite
 // pre-bundles or hashes it; ship the (self-contained) worker as an asset instead.
@@ -30,6 +35,8 @@ export interface MapViewProps {
   origin: Endpoint | null
   destination: Endpoint | null
   itinerary: Itinerary | null
+  /** Of the feeds: the departures of a stop are those of its day. */
+  timeZone: string
   /** Data credits (`Dati: ACTV ..., MOM ...`); OpenStreetMap is credited by the tile source. */
   dataCredits: string
   /** Start the map's credits folded (the `i` button), for long credit lists. */
@@ -41,6 +48,13 @@ export interface MapViewProps {
   regionBbox: Bbox | null
   /** Networks whose stops are drawn (from zoom 14); `[]` hides the stops layer. */
   visibleStopFeeds: string[]
+  /** Live positions of buses and trains (from zoom 11). */
+  isVehiclesVisible: boolean
+  /** Called when a live position is on the map: this core has some. */
+  onVehiclesSeen: () => void
+  /** Shared vehicles and stations (from zoom 14) of these systems. */
+  isSharingVisible: boolean
+  sharingSystems: SharingSystem[]
   onMapClick: (point: LatLon) => void
   /** A button of a network stop's popup: set that stop as origin or destination. */
   onUseStop: (options: { role: EndpointRole; stop: MapStop }) => void
@@ -51,14 +65,20 @@ export interface MapViewProps {
   /** Called with the `feed_id`s of each `ListStopsInBbox` response so `GetInfo` can refresh on a new graph. */
   onStopsFeedIds?: (feedIds: string[]) => void
   onEndpointDrag: (options: { role: EndpointRole; point: LatLon }) => void
+  /** Called with the centre of the map after each move. */
+  onMove: (center: LatLon) => void
+  /** Points to bring into view, each time a new array comes. */
+  pointsToShow: LatLon[]
 }
 
 /**
  * Full-screen MapLibre map on OSM raster tiles: origin/destination markers
  * (draggable), the coverage of each regional graph (light outlines), the
- * stops of every network (from zoom 14, clickable) and, on top, the selected
+ * stops of every network (from zoom 14, clickable), the shared vehicles, the
+ * live positions of the transit vehicles and, between these two, the selected
  * itinerary (walk dashed, transit in line or operator colour, rail
- * with sleepers, stop circles, a marker where the network changes).
+ * with sleepers, shared vehicles dotted, stop circles, a marker where the
+ * network changes and where a shared vehicle is picked up).
  * A right click (a long press on touch) opens a menu to use the point as
  * origin or destination; on a network stop it opens that stop's popup.
  */
@@ -66,30 +86,39 @@ export function MapView({
   origin,
   destination,
   itinerary,
+  timeZone,
   dataCredits,
   isCompactAttribution = false,
   coverage,
   isCoverageVisible,
   regionBbox,
   visibleStopFeeds,
+  isVehiclesVisible,
+  onVehiclesSeen,
+  isSharingVisible,
+  sharingSystems,
   onMapClick,
   onUseStop,
   onUsePoint,
   onStopsZoomChange,
   onStopsFeedIds,
   onEndpointDrag,
+  onMove,
+  pointsToShow,
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const [isStyleReady, setIsStyleReady] = useState(false)
-  const callbacksRef = useRef({ onMapClick, onEndpointDrag, onUseStop, onUsePoint })
+  const findVehiclePopup = useTransitVehicles({ mapRef, isStyleReady, isEnabled: isVehiclesVisible, onSeen: onVehiclesSeen })
+  const findSharingPopup = useSharing({ mapRef, isStyleReady, isEnabled: isSharingVisible, systems: sharingSystems })
+  const callbacksRef = useRef({ onMove, timeZone, onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup })
   /** The open popup, if any: a network stop's or the right-click menu. */
   const popupRef = useRef<Popup | null>(null)
   /** Set once the user pans or zooms, or an itinerary is framed: the startup view is then left alone. */
   const hasMovedRef = useRef(false)
 
   useEffect(() => {
-    callbacksRef.current = { onMapClick, onEndpointDrag, onUseStop, onUsePoint }
+    callbacksRef.current = { onMove, timeZone, onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup }
   })
 
   useEffect(() => {
@@ -106,26 +135,39 @@ export function MapView({
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right')
     map.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-right')
     map.on('load', () => {
-      // Bottom to top: coverage outlines, network stops, selected itinerary.
+      addMapImages(map)
+      // Bottom to top: coverage outlines, network stops, shared vehicles, selected itinerary, buses and trains.
       addCoverageLayers(map)
       addNetworkStopsLayer(map)
+      addSharingLayers(map)
       addItineraryLayers(map)
+      addTransitVehicleLayers(map)
       addStopPopups(map)
       setIsStyleReady(true)
     })
     /** Shows `popup` as the one open popup of the map. */
     const showPopup = (popup: Popup) => {
+      popupRef.current = popup.addTo(map)
+      // Runs at once, and again when more content makes the popup grow.
+      const observer = new ResizeObserver(() => placePopup({ map, popup }))
+      observer.observe(popup.getElement())
       popup.on('close', () => {
+        observer.disconnect()
         if (popupRef.current === popup) popupRef.current = null
       })
-      popupRef.current = popup.addTo(map)
     }
     /** A network stop under the pointer opens its popup; `false` when there is none. */
     const showStopPopup = (event: MapMouseEvent) => {
       const stop = findNetworkStop({ map, point: event.point })
       if (!stop) return false
-      showPopup(createNetworkStopPopup({ stop, onUse: (options) => callbacksRef.current.onUseStop(options) }))
+      showPopup(createStopPopup({ stop, timeZone: callbacksRef.current.timeZone, onUse: (options) => callbacksRef.current.onUseStop(options) }))
       return true
+    }
+    /** A live vehicle or a sharing station under the pointer; `false` when there is none. */
+    const showLivePopup = ({ point }: MapMouseEvent) => {
+      const popup = callbacksRef.current.findVehiclePopup(point) ?? callbacksRef.current.findSharingPopup(point)
+      if (popup && popup !== 'handled') showPopup(popup)
+      return popup !== null
     }
     // A long press opens the menu while the finger is still down; the browser may
     // then send a click for the lift, which must not dismiss the menu just opened.
@@ -151,6 +193,7 @@ export function MapView({
       if (isMarkerEvent(event)) return
       const openPopup = popupRef.current
       openPopup?.remove()
+      if (showLivePopup(event)) return
       // A network stop takes the click: its popup opens instead of a bare "Punto scelto".
       if (showStopPopup(event)) return
       // A click elsewhere with a popup open only dismisses it.
@@ -171,6 +214,12 @@ export function MapView({
       // Only moves made by the user carry the original DOM event.
       if (event.originalEvent) hasMovedRef.current = true
     })
+    const reportCenter = () => {
+      const { lat, lng } = map.getCenter()
+      callbacksRef.current.onMove({ lat, lon: lng })
+    }
+    reportCenter()
+    map.on('moveend', reportCenter)
     mapRef.current = map
     return () => {
       map.remove()
@@ -215,6 +264,15 @@ export function MapView({
     map.fitBounds(regionBbox, { padding: getFitPadding(), duration: 0 })
   }, [regionBbox])
 
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || pointsToShow.length === 0) return
+    hasMovedRef.current = true
+    const bounds = new LngLatBounds()
+    for (const { lat, lon } of pointsToShow) bounds.extend([lon, lat])
+    map.fitBounds(bounds, { padding: getFitPadding(), maxZoom: 15, duration: 700 })
+  }, [pointsToShow])
+
   useNetworkStops({
     mapRef,
     isStyleReady,
@@ -233,9 +291,10 @@ export function MapView({
     const features = toItineraryFeatures(itinerary)
     map.getSource<GeoJSONSource>(LEGS_SOURCE)?.setData(features.legs)
     map.getSource<GeoJSONSource>(STOPS_SOURCE)?.setData(features.stops)
-    const markers = features.interchanges.map(({ point, label }) =>
-      new Marker({ element: createInterchangeElement(label), anchor: 'center' }).setLngLat(point).addTo(map),
-    )
+    const markers = [
+      ...features.interchanges.map(({ point, label }) => ({ point, element: createInterchangeElement(label) })),
+      ...features.rentals.map(({ point, mode, label }) => ({ point, element: createRentalElement({ mode, label }) })),
+    ].map(({ point, element }) => new Marker({ element, anchor: 'center' }).setLngLat(point).addTo(map))
     // Fit the whole itinerary, from the first to the last point of every leg.
     const bbox = itinerary ? getItineraryBbox(itinerary) : null
     if (bbox) {
@@ -319,9 +378,18 @@ function addItineraryLayers(map: MapLibreMap) {
     id: 'legs-transit',
     type: 'line',
     source: LEGS_SOURCE,
-    filter: ['==', ['get', 'isWalk'], false],
+    filter: ['all', ['==', ['get', 'isWalk'], false], ['==', ['get', 'isShared'], false]],
     layout: { 'line-join': 'round', 'line-cap': 'round' },
     paint: { 'line-color': ['get', 'color'], 'line-width': 6 },
+  })
+  // Round dots on the white casing: neither the dashes of a walk nor the solid line of a bus.
+  map.addLayer({
+    id: 'legs-shared',
+    type: 'line',
+    source: LEGS_SOURCE,
+    filter: ['==', ['get', 'isShared'], true],
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': ['get', 'color'], 'line-width': 6, 'line-dasharray': [0, 1.5] },
   })
   // Rail legs get white "sleepers" so a train reads differently from a bus at a glance.
   map.addLayer({
@@ -389,6 +457,17 @@ function createInterchangeElement(label: string) {
   return element
 }
 
+/** Round badge with the glyph of the shared vehicle where it is picked up; the text is its tooltip. */
+function createRentalElement({ mode, label }: { mode: Mode; label: string }) {
+  const element = document.createElement('div')
+  element.className = 'rental-marker'
+  element.title = label
+  element.setAttribute('role', 'img')
+  element.setAttribute('aria-label', label)
+  element.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24"><path fill="currentColor" d="${MODE_PATHS[mode]}"/></svg>`
+  return element
+}
+
 function isMarkerEvent(event: MapMouseEvent) {
   const target = event.originalEvent.target
   return target instanceof Element && target.closest('.maplibregl-marker') !== null
@@ -398,6 +477,29 @@ function isMarkerEvent(event: MapMouseEvent) {
 function getFitPadding(): PaddingOptions {
   if (window.innerWidth >= 768) return { top: 64, right: 64, bottom: 64, left: 448 }
   return { top: 48, right: 32, bottom: Math.round(window.innerHeight * 0.55), left: 32 }
+}
+
+/** Opens a popup on the side where it fits best, and moves the map when it still does not fit. */
+function placePopup({ map, popup }: { map: MapLibreMap; popup: Popup }) {
+  const free = getFreeArea()
+  popup.setPadding(free)
+  if (popup.options.closeOnMove) return
+  const outer = map.getContainer().getBoundingClientRect()
+  const inner = popup.getElement().getBoundingClientRect()
+  const getShift = (before: number, after: number) => (before < 0 ? before : Math.max(0, -after))
+  const shift: [number, number] = [
+    getShift(inner.left - outer.left - free.left, outer.right - free.right - inner.right),
+    getShift(inner.top - outer.top - free.top, outer.bottom - free.bottom - inner.bottom),
+  ]
+  if (shift[0] !== 0 || shift[1] !== 0) map.panBy(shift, { duration: 250 })
+}
+
+/** The part of the map that neither the panel nor the legend covers. */
+function getFreeArea() {
+  const legend = document.querySelector('.legend')?.getBoundingClientRect()
+  if (window.innerWidth >= 768) return { top: 8, right: legend ? window.innerWidth - legend.left + 8 : 60, bottom: 8, left: 416 }
+  // An open list of networks leaves no room below: it may cover a popup.
+  return { top: Math.min(136, legend ? legend.bottom + 6 : 8), right: 8, bottom: Math.round(window.innerHeight * 0.55), left: 8 }
 }
 
 const COVERAGE_SOURCE = 'coverage'
