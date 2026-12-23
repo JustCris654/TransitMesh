@@ -281,6 +281,7 @@ pub fn leg_alternative(a: plan::LegAlternative, planner: &Planner) -> v1::LegAlt
         trip_id: a.trip_id,
         service_date: a.service_date.map(|d| d.to_string()),
         headsign: a.headsign,
+        trip_short_name: a.trip_short_name,
         keeps_connections: a.keeps_connections,
         from_index: a.from_index,
         to_index: a.to_index,
@@ -306,6 +307,7 @@ fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
         trip_id: l.trip_id,
         service_date: l.service_date.map(|d| d.to_string()),
         headsign: l.headsign,
+        trip_short_name: l.trip_short_name,
         route,
         intermediate_stops: l
             .intermediate_stops

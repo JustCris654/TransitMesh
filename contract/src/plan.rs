@@ -216,6 +216,9 @@ pub struct Leg {
     #[serde(default)]
     pub service_date: Option<NaiveDate>,
     pub headsign: Option<String>,
+    /// Number of the train.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trip_short_name: Option<String>,
     /// Transit legs: 0-based positions of `from` and `to` in the stops of the
     /// trip. A trip can call at the same stop twice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -266,7 +269,9 @@ pub struct LegAlternative {
     pub trip_id: TripId,
     pub service_date: Option<NaiveDate>,
     pub headsign: Option<String>,
-    /// As in [`Leg`].
+    /// As in [`Leg`], like the two positions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trip_short_name: Option<String>,
     pub from_index: u32,
     pub to_index: u32,
     /// Seconds from `arrival` to the next ride, without the time to change

@@ -71,6 +71,10 @@ impl<'a> StoredPattern<'a> {
         self.archived.trips[trip].headsign.as_deref()
     }
 
+    pub fn trip_short_name(&self, trip: usize) -> Option<&'a str> {
+        self.archived.trips[trip].trip_short_name.as_deref()
+    }
+
     /// Whether no trip can be boarded at stop position `pos`.
     #[inline]
     pub fn no_pickup(&self, pos: usize) -> bool {
@@ -1263,6 +1267,7 @@ mod tests {
             trip_id: id.into(),
             service_date: "2026-11-30".parse().unwrap(),
             headsign: None,
+            trip_short_name: None,
             arrivals: times.to_vec(),
             departures: times.to_vec(),
         }
