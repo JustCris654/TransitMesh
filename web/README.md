@@ -8,6 +8,8 @@ full-screen MapLibre map on OSM raster tiles. It calls the core with gRPC-web
 of `SharingService`, and `RealtimeService.ListVehiclePositions`. The sharing
 and real-time services are optional: without them (`UNIMPLEMENTED`, or no
 data) the app says nothing about shared vehicles and live positions.
+Addresses come from a Pelias geocoder that runs apart, also optional: see
+"Addresses and places".
 
 By default the app talks to the real core (`tm-core`), which plans across the
 regional graphs (`tm-graph`, one per GTFS feed: `actv-aut`, `mom-treviso`,
@@ -32,6 +34,7 @@ npm run lint    # oxlint
 npm run build   # tsc -b && vite build
 npm run generate   # src/api/gen/ from ../proto, see "API client"
 VITE_TM_MOCK=true npm run dev   # offline: no Rust services, see "Mock"
+TM_GEOCODER_URL=http://127.0.0.1:4000 npm run dev   # with addresses, see "Addresses and places"
 ```
 
 ## Click path
@@ -202,6 +205,41 @@ replay(JSON.parse(readFileSync('traccia.json', 'utf8'))) // where the phase chan
 
 A track shows where somebody was: do not commit a real one.
 
+## Addresses and places
+
+With a [Pelias](https://pelias.io) geocoder the two fields also find addresses,
+places and towns. The app calls it on its own (`src/api/geocoder.ts`); the core
+knows nothing of it. Without one the fields find only stops, and the app does
+not mention addresses.
+
+- The list has two sections, "Fermate e stazioni" and "Indirizzi e luoghi", with
+  five rows each and up to ten with "Mostra altri". Only the text decides which
+  comes first: the addresses when it starts with a kind of street ("via r",
+  "p.zza g") or has a house number after a word ("rosmini 12"), else the stops
+  (`looksLikeAddress` in `src/lib/place-search.ts`).
+- Each section fills when its source answers. A source that fails, or needs more
+  than 5 s, says so in its own section. A feature without a name or a position is
+  skipped.
+- "senza numero civico" marks a street found in the place of a house number that
+  the geocoder does not know. A distance, from the centre of the map, shows only
+  on rows that say the same.
+- A point chosen on the map takes the name of the nearest address, when there is
+  one within 50 m. The point does not move, and a search under way goes on.
+- The calls are `/v1/autocomplete`, with the centre of the map rounded to two
+  decimals, and `/v1/reverse`, which needs the point itself. The app neither logs
+  nor stores them, and keeps them out of the cache of the browser.
+
+The dev server needs only `TM_GEOCODER_URL`. A build gets
+`VITE_TM_GEOCODER_URL=/geocoder`, and the server that publishes it must pass
+`/geocoder/` on to the geocoder without that prefix, also when the app itself is
+below another path (`vite build --base /app/`). A server that logs the address of
+every request logs what people type: switch that off for `/geocoder/`.
+
+"Dati e licenze" credits the sources that the geocoder declares at its
+`/attribution`: OpenStreetMap, ANNCSU, three regions, Who's On First and GeoNames.
+Another instance can have other sources: whoever runs one must check
+`ADDRESS_SOURCES` in `src/components/credits.tsx`.
+
 ## API client
 
 `src/api/client.ts` is the only module that knows the wire format. It converts
@@ -231,7 +269,9 @@ line, e.g. `VITE_TM_MOCK=true npm run dev`):
 | `VITE_TM_MOCK_LATENCY_MS` | `450` | Simulated latency of mocked calls. |
 | `VITE_TM_TILE_URL` | OSM standard tiles | Raster tile URL template. |
 | `VITE_TM_REGION` | `Nord-est` | Region name in the panel subtitle when there are more than three networks (`docker-compose.italy.yml` sets `Italia`). |
+| `VITE_TM_GEOCODER_URL` | empty | Pelias geocoder of the addresses, for example `/geocoder`. Empty = the fields find only stops. |
 | `TM_CORE_URL` | `http://127.0.0.1:8080` | Dev-server proxy target for the gRPC-web calls (read by `vite.config.ts`). |
+| `TM_GEOCODER_URL` | unset | Dev-server proxy target for `/geocoder/`. It also sets `VITE_TM_GEOCODER_URL` to `/geocoder`, unless that has a value on the command line. |
 
 ## Mock
 
@@ -253,6 +293,9 @@ speed, the other departures of a ride, `transfers`, `feed_id` / `agency_name`, p
 `timing`, a walk-only
 option up to 2 km, a `graph_out_of_range` warning, and the
 `outside_coverage`, `date_out_of_range` and `invalid_request` errors.
+`mock-geocoder.ts` has a few addresses, places and towns around the network
+("via piave 12", "via piave 99" for a number that is not known, "via" for "Mostra
+altri").
 The interregional fixture: "Mestre centro" → "Treviso centro" gives bus ACTV
 → train → bus MOM (two network changes); "Venezia" → "Padova stazione" the
 train alone. Points far from every stop
@@ -263,9 +306,9 @@ separate chunk that is never fetched when `VITE_TM_MOCK` is off.
 
 | Path | What |
 | --- | --- |
-| `src/api/` | App types, config, gRPC-web client (errors → `ApiError`), generated messages, Italian error texts, mock. |
-| `src/lib/` | Pure helpers: time zones, formatting, legs/colours/network changes, shared vehicles, real-time delays and alerts, networks (operators, coverage, credits), geometry, map features, the poller of the live layers, endpoints, search options, feed validity. |
+| `src/api/` | App types, config, gRPC-web client (errors → `ApiError`), geocoder client, generated messages, Italian error texts, mock. |
+| `src/lib/` | Pure helpers: time zones, formatting, legs/colours/network changes, shared vehicles, real-time delays and alerts, networks (operators, coverage, credits), geometry, map features, the poller of the live layers, endpoints, the sections of the search list, search options, feed validity. |
 | `src/guidance/` | Live guidance: engine, lines and progress on them, messages, what the screen says, session, recorder and replay, simulated travellers for the tests. |
 | `src/device/` | Position, screen kept on, sound and vibration. |
-| `src/hooks/` | `useInfo` (retried until the core answers, refetched on unknown `feed_id`), `usePlan` (abortable request state), `useSharingSystems`, `useStopSearch`, `useGuidedJourney`, `useGuidance`, `useGuidanceMap`. |
-| `src/components/` | Map and its layers, popups, coverage legend, planner form, stop search field, itinerary list/detail, leg chips; the screen of the guidance in `guidance/`, a chunk of its own. |
+| `src/hooks/` | `useInfo` (retried until the core answers, refetched on unknown `feed_id`), `usePlan` (abortable request state), `useSharingSystems`, `usePlaceSearch` (stops and addresses, each on its own), `useAddressNames` (of the points of the map), `useGuidedJourney`, `useGuidance`, `useGuidanceMap`. |
+| `src/components/` | Map and its layers, popups, coverage legend, planner form, search field, itinerary list/detail, leg chips; the screen of the guidance in `guidance/`, a chunk of its own. |
