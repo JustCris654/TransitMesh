@@ -131,7 +131,7 @@ pub fn stop_place(stop: &Stop, feed_id: &str) -> Place {
 #[derive(Debug, Clone, Copy)]
 pub struct ServiceClock {
     pub date: NaiveDate,
-    base: DateTime<Tz>,
+    base: DateTime<Utc>,
 }
 
 impl ServiceClock {
@@ -151,7 +151,7 @@ impl ServiceClock {
             .unwrap_or_else(|| tz.from_utc_datetime(&noon));
         ServiceClock {
             date,
-            base: noon - Duration::hours(12),
+            base: noon.to_utc() - Duration::hours(12),
         }
     }
 
@@ -162,25 +162,14 @@ impl ServiceClock {
     }
 
     pub fn service_time(&self, at: &DateTime<Tz>) -> ServiceTime {
-        (*at - self.base).num_seconds() as ServiceTime
+        (at.to_utc() - self.base).num_seconds() as ServiceTime
     }
 
-    pub fn at(&self, t: ServiceTime) -> DateTime<FixedOffset> {
-        (self.base + Duration::seconds(t.into())).fixed_offset()
+    /// `t` with the offset in `zone`: the place where it happens, whose timezone
+    /// is not always that of the clock.
+    pub fn at(&self, t: ServiceTime, zone: Tz) -> DateTime<FixedOffset> {
+        (self.base + Duration::seconds(t.into())).with_timezone(&zone).fixed_offset()
     }
-}
-
-/// A walk leg with a given duration (the one the transit search used, so
-/// the legs stay contiguous).
-pub fn timed_walk_leg(
-    from: Place,
-    to: Place,
-    path: WalkPath,
-    departure: DateTime<FixedOffset>,
-    duration_s: u32,
-) -> Leg {
-    let arrival = departure + Duration::seconds(duration_s.into());
-    street_leg(Mode::Walk, from, to, path, departure, arrival)
 }
 
 /// A leg over the streets, on foot or on a shared vehicle.
@@ -226,8 +215,9 @@ pub fn street_leg(
 
 /// A transit leg of graph `feed_id` riding `trip` of `pattern` from stop
 /// position `board` to `alight`. `stops` resolves every position of the
-/// pattern (`None`: unknown stop, left out of `intermediate_stops`). `segment`
-/// is what the graph, in timezone `tz`, says about the ride.
+/// pattern, with the timezone of the place (`None`: unknown stop, left out of
+/// `intermediate_stops`). `segment` is what the graph, whose clock is in `tz`,
+/// says about the ride.
 #[allow(clippy::too_many_arguments)]
 pub fn transit_leg(
     feed_id: &str,
@@ -235,35 +225,38 @@ pub fn transit_leg(
     route: Option<Route>,
     pattern: StoredPattern,
     trip: usize,
-    stops: &[Option<&Stop>],
+    stops: &[Option<(&Stop, Tz)>],
     board: usize,
     alight: usize,
     segment: Option<TripSegment>,
     tz: Tz,
 ) -> Option<Leg> {
-    let (from, to) = (stops.get(board).copied()??, stops.get(alight).copied()??);
-    let departure = clock.at(pattern.departure(trip, board));
-    let arrival = clock.at(pattern.arrival(trip, alight));
+    let (from, from_zone) = stops.get(board).copied()??;
+    let (to, to_zone) = stops.get(alight).copied()??;
+    let departure = clock.at(pattern.departure(trip, board), from_zone);
+    let arrival = clock.at(pattern.arrival(trip, alight), to_zone);
     let states = segment.as_ref().map_or(&[][..], |s| &s.stop_states);
     let intermediate_stops = (board + 1..alight)
         .filter_map(|i| {
-            let stop = stops[i]?;
+            let (stop, zone) = stops[i]?;
             Some(StopCall {
                 stop_id: stop.stop_id.clone(),
                 name: stop.name.clone(),
                 lat: stop.lat,
                 lon: stop.lon,
-                arrival: clock.at(pattern.arrival(trip, i)),
-                departure: clock.at(pattern.departure(trip, i)),
+                arrival: clock.at(pattern.arrival(trip, i), zone),
+                departure: clock.at(pattern.departure(trip, i), zone),
                 realtime_state: states.get(i - board).copied().unwrap_or_default(),
             })
         })
         .collect();
     let service_date = pattern.service_date(trip);
     let own_clock = service_date.map(|d| ServiceClock::new(d, tz));
-    let scheduled = |t: Option<ServiceTime>| Some(own_clock.as_ref()?.at(t?));
-    let scheduled_departure = scheduled(segment.as_ref().and_then(|s| s.scheduled_departure));
-    let scheduled_arrival = scheduled(segment.as_ref().and_then(|s| s.scheduled_arrival));
+    let scheduled = |t: Option<ServiceTime>, zone| Some(own_clock.as_ref()?.at(t?, zone));
+    let timetable = segment.as_ref().map(|s| (s.scheduled_departure, s.scheduled_arrival));
+    let (scheduled_departure, scheduled_arrival) = timetable.unwrap_or_default();
+    let scheduled_departure = scheduled(scheduled_departure, from_zone);
+    let scheduled_arrival = scheduled(scheduled_arrival, to_zone);
     let realtime_state = segment.as_ref().map_or_else(Default::default, |s| s.realtime_state);
     let geometry_follows_line = segment.as_ref().is_some_and(|s| s.from_shape);
     let (geometry, alerts) = segment.map(|s| (s.geometry, s.alerts)).unzip();
@@ -271,7 +264,7 @@ pub fn transit_leg(
         coordinates: stops[board..=alight]
             .iter()
             .flatten()
-            .map(|s| [s.lon, s.lat])
+            .map(|(s, _)| [s.lon, s.lat])
             .collect(),
     });
     let Geometry::LineString { coordinates } = &geometry;
@@ -422,14 +415,14 @@ mod tests {
         let dep = resolve_departure(Some("2026-11-30T06:15:00"), tz, now()).unwrap();
         let (clock, t) = ServiceClock::of(&dep);
         assert_eq!(t, 6 * 3600 + 15 * 60);
-        assert_eq!(clock.at(t).to_rfc3339(), "2026-11-30T06:15:00+01:00");
-        assert_eq!(clock.at(-1800).to_rfc3339(), "2026-11-29T23:30:00+01:00");
-        assert_eq!(clock.at(88_200).to_rfc3339(), "2026-12-01T00:30:00+01:00");
+        assert_eq!(clock.at(t, tz).to_rfc3339(), "2026-11-30T06:15:00+01:00");
+        assert_eq!(clock.at(-1800, tz).to_rfc3339(), "2026-11-29T23:30:00+01:00");
+        assert_eq!(clock.at(88_200, tz).to_rfc3339(), "2026-12-01T00:30:00+01:00");
         // Spring forward: noon - 12 h is 23:00 CET the evening before, so
         // service time 0 is not local midnight, but noon still is 12 h.
         let clock = ServiceClock::new("2027-03-28".parse().unwrap(), tz);
         assert_eq!(
-            clock.at(12 * 3600).to_rfc3339(),
+            clock.at(12 * 3600, tz).to_rfc3339(),
             "2027-03-28T12:00:00+02:00"
         );
     }

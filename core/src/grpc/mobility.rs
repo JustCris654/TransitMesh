@@ -10,8 +10,8 @@ use chrono::{NaiveDate, Utc};
 use chrono_tz::Tz;
 use tm_contract::graph::{Route, Stop};
 use tm_contract::mobility::{
-    DatedDeparture, DeparturesRequest, DeparturesResponse, StopDeparture, Trip, TripsQuery,
-    MAX_STOPS_PER_DEPARTURES,
+    DatedDeparture, DeparturesRequest, DeparturesResponse, StopDeparture, Trip, TripStopTime,
+    TripsQuery, MAX_STOPS_PER_DEPARTURES,
 };
 use tm_contract::realtime::{Alert, RealtimeState};
 use tm_contract::{check_bbox, Bbox, ErrorCode, LatLon};
@@ -175,6 +175,7 @@ impl MobilityService for Mobility {
             .stop_detail(&r.stop_id, date, &mut CallStats::default())
             .await
             .map_err(graph_error)?;
+        let zone = planner.zone_of(graph, &r.stop_id);
         Ok(Response::new(v1::GetStopResponse {
             stop: Some(stop(&graph.id, &detail.stop)),
             routes: detail.routes.iter().map(|r| route(&graph.id, r)).collect(),
@@ -182,7 +183,7 @@ impl MobilityService for Mobility {
             departures: detail
                 .departures
                 .into_iter()
-                .map(|d| stop_departure(d, date, graph.tz))
+                .map(|d| stop_departure(d, date, graph.tz, zone))
                 .collect(),
             alerts: alerts(graph, detail.alerts),
         }))
@@ -286,9 +287,10 @@ impl MobilityService for Mobility {
             answer.routes.extend(found.routes.iter().map(|r| route(&graph.id, r)));
             answer.alerts.extend(alerts(graph, found.alerts));
             for (i, departures) in positions.into_iter().zip(found.departures) {
+                let zone = planner.zone_of(graph, &r.stops[i].stop_id);
                 answer.stops[i].departures = departures
                     .into_iter()
-                    .map(|d| stop_departure(d.departure, d.service_date, graph.tz))
+                    .map(|d| stop_departure(d.departure, d.service_date, graph.tz, zone))
                     .collect();
             }
         }
@@ -369,26 +371,26 @@ impl MobilityService for Mobility {
             .await
             .map_err(graph_error)?;
         let clock = date.map(|date| ServiceClock::new(date, graph.tz));
-        let time = |t| clock.map(|clock| convert::time(clock.at(t)));
         let has_timetable = detail.realtime_state != RealtimeState::Added;
-        let scheduled = |t| time(t).filter(|_| has_timetable);
+        let stop_time = |s: &TripStopTime| {
+            let zone = planner.zone_of(graph, &s.stop.stop_id);
+            let time = |t| clock.map(|clock| convert::time(clock.at(t, zone)));
+            let scheduled = |t| time(t).filter(|_| has_timetable);
+            v1::StopTime {
+                stop: Some(stop(&graph.id, &s.stop)),
+                arrival_s: s.arrival,
+                departure_s: s.departure,
+                arrival: time(s.realtime_arrival.unwrap_or(s.arrival)),
+                departure: time(s.realtime_departure.unwrap_or(s.departure)),
+                realtime_state: convert::realtime_state(s.realtime_state),
+                scheduled_arrival: scheduled(s.arrival),
+                scheduled_departure: scheduled(s.departure),
+            }
+        };
         Ok(Response::new(v1::GetTripResponse {
             trip: Some(trip(&graph.id, detail.trip)),
             route: Some(route(&graph.id, &detail.route)),
-            stop_times: detail
-                .stop_times
-                .iter()
-                .map(|s| v1::StopTime {
-                    stop: Some(stop(&graph.id, &s.stop)),
-                    arrival_s: s.arrival,
-                    departure_s: s.departure,
-                    arrival: time(s.realtime_arrival.unwrap_or(s.arrival)),
-                    departure: time(s.realtime_departure.unwrap_or(s.departure)),
-                    realtime_state: convert::realtime_state(s.realtime_state),
-                    scheduled_arrival: scheduled(s.arrival),
-                    scheduled_departure: scheduled(s.departure),
-                })
-                .collect(),
+            stop_times: detail.stop_times.iter().map(stop_time).collect(),
             geometry: Some(convert::polyline(&detail.geometry)),
             realtime_state: convert::realtime_state(detail.realtime_state),
             alerts: alerts(graph, detail.alerts),
@@ -615,7 +617,7 @@ pub(super) fn graph_error(e: GraphError) -> ApiError {
 
 fn alerts(graph: &RegionalGraph, alerts: Vec<Alert>) -> Vec<v1::Alert> {
     let alerts = alerts.into_iter();
-    alerts.map(|a| convert::alert(&graph.id, graph.tz, a)).collect()
+    alerts.map(|a| convert::alert(graph, a)).collect()
 }
 
 fn stop(feed_id: &str, s: &Stop) -> v1::Stop {
@@ -658,7 +660,8 @@ fn list_trains_once(planner: &Planner, stops: &[v1::StopRef], answers: &mut [Ans
                 let (Some(number), Some(time)) = (trip_short_name, *scheduled_departure) else {
                     continue;
                 };
-                let departure = ServiceClock::new(dated.service_date, graph.tz).at(time).timestamp();
+                let clock = ServiceClock::new(dated.service_date, graph.tz);
+                let departure = clock.at(time, graph.tz).timestamp();
                 let call = TrainCall { number, departure, station };
                 let listed = Listed { graph, dated, call, at: [a, s, d] };
                 by_number.entry(number).or_default().push(listed);
@@ -710,9 +713,15 @@ fn list_trains_once(planner: &Planner, stops: &[v1::StopRef], answers: &mut [Ans
     }
 }
 
-fn stop_departure(d: StopDeparture, service_date: NaiveDate, tz: Tz) -> v1::StopDeparture {
+/// `tz` is the timezone of the graph, `zone` that of the stop.
+fn stop_departure(
+    d: StopDeparture,
+    service_date: NaiveDate,
+    tz: Tz,
+    zone: Tz,
+) -> v1::StopDeparture {
     let clock = ServiceClock::new(service_date, tz);
-    let time = |t| convert::time(clock.at(t));
+    let time = |t| convert::time(clock.at(t, zone));
     v1::StopDeparture {
         trip_id: d.trip_id,
         route_id: d.route_id,

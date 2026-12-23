@@ -203,8 +203,8 @@ message StopDeparture {
   // the feed has none.
   optional string headsign = 3;
   // Best known time: predicted when there is real-time data, else from the
-  // timetable. RFC 3339 with the offset of the feed timezone, as every time of
-  // this message.
+  // timetable. RFC 3339 with the offset at the stop, as every time of this
+  // message.
   string arrival = 4;
   string departure = 5;
   // Times of the timetable. Not set for an added trip.
@@ -359,7 +359,8 @@ message StopTime {
   int32 arrival_s = 2;
   int32 departure_s = 3;
   // Best known time, predicted when there is real-time data. RFC 3339 with the
-  // offset of the feed timezone. Set when the request has a `date`.
+  // offset at this stop: a trip can cross timezones. Set when the request has a
+  // `date`.
   optional string arrival = 4;
   optional string departure = 5;
   // State of this stop on the requested `date`.

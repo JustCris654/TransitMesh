@@ -56,7 +56,7 @@ impl RealtimeService for Realtime {
                 answer.alerts.partition_point(|a| a.alert_id.as_str() <= id)
             });
             let alerts = answer.alerts[start..].iter().cloned();
-            alerts.map(|a| convert::alert(&graph.id, graph.tz, a))
+            alerts.map(|a| convert::alert(graph, a))
         });
         let (alerts, next_page_token) =
             page(alerts, size, |a| PageToken::encode(&a.feed_id, &a.alert_id));
@@ -93,7 +93,7 @@ impl RealtimeService for Realtime {
                 answer.vehicles.partition_point(|v| v.vehicle_id.as_str() <= id)
             });
             let listed = answer.vehicles[start..].iter().filter(is_listed);
-            listed.map(|v| convert::vehicle(&graph.id, graph.tz, v))
+            listed.map(|v| convert::vehicle(graph, v))
         });
         let (vehicles, next_page_token) =
             page(vehicles, size, |v| PageToken::encode(&v.feed_id, &v.vehicle_id));
