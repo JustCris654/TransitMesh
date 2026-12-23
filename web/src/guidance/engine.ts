@@ -1083,10 +1083,11 @@ function place(s: GuidanceState, sinceMs: number) {
   if (!hasSignal(s) && s.nowMs - sinceMs < set.PLACE_WITHOUT_POSITION_S * 1000) return
   const placements = listPlacements(s)
   const bestScore = Math.min(...placements.map(({ score }) => score))
-  // Phases that follow each other sort themselves out: the earlier one leads to the later. Others are asked about.
+  // Phases that follow each other sort themselves out: the earlier one leads to the later. Others are asked about, and until then the vehicle that they were on is the likely one.
   const likely = placements.filter(({ score }) => score - bestScore < set.PLACE_CLEAR)
   const isClear = likely.every(({ order }, at) => order === likely[0].order + at)
-  const chosen = isClear ? likely[0] : placements.find(({ score }) => score === bestScore)
+  const own = likely.find(({ phase, legIndex }) => phase === 'ride' && isAboard(s) && legIndex === s.legIndex)
+  const chosen = isClear ? likely[0] : (own ?? placements.find(({ score }) => score === bestScore))
   if (!chosen) return
   const { phase, legIndex, alongM, alongMs, furthestM, lagMs } = s
   settle(s, chosen, null)
@@ -1140,7 +1141,8 @@ function listPlacements(s: GuidanceState) {
       continue
     }
     const { alongM, besideM } = projectOn({ path: track.path, point: fix, fromM: getBoardM(track), toM: getAlightM(track), nearM: getAlongAt(track, s.nowMs) })
-    const dueMs = getTimeAt(track, alongM)
+    // How late the vehicle under way is was measured before the page went.
+    const dueMs = getTimeAt(track, alongM) + (isAboard(s) && index === s.legIndex ? s.lagMs : 0)
     add('ride', index, track.isExact ? besideM : 0, dueMs, dueMs)
   }
   return placements

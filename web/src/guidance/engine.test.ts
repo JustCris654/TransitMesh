@@ -945,6 +945,14 @@ describe('a page that was not there', () => {
     expect(played.phases[2].atMs - at('17:03:00')).toBeLessThanOrEqual(2000)
   })
 
+  it('leaves the traveller on a late bus when the next ride is due by then', () => {
+    // The bus is 5 minutes late. Of the next ride there is no line, as for most trains, so nobody can be beside it.
+    const { from, to } = change.itinerary.legs[3]
+    const journey = withLeg(change, 3, { departure: '2026-12-23T17:05:00+01:00', geometry: { type: 'LineString', coordinates: [toLonLat(from), toLonLat(to)] } })
+    const played = playBus({ journey, lead: (traveller) => traveller.stay(80).walk(0).ride(1, { lateS: 300 }), answer: () => null, events: [{ type: 'hidden', atMs: at('17:04:20') }, { type: 'visible', atMs: at('17:05:00') }], untilMs: at('17:05:10') })
+    expect(played.state).toMatchObject({ phase: 'ride', legIndex: 1 })
+  })
+
   it('still says when to leave after the phone was locked at home', () => {
     const played = playBus({ start: '16:35:00', lead: (traveller) => traveller.stay(920).walk(0).ride(1), untilMs: at('16:52:00'), events: [{ type: 'hidden', atMs: at('16:36:00') }, { type: 'visible', atMs: at('16:46:00') }] })
     expect(ids(played)).toEqual(['leave_now'])
