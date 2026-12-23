@@ -38,6 +38,7 @@ use crate::plan::{
 };
 use crate::raptor::{Journey, JourneyLeg, PatternStore, RunOnBoard, Search, StoredPattern};
 use crate::ride::Places;
+use crate::same_train::drop_copies;
 use crate::sharing::{Modes, RentalMode};
 use crate::steps::walk_steps;
 use crate::stops::{GraphIdx, LinkParams, LinkedStops, StopIdx, StopWalk};
@@ -1304,6 +1305,13 @@ impl Planner {
             for journey in options {
                 if is_worth_offering(&journey, &journeys, direct) {
                     next = ends(&journey).0;
+                    // One of the two may go when the timetable of both is known.
+                    let numbers = train_numbers(&store, &journey);
+                    if numbers.iter().any(Option::is_some)
+                        && journeys.iter().any(|j| train_numbers(&store, j) == numbers)
+                    {
+                        slots += 1;
+                    }
                     journeys.push(journey);
                 }
             }
@@ -1818,8 +1826,7 @@ impl Planner {
                 egress: &prepared.egress,
                 earliest,
             };
-            let walked = selection.journeys.iter().map(|j| (j, &[None, None]));
-            for (journey, ends) in walked.chain(fed.iter().map(|f| (&f.journey, &f.ends))) {
+            let assembled = |journey: &Journey, ends: &[Option<Rental>; 2]| {
                 let legs = self.journey_legs(
                     journey,
                     ends,
@@ -1833,11 +1840,19 @@ impl Planner {
                     request.leg_alternatives,
                     request.walk_steps,
                 );
-                match legs.and_then(itinerary) {
-                    Some(it) => itineraries.push(it),
-                    None => tracing::warn!(rides = journey.rides(), "could not assemble journey"),
+                let found = legs.and_then(itinerary);
+                if found.is_none() {
+                    tracing::warn!(rides = journey.rides(), "could not assemble journey");
                 }
-            }
+                found
+            };
+            let walked = selection.journeys.iter();
+            itineraries.extend(walked.filter_map(|j| assembled(j, &[None, None])));
+            drop_copies(&mut itineraries);
+            // The search went on for those that could be copies.
+            itineraries.truncate(request.itinerary_cap().map_or(usize::MAX, usize::from));
+            itineraries.extend(fed.iter().filter_map(|f| assembled(&f.journey, &f.ends)));
+            drop_copies(&mut itineraries);
         }
         if let Some(Sharing { when, .. }) = &prepared.sharing {
             let street = request.walk_steps.then_some(&*self.street);
@@ -2019,6 +2034,12 @@ impl Planner {
             }
         })
     }
+}
+
+/// The number of the train of each ride, `None` for another vehicle.
+fn train_numbers<'a>(store: &'a PatternStore, journey: &Journey) -> Vec<Option<&'a str>> {
+    let rides = journey.legs.iter().filter_map(|leg| store.ride(leg));
+    rides.map(|r| store.pattern(r.pattern).trip_short_name(r.trip as usize)).collect()
 }
 
 /// Names a ride of the journeys in `POST /v1/trip-segments`.

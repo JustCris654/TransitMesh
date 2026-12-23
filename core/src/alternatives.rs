@@ -2,12 +2,11 @@
 //! stops, or their stations, among the trips that the search of the plan holds.
 //! They are at their real-time times, and canceled trips are not among them.
 
-use std::cmp::Reverse;
-
 use chrono::NaiveDate;
 use tm_contract::ServiceTime;
 
 use crate::raptor::{Journey, JourneyLeg, PatternStore, Ride};
+use crate::same_train::TrainCall;
 use crate::stops::{LinkedStops, StopIdx, StopWalk};
 
 /// Alternatives of a ride that keep the connections, at most.
@@ -63,7 +62,8 @@ pub struct Departures<'a> {
 impl Departures<'_> {
     /// Other rides for `gap` than the one that leaves at `departure`, by
     /// departure, and whether they fit: the ones that do and leave nearest to it,
-    /// and the best one after it in any case.
+    /// and the best one after it in any case. `is_shown` knows that ride, also as
+    /// another version of the same train.
     pub fn others<R, O>(
         &self,
         gap: &Gap<R, O>,
@@ -87,7 +87,7 @@ impl Departures<'_> {
         });
         let next = best
             .iter()
-            .rfind(|(r, _)| r.departure > departure)
+            .rfind(|(r, _)| r.departure > departure && !is_shown(r))
             .copied();
 
         // Who catches the same vehicle afterwards does not mind a slower ride.
@@ -96,7 +96,7 @@ impl Departures<'_> {
         fitting.sort_by_key(|(r, _)| (r.departure - departure).abs());
         let mut out: Vec<Other> = Vec::new();
         let is_new = |out: &[Other], ride: &Ride| {
-            let is_listed = out.iter().any(|known| self.run(&known.ride) == self.run(ride));
+            let is_listed = out.iter().any(|known| self.is_same(&known.ride, ride));
             !is_listed && !is_shown(ride)
         };
         let other = |(ride, there): (Ride, ServiceTime)| Other {
@@ -114,13 +114,14 @@ impl Departures<'_> {
         out
     }
 
-    /// Whether missing the ride that is at `gap.from` and `gap.to` at these times
-    /// costs much time.
+    /// Whether missing the ride that is at `gap.from` and `gap.to` at these times,
+    /// which `is_shown` knows, costs much time.
     pub fn is_costly_to_miss<R, O>(
         &self,
         gap: &Gap<R, O>,
         departure: ServiceTime,
         arrival: ServiceTime,
+        is_shown: impl Fn(&Ride) -> bool,
     ) -> bool
     where
         R: Fn(StopIdx) -> Option<ServiceTime>,
@@ -131,7 +132,8 @@ impl Departures<'_> {
         };
         let there = arrival + onward_s + gap.change_s;
         let later = self.rides(gap, departure + 1);
-        let next = later.iter().map(|&(_, there)| there).min();
+        let others = later.iter().filter(|(ride, _)| !is_shown(ride));
+        let next = others.map(|&(_, there)| there).min();
         // What the store does not hold leaves later still.
         let known_until = self.store.known_until().min(self.latest);
         let next = next.map_or(known_until, |there| there.min(known_until));
@@ -159,8 +161,30 @@ impl Departures<'_> {
                 );
             }
         }
-        rides.sort_by_key(|(r, there)| (Reverse(r.departure), *there));
+        // Trains by trip too: which version of one is first must not depend on what
+        // the search has met before.
+        let version = |r: &Ride| Some((self.train(r)?.number, self.run(r)));
+        rides.sort_by(|(a, a_there), (b, b_there)| {
+            let order = (b.departure, a_there).cmp(&(a.departure, b_there));
+            order.then_with(|| version(a).cmp(&version(b)))
+        });
         rides
+    }
+
+    /// Whether two rides between the same two stations are on one trip, or on two
+    /// versions of one train.
+    pub fn is_same(&self, a: &Ride, b: &Ride) -> bool {
+        let trains = self.train(a).zip(self.train(b));
+        self.run(a) == self.run(b) || trains.is_some_and(|(a, b)| a.agrees_with(&b))
+    }
+
+    fn train(&self, ride: &Ride) -> Option<TrainCall<'_>> {
+        let stop = self.linked.stop(self.board_stop(ride));
+        Some(TrainCall {
+            number: self.store.pattern(ride.pattern).trip_short_name(ride.trip as usize)?,
+            departure: ride.departure.into(),
+            station: [stop.lon, stop.lat],
+        })
     }
 
     /// The trip and the service date of a ride.
@@ -219,7 +243,7 @@ impl Alternatives<'_> {
         let Some(shown) = self.departures.store.ride(&journey.legs[i]) else {
             return Vec::new();
         };
-        let is_shown = |ride: &Ride| self.departures.run(ride) == self.departures.run(&shown);
+        let is_shown = |ride: &Ride| self.departures.is_same(ride, &shown);
         let gap = self.gap(journey, i, &shown);
         self.departures.others(&gap, shown.departure, is_shown)
     }
@@ -243,7 +267,8 @@ impl Alternatives<'_> {
             return false;
         }
         let gap = self.gap(journey, i, &shown);
-        self.departures.is_costly_to_miss(&gap, shown.departure, shown.arrival)
+        let is_shown = |ride: &Ride| self.departures.is_same(ride, &shown);
+        self.departures.is_costly_to_miss(&gap, shown.departure, shown.arrival, is_shown)
     }
 
     /// What can take the place of `shown`, the `i`-th leg of `journey`, has to

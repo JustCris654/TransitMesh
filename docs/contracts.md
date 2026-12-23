@@ -870,6 +870,9 @@ has one there, in one request.
   best known departure, so a late trip is listed as long as it is to come, and a
   canceled one is listed at the time of the timetable. A list is sorted by the
   moment of departure, then `trip_id`.
+- `onward_stop_ids`: of a train with a `trip_short_name`, its stops after this
+  one, in order. Left out for every other departure. The core compares trains of
+  different feeds with it (3.6).
 - `routes`: every route of `departures`, once each, sorted by `route_id`.
 - `alerts` (2.12): those about one of the stops (also for one route only), their
   stations, one of `routes`, its agency or the whole feed that are in force at
@@ -1099,6 +1102,11 @@ for.
   itinerary (one `walk` leg, `transfers: 0`) is included when the direct walk
   is at most 2 km, or at most 5 km and arrives first; it counts toward the
   limit. The itineraries on shared vehicles below come on top of it.
+- Two itineraries that differ only by the feed or the version of their trains are
+  one: every ride is on the same trip, or on a train with the same
+  `trip_short_name` that by the timetable leaves within 2 minutes, from and to stops
+  at most 1 km apart. The one with more rides in real time is listed, then the one
+  with more headsigns, then the first by the `feed_id` and `trip_id` of its rides.
 - With `arrive_by` the same rules hold with time running back from the
   requested arrival: the latest departures come first (sorted by `departure`,
   latest first, then `transfers`), each itinerary has the earliest arrival for
@@ -1166,9 +1174,12 @@ for.
   there, with `keeps_connections: false` when it is too late for the rest of the
   itinerary: it tells what a missed connection costs. `walk_after_s` are the
   seconds from its arrival to the stop of the next ride, or to the destination: at
-  another platform not those of the leg. All of them are trips that
-  the search has looked at, at their best known times and without canceled ones,
-  so a leg near the end of these can have no later departure.
+  another platform not those of the leg. A train that the feed has in more than
+  one version is there once, and never when it is the train of the leg: versions
+  have the same `trip_short_name` and leave within 2 minutes of each other. All of
+  them are trips that the search has looked at, at their best known times and
+  without canceled ones, so a leg near the end of these can have no later
+  departure.
 - `tight_change: true`, left out when false, marks a transit leg after a change
   that is a risk: after the walk there is less time than a fifteenth of the time
   on vehicles (at least 2 minutes, at most 5), and as far as the search knows the
@@ -1657,6 +1668,27 @@ not fail when a graph does not answer either: like `Plan`, it has a `warnings`
 entry for each feed that is missing, and for each feed whose timetable does not
 cover the day of `from`. Such a feed is still asked: the last night goes on into
 the next day.
+
+**A train is listed once** in `ListDepartures`, also when several feeds have it, or
+one feed has it in several versions. Two departures are one train when all of this
+is true:
+
+- both have a `trip_short_name` (so they are trains, and none is an added trip),
+  and it is the same;
+- they leave within 2 minutes of each other by the timetable, whatever their
+  service dates and delays;
+- their stops are at most 1 km apart;
+- one of them ends where the other calls later, also at most 1 km apart. So a
+  feed that ends at a border has the same train, but the parts of a train that
+  splits on the way are both listed, each with its own destination.
+
+The one that tells more is listed, at its own stop: first the one that real time
+says something about (`REALTIME_STATE_UPDATED` or `_CANCELED`), then the one with
+more stops ahead, then one with a `headsign`, then the first by `feed_id` and
+`trip_id`. The other is left out, and its route if no departure has it any more;
+its alerts stay. Only the stops and the window of the request are compared, and
+`max_per_line` counts before: a train left out still counts for the line it has in
+its feed.
 
 Lists of shared vehicles work in the same way by `system_id`: an unknown one is
 `INVALID_ARGUMENT`, and so is a mode that is not of a shared vehicle. Without a

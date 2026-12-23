@@ -172,4 +172,7 @@ pub struct DatedDeparture {
     pub service_date: NaiveDate,
     #[serde(flatten)]
     pub departure: StopDeparture,
+    /// A train, with a `trip_short_name`: its stops after this one, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub onward_stop_ids: Vec<StopId>,
 }

@@ -181,7 +181,8 @@ export const OnBoardSchema: GenMessage<OnBoard> = /*@__PURE__*/
  */
 export type PlanResponse = Message<"transitmesh.v1.PlanResponse"> & {
   /**
-   * Ordered by arrival, then transfers. Can be empty.
+   * Ordered by arrival, then transfers. Can be empty. Two that differ only by the
+   * feed of the same trains are one, with the feed that has real time.
    *
    * @generated from field: repeated transitmesh.v1.Itinerary itineraries = 1;
    */
@@ -434,7 +435,8 @@ export type Leg = Message<"transitmesh.v1.Leg"> & {
   /**
    * Transit legs, with `leg_alternatives`: other departures of any line between
    * the two stops or their stations, by departure. Up to 3 that fit between the
-   * legs before and after this one, and the next one after this leg's.
+   * legs before and after this one, and the next one after this leg's. A train is
+   * there once, and never when it is the one of this leg.
    *
    * @generated from field: repeated transitmesh.v1.LegAlternative alternatives = 20;
    */

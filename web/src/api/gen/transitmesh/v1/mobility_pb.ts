@@ -567,7 +567,8 @@ export type ListDeparturesRequest = Message<"transitmesh.v1.ListDeparturesReques
   /**
    * Only the first departures of the window for each stop, route and headsign,
    * at least 1. Canceled ones do not count: they are listed until the limit is
-   * reached. Not set: no limit.
+   * reached. A train that is listed from another feed counts all the same. Not
+   * set: no limit.
    *
    * @generated from field: optional uint32 max_per_line = 4;
    */
@@ -601,7 +602,8 @@ export type ListDeparturesResponse = Message<"transitmesh.v1.ListDeparturesRespo
   routes: Route[];
 
   /**
-   * Alerts in force during the window for these stops and routes, each once.
+   * Alerts in force during the window for these stops and routes, each once, and
+   * for the routes of a train that is listed from another feed.
    *
    * @generated from field: repeated transitmesh.v1.Alert alerts = 3;
    */
@@ -636,6 +638,12 @@ export type StopDepartures = Message<"transitmesh.v1.StopDepartures"> & {
    * The trips that take passengers at this stop, of any service day, by best
    * known time of departure: a late trip is listed until it leaves. Canceled
    * ones are included, with their timetable times. Empty for an unknown stop.
+   *
+   * A train is at one of the stops of the request only: trains with the same
+   * `trip_short_name` that leave stops at most 1 km apart within 2 minutes, by the
+   * timetable, are one when one of them ends where the other calls too. Listed is
+   * the one that real time says something about, then the one with more stops
+   * ahead, then one with a `headsign`, then the first by `feed_id` and `trip_id`.
    *
    * @generated from field: repeated transitmesh.v1.StopDeparture departures = 2;
    */
@@ -1198,7 +1206,8 @@ export const MobilityService: GenService<{
   },
   /**
    * The next departures of a group of stops, from any feed: of all the stops of
-   * a place, or of all the places near the traveller.
+   * a place, or of all the places near the traveller. A train that several feeds
+   * have, or that a feed has in several versions, is listed once.
    *
    * @generated from rpc transitmesh.v1.MobilityService.ListDepartures
    */

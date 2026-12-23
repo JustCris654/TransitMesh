@@ -1,0 +1,102 @@
+//! One train is one departure for a traveller, also when two feeds have it, or
+//! one feed has several versions of it.
+//!
+//! Two departures are the same train when they have the same number, leave the
+//! same station at the same time and go the same way. Hiding a train is worse
+//! than showing it twice, so all of it has to agree, and what has no number is
+//! never compared: buses, coaches in place of a train, added trips.
+
+use tm_contract::plan::{Itinerary, Leg, Place};
+use tm_contract::realtime::RealtimeState;
+use tm_contract::Mode;
+
+use crate::geo::haversine_m;
+
+/// Feeds round times in their own way, and versions of a train differ a little.
+const SAME_TIME_S: i64 = 120;
+/// Between the points that two feeds give a station: up to 550 m in those of
+/// Italy. No train calls at two stations so close within [`SAME_TIME_S`].
+const SAME_STATION_M: f64 = 1000.0;
+
+/// A train that leaves a station.
+#[derive(Debug, Clone, Copy)]
+pub struct TrainCall<'a> {
+    pub number: &'a str,
+    /// Seconds on any clock that both calls share. The timetable is best: not
+    /// every feed knows of a delay.
+    pub departure: i64,
+    /// `[lon, lat]`.
+    pub station: [f64; 2],
+}
+
+impl TrainCall<'_> {
+    /// Whether both can be one train. The caller compares where they go.
+    pub fn agrees_with(&self, other: &TrainCall) -> bool {
+        self.number == other.number
+            && (self.departure - other.departure).abs() <= SAME_TIME_S
+            && is_same_station(self.station, other.station)
+    }
+}
+
+pub fn is_same_station(a: [f64; 2], b: [f64; 2]) -> bool {
+    haversine_m(a, b) <= SAME_STATION_M
+}
+
+/// Which of `items` to show: of those that are the same, the first by `rank`.
+pub fn first_copies<'a, T, K: Ord>(
+    items: &'a [T],
+    rank: impl Fn(&'a T) -> K,
+    is_same: impl Fn(&T, &T) -> bool,
+) -> Vec<bool> {
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by_cached_key(|&i| rank(&items[i]));
+    let mut shown: Vec<usize> = Vec::new();
+    for i in order {
+        // Next to what is shown, so that nothing goes without its twin.
+        if !shown.iter().any(|&s| is_same(&items[s], &items[i])) {
+            shown.push(i);
+        }
+    }
+    (0..items.len()).map(|i| shown.contains(&i)).collect()
+}
+
+/// Takes out of a plan the itineraries that are another one with the same trains
+/// from other feeds. The one with more rides in real time stays, then with more
+/// headsigns, then the first by the ids of its feeds and trips.
+pub fn drop_copies(itineraries: &mut Vec<Itinerary>) {
+    let rank = |it: &Itinerary| {
+        let without = |has: fn(&Leg) -> bool| rides(it).filter(|l| !has(l)).count();
+        let ids: Vec<_> = rides(it).map(|l| (l.feed_id.clone(), l.trip_id.clone())).collect();
+        let is_live = |l: &Leg| l.realtime_state != RealtimeState::Scheduled;
+        (without(is_live), without(|l| l.headsign.is_some()), ids)
+    };
+    let is_copy = |a: &Itinerary, b: &Itinerary| {
+        rides(a).count() == rides(b).count()
+            && rides(a).zip(rides(b)).any(|(a, b)| run(a) != run(b))
+            && rides(a).zip(rides(b)).all(|(a, b)| run(a) == run(b) || is_same_train(a, b))
+    };
+    let mut shown = first_copies(itineraries, rank, is_copy).into_iter();
+    itineraries.retain(|_| shown.next() == Some(true));
+}
+
+/// All but the walks.
+fn rides(it: &Itinerary) -> impl Iterator<Item = &Leg> {
+    it.legs.iter().filter(|l| l.mode != Mode::Walk)
+}
+
+/// The trip of a leg and the part of it, or the kind of shared vehicle.
+fn run(l: &Leg) -> impl PartialEq + '_ {
+    (l.mode, &l.feed_id, &l.trip_id, l.service_date, l.from_index, l.to_index)
+}
+
+fn is_same_train(a: &Leg, b: &Leg) -> bool {
+    let point = |p: &Place| [p.lon, p.lat];
+    let calls = [a, b].map(|l| {
+        Some(TrainCall {
+            number: l.trip_short_name.as_deref()?,
+            departure: l.scheduled_departure.unwrap_or(l.departure).timestamp(),
+            station: point(&l.from),
+        })
+    });
+    calls[0].zip(calls[1]).is_some_and(|(a, b)| a.agrees_with(&b)) && is_same_station(point(&a.to), point(&b.to))
+}
