@@ -8,8 +8,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      '/transitmesh.v1.PlannerService': coreUrl,
-      '/transitmesh.v1.MobilityService': coreUrl,
+      // Every gRPC-web service of the core.
+      '/transitmesh.v1.': coreUrl,
     },
   },
   build: {

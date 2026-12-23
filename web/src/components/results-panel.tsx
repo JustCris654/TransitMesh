@@ -100,6 +100,7 @@ export function ResultsPanel({
             {describeEmptyResultsHint({
               searchWindowS: planState.request.search_window_s,
               maxAccessM: planState.request.max_access_m,
+              isArriveBy: planState.request.arrive_by,
             })}
           </span>
         </div>

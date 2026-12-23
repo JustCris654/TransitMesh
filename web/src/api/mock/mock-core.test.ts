@@ -94,6 +94,17 @@ describe('buildMockPlan', () => {
     expect(local.itineraries).toEqual(plan().itineraries)
   })
 
+  it('arrives by the given time, as late as it can', () => {
+    const deadline = Date.parse(DEPARTURE)
+    const { itineraries } = plan({ arrive_by: true })
+    expect(itineraries.length).toBeGreaterThanOrEqual(3)
+    for (const itinerary of itineraries) {
+      expectContractInvariants(itinerary, deadline - 10800_000)
+      expect(Date.parse(itinerary.arrival)).toBeLessThanOrEqual(deadline)
+    }
+    expect(Math.max(...itineraries.map((itinerary) => Date.parse(itinerary.arrival)))).toBeGreaterThan(deadline - 900_000)
+  })
+
   it('returns an empty list when nothing is reachable', () => {
     const sanMarco = { lat: 45.4341, lon: 12.3388 }
     expect(plan({ from: sanMarco }).itineraries).toEqual([])

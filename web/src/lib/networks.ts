@@ -1,5 +1,5 @@
 import type { Feature, FeatureCollection, Polygon } from 'geojson'
-import type { Bbox, FeedSummary, InfoResponse, Mode, PlanWarning } from '../api/contract.ts'
+import type { Bbox, FeedSummary, InfoResponse, Mode, PlanWarning, SharingSystem } from '../api/contract.ts'
 
 /**
  * The regional networks (one graph = one GTFS feed each) the core plans
@@ -36,7 +36,7 @@ const FEED_LABELS: Record<string, string> = {
   italo: 'Italo',
 }
 
-/** Above this many feeds the credits fold away (panel and map control). */
+/** Above this many sources the credits fold away (panel and map control). */
 export const COMPACT_CREDITS_THRESHOLD = 4
 
 /** Outline colours for graphs this file does not know. */
@@ -174,23 +174,25 @@ export function getRegionBbox(feeds: FeedSummary[] | undefined): Bbox | null {
 
 /**
  * `Dati: ACTV S.p.A. / Comune di Venezia (CC BY), MOM ... (CC BY 4.0), ...`:
- * one credit per feed, the licence's own attribution for unknown feeds.
- * `''` without feeds.
+ * see {@link getDataCredits}. `''` without feeds.
  */
-export function formatDataCredits(feeds: FeedSummary[] | undefined) {
-  const credits = getDataCredits(feeds)
+export function formatDataCredits(feeds: FeedSummary[] | undefined, sharingSystems: SharingSystem[] = []) {
+  const credits = getDataCredits(feeds, sharingSystems)
   return credits.length > 0 ? `Dati: ${credits.join(', ')}` : ''
 }
 
-/** One credit per feed (duplicates dropped), the licence's own attribution for unknown feeds. */
-export function getDataCredits(feeds: FeedSummary[] | undefined) {
-  const credits = (feeds ?? []).map((feed) => KNOWN_NETWORKS[feed.feed_id]?.credit ?? feed.licence?.attribution ?? feed.name)
+/** One credit per feed and sharing system (duplicates dropped), the licence's own attribution for unknown feeds. */
+export function getDataCredits(feeds: FeedSummary[] | undefined, sharingSystems: SharingSystem[] = []) {
+  const credits = [
+    ...(feeds ?? []).map((feed) => KNOWN_NETWORKS[feed.feed_id]?.credit ?? feed.licence?.attribution ?? feed.name),
+    ...sharingSystems.map((system) => system.licence?.attribution || system.name),
+  ]
   return [...new Set(credits.filter(Boolean))]
 }
 
-/** Whether so many feeds are credited that the credits should fold away. */
-export function isCompactCredits(feeds: FeedSummary[] | undefined) {
-  return (feeds?.length ?? 0) > COMPACT_CREDITS_THRESHOLD
+/** Whether so many sources are credited that the credits should fold away. */
+export function isCompactCredits(feeds: FeedSummary[] | undefined, sharingSystems: SharingSystem[] = []) {
+  return (feeds?.length ?? 0) + sharingSystems.length > COMPACT_CREDITS_THRESHOLD
 }
 
 /**
@@ -205,8 +207,8 @@ export function formatNetworksSubtitle(operators: string[], region = 'Nord-est')
 }
 
 /** The full credit line: every feed, then OpenStreetMap. */
-export function formatAttribution(info: Pick<InfoResponse, 'feeds'> | null) {
-  const credits = formatDataCredits(info?.feeds)
+export function formatAttribution(info: Pick<InfoResponse, 'feeds'> | null, sharingSystems: SharingSystem[] = []) {
+  const credits = formatDataCredits(info?.feeds, sharingSystems)
   return credits ? `${credits}, ${OSM_CREDIT}` : OSM_CREDIT
 }
 

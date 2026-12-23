@@ -34,9 +34,11 @@ export interface PlanRequest {
   to: LatLon
   /** RFC 3339, or local Europe/Rome time without offset. Omit for now. */
   departure?: string
+  /** `departure` is the latest arrival instead; the search window goes back from it. */
+  arrive_by?: boolean
   /** 3 to 5, default 3. */
   max_itineraries?: number
-  /** Seconds after `departure` to search for trips: 1800 to 43200, default 10800 (3 h). */
+  /** Seconds after `departure` (before it with `arrive_by`) to search for trips: 1800 to 43200, default 10800 (3 h). */
   search_window_s?: number
   /** Longest street walk to the first stop and from the last stop (each): 100 to 5000 m, default 1000. */
   max_access_m?: number
@@ -213,6 +215,17 @@ export interface Licence {
   name: string
   url: string
   attribution: string
+}
+
+/** An operator of shared vehicles the core reads. */
+export interface SharingSystem {
+  system_id: string
+  name: string
+  /** What it rents. */
+  modes: SharingMode[]
+  licence: Licence | null
+  /** When the core last read its data; `null`: not yet. */
+  updated_at: DateTimeString | null
 }
 
 /** Error codes of the core, sent in the `tm-error-code` trailer. */

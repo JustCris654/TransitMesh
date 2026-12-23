@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RentalVehicle } from '../api/contract.ts'
-import { detectPlatform, getRentalUrl } from './sharing.ts'
+import { detectPlatform, getRentalUrl, loadSharingModes, saveSharingModes } from './sharing.ts'
 
 const rental: RentalVehicle = {
   system_id: 'saetta',
@@ -28,6 +28,26 @@ describe('getRentalUrl', () => {
   it('refuses links that would run code in the page', () => {
     const hostile = { ...rental, android_url: ' JavaScript:alert(1)', ios_url: 'data:text/html,x', web_url: 'javascript:alert(1)' }
     for (const platform of ['android', 'ios', 'web'] as const) expect(getRentalUrl({ rental: hostile, platform })).toBeNull()
+  })
+})
+
+describe('the remembered choice', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('comes back at the next visit, without modes that no longer exist', () => {
+    const stored = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) })
+    expect(loadSharingModes()).toEqual([])
+    saveSharingModes(['car', 'bicycle'])
+    expect(loadSharingModes()).toEqual(['bicycle', 'car'])
+    for (const key of stored.keys()) stored.set(key, 'hoverboard,moped')
+    expect(loadSharingModes()).toEqual(['moped'])
+  })
+
+  it('is empty when the browser refuses its storage', () => {
+    vi.stubGlobal('localStorage', { getItem: () => { throw new Error('denied') }, setItem: () => { throw new Error('denied') } })
+    saveSharingModes(['car'])
+    expect(loadSharingModes()).toEqual([])
   })
 })
 

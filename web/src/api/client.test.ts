@@ -14,6 +14,7 @@ import {
   PlanWarning_Code,
   type PlanRequest as PlanRequestMessage,
 } from './gen/transitmesh/v1/planner_pb.ts'
+import { SharingService } from './gen/transitmesh/v1/sharing_pb.ts'
 
 const config = { baseUrl: 'http://core.test', isMockEnabled: false, mockLatencyMs: 0 }
 const request = { from: { lat: 45.4915, lon: 12.243 }, to: { lat: 45.4365, lon: 12.317 } }
@@ -174,13 +175,14 @@ describe('fetchPlan', () => {
       request: {
         ...request,
         departure: '2026-12-01T08:00:00',
+        arrive_by: true,
         max_itineraries: 5,
         search_window_s: 21600,
         max_access_m: 500,
         sharing_modes: ['bicycle', 'moped'],
       },
     })
-    expect(received[0]).toMatchObject({ ...request, departure: '2026-12-01T08:00:00', maxItineraries: 5, searchWindowS: 21600, maxAccessM: 500, sharingModes: [Mode.BICYCLE, Mode.MOPED] })
+    expect(received[0]).toMatchObject({ ...request, departure: '2026-12-01T08:00:00', arriveBy: true, maxItineraries: 5, searchWindowS: 21600, maxAccessM: 500, sharingModes: [Mode.BICYCLE, Mode.MOPED] })
 
     const legTimes = { departure: times.departure, arrival: times.arrival, duration_s: 900 }
     const from = { name: 'VENEZIA MESTRE', lat: 45.482031, lon: 12.23208, stop_id: '830002589', feed_id: 'trenitalia-veneto', station_id: null }
@@ -261,7 +263,7 @@ describe('fetchPlan', () => {
 
     // Options left out stay unset: the core applies its defaults.
     await client.fetchPlan({ request })
-    expect(received[1]).toMatchObject({ departure: '' })
+    expect(received[1]).toMatchObject({ departure: '', arriveBy: false, sharingModes: [] })
     expect(received[1].maxItineraries).toBeUndefined()
   })
 
@@ -383,6 +385,23 @@ describe('fetchStops', () => {
     const error = await client.fetchStops({ bbox, signal: controller.signal }).catch((reason: unknown) => reason)
     expect(isAbortError(error)).toBe(true)
     expect(calls).toBe(2)
+  })
+})
+
+describe('fetchSharingSystems', () => {
+  it('converts what every system rents', async () => {
+    const client = createTestClient(({ service }) => {
+      service(SharingService, {
+        listSharingSystems: () => ({ systems: [{ systemId: 'saetta', name: 'Saetta', modes: [Mode.SCOOTER, Mode.MOPED] }] }),
+      })
+    })
+    expect(await client.fetchSharingSystems()).toEqual([
+      { system_id: 'saetta', name: 'Saetta', modes: ['scooter', 'moped'], licence: null, updated_at: null },
+    ])
+  })
+
+  it('answers not_found on a core without the service', async () => {
+    await expect(createTestClient(() => {}).fetchSharingSystems()).rejects.toMatchObject({ code: 'not_found' })
   })
 })
 
