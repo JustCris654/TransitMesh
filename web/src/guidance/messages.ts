@@ -1,0 +1,86 @@
+/** The messages that come by themselves: their words, and what is heard and felt. */
+
+export type MessageId =
+  | 'leave_now'
+  | 'late_risk'
+  | 'missed'
+  | 'gone'
+  | 'canceled'
+  | 'rerouted'
+  | 'at_stop'
+  | 'arriving'
+  | 'delay'
+  | 'boarded'
+  | 'next_off'
+  | 'off_here'
+  | 'passed'
+  | 'off_route'
+  | 'arrived'
+
+export interface Message {
+  id: MessageId
+  text: string
+}
+
+export interface Signal {
+  isSound: boolean
+  vibration: 'none' | 'short' | 'long'
+  /** The traveller has to do something now. */
+  isUrgent: boolean
+  /** The instruction on the screen does not say it. */
+  isNews: boolean
+}
+
+const INFO: Signal = { isSound: false, vibration: 'short', isUrgent: false, isNews: false }
+const URGENT: Signal = { isSound: true, vibration: 'short', isUrgent: true, isNews: false }
+
+export const SIGNALS: Record<MessageId, Signal> = {
+  leave_now: URGENT,
+  late_risk: { ...INFO, isNews: true },
+  missed: { ...INFO, isUrgent: true, isNews: true },
+  gone: { ...INFO, isNews: true },
+  canceled: { ...URGENT, isNews: true },
+  rerouted: { ...INFO, isNews: true },
+  at_stop: INFO,
+  arriving: URGENT,
+  delay: { ...INFO, isNews: true },
+  boarded: INFO,
+  next_off: { ...URGENT, vibration: 'long' },
+  off_here: { ...INFO, isUrgent: true },
+  passed: URGENT,
+  off_route: URGENT,
+  arrived: INFO,
+}
+
+/** `next`: when the same line leaves again, `null` when nothing is known. */
+interface Replaced {
+  vehicle: string
+  time: string
+  next: string | null
+}
+
+const describeNext = (next: string | null) => (next === null ? 'Cerco un altro percorso' : `Il prossimo passa alle ${next}`)
+
+export const TEXTS = {
+  leave_now: ({ vehicle, time }: { vehicle: string; time: string }) => `Parti ora per il ${vehicle} delle ${time}`,
+  late_risk: ({ vehicle, wait, distance }: { vehicle: string; wait: string; distance: string }) => `Il ${vehicle} passa tra ${wait}, ti mancano ${distance}`,
+  missed: ({ vehicle, time, next }: Replaced) => `Non prendi il ${vehicle} delle ${time}. ${describeNext(next)}`,
+  gone: ({ vehicle, time, next }: Replaced) => `Il ${vehicle} delle ${time} risulta passato. ${describeNext(next)}`,
+  canceled: ({ vehicle, time, next }: Replaced) => `Il ${vehicle} delle ${time} è soppresso. ${describeNext(next)}`,
+  rerouted: () => 'Nuovo percorso a piedi',
+  at_stop: ({ stop, vehicle, headsign }: { stop: string; vehicle: string; headsign: string | null }) =>
+    `Sei alla fermata ${stop}. Aspetta il ${vehicle}${headsign ? ` per ${headsign}` : ''}`,
+  arriving: ({ vehicle }: { vehicle: string }) => `Il ${vehicle} sta arrivando`,
+  delay: ({ vehicle, time, isLate }: { vehicle: string; time: string; isLate: boolean }) => `Il ${vehicle} è in ${isLate ? 'ritardo' : 'anticipo'}: passa alle ${time}`,
+  boarded: ({ vehicle, stop, count }: { vehicle: string; stop: string; count: string }) => `Sei a bordo del ${vehicle}. Scendi a ${stop}, tra ${count}`,
+  /** `isSure`: the position of the phone says it, not the clock. */
+  next_off: ({ stop, stopsLeft, isSure }: { stop: string; stopsLeft: number; isSure: boolean }) => {
+    const place = stopsLeft > 1 ? `tra ${stopsLeft} fermate` : 'alla prossima'
+    if (!isSure) return `La tua fermata, ${stop}, dovrebbe essere ${stopsLeft > 1 ? place : 'la prossima'}: controlla il nome`
+    return `Scendi ${place}: ${stop}`
+  },
+  off_here: ({ stop }: { stop: string }) => `Scendi qui: ${stop}`,
+  passed: ({ next }: { next: string | null }) => `Hai passato la tua fermata. Scendi alla prossima${next ? `: ${next}` : ''}`,
+  off_route: () => 'Non sei più sul percorso previsto',
+  arrived: () => 'Sei arrivato',
+}
