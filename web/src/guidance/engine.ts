@@ -624,7 +624,7 @@ function advanceBoard(s: GuidanceState, say: Say) {
   const isRidden = riddenM >= set.LEFT_STOP_M && (getSpeed(s, set.FOOT_WINDOW_S) ?? 0) >= set.VEHICLE_MPS
   if (isRidden && isDue(s, s.legIndex) && isTimeToGetOff(s)) {
     s.since.told ??= s.nowMs
-    tellNextOff(s, say)
+    tellOff(s, 'next_off', say)
   }
   if (s.fastCount === 0) {
     followRide(s, s.legIndex, say)
@@ -667,12 +667,13 @@ function advanceRide(s: GuidanceState, say: Say) {
   // After a stretch without a signal the stop can be here already, or gone.
   if (alongM > getAlightM(s.tracks[s.legIndex]) - set.OFF_HERE_M && hasSignal(s)) return
   if (!isOnLine(s)) s.since.guessed = s.nowMs
-  tellNextOff(s, say)
+  if (countStopsLeft(s) > 1) s.since.early = s.nowMs
+  tellOff(s, 'next_off', say)
 }
 
-function tellNextOff(s: GuidanceState, say: Say) {
+function tellOff(s: GuidanceState, id: 'next_off' | 'last_stop', say: Say) {
   const isSure = isOnLine(s)
-  say('next_off', `${getTripKey(s, s.legIndex)} ${isSure}`, TEXTS.next_off({ stop: getLeg(s).to.name, stopsLeft: countStopsLeft(s), isSure }))
+  say(id, `${getTripKey(s, s.legIndex)} ${isSure}`, TEXTS.next_off({ stop: getLeg(s).to.name, stopsLeft: countStopsLeft(s), isSure }))
 }
 
 /** The one safety net: away from the line of the ride, or back along it, at the speed of a vehicle. */
@@ -719,6 +720,11 @@ function isTimeToGetOff(s: GuidanceState) {
 }
 
 function advanceOff(s: GuidanceState, say: Say) {
+  // The alert came a stop earlier: the vehicle leaves the last one before theirs now.
+  if (s.since.early !== undefined && !s.lost && countStopsLeft(s) === 1) {
+    delete s.since.early
+    if (getRideAlong(s) < getAlightM(s.tracks[s.legIndex]) - set.OFF_HERE_M) tellOff(s, 'last_stop', say)
+  }
   const fix = getFix(s)
   // Still on board after the stop that was named instead.
   if (s.lost?.reason === 'passed' && isOnLine(s) && s.fastCount >= 2 && (s.alongM ?? 0) >= s.lost.nextM + set.PASSED_STOP_M) loseStop(s)

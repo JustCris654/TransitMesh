@@ -15,6 +15,7 @@ export type MessageId =
   | 'change_risk'
   | 'change_lost'
   | 'next_off'
+  | 'last_stop'
   | 'off_here'
   | 'passed'
   | 'off_route'
@@ -54,6 +55,7 @@ export const SIGNALS: Record<MessageId, Signal> = {
   change_risk: { ...INFO, isNews: true },
   change_lost: { ...URGENT, isNews: true },
   next_off: { ...URGENT, vibration: 'long' },
+  last_stop: URGENT,
   off_here: { ...INFO, isUrgent: true },
   passed: URGENT,
   off_route: URGENT,
