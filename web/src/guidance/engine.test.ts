@@ -455,6 +455,22 @@ describe('late or lost', () => {
     expect(played.state.lost).toMatchObject({ reason: 'passed', nextStop: stops[alight + 5].name })
   })
 
+  it('tells the stop of every new way that is chosen on the same vehicle', () => {
+    const { stops } = timetable.trips[0]
+    const [walkThere, ride, walkOn] = timetable.itinerary.legs
+    const rideTo = (from: number, to: number) => ({ ...ride, from_index: from, to_index: to, from: { ...ride.from, ...stops[from] }, to: { ...ride.to, ...stops[to] }, arrival: stops[to].arrival, intermediate_stops: stops.slice(from + 1, to), alternatives: [] })
+    const exits = [14, 18, 22]
+    const journey = { ...timetable, itinerary: { ...timetable.itinerary, legs: [walkThere, rideTo(ride.from_index!, 14), walkOn] } }
+    let searches = 0
+    const played = playTimetable({
+      journey,
+      lead: (traveller) => traveller.stay(150).walk(0).ride(1, { stopsMore: 8 }),
+      plan: ({ on_board }) => [{ ...timetable.itinerary, legs: [rideTo(on_board!.next_index - 1, exits[++searches]), walkOn] }],
+      events: ['16:41:00', '16:45:00'].map((time) => ({ type: 'choose', index: 0, atMs: at(time) })),
+    })
+    expect(played.messages.filter(({ id }) => id === 'off_here').map(({ text }) => text)).toEqual(exits.map((index) => `Scendi qui: ${stops[index].name}`))
+  })
+
   it('says it when the vehicle takes another road, and forgets it when it comes back', () => {
     // From 17:03, two minutes on a road beside the line.
     const isAway = (atMs: number) => atMs >= at('17:03:00') && atMs < at('17:05:00')
