@@ -53,7 +53,7 @@ stops by default, or the stops of a `GET /v1/stops`-shaped JSON file given in
 | `plan`, `planner` | Departure parsing, service clock, journey selection, itinerary assembly, the `/plan` flow, graph snapshots, `Planner::build` over the shared street network. |
 | `serve` | The server: HTTP/1.1 and h2c on one port, the limit of requests per connection, the end of silent connections, graceful shutdown. |
 | `registry` | Graph registry keyed by `feed_id` (static and registered entries, states, stored snapshots, `graphs_version`) and the single rebuild worker that builds and swaps every planner generation. |
-| `grpc` | gRPC and gRPC-web on the HTTP port: `mod` (services, reflection), `planner` (`PlannerService`), `mobility` (`MobilityService`), `sharing` (`SharingService`), `convert` (contract types to proto messages). |
+| `grpc` | gRPC and gRPC-web on the HTTP port: `mod` (services, reflection), `planner` (`PlannerService`), `mobility` (`MobilityService`), `sharing` (`SharingService`), `realtime` (`RealtimeService`, which keeps each graph's answer for 10 s), `convert` (contract types to proto messages). |
 | `sharing` | Shared vehicles, "Shared vehicles" below: `mod` (the state and its spatial index), `gbfs` (documents of GBFS 1.1, 2.x and 3.0), `zones` (geofencing), `poll` (one task per system). |
 | `docs` | Documentation page of the gRPC API at `GET /` (`docs/index.html`, no build step), the descriptor set it is built from at run time and the `.proto` files, under `/docs/`. |
 | `admin` | `/admin/graphs` handlers: bearer token check (constant-time), the synchronous checks of `POST`, `GET`, `DELETE`. |

@@ -359,7 +359,7 @@ fn graph<'a>(planner: &'a Planner, feed_id: &str) -> Result<&'a RegionalGraph, A
 /// The graphs a page can take items from, by `feed_id`: all of them, or the
 /// one of `feed_id`, without those the earlier pages have finished. The first
 /// one comes with the id after which the page starts.
-fn graphs_from<'a>(
+pub(super) fn graphs_from<'a>(
     planner: &'a Planner,
     feed_id: &str,
     token: Option<&'a PageToken>,
@@ -421,7 +421,7 @@ fn stops_page(
 
 /// What the graph refused (an unknown id, a cursor it does not know) is the
 /// caller's error; anything else makes the graph unavailable.
-fn graph_error(e: GraphError) -> ApiError {
+pub(super) fn graph_error(e: GraphError) -> ApiError {
     match e.answer {
         Some(a) if matches!(a.code, ErrorCode::NotFound | ErrorCode::InvalidRequest) => {
             ApiError::new(a.code, a.message)
