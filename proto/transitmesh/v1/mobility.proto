@@ -73,11 +73,13 @@ message ListStopsInBboxResponse {
 }
 
 message SearchStopsRequest {
-  // At most 200 characters. Every word must be the start of a word of the name,
-  // in any order: "mestre ven" finds "Venezia Mestre". Case and accents do not
-  // matter, and common abbreviations are understood: "S. Lucia" is "Santa
-  // Lucia", "Staz. F.S." is a station. Without any letter or digit nothing is
-  // found.
+  // At most 200 characters. Every word must be the start of a word of the name
+  // or of the town (`StopPlace.locality`), in any order: "mestre ven" finds
+  // "Venezia Mestre", "rialto venezia" the stop "Rialto" in Venice. The town is
+  // also found by its name in the other language of the place, such as "Bozen".
+  // Case and accents do not matter, and common abbreviations are understood:
+  // "S. Lucia" is "Santa Lucia", "Staz. F.S." is a station. Without any letter
+  // or digit nothing is found.
   string query = 1;
   // Where the traveller is, or the map shows: of places alike, the nearest one
   // comes first.
@@ -87,10 +89,13 @@ message SearchStopsRequest {
 }
 
 message SearchStopsResponse {
-  // Places where every word of the query is a whole word come first, then
-  // those served by rail, then those with the words in their own name and not
-  // only in that of a stop merged into them, then those whose whole name is the
-  // query, then those with more routes.
+  // Places with a word of the query in their name come before those that only
+  // have the town. Of both, those where every word of the query is a whole word
+  // come first, then those with the fewest words that are only in the town
+  // (none, when the query is their whole name with the town), then those served
+  // by rail, then those with the words in their own name and not only in that of
+  // a stop merged into them, then those whose whole name is the query, then
+  // those with more routes.
   repeated StopPlace places = 1;
 }
 
