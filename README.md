@@ -166,7 +166,7 @@ Even though processes communicate over HTTP, graph calls run **in parallel per g
 5. **Registry state (`Registry`)**:
    - Static and dynamically registered graph entries (`source`, `state`, `url`, `feed_version`, `registered_at`, `last_seen`, `error`), latest fetched snapshots, and the `graphs_version` counter.
 6. **Per-request ephemeral state (`PatternStore`)** (allocated for a single `POST /plan` and dropped once the response is sent):
-   - The `rkyv` answers fetched round by round from the graphs, whose patterns and trips are read in place, the `StopIdx` of every pattern stop, local `by_stop` index, per-stop `fetched` flags, and per-graph `known` sets of already downloaded `pattern_id` values.
+   - The `rkyv` answers fetched round by round from the graphs, whose patterns and trips are read in place, the `StopIdx` of every pattern stop with the list of the visits to each stop, per-stop `fetched` flags, and per graph the `pattern_id` values already `held`.
 
 ---
 

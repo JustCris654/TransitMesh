@@ -19,8 +19,6 @@
 //! looks only at stops which that one reached in time, so it needs no pattern
 //! that is not in the store.
 
-use std::collections::HashMap;
-
 use chrono::NaiveDate;
 use tm_contract::graph::{
     ArchivedPattern, PatternsByStopsRequest, PatternsByStopsResponse, Route,
@@ -121,7 +119,17 @@ struct PatternSlot {
     batch: u32,
     /// Position in the batch's `patterns`.
     index: u32,
-    stops: Vec<StopIdx>,
+    /// Its stops are here in [`PatternStore::pattern_stops`].
+    from: u32,
+    to: u32,
+}
+
+/// A visit of a pattern to a stop.
+#[derive(Debug, Clone, Copy)]
+struct Visit {
+    pattern: u32,
+    /// Another visit to the stop, or [`NONE`].
+    next: u32,
 }
 
 /// Patterns fetched so far for one plan (one reference date), from every
@@ -140,13 +148,16 @@ pub struct PatternStore {
     /// The graphs' answers, as they arrived.
     batches: Vec<ValidatedArchive<PatternsByStopsResponse>>,
     patterns: Vec<PatternSlot>,
-    /// `(pattern, position)` for every visit of a pattern to a stop.
-    by_stop: Vec<Vec<(u32, u32)>>,
+    /// The stops of every pattern, one pattern after the other, and the visit
+    /// that each of them is.
+    pattern_stops: Vec<StopIdx>,
+    visits: Vec<Visit>,
+    /// Per stop: a visit to it, or [`NONE`]. The others follow from there.
+    visit_of: Vec<u32>,
     /// Stops whose patterns have all been fetched (or will never be).
     fetched: Vec<bool>,
-    /// Pattern ids held, per graph, with the `to_time` of the last answer that
-    /// had them.
-    known: Vec<HashMap<String, ServiceTime>>,
+    /// Ids of the patterns held, per graph.
+    held: Vec<Vec<String>>,
     /// Per graph: seconds added to its times to put them on the plan
     /// clock (non-zero only for a graph in another timezone).
     offsets: Vec<ServiceTime>,
@@ -171,9 +182,11 @@ impl PatternStore {
             to_time,
             batches: Vec::new(),
             patterns: Vec::new(),
-            by_stop: vec![Vec::new(); stop_count],
+            pattern_stops: Vec::new(),
+            visits: Vec::new(),
+            visit_of: vec![NONE; stop_count],
             fetched: vec![false; stop_count],
-            known: vec![HashMap::new(); graphs],
+            held: vec![Vec::new(); graphs],
             offsets: vec![0; graphs],
             active: vec![true; graphs],
         }
@@ -238,20 +251,20 @@ impl PatternStore {
     }
 
     /// The request to graph `g` for its `stops`: the window on the graph's
-    /// clock, and every pattern of `g` already held as `exclude_pattern_ids`.
-    /// With `added` it is for the trips after that time only, of every pattern.
+    /// clock, and every pattern of `g` already held as `exclude_pattern_ids`
+    /// (lent to the request until [`PatternStore::add`] gets it back). With
+    /// `added` it is for the trips after that time only, of every pattern.
     pub fn request(
-        &self,
+        &mut self,
         linked: &LinkedStops,
         g: GraphIdx,
         stops: &[StopIdx],
         added: Option<ServiceTime>,
     ) -> PatternsByStopsRequest {
-        let mut exclude: Vec<String> = match added {
-            None => self.known[g as usize].keys().cloned().collect(),
+        let exclude = match added {
+            None => std::mem::take(&mut self.held[g as usize]),
             Some(_) => Vec::new(),
         };
-        exclude.sort_unstable();
         let offset = self.offsets[g as usize];
         let (mut from_time, mut to_time) = (added.unwrap_or(self.from_time), self.to_time);
         if self.backward {
@@ -277,42 +290,48 @@ impl PatternStore {
         }
     }
 
-    /// Adds graph `g`'s round response for `requested` stops. Refuses it,
-    /// adding nothing, when its trips are not as the contract (2.6) says.
+    /// Adds graph `g`'s answer to `request`, sent for the `requested` stops.
+    /// Refuses it, adding nothing, when its trips are not as the contract (2.6)
+    /// says.
     pub fn add(
         &mut self,
         linked: &LinkedStops,
         g: GraphIdx,
         requested: &[StopIdx],
+        request: PatternsByStopsRequest,
         response: ValidatedArchive<PatternsByStopsResponse>,
     ) -> Result<(), String> {
         for pattern in response.patterns.iter() {
             check_trips(pattern)?;
         }
         self.mark_fetched(requested);
+        let mut held = request.exclude_pattern_ids;
+        held.append(&mut self.held[g as usize]);
         for (index, pattern) in response.patterns.iter().enumerate() {
-            let id = pattern.pattern_id.to_string();
-            if self.known[g as usize].insert(id, self.to_time) == Some(self.to_time) {
-                continue; // two requests of one round had it
-            }
-            let p = self.patterns.len() as u32;
-            let stops: Vec<StopIdx> = pattern
-                .stop_ids
-                .iter()
-                .map(|id| linked.idx(g, id).unwrap_or(UNKNOWN_STOP))
-                .collect();
-            for (pos, &s) in stops.iter().enumerate() {
-                if s != UNKNOWN_STOP {
-                    self.by_stop[s as usize].push((p, pos as u32));
-                }
+            let from = self.visits.len() as u32;
+            for id in pattern.stop_ids.iter() {
+                let stop = linked.idx(g, id).unwrap_or(UNKNOWN_STOP);
+                let visit = self.visits.len() as u32;
+                let next = match self.visit_of.get_mut(stop as usize) {
+                    Some(first) => std::mem::replace(first, visit),
+                    None => NONE,
+                };
+                self.pattern_stops.push(stop);
+                self.visits.push(Visit {
+                    pattern: self.patterns.len() as u32,
+                    next,
+                });
             }
             self.patterns.push(PatternSlot {
                 graph: g,
                 batch: self.batches.len() as u32,
                 index: index as u32,
-                stops,
+                from,
+                to: self.visits.len() as u32,
             });
+            held.push(pattern.pattern_id.to_string());
         }
+        self.held[g as usize] = held;
         self.batches.push(response);
         Ok(())
     }
@@ -322,7 +341,7 @@ impl PatternStore {
         let slot = &self.patterns[p as usize];
         StoredPattern {
             graph: slot.graph,
-            stops: &slot.stops,
+            stops: &self.pattern_stops[slot.from as usize..slot.to as usize],
             archived: &self.batches[slot.batch as usize].patterns[slot.index as usize],
             offset: self.offsets[slot.graph as usize],
         }
@@ -536,6 +555,16 @@ impl<const BACKWARD: bool> Line<'_, BACKWARD> {
         }
     }
 
+    /// The trip just before `trip`.
+    #[inline]
+    fn trip_before(&self, trip: usize) -> Option<usize> {
+        if BACKWARD {
+            Some(trip + 1).filter(|&t| t < self.0.trip_count())
+        } else {
+            trip.checked_sub(1)
+        }
+    }
+
     /// The first trip to get on at the `i`-th stop at `time` or later.
     #[inline]
     fn first_trip(&self, i: usize, time: ServiceTime) -> Option<usize> {
@@ -569,8 +598,6 @@ struct Label {
     stop: StopIdx,
     /// The label it continues, [`NONE`] for a start walk.
     from: u32,
-    /// Walked so far.
-    walk_s: u32,
     step: Step,
 }
 
@@ -703,7 +730,6 @@ impl<'a> Search<'a> {
                 self.labels.push(Label {
                     stop: w.stop,
                     from: NONE,
-                    walk_s: w.duration_s,
                     step: Step::Start(i as u32),
                 });
                 self.set_ready(w.stop, ready, self.labels.len() as u32 - 1);
@@ -750,13 +776,21 @@ impl<'a> Search<'a> {
         self.scan_from.resize(store.pattern_count(), NONE);
         let mut patterns: Vec<u32> = Vec::new();
         for &s in &self.marked {
-            for &(p, pos) in &store.by_stop[s as usize] {
-                let i = Line::<BACKWARD>(store.pattern(p)).position(pos as usize) as u32;
+            let mut at = store.visit_of[s as usize];
+            while at != NONE {
+                let Visit { pattern: p, next } = store.visits[at as usize];
+                let slot = &store.patterns[p as usize];
+                let i = if BACKWARD {
+                    slot.to - 1 - at
+                } else {
+                    at - slot.from
+                };
                 let first = &mut self.scan_from[p as usize];
                 if *first == NONE {
                     patterns.push(p);
                 }
                 *first = i.min(*first);
+                at = next;
             }
         }
 
@@ -787,7 +821,6 @@ impl<'a> Search<'a> {
                         self.labels.push(Label {
                             stop: s,
                             from,
-                            walk_s: self.labels[from as usize].walk_s,
                             step: Step::Ride {
                                 pattern: p,
                                 trip: trip as u32,
@@ -812,25 +845,32 @@ impl<'a> Search<'a> {
                 }
                 // Trips from a stop that is not marked were ridden in an
                 // earlier round.
-                if state.ready_label == NONE
-                    || state.ready_label < marked_from
-                    || current.is_some_and(|(trip, _, _)| line.on(trip, i) < state.ready)
-                    || line.no_getting_on(i)
-                {
+                if state.ready_label == NONE || state.ready_label < marked_from {
+                    continue;
+                }
+                if let Some((trip, _, from)) = current {
+                    let is_missed = |trip: usize| line.on(trip, i) < state.ready;
+                    if is_missed(trip) {
+                        continue;
+                    }
+                    if line.trip_before(trip).is_none_or(is_missed) {
+                        // The same trip. The search that gives the journeys
+                        // gets on where that takes less walking.
+                        let label = state.ready_label;
+                        if opposite.is_some()
+                            && self.walk_s(label) < self.walk_s(from)
+                            && !line.no_getting_on(i)
+                        {
+                            current = Some((trip, i, label));
+                        }
+                        continue;
+                    }
+                }
+                if line.no_getting_on(i) {
                     continue;
                 }
                 if let Some(trip) = line.first_trip(i, state.ready) {
-                    let walk_s = |label: u32| self.labels[label as usize].walk_s;
-                    // The search that gives the journeys gets on the same
-                    // trip where that takes less walking.
-                    if current.is_none_or(|(t, _, from)| {
-                        line.on(trip, i) < line.on(t, i)
-                            || opposite.is_some()
-                                && trip == t
-                                && walk_s(state.ready_label) < walk_s(from)
-                    }) {
-                        current = Some((trip, i, state.ready_label));
-                    }
+                    current = Some((trip, i, state.ready_label));
                 }
             }
         }
@@ -852,7 +892,6 @@ impl<'a> Search<'a> {
                     self.labels.push(Label {
                         stop: w.stop,
                         from: state.ride_label,
-                        walk_s: self.labels[state.ride_label as usize].walk_s + w.duration_s,
                         step: Step::Walk(i as u32),
                     });
                     self.set_ready(w.stop, ready, self.labels.len() as u32 - 1);
@@ -875,6 +914,27 @@ impl<'a> Search<'a> {
             self.marked.push(stop);
         }
         (state.ready, state.ready_label) = (ready, label);
+    }
+
+    /// Walked from the start of the search to `label`.
+    fn walk_s(&self, mut label: u32) -> u32 {
+        let mut walked = 0;
+        while label != NONE {
+            let Label { from, step, .. } = self.labels[label as usize];
+            walked += match step {
+                Step::Start(i) => self.start[i as usize].duration_s,
+                Step::Ride { .. } => 0,
+                Step::Walk(i) => self.transfer(from, i).duration_s,
+            };
+            label = from;
+        }
+        walked
+    }
+
+    /// The `i`-th transfer from the stop of `label`.
+    fn transfer(&self, label: u32, i: u32) -> StopWalk {
+        let stop = self.labels[label as usize].stop;
+        self.linked.transfers[stop as usize][i as usize]
     }
 
     /// The journey of `found`.
@@ -911,7 +971,7 @@ impl<'a> Search<'a> {
                 }
                 Step::Walk(i) => {
                     let before = self.labels[from as usize].stop;
-                    let w = self.linked.transfers[before as usize][i as usize];
+                    let w = self.transfer(from, i);
                     let (from, to) = if self.backward {
                         (stop, before)
                     } else {
@@ -1028,7 +1088,10 @@ mod tests {
     fn store(linked: &LinkedStops, patterns: Vec<Pattern>) -> PatternStore {
         let mut store = PatternStore::new(linked, "2026-11-30".parse().unwrap(), false, 0, 99_999);
         let all: Vec<StopIdx> = (0..linked.stops.len() as StopIdx).collect();
-        store.add(linked, 0, &all, response(patterns)).unwrap();
+        let request = store.request(linked, 0, &all, None);
+        store
+            .add(linked, 0, &all, request, response(patterns))
+            .unwrap();
         store
     }
 
@@ -1222,8 +1285,11 @@ mod tests {
                 } else {
                     vec![trip("g1-early", &[1250, 1400]), trip("g1", &[1400, 1600])]
                 };
-                let answer = response(vec![pattern("L:0", &["A", "B"], trips)]);
-                store.add(&linked, g, &stops, answer).unwrap();
+                let mut patterns = vec![pattern("L:0", &["A", "B"], trips)];
+                patterns.retain(|p| !request.exclude_pattern_ids.contains(&p.pattern_id));
+                store
+                    .add(&linked, g, &stops, request, response(patterns))
+                    .unwrap();
             }
             search.scan_round(&store, None);
         }
@@ -1256,7 +1322,7 @@ mod tests {
         );
         let trips = vec![trip("t", &[0, 100]), trip("u", &[60, 160])];
         let answer = response(vec![pattern("L:0", &["A", "B"], trips)]);
-        store.add(&linked, 1, &[2], answer).unwrap();
+        store.add(&linked, 1, &[2], request, answer).unwrap();
         let p = store.pattern(0);
         assert_eq!((p.departure(0, 0), p.arrival(0, 1)), (3600, 3700));
         assert_eq!(p.first_trip_from(1, 3700), Some(0));
@@ -1276,7 +1342,8 @@ mod tests {
             vec![trip("short", &[1000])],
         ] {
             let answer = response(vec![good.clone(), pattern("Y:0", &["A", "B"], trips)]);
-            let error = store.add(&linked, 0, &[0], answer).unwrap_err();
+            let request = store.request(&linked, 0, &[0], None);
+            let error = store.add(&linked, 0, &[0], request, answer).unwrap_err();
             assert!(error.contains("Y:0"), "{error}");
         }
         assert_eq!(store.pattern_count(), 0);
