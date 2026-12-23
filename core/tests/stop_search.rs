@@ -4,8 +4,9 @@
 mod common;
 
 use std::future::IntoFuture;
+use std::path::PathBuf;
 
-use common::fixture_path;
+use common::{boundaries_path, fixture_path};
 use tm_contract::graph::{Pattern, Route, Stop};
 use tm_core::mock_graph::{self, MockGraphData};
 use tm_core::{Config, GraphSpec, Planner};
@@ -72,6 +73,7 @@ const BUS: &[Row] = &[
     ("a2", "Autostrada A1", 15_020.0, 0.0, &["B1"]),
     ("in1", "Case I.N.A.", 14_000.0, 0.0, &["B1"]),
     ("in2", "Case I.N.A.", 14_020.0, 0.0, &["B1"]),
+    ("vx", "Via Padova Incrocio Via Roma", 17_000.0, 0.0, &["B1", "B2"]),
 ];
 
 fn at(north_m: f64, east_m: f64) -> LatLon {
@@ -127,7 +129,12 @@ fn feed(id: &str, rows: &[Row]) -> MockGraphData {
 
 /// A core over the feeds with these ids, in this order.
 async fn client(feeds: &[&str]) -> MobilityServiceClient<Channel> {
+    client_with(feeds, None).await
+}
+
+async fn client_with(feeds: &[&str], boundaries: Option<PathBuf>) -> MobilityServiceClient<Channel> {
     let mut config = Config::single("127.0.0.1:0", "http://unused", fixture_path());
+    config.boundaries_path = boundaries;
     config.graphs.clear();
     for &id in feeds {
         let rows = match id {
@@ -199,7 +206,8 @@ async fn finds_places_by_name() {
     assert_eq!(feeds, ["rail", "rail", "other-rail", "bus"]);
 
     let santa_lucia = "VENEZIA S.LUCIA: SL fe";
-    let padova = ["PADOVA: PD", "PADOVA S. LAZZARO: PDL"];
+    let padova_stations = ["PADOVA: PD", "PADOVA S. LAZZARO: PDL"];
+    let padova = [&padova_stations[..], &["Via Padova Incrocio Via Roma: vx"]].concat();
     for (query, expected) in [
         ("mestre staz", &["VENEZIA MESTRE: ME1 ME9 M c4"][..]),
         ("Venezia Santa Lucia", &[santa_lucia]),
@@ -221,10 +229,10 @@ async fn finds_places_by_name() {
         ("autostrada", &["Autostrada A1: a1 a2"]),
         ("padova", &padova),
         ("pad", &padova),
-        ("stazione di padova f.s.", &padova),
+        ("stazione di padova f.s.", &padova_stations),
         ("piazzale universita", &["P.le Università: un"]),
         ("P.LE UNIVERSITA\u{300}", &["P.le Università: un"]),
-        ("via roma", &["Via Roma: vr3", "Via Roma: vr1 vr2"]),
+        ("via roma", &["Via Roma: vr3", "Via Roma: vr1 vr2", "Via Padova Incrocio Via Roma: vx"]),
         (
             "nazionale",
             &["Via Nazionale: vn1 vn2", "Via Nazionale: vn3 vn4"],
@@ -270,6 +278,55 @@ async fn finds_places_by_name() {
         let error = client.clone().search_stops(bad.clone()).await.unwrap_err();
         assert_eq!(error.code(), Code::InvalidArgument, "{bad:?}");
     }
+}
+
+#[tokio::test]
+async fn finds_places_by_town() {
+    let client = client_with(&["rail", "bus"], Some(boundaries_path())).await;
+    let search = |query: &str| {
+        let (mut client, request) = (client.clone(), request(query));
+        async move {
+            let places = client.search_stops(request).await.unwrap().into_inner().places;
+            let town = |p: &StopPlace| p.locality.clone().unwrap_or_default();
+            places.iter().map(|p| format!("{} ({})", line(p), town(p))).collect::<Vec<_>>()
+        }
+    };
+    let via_roma = "Via Roma: vr1 vr2 (Padova)";
+    for (query, expected) in [
+        // On both sides of a border.
+        ("via roma", &["Via Roma: vr3 (Bolzano)", via_roma, "Via Padova Incrocio Via Roma: vx ()"][..]),
+        // The name of a town is first of all the name of its places. The
+        // university is in an enclave.
+        (
+            "padova",
+            &[
+                "PADOVA: PD ()",
+                "PADOVA S. LAZZARO: PDL ()",
+                "Via Padova Incrocio Via Roma: vx ()",
+                "P.le Università: un (Padova)",
+                via_roma,
+            ],
+        ),
+        // The whole name and the town, before a longer name that holds it all.
+        ("via roma padova", &[via_roma, "Via Padova Incrocio Via Roma: vx ()"]),
+        ("padova rom", &["Via Padova Incrocio Via Roma: vx ()", via_roma]),
+        ("Case Bolzano", &["Case I.N.A.: in1 in2 (Bolzano)"]),
+        ("roma bozen", &["Via Roma: vr3 (Bolzano)"]),
+        // In a municipality that the extract cuts, in a province, and abroad.
+        ("autostrada", &["Autostrada A1: a1 a2 ()"]),
+        ("santa lucia", &["VENEZIA S.LUCIA: SL fe ()", "S. Lucia: sl1 sl2 ()"]),
+        ("cut", &[]),
+        ("abroad", &[]),
+        ("province", &[]),
+    ] {
+        assert_eq!(search(query).await, expected, "{query:?}");
+    }
+
+    // Without the file there are no towns, and everything else is there.
+    let missing = Some(PathBuf::from("no-such-file.osm.pbf"));
+    let mut client = client_with(&["bus"], missing).await;
+    let found = client.search_stops(request("via roma")).await.unwrap().into_inner();
+    assert_eq!((found.places.len(), &found.places[0].locality), (3, &None));
 }
 
 #[tokio::test]

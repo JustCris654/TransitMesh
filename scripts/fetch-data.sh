@@ -10,6 +10,8 @@
 #     (single-graph default, TM_SINGLE=1 in scripts/dev.sh);
 #   - data/osm/region-walk.osm.pbf: walkable ways for the multi-graph setup,
 #     by default the whole extract (docs/northeast-feeds.md, "Street network");
+#   - data/osm/boundaries.osm.pbf: the Italian municipalities of the extract, for
+#     the town of every place;
 #   - a smoke load of every feed output in target/release/tm-graph, if built;
 #   - data/fetch-report.txt with a section per feed.
 #
@@ -22,7 +24,8 @@
 #                                              # (docs/italy-feeds.md)
 #
 # Clipped GTFS outputs and region-walk are redone automatically when their
-# inputs or clip settings change (data/.fetch-state.json, data/osm/.region-walk.spec).
+# inputs or clip settings change (data/.fetch-state.json, data/osm/.region-walk.spec),
+# and the boundaries when the extract is newer.
 #
 # Env overrides: CATALOG (default feeds/catalog.json; relative paths are taken
 # from the repo root), DATA_DIR (default the catalog's compose.data_dir, else
@@ -73,6 +76,7 @@ osm_clip="$data_dir/osm/actv-clip.osm.pbf"
 osm_walk="$data_dir/osm/actv-walk.osm.pbf"
 region_clip="$data_dir/osm/region-clip.osm.pbf"
 region_walk="$data_dir/osm/region-walk.osm.pbf"
+boundaries="$data_dir/osm/boundaries.osm.pbf"
 region_spec_file="$data_dir/osm/.region-walk.spec"
 cells="$data_dir/osm/region-cells.geojson"
 report="$data_dir/fetch-report.txt"
@@ -198,6 +202,20 @@ else
   region_note="not built (osmium missing)"
 fi
 
+# Municipalities: only what is in Italy has a ref:ISTAT. The coordinates go on the
+# ways, which saves the core from joining them with the nodes.
+if [[ -s "$boundaries" && "$force" != "1" && ! "$osm_full" -nt "$boundaries" ]]; then
+  log "keeping existing $(basename "$boundaries") (FORCE=1 to rebuild)"
+elif command -v osmium >/dev/null; then
+  log "municipalities of the extract -> $(basename "$boundaries")"
+  osmium tags-filter --overwrite -o "$tmp/boundaries.osm.pbf" "$osm_full" r/ref:ISTAT
+  osmium add-locations-to-ways --overwrite -f pbf,add_metadata=false \
+    -o "$boundaries.part.osm.pbf" "$tmp/boundaries.osm.pbf"
+  mv "$boundaries.part.osm.pbf" "$boundaries"
+else
+  log "WARNING: osmium not found; without $(basename "$boundaries") places have no town"
+fi
+
 # --- smoke test --------------------------------------------------------------
 
 smoke_status="skipped (SMOKE=0 or no $graph_bin; cargo build --release)"
@@ -228,6 +246,7 @@ fi
   [[ -f "$osm_walk" ]] && echo "actv_walk: $osm_walk ($(human_size "$osm_walk"), $(osm_counts "$osm_walk"))"
   echo "region_walk_mode: $region_note"
   if [[ -f "$region_walk" ]]; then echo "region_walk: $region_walk ($(human_size "$region_walk"), $(osm_counts "$region_walk"))"; fi
+  if [[ -f "$boundaries" ]]; then echo "boundaries: $boundaries ($(human_size "$boundaries"))"; fi
   echo
   cat "$tmp/feeds.txt"
   if [[ -f "$tmp/smoke.txt" ]]; then cat "$tmp/smoke.txt"; fi

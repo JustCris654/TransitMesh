@@ -27,6 +27,7 @@ use crate::fleets::{saves_time, Fed, Feeder, Feeders, Fleets, Rental, When};
 use crate::geo::haversine_m;
 use crate::graph_client::{CallStats, GraphClient, GraphError};
 use crate::graphs::{adjacency, graphs_in_corridor, select_graphs, CalendarCache, RegionalGraph};
+use crate::locality::Localities;
 use crate::osm::read_pbf;
 use crate::plan::{
     check_feed_date, check_point, destination_place, is_worth_offering, itinerary, leg_route,
@@ -453,6 +454,7 @@ impl Planner {
     /// `feed_id`s.
     pub fn build(
         street: Arc<StreetGraph>,
+        localities: &Localities,
         graphs: Vec<GraphInput>,
         unavailable: Vec<String>,
         params: Params,
@@ -528,7 +530,7 @@ impl Planner {
         let adjacency = adjacency(&stops);
         let started = Instant::now();
         let feed_ids: Vec<&str> = regional.iter().map(|g| g.id.as_str()).collect();
-        let search = StopSearch::build(&stops, &feed_ids, &routes_of);
+        let search = StopSearch::build(&stops, &feed_ids, &routes_of, localities);
         tracing::info!(
             places = search.place_count(),
             heap_kb = search.approx_heap_bytes() / 1000,
@@ -564,6 +566,7 @@ impl Planner {
         let params = config.params;
         let osm_path = config.osm_path.clone();
         let street = tokio::task::spawn_blocking(move || load_street_graph(&osm_path));
+        let boundaries_path = config.boundaries_path.clone();
         let mut graphs = Vec::new();
         let mut unavailable = Vec::new();
         for g in fetch_static_graphs(&config.graphs, &params).await? {
@@ -574,9 +577,12 @@ impl Planner {
             }
         }
         let street = Arc::new(street.await.map_err(|e| e.to_string())??);
-        tokio::task::spawn_blocking(move || Planner::build(street, graphs, unavailable, params))
-            .await
-            .map_err(|e| e.to_string())?
+        tokio::task::spawn_blocking(move || {
+            let localities = Localities::load(boundaries_path.as_deref());
+            Planner::build(street, &localities, graphs, unavailable, params)
+        })
+        .await
+        .map_err(|e| e.to_string())?
     }
 
     pub fn graph_id(&self, g: GraphIdx) -> &str {
