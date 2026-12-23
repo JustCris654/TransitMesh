@@ -29,8 +29,13 @@ pub const DEFAULT_WALK_SPEED_MPS: f64 = 1.3;
 /// `POST /plan`
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlanRequest {
-    pub from: LatLon,
+    /// Required without `on_board`, not used with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<LatLon>,
     pub to: LatLon,
+    /// The traveller is on this vehicle at `departure`. Not with `arrive_by`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_board: Option<OnBoard>,
     /// RFC 3339 (`2026-11-30T08:15:00+01:00`) or local wall-clock time in the
     /// feed timezone without offset (`2026-11-30T08:15:00`). Omitted = now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,6 +74,16 @@ pub struct PlanRequest {
     /// Also list the `alternatives` of every transit leg.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub leg_alternatives: bool,
+}
+
+/// A vehicle under way, as the start of a plan.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OnBoard {
+    pub feed_id: String,
+    pub trip_id: TripId,
+    pub service_date: NaiveDate,
+    /// 0-based position of the next stop in the stops of the trip, at least 1.
+    pub next_index: u32,
 }
 
 impl PlanRequest {
@@ -445,14 +460,15 @@ mod tests {
 
     fn request(max: Option<u8>) -> PlanRequest {
         PlanRequest {
-            from: LatLon {
+            from: Some(LatLon {
                 lat: 45.48,
                 lon: 12.23,
-            },
+            }),
             to: LatLon {
                 lat: 45.44,
                 lon: 12.32,
             },
+            on_board: None,
             departure: None,
             arrive_by: false,
             max_itineraries: max,

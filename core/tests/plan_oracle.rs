@@ -7,7 +7,8 @@
 //! fixture (nodes 301-302) is an island: no street leads there, so journeys to
 //! and from it need the lines. [`reference`] lists every possible boarding by
 //! brute force and shares no code with the planner. A failure prints the seed
-//! and the request.
+//! and the request. Other requests start on board a vehicle of the network, on
+//! time or late.
 
 mod common;
 
@@ -157,7 +158,10 @@ struct Trip {
 }
 
 /// A trip on one service day.
+#[derive(Clone)]
 struct Run {
+    /// From [`DAY0`].
+    day: i64,
     graph: usize,
     id: String,
     nodes: Vec<usize>,
@@ -350,9 +354,10 @@ impl Network {
     /// the mode `avoid`.
     fn runs(&self, days: impl Iterator<Item = i64>, avoid: Option<Mode>) -> Vec<Run> {
         let at = |midnight: i64, times: &[i64]| times.iter().map(|t| midnight + t).collect();
-        days.flat_map(|day| self.trips.iter().map(move |t| (t, DAY0 + day * DAY)))
-            .filter(|(trip, _)| Some(trip.mode) != avoid)
-            .map(|(trip, midnight)| Run {
+        days.flat_map(|day| self.trips.iter().map(move |t| (t, day, DAY0 + day * DAY)))
+            .filter(|(trip, ..)| Some(trip.mode) != avoid)
+            .map(|(trip, day, midnight)| Run {
+                day,
                 graph: trip.graph,
                 id: trip.id.clone(),
                 nodes: trip.nodes.clone(),
@@ -376,13 +381,26 @@ struct Best {
     departure: i64,
 }
 
+/// The vehicle that a traveller is on, with the times it has from now on, and the
+/// position of its next stop.
+struct OnBoard {
+    run: Run,
+    next: usize,
+}
+
+/// Where a journey starts.
+enum Start<'a> {
+    Node(usize),
+    OnBoard(&'a OnBoard),
+}
+
 /// The Pareto set over (rides, arrival) of the journeys that leave at
 /// `departure` or later, fewest rides first.
 fn reference(
     net: &Network,
     runs: &[Run],
     options: &Options,
-    from: usize,
+    start: Start,
     to: usize,
     departure: i64,
 ) -> Vec<Best> {
@@ -391,6 +409,17 @@ fn reference(
     let mut alighted: Vec<(i64, usize, i64)> = Vec::new();
     for rides in 1..=options.max_transfers + 1 {
         let mut next = Vec::new();
+        let (from, runs) = match start {
+            Start::Node(from) => (from, runs),
+            // The first ride is the one that is under way.
+            Start::OnBoard(OnBoard { run, next: first }) if rides == 1 => {
+                let stops = (*first..run.nodes.len()).filter(|&i| !run.no_drop_off.contains(&(i as u32)));
+                let left = run.departures[first - 1];
+                next.extend(stops.map(|i| (run.arrivals[i], run.nodes[i], left)));
+                (0, &runs[..0])
+            }
+            Start::OnBoard(_) => (0, runs),
+        };
         for trip in runs {
             // Latest origin departure among all the ways to be on board.
             let mut on_board: Option<i64> = None;
@@ -444,7 +473,9 @@ fn reference(
 struct Case {
     seed: u64,
     net: Arc<Network>,
+    /// The stop before the next one from on board.
     from: usize,
+    on_board: Option<OnBoard>,
     to: usize,
     /// The requested time.
     at: i64,
@@ -497,14 +528,24 @@ impl Case {
     /// one that start in the next 24 h.
     fn best_from(&self, departure: i64) -> Vec<Best> {
         let day = (self.at - DAY0).div_euclid(DAY);
-        let mut runs = self.net.runs(day - 1..=day + 1, self.options.avoid);
+        let mut runs = self.runs(day - 1..=day + 1);
         let (mut from, mut to) = (self.from, self.to);
         if self.arrive_by {
             runs = runs.into_iter().map(Run::mirrored).collect();
             (from, to) = (to, from);
         }
         runs.retain(|r| r.departures[0] <= self.departure() + DAY);
-        reference(&self.net, &runs, &self.options, from, to, departure)
+        let start = self.on_board.as_ref().map_or(Start::Node(from), Start::OnBoard);
+        reference(&self.net, &runs, &self.options, start, to, departure)
+    }
+
+    /// The trips that can be taken. That a traveller is on is not among them.
+    fn runs(&self, days: impl Iterator<Item = i64>) -> Vec<Run> {
+        let mut runs = self.net.runs(days, self.options.avoid);
+        if let Some(OnBoard { run, .. }) = &self.on_board {
+            runs.retain(|r| (r.day, r.graph, &r.id) != (run.day, run.graph, &run.id));
+        }
+        runs
     }
 
     fn transit(&self) -> impl Iterator<Item = &Itinerary> {
@@ -514,7 +555,7 @@ impl Case {
     /// Arrival of a walk from the origin at `departure` (`i64::MAX`: no way).
     fn walk_arrival(&self, departure: i64) -> i64 {
         let distance = self.net.walk_m[self.from][self.to];
-        if distance.is_finite() {
+        if distance.is_finite() && self.on_board.is_none() {
             departure + self.options.walk_s(distance)
         } else {
             i64::MAX
@@ -573,6 +614,10 @@ impl Case {
             hms(self.at),
             self.options
         );
+        if let Some(OnBoard { run, next }) = &self.on_board {
+            let times: Vec<_> = run.arrivals.iter().map(|&t| hms(t)).collect();
+            writeln!(out, "  on {} before stop {next} of {:?} {times:?}", run.id, run.nodes).unwrap();
+        }
         for best in &self.expected {
             let (left, arrival) = (hms(best.departure), hms(best.arrival));
             writeln!(out, "  expected {left} - {arrival} rides {}", best.rides).unwrap();
@@ -616,9 +661,22 @@ async fn ask(
     arrive_by: bool,
     options: Options,
 ) -> Case {
+    ask_from(router, net, seed, (from, None), to, at, arrive_by, options).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn ask_from(
+    router: &axum::Router,
+    net: &Arc<Network>,
+    seed: u64,
+    (from, on_board): (usize, Option<OnBoard>),
+    to: usize,
+    at: i64,
+    arrive_by: bool,
+    options: Options,
+) -> Case {
     let point = |n: usize| serde_json::json!({ "lat": coord(n)[1], "lon": coord(n)[0] });
     let mut body = serde_json::json!({
-        "from": point(from),
         "to": point(to),
         "departure": DateTime::from_timestamp(at, 0).unwrap().to_rfc3339(),
         "arrive_by": arrive_by,
@@ -627,6 +685,17 @@ async fn ask(
         "max_access_m": ACCESS_M as u32,
         "leg_alternatives": true,
     });
+    match &on_board {
+        None => body["from"] = point(from),
+        Some(OnBoard { run, next }) => {
+            body["on_board"] = serde_json::json!({
+                "feed_id": FEEDS[run.graph],
+                "trip_id": run.id,
+                "service_date": "2026-11-30",
+                "next_index": next,
+            });
+        }
+    }
     if options.max_transfers != DEFAULTS.max_transfers {
         body["max_transfers"] = options.max_transfers.into();
     }
@@ -642,6 +711,7 @@ async fn ask(
         seed,
         net: net.clone(),
         from,
+        on_board,
         to,
         at,
         arrive_by,
@@ -760,6 +830,67 @@ async fn random_plans_hold_the_best_journeys() {
     }
 }
 
+/// The same from on board of random vehicles.
+#[tokio::test(flavor = "multi_thread")]
+async fn plans_from_on_board_hold_the_best_journeys() {
+    let tasks: Vec<_> = (1..=SEEDS as u64)
+        .map(|seed| tokio::spawn(on_board_cases(seed)))
+        .collect();
+    let mut cases = Vec::new();
+    for task in tasks {
+        cases.extend(task.await.unwrap());
+    }
+    report(&cases);
+
+    let count = |is: &dyn Fn(&Case) -> bool| cases.iter().filter(|c| is(c)).count();
+    let of = |c: &Case, rides: usize| c.transit().any(|it| it.transfers as usize + 1 == rides);
+    let late = |c: &Case| {
+        let OnBoard { run, .. } = c.on_board.as_ref().unwrap();
+        let mut trips = c.net.trips.iter().filter(|t| (t.graph, &t.id) == (run.graph, &run.id));
+        trips.any(|t| t.arrivals.last().map(|t| DAY0 + t) != run.arrivals.last().copied())
+    };
+    let hard = [
+        count(&|c| of(c, 1)),
+        count(&|c| of(c, 3)),
+        count(&|c| c.at >= DAY0 + DAY && of(c, 2)),
+        count(&|c| late(c) && of(c, 2)),
+        count(&|c| c.expected.len() > 1),
+    ];
+    assert!(
+        hard.iter().zip([200, 100, 100, 100, 20]).all(|(n, least)| *n >= least),
+        "(stay on board, 3 rides, after midnight, late, choices) = {hard:?}"
+    );
+}
+
+async fn on_board_cases(seed: u64) -> Vec<Case> {
+    let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    let net = Arc::new(Network::random(&mut rng));
+    let (_mocks, router) = serve(&net).await;
+    let mut out = Vec::new();
+    for _ in 0..QUERIES {
+        let mut run = net.runs(0..=0, None).swap_remove(rng.below(net.trips.len()));
+        let next = 1 + rng.below(run.nodes.len() - 1);
+        // The traveller has got on somewhere.
+        if (0..next as u32).all(|i| run.no_pickup.contains(&i)) {
+            continue;
+        }
+        // Between two stops, standing at the next one, or later than the vehicle
+        // should have left it.
+        let late_s = [0, 0, rng.between(0, 900)][rng.below(3)];
+        let at = rng.between(run.departures[next - 1], run.departures[next]) + late_s;
+        let delay_s = (at - run.departures[next]).max(0);
+        let later = run.departures[next..].iter_mut().chain(&mut run.arrivals[next + 1..]);
+        later.for_each(|time| *time += delay_s);
+        run.arrivals[next] = run.arrivals[next].max(at);
+        run.departures[next - 1] = at;
+        let to = if rng.below(3) == 0 { ISLAND[rng.below(2)] } else { rng.below(16) };
+        let from = (run.nodes[next - 1], Some(OnBoard { run, next }));
+        let options = Options::random(&mut rng);
+        out.push(ask_from(&router, &net, seed, from, to, at, false, options).await);
+    }
+    out
+}
+
 /// Every expected option is in the response, and leaves as late as it can.
 fn best_journeys(case: &Case) -> Result<(), String> {
     for best in &case.expected {
@@ -827,7 +958,10 @@ fn worth_offering(case: &Case) -> Result<(), String> {
 /// nothing to fall back on.
 fn alternatives(case: &Case) -> Result<(), String> {
     let (net, options) = (&case.net, &case.options);
-    let runs = net.runs(-1..=3, options.avoid);
+    let mut runs = case.runs(-1..=3);
+    // Instead of a later ride the traveller can stay on board.
+    let on_board = case.on_board.iter().map(|b| b.run.clone());
+    runs.extend(on_board.map(|run| Run { no_pickup: vec![], ..run }));
     let node = |p: &Place| (0..NODES).find(|&n| coord(n) == [p.lon, p.lat]);
     for it in case.transit() {
         let is_ride = |l: &&Leg| l.mode != Mode::Walk;
@@ -838,6 +972,12 @@ fn alternatives(case: &Case) -> Result<(), String> {
             false => case.at..=it.arrival.timestamp().min(case.at + DAY),
         };
         for (i, ride) in rides.iter().enumerate() {
+            if i == 0 && case.on_board.is_some() {
+                if ride.tight_change || !ride.alternatives.is_empty() {
+                    return Err("another ride for the one under way".into());
+                }
+                continue;
+            }
             let (from, to) = (node(&ride.from).unwrap(), node(&ride.to).unwrap());
             let ready = match i.checked_sub(1).map(|before| rides[before]) {
                 Some(last) => {
@@ -944,6 +1084,43 @@ async fn walking_can_beat_riding_on() {
     report(&[case]);
 }
 
+/// A late vehicle is not where its timetable says: who gets off and walks a block
+/// must not find it there as another one, five minutes earlier.
+#[tokio::test]
+async fn a_late_vehicle_cannot_be_overtaken_by_itself() {
+    let start = 7 * 3600;
+    let times: Vec<i64> = [0, 300, 1200, 1300].iter().map(|t| start + t).collect();
+    let net = Arc::new(Network {
+        owner: vec![0; NODES],
+        trips: vec![Trip {
+            graph: 0,
+            route: "A".into(),
+            mode: Mode::Bus,
+            pattern: "A".into(),
+            id: "A1".into(),
+            nodes: vec![3, 1, 0, 16],
+            no_pickup: vec![],
+            no_drop_off: vec![],
+            arrivals: times.clone(),
+            departures: times,
+        }],
+        start,
+        walk_m: street_distances(),
+    });
+    let (_mocks, router) = serve(&net).await;
+    let mut run = net.runs(0..=0, None).remove(0);
+    let at = run.arrivals[1] + 300;
+    for i in 1..4 {
+        run.arrivals[i] += 300;
+        run.departures[i] += 300;
+    }
+    run.departures[0] = at;
+    let from = (3, Some(OnBoard { run, next: 1 }));
+    let case = ask_from(&router, &net, 0, from, 16, at, false, DEFAULTS).await;
+    assert_eq!(case.expected.len(), 1);
+    report(&[case]);
+}
+
 fn feasible(case: &Case) -> Result<(), String> {
     if case.plan.itineraries.len() > MAX_ITINERARIES {
         return Err("too many itineraries".into());
@@ -1028,7 +1205,13 @@ fn can_be_travelled(case: &Case, it: &Itinerary) -> Result<(), String> {
             )
             .chain([Some(to)])
             .collect();
-        let served = net.runs(-1..=2, case.options.avoid).iter().any(|trip| {
+        let mut runs = case.runs(-1..=2);
+        if let Some(OnBoard { run, next }) = case.on_board.as_ref().filter(|_| i == 0) {
+            let is_run = leg.trip_id.as_ref() == Some(&run.id);
+            check(is_run && leg.from_index == Some(*next as u32 - 1), "starts on another vehicle")?;
+            runs = vec![Run { no_pickup: vec![], ..run.clone() }];
+        }
+        let served = runs.iter().any(|trip| {
             leg.trip_id.as_ref() == Some(&trip.id)
                 && leg.feed_id.as_deref() == Some(FEEDS[trip.graph])
                 && (0..trip.nodes.len().saturating_sub(calls.len() - 1)).any(|board| {

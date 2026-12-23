@@ -11,13 +11,15 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
 use tm_contract::graph::{
-    FeedInfo, Route, Stop, StopsResponse, TripSegment, TripSegmentRef, TripSegmentsRequest,
-    MAX_SEGMENTS_PER_REQUEST,
+    FeedInfo, Pattern, PatternTrip, Route, Stop, StopsResponse, TripSegment, TripSegmentRef,
+    TripSegmentsRequest, MAX_SEGMENTS_PER_REQUEST,
 };
+use tm_contract::mobility::TripDetail;
 use tm_contract::plan::{
     self, FeedSummary, GraphPlanStatus, GraphRole, GraphTiming, InfoResponse, Itinerary, Leg,
     LegAlternative, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, Timing, WarningCode,
 };
+use tm_contract::realtime::RealtimeState;
 use tm_contract::{Bbox, ErrorCode, Mode, ServiceTime};
 
 use crate::alternatives::{Alternatives, Departures, Other};
@@ -34,7 +36,7 @@ use crate::plan::{
     origin_place, resolve_departure, stop_place, timed_walk_leg, transit_leg, DirectWalk,
     Selection, ServiceClock, MIN_GAIN_PER_CHANGE_S,
 };
-use crate::raptor::{Journey, JourneyLeg, PatternStore, Search, StoredPattern};
+use crate::raptor::{Journey, JourneyLeg, PatternStore, RunOnBoard, Search, StoredPattern};
 use crate::ride::Places;
 use crate::sharing::{Modes, RentalMode};
 use crate::stops::{GraphIdx, LinkParams, LinkedStops, StopIdx, StopWalk};
@@ -60,6 +62,10 @@ const MAX_DELAY_PER_CHANGE_S: ServiceTime = 1800;
 /// stops of the later departures along with its own. Their searches would ask
 /// for them one round after the other.
 const NEXT_STOPS_S: ServiceTime = 1200;
+
+/// How late the vehicle of a traveller on board can be for its patterns to be
+/// asked for.
+const MAX_LATE_S: ServiceTime = 6 * 3600;
 
 /// Vehicles are looked for this long after the requested departure.
 const LAST_BOARDING_S: ServiceTime = 86_400;
@@ -95,7 +101,9 @@ pub struct Planner {
 
 /// Street-side preparation of a plan.
 struct Prepared {
-    origin: Snap,
+    /// Not set for a plan from on board.
+    origin: Option<Snap>,
+    on_board: Option<OnBoard>,
     destination: Snap,
     access: Vec<StopWalk>,
     egress: Vec<StopWalk>,
@@ -136,6 +144,69 @@ impl Prepared {
             _ => (None, 0),
         };
         ([first, last], [journey.departure, journey.arrival - last_s])
+    }
+}
+
+/// The vehicle that the traveller is on.
+struct OnBoard {
+    graph: GraphIdx,
+    date: NaiveDate,
+    /// Position of its next stop.
+    next: usize,
+    detail: TripDetail,
+}
+
+impl OnBoard {
+    fn stop(&self, pos: usize) -> &Stop {
+        &self.detail.stop_times[pos].stop
+    }
+
+    /// Where the traveller can get off first: skipped stops do not count, unless
+    /// the whole trip is said not to run.
+    fn first_stop(&self) -> &Stop {
+        let is_served = |&pos: &usize| !self.is_skipped(pos);
+        self.stop((self.next..self.detail.stop_times.len()).find(is_served).unwrap_or(self.next))
+    }
+
+    fn is_skipped(&self, pos: usize) -> bool {
+        self.detail.realtime_state != RealtimeState::Canceled
+            && self.detail.stop_times[pos].realtime_state == RealtimeState::Canceled
+    }
+
+    /// The run as `trip_detail` has it, on the clock of `date`, for when no pattern
+    /// has it: it is said not to run, or takes nobody on from here.
+    fn run(&self, date: NaiveDate) -> (Pattern, Option<Route>) {
+        let TripDetail { trip, route, stop_times, .. } = &self.detail;
+        let shift = (self.date - date).num_days() as ServiceTime * 86_400;
+        let mut calls: Vec<(ServiceTime, ServiceTime)> = Vec::with_capacity(stop_times.len());
+        for (pos, s) in stop_times.iter().enumerate().rev() {
+            calls.push(match calls.last() {
+                // Its times are those of the timetable: it is passed on the way.
+                Some(&(arrival, _)) if self.is_skipped(pos) => (arrival, arrival),
+                _ => (
+                    s.realtime_arrival.unwrap_or(s.arrival) + shift,
+                    s.realtime_departure.unwrap_or(s.departure) + shift,
+                ),
+            });
+        }
+        let (arrivals, departures) = calls.into_iter().rev().unzip();
+        let positions = 0..stop_times.len() as u32;
+        let run = Pattern {
+            pattern_id: String::new(),
+            route_id: route.route_id.clone(),
+            direction_id: trip.direction_id,
+            stop_ids: stop_times.iter().map(|s| s.stop.stop_id.clone()).collect(),
+            no_pickup: Vec::new(),
+            no_drop_off: positions.filter(|&pos| self.is_skipped(pos as usize)).collect(),
+            trips: vec![PatternTrip {
+                trip_id: trip.trip_id.clone(),
+                service_date: self.date,
+                headsign: trip.headsign.clone(),
+                arrivals,
+                departures,
+            }],
+        };
+        (run, Some(route.clone()))
     }
 }
 
@@ -697,10 +768,12 @@ impl Planner {
             .max_access_m
             .map_or(self.params.max_access_m, f64::from);
         let walk_mps = self.walk_speed(&request);
-        let from = check_point(request.from, "from")?;
         let to = check_point(request.to, "to")?;
         if request.arrive_by && request.departure.is_none() {
             return Err(ApiError::invalid_request("arrive_by needs a departure"));
+        }
+        if request.arrive_by && request.on_board.is_some() {
+            return Err(ApiError::invalid_request("arrive_by cannot be used with on_board"));
         }
         let departure = resolve_departure(request.departure.as_deref(), self.tz, now)?;
         check_feed_date(&departure, self.graphs.iter().map(|g| &g.feed))?;
@@ -708,9 +781,21 @@ impl Planner {
         let arrive_by = request.arrive_by;
         let when = When { now, requested: clock.at(requested), arrive_by };
         let sharing = (!modes.is_empty()).then_some(Sharing { fleets, modes, when });
+        let on_board = match &request.on_board {
+            Some(asked) => Some(self.on_board(asked, &mut stats).await?),
+            None => None,
+        };
+        let from = match (&on_board, request.from) {
+            (Some(b), _) => [b.first_stop().lon, b.first_stop().lat],
+            (None, Some(from)) => check_point(from, "from")?,
+            (None, None) => return Err(ApiError::invalid_request("from is required")),
+        };
 
         let planner = self.clone();
-        let prepare = move || planner.prepare(from, to, access_m, walk_mps, sharing);
+        let prepare = move || match on_board {
+            Some(on_board) => planner.prepare_on_board(on_board, to, access_m, walk_mps),
+            None => planner.prepare(from, to, access_m, walk_mps, sharing),
+        };
         let prepared = tokio::task::spawn_blocking(prepare)
             .await
             .map_err(|e| ApiError::internal(e.to_string()))??;
@@ -726,11 +811,17 @@ impl Planner {
         });
 
         let mut pg = PlanGraphs::new(self.graphs.len());
+        // The call about the vehicle of the traveller, if there was one.
+        pg.wall = stats.elapsed;
         let mut transit = None;
         if self.transit_worth_searching(&prepared) || self.feeders_worth_searching(&prepared) {
             self.select(&prepared, from, to, clock.date, &mut pg);
             let start = if arrive_by { -requested } else { requested };
-            let window_end = start + window_s as ServiceTime;
+            // From on board there is no later departure.
+            let window_end = match prepared.on_board {
+                Some(_) => start,
+                None => start + window_s as ServiceTime,
+            };
             let span_s = SPAN_S + (haversine_m(from, to) * SPAN_S_PER_M) as ServiceTime;
             // The walk is an answer; without it the next departure is one,
             // even if it is hours away.
@@ -854,6 +945,54 @@ impl Planner {
         request.walk_speed_mps.unwrap_or(self.params.walk_speed_mps)
     }
 
+    /// The vehicle that the traveller says to be on.
+    async fn on_board(
+        &self,
+        asked: &plan::OnBoard,
+        stats: &mut CallStats,
+    ) -> Result<OnBoard, ApiError> {
+        let graph = self.graph_idx(&asked.feed_id).ok_or_else(|| {
+            ApiError::invalid_request(format!("unknown feed_id {:?}", asked.feed_id))
+        })?;
+        let client = &self.graphs[graph as usize].client;
+        let detail = client.trip_detail(&asked.trip_id, Some(asked.service_date), stats).await;
+        let detail = detail.map_err(|e| match e.answer {
+            Some(a) if a.code == ErrorCode::NotFound => ApiError::new(a.code, a.message),
+            _ => e.into(),
+        })?;
+        let (next, last) = (asked.next_index as usize, detail.stop_times.len().saturating_sub(1));
+        if !(1..=last).contains(&next) {
+            let message = format!("next_index must be between 1 and {last}, got {next}");
+            return Err(ApiError::invalid_request(message));
+        }
+        Ok(OnBoard { graph, date: asked.service_date, next, detail })
+    }
+
+    /// As [`Self::prepare`] for a plan from on board: the vehicle takes the place
+    /// of the access stops, and there is no way without it.
+    fn prepare_on_board(
+        &self,
+        on_board: OnBoard,
+        to: [f64; 2],
+        max_access_m: f64,
+        walk_mps: f64,
+    ) -> Result<Prepared, ApiError> {
+        let destination = self.snap_request_point(to, "destination")?;
+        let egress = self.stops.walks_from(&self.street, &destination, max_access_m, walk_mps);
+        let access = vec![StopWalk { stop: self.stops.vehicle(), distance_m: 0.0, duration_s: 0 }];
+        Ok(Prepared {
+            origin: None,
+            on_board: Some(on_board),
+            destination,
+            access,
+            egress,
+            walk: None,
+            sharing: None,
+            rentals: Vec::new(),
+            feeders: Default::default(),
+        })
+    }
+
     /// Snaps the request points, finds access/egress stops within
     /// `max_access_m`, the direct walk and what shared vehicles can do.
     fn prepare(
@@ -909,7 +1048,8 @@ impl Planner {
             }
         };
         Ok(Prepared {
-            origin,
+            origin: Some(origin),
+            on_board: None,
             destination,
             access,
             egress,
@@ -948,8 +1088,14 @@ impl Planner {
         date: NaiveDate,
         pg: &mut PlanGraphs,
     ) {
-        let walks = p.access.iter().chain(&p.egress).map(|w| w.stop);
-        let endpoint: Vec<GraphIdx> = walks
+        // From on board: where the traveller can get off first, and what is near.
+        let first = p.on_board.as_ref().and_then(|b| self.stops.idx(b.graph, &b.first_stop().stop_id));
+        let near = first.map_or(&[][..], |stop| &self.stops.transfers[stop as usize]);
+        let access = if p.on_board.is_some() { near } else { &p.access };
+        let walks = access.iter().chain(&p.egress).map(|w| w.stop);
+        let endpoint: Vec<GraphIdx> = first
+            .into_iter()
+            .chain(walks)
             .chain(p.feeders.iter().flat_map(Feeders::stops))
             .map(|stop| self.stops.graph(stop))
             .collect();
@@ -1095,6 +1241,9 @@ impl Planner {
         for g in self.graphs.iter().filter(|g| !active.contains(&g.idx)) {
             store.deactivate(g.idx);
         }
+        if let Some(on_board) = &p.on_board {
+            self.board(on_board, start, &mut store, pg, stats).await?;
+        }
         // Departure and arrival on the clock of the searches.
         let ends = |j: &Journey| match arrive_by {
             false => (j.departure, j.arrival),
@@ -1196,6 +1345,63 @@ impl Planner {
         })
     }
 
+    /// Puts the traveller, at `now`, on their vehicle.
+    ///
+    /// It is a ride like the others, with one trip in its pattern and a place of
+    /// its own to get on, [`LinkedStops::vehicle`], where the search starts. Its
+    /// times are those of the patterns, so that they are from the same state of
+    /// the real-time data as the rest. The search needs the patterns at its stops
+    /// anyway.
+    async fn board(
+        &self,
+        on_board: &OnBoard,
+        now: ServiceTime,
+        store: &mut PatternStore,
+        pg: &mut PlanGraphs,
+        stats: &mut CallStats,
+    ) -> Result<(), ApiError> {
+        let OnBoard { graph, date, next, detail } = on_board;
+        store.on_board = Some(RunOnBoard {
+            graph: *graph,
+            trip_id: detail.trip.trip_id.clone(),
+            service_date: *date,
+            found: None,
+        });
+        let known = on_board.run(store.date);
+        let now = now - store.offset(*graph);
+        // A run that should be over by now is late: this call asks for it too.
+        let over_s = now - known.0.trips[0].arrivals[detail.stop_times.len() - 1];
+        if (0..MAX_LATE_S).contains(&over_s) {
+            store.from_time -= over_s;
+        }
+        // The stop before the next one has the pattern of a run that ends next. Where
+        // nobody gets on any more, a stop behind has it: the traveller got on.
+        let (behind, ahead) = detail.stop_times.split_at(*next - 1);
+        for calls in [ahead, behind] {
+            if store.on_board.as_ref().is_some_and(|run| run.found.is_none()) {
+                let ids = calls.iter().map(|s| &s.stop.stop_id);
+                let stops: Vec<_> = ids.filter_map(|id| self.stops.idx(*graph, id)).collect();
+                let stops = store.unfetched(&self.stops, &stops);
+                self.fetch(&stops, None, store, pg, stats).await?;
+            }
+        }
+        let found = store.on_board.as_mut().and_then(|run| run.found.take());
+        let found = found.filter(|(run, _)| run.stop_ids.len() == detail.stop_times.len());
+        let (mut run, route) = found.unwrap_or(known);
+        // The traveller is on it, wherever it takes passengers.
+        run.no_pickup.clear();
+        let PatternTrip { arrivals, departures, .. } = &mut run.trips[0];
+        // The next stop is not left before now, whatever the timetable says. The
+        // vehicle may stand there.
+        let late_s = (now - departures[*next]).max(0);
+        for time in arrivals[*next + 1..].iter_mut().chain(&mut departures[*next..]) {
+            *time += late_s;
+        }
+        arrivals[*next] = arrivals[*next].max(now);
+        departures[next - 1] = departures[next - 1].clamp(now, arrivals[*next]);
+        store.board(&self.stops, *graph, run, route, next - 1).map_err(ApiError::internal)
+    }
+
     /// An empty store for trips from `from_time` to `to_time` on `clock`.
     pub(crate) fn pattern_store(
         &self,
@@ -1257,7 +1463,8 @@ impl Planner {
     ) -> Result<Vec<FedOption>, ApiError> {
         let mut fed: Vec<FedOption> = Vec::new();
         let mut tried: Vec<[bool; 2]> = Vec::new();
-        let mut next = vec![when.guess_soon(haversine_m(p.origin.query, p.destination.query))];
+        let distance_m = p.origin.map_or(0.0, |o| haversine_m(o.query, p.destination.query));
+        let mut next = vec![when.guess_soon(distance_m)];
         while let Some(soon) = next.pop() {
             if tried.contains(&soon) {
                 continue;
@@ -1317,7 +1524,7 @@ impl Planner {
         &self,
         [there, back]: &mut [Search<'_>; 2],
         store: &mut PatternStore,
-        Times { start, end, .. }: Times,
+        Times { start, end, window_end, .. }: Times,
         departure: ServiceTime,
         max_rides: usize,
         rounds: &mut usize,
@@ -1333,7 +1540,7 @@ impl Planner {
         } else {
             MIN_GAIN_PER_CHANGE_S
         };
-        let slack = if is_first { NEXT_STOPS_S } else { 0 };
+        let slack = if is_first && window_end > start { NEXT_STOPS_S } else { 0 };
         loop {
             there.begin(departure, max_rides, ServiceTime::MAX, slack, None);
             self.fetch_and_scan(there, store, pg, stats).await?;
@@ -1406,7 +1613,7 @@ impl Planner {
         let (first, last) = (journey.legs.first(), journey.legs.last());
         let mut ends = [None, None];
         if let (Some(feeder), Some(&JourneyLeg::Access { to, .. })) = (access, first) {
-            ends[0] = Some(fleets.feeder_trip(&self.street, feeder, &p.origin, snap(to)?)?);
+            ends[0] = Some(fleets.feeder_trip(&self.street, feeder, p.origin.as_ref()?, snap(to)?)?);
         }
         if let (Some(feeder), Some(&JourneyLeg::Egress { from, .. })) = (egress, last) {
             ends[1] = Some(fleets.feeder_trip(&self.street, feeder, snap(from)?, &p.destination)?);
@@ -1568,8 +1775,9 @@ impl Planner {
         fed: &[Fed],
         segments: &HashMap<(GraphIdx, TripSegmentRef), TripSegment>,
     ) -> Vec<Itinerary> {
-        let origin = origin_place(request.from);
         let destination = destination_place(request.to);
+        // No leg starts at the origin when it is a vehicle.
+        let origin = request.from.map_or_else(|| destination.clone(), origin_place);
         let mut itineraries: Vec<Itinerary> = Vec::new();
         if selection.include_walk {
             if let Some(path) = prepared.walk.clone() {
@@ -1658,6 +1866,7 @@ impl Planner {
         let mut time = clock.at(journey.departure);
         for (i, leg) in journey.legs.iter().enumerate() {
             let built = match *leg {
+                JourneyLeg::Access { to, .. } if to == self.stops.vehicle() => continue,
                 JourneyLeg::Access { to, .. } if access.is_some() => {
                     let rental = access.as_ref()?;
                     legs.extend(rental.legs(origin.clone(), self.stop_place(to), time));
@@ -1671,7 +1880,8 @@ impl Planner {
                 }
                 JourneyLeg::Access { to, duration_s, .. } => {
                     let snap = self.stops.snaps[to as usize].as_ref()?;
-                    let path = self.walk_path(&prepared.origin, snap, origin, &self.stop_place(to));
+                    let start = prepared.origin.as_ref()?;
+                    let path = self.walk_path(start, snap, origin, &self.stop_place(to));
                     timed_walk_leg(origin.clone(), self.stop_place(to), path, time, duration_s)
                 }
                 JourneyLeg::Transfer {
@@ -1704,11 +1914,15 @@ impl Planner {
                 } => {
                     let p = store.pattern(pattern);
                     let trip = trip as usize;
-                    let stops: Vec<Option<&Stop>> = p
+                    let mut stops: Vec<Option<&Stop>> = p
                         .stops
                         .iter()
                         .map(|&s| self.stops.stops.get(s as usize))
                         .collect();
+                    let is_on_board = p.stops[board_pos as usize] == self.stops.vehicle();
+                    if let Some(on_board) = prepared.on_board.as_ref().filter(|_| is_on_board) {
+                        stops[board_pos as usize] = Some(on_board.stop(on_board.next - 1));
+                    }
                     let r = segment_ref(&p, trip, board_pos, alight_pos);
                     let segment = segments.get(&(p.graph, r)).cloned();
                     let mut leg = transit_leg(
@@ -1724,7 +1938,7 @@ impl Planner {
                         self.graphs[p.graph as usize].tz,
                     )?;
                     leg.tight_change = alternatives.is_tight(journey, i);
-                    if lists_alternatives {
+                    if lists_alternatives && !is_on_board {
                         let others = alternatives.of(journey, i).into_iter();
                         leg.alternatives =
                             others.map(|other| self.leg_alternative(store, clock, other)).collect();

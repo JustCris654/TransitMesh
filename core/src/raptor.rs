@@ -23,7 +23,7 @@ use std::collections::HashSet;
 
 use chrono::NaiveDate;
 use tm_contract::graph::{
-    ArchivedPattern, PatternsByStopsRequest, PatternsByStopsResponse, Route,
+    ArchivedPattern, Pattern, PatternTrip, PatternsByStopsRequest, PatternsByStopsResponse, Route,
     MAX_STOP_IDS_PER_REQUEST,
 };
 use tm_contract::wire::{decode, ValidatedArchive};
@@ -143,6 +143,45 @@ struct Visit {
     next: u32,
 }
 
+/// The run that the traveller is on when the search starts.
+#[derive(Debug)]
+pub struct RunOnBoard {
+    pub graph: GraphIdx,
+    pub trip_id: String,
+    pub service_date: NaiveDate,
+    /// The run alone in its pattern, once a graph's answer had it, with the
+    /// route.
+    pub found: Option<(Pattern, Option<Route>)>,
+}
+
+impl RunOnBoard {
+    /// Takes the run out of an answer: in its pattern it would be a vehicle to
+    /// change to.
+    fn take(
+        &mut self,
+        response: ValidatedArchive<PatternsByStopsResponse>,
+    ) -> Result<ValidatedArchive<PatternsByStopsResponse>, String> {
+        let mut trips = response.patterns.iter().flat_map(|p| p.trips.iter());
+        if !trips.any(|t| t.trip_id == *self.trip_id) {
+            return Ok(response);
+        }
+        let mut answer = response.to_value().map_err(|e| e.to_string())?;
+        let is_run =
+            |t: &PatternTrip| t.trip_id == self.trip_id && t.service_date == self.service_date;
+        for pattern in &mut answer.patterns {
+            if let Some(i) = pattern.trips.iter().position(is_run) {
+                let run = pattern.trips.remove(i);
+                let others = std::mem::take(&mut pattern.trips);
+                let route = answer.routes.iter().find(|r| r.route_id == pattern.route_id);
+                let alone = Pattern { trips: vec![run], ..pattern.clone() };
+                self.found = Some((alone, route.cloned()));
+                pattern.trips = others;
+            }
+        }
+        ValidatedArchive::from_value(&answer).map_err(|e| e.to_string())
+    }
+}
+
 /// Patterns fetched so far for one plan (one reference date), from every
 /// graph of the plan. Selection is per pattern, so whatever a round fetched is
 /// complete for every later round (contract 2.6).
@@ -179,6 +218,8 @@ pub struct PatternStore {
     active: Vec<bool>,
     /// Patterns of routes of these modes are not taken.
     pub avoid_modes: Vec<Mode>,
+    /// Kept out of the patterns; [`PatternStore::board`] adds it.
+    pub on_board: Option<RunOnBoard>,
 }
 
 impl PatternStore {
@@ -190,7 +231,8 @@ impl PatternStore {
         from_time: ServiceTime,
         to_time: ServiceTime,
     ) -> PatternStore {
-        let (stop_count, graphs) = (linked.stops.len(), linked.graph_count().max(1));
+        // One more for `LinkedStops::vehicle`.
+        let (stop_count, graphs) = (linked.stops.len() + 1, linked.graph_count().max(1));
         PatternStore {
             date,
             backward,
@@ -207,6 +249,7 @@ impl PatternStore {
             offsets: vec![0; graphs],
             active: vec![true; graphs],
             avoid_modes: Vec::new(),
+            on_board: None,
         }
     }
 
@@ -222,6 +265,11 @@ impl PatternStore {
     /// Plan clock = graph clock + `offset` for graph `g`.
     pub fn set_offset(&mut self, g: GraphIdx, offset: ServiceTime) {
         self.offsets[g as usize] = offset;
+    }
+
+    /// Plan clock minus graph clock of graph `g`.
+    pub fn offset(&self, g: GraphIdx) -> ServiceTime {
+        self.offsets[g as usize]
     }
 
     pub fn to_time(&self) -> ServiceTime {
@@ -243,7 +291,7 @@ impl PatternStore {
     /// with `added` (see [`PatternStore::request`]) set to the old end.
     pub fn extend(&mut self, linked: &LinkedStops, to_time: ServiceTime) -> Vec<StopIdx> {
         self.to_time = to_time;
-        (0..self.fetched.len() as StopIdx)
+        (0..linked.stops.len() as StopIdx)
             .filter(|&s| self.fetched[s as usize] && self.active[linked.graph(s) as usize])
             .collect()
     }
@@ -328,15 +376,17 @@ impl PatternStore {
         g: GraphIdx,
         requested: &[StopIdx],
         request: PatternsByStopsRequest,
-        response: ValidatedArchive<PatternsByStopsResponse>,
+        mut response: ValidatedArchive<PatternsByStopsResponse>,
     ) -> Result<(), String> {
+        if let Some(run) = self.on_board.as_mut().filter(|run| run.graph == g) {
+            response = run.take(response)?;
+        }
         for pattern in response.patterns.iter() {
             check_trips(pattern)?;
         }
         self.mark_fetched(requested);
         let version = response.realtime_version.as_ref().map(|v| v.to_native());
         self.realtime_versions[g as usize] = self.realtime_versions[g as usize].or(version);
-        let offset = self.offsets[g as usize];
         let mut held = request.exclude_pattern_ids;
         held.append(&mut self.held[g as usize]);
         let mut avoided: HashSet<String> = HashSet::new();
@@ -355,37 +405,84 @@ impl PatternStore {
                 held.push(pattern.pattern_id.to_string());
                 continue;
             }
-            let (Some(first), Some(last)) = (pattern.trips.first(), pattern.trips.last()) else {
-                continue;
-            };
-            let from = self.visits.len() as u32;
-            for id in pattern.stop_ids.iter() {
-                let stop = linked.idx(g, id).unwrap_or(UNKNOWN_STOP);
-                let visit = self.visits.len() as u32;
-                let next = match self.visit_of.get_mut(stop as usize) {
-                    Some(first) => std::mem::replace(first, visit),
-                    None => NONE,
-                };
-                self.pattern_stops.push(stop);
-                self.visits.push(Visit {
-                    pattern: self.patterns.len() as u32,
-                    next,
-                });
+            let stops = pattern.stop_ids.iter();
+            let stops = stops.map(|id| linked.idx(g, id).unwrap_or(UNKNOWN_STOP));
+            if self.push(g, index as u32, pattern, stops) {
+                held.push(pattern.pattern_id.to_string());
             }
-            self.patterns.push(PatternSlot {
-                graph: g,
-                batch: self.batches.len() as u32,
-                index: index as u32,
-                from,
-                to: self.visits.len() as u32,
-                first_time: first.departures[0].to_native() + offset,
-                last_time: last.arrivals[last.arrivals.len() - 1].to_native() + offset,
-            });
-            held.push(pattern.pattern_id.to_string());
         }
         self.held[g as usize] = held;
         self.batches.push(response);
         Ok(())
+    }
+
+    /// Adds `run`, the only trip of its pattern, which leaves from
+    /// [`LinkedStops::vehicle`] at stop position `at`.
+    pub fn board(
+        &mut self,
+        linked: &LinkedStops,
+        g: GraphIdx,
+        run: Pattern,
+        route: Option<Route>,
+        at: usize,
+    ) -> Result<(), String> {
+        let answer = PatternsByStopsResponse {
+            date: self.date,
+            feed_version: String::new(),
+            patterns: vec![run],
+            routes: route.into_iter().collect(),
+            unknown_stop_ids: Vec::new(),
+            realtime_version: None,
+        };
+        let answer = ValidatedArchive::from_value(&answer).map_err(|e| e.to_string())?;
+        let pattern = &answer.patterns[0];
+        check_trips(pattern)?;
+        let stops = pattern.stop_ids.iter().enumerate().map(|(i, id)| match i == at {
+            true => linked.vehicle(),
+            false => linked.idx(g, id).unwrap_or(UNKNOWN_STOP),
+        });
+        self.push(g, 0, pattern, stops);
+        self.batches.push(answer);
+        self.fetched[linked.vehicle() as usize] = true;
+        Ok(())
+    }
+
+    /// Adds the pattern at `index` of the batch that is about to follow. One
+    /// without trips is left out.
+    fn push(
+        &mut self,
+        g: GraphIdx,
+        index: u32,
+        pattern: &ArchivedPattern,
+        stops: impl Iterator<Item = StopIdx>,
+    ) -> bool {
+        let (Some(first), Some(last)) = (pattern.trips.first(), pattern.trips.last()) else {
+            return false;
+        };
+        let from = self.visits.len() as u32;
+        for stop in stops {
+            let visit = self.visits.len() as u32;
+            let next = match self.visit_of.get_mut(stop as usize) {
+                Some(first) => std::mem::replace(first, visit),
+                None => NONE,
+            };
+            self.pattern_stops.push(stop);
+            self.visits.push(Visit {
+                pattern: self.patterns.len() as u32,
+                next,
+            });
+        }
+        let offset = self.offsets[g as usize];
+        self.patterns.push(PatternSlot {
+            graph: g,
+            batch: self.batches.len() as u32,
+            index,
+            from,
+            to: self.visits.len() as u32,
+            first_time: first.departures[0].to_native() + offset,
+            last_time: last.arrivals[last.arrivals.len() - 1].to_native() + offset,
+        });
+        true
     }
 
     #[inline]
@@ -800,7 +897,9 @@ impl<'a> Search<'a> {
         } else {
             (access, egress)
         };
-        let mut end_of = vec![NONE; linked.stops.len()];
+        // One more for `LinkedStops::vehicle`.
+        let stop_count = linked.stops.len() + 1;
+        let mut end_of = vec![NONE; stop_count];
         for (i, w) in end.iter().enumerate() {
             let best = &mut end_of[w.stop as usize];
             if *best == NONE || w.duration_s < end[*best as usize].duration_s {
@@ -815,7 +914,7 @@ impl<'a> Search<'a> {
             start,
             end,
             end_of,
-            stops: vec![UNREACHED; linked.stops.len()],
+            stops: vec![UNREACHED; stop_count],
             labels: Vec::new(),
             round_labels: 0,
             marked: Vec::new(),
@@ -1013,7 +1112,9 @@ impl<'a> Search<'a> {
             if self.is_useful(s, ready, opposite) {
                 self.set_ready(s, ready, state.ride_label);
             }
-            for (i, w) in linked.transfers[s as usize].iter().enumerate() {
+            // Nobody walks from a vehicle.
+            let walks = linked.transfers.get(s as usize).into_iter().flatten();
+            for (i, w) in walks.enumerate() {
                 let ready = ready + w.at_speed(self.walk_mps).duration_s as ServiceTime;
                 if ready > self.limit {
                     break; // nearest first
