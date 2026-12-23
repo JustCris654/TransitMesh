@@ -29,7 +29,7 @@ import {
   type Tap,
 } from './state.ts'
 import { getBoardM, getTrackPoint } from './track.ts'
-import { describeArrival, describeJoined, describeTurn, getNextTurns, getWayName } from './turns.ts'
+import { describeArrival, describeFirstTurns, describeJoined, describeTurn, getNextTurns, getWayName } from './turns.ts'
 
 /** What stands on the screen: one instruction, and what helps to follow it. */
 export interface View {
@@ -210,7 +210,7 @@ function describeOff(s: GuidanceState): Parts {
     context: `A bordo del ${nameVehicle(s, s.legIndex)}`,
     title: isHere ? 'Scendi qui' : isSure ? `Scendi ${next}` : `La tua fermata dovrebbe essere ${stopsLeft > 1 ? next : 'la prossima'}`,
     figure: getLeg(s).to.name,
-    details: [...(isSure ? [] : ['Controlla il nome della fermata.']), ...(isChangeLost(s) ? [] : [describeAfter(s)]), ...describeChange(s)],
+    details: [...(isSure ? [] : ['Controlla il nome della fermata.']), ...(isChangeLost(s) ? [] : describeAfter(s)), ...describeChange(s)],
     isAlert: true,
     taps: [GOT_OFF],
   }
@@ -246,7 +246,8 @@ function describeAfter(s: GuidanceState) {
   const walk = next?.mode === 'walk' && next.distance_m > set.SAME_STOP_M ? `cammina ${formatDistance(next.distance_m)}` : null
   const ride = index > 0 ? `prendi il ${nameVehicle(s, index)} delle ${toClock(s, getDepartureMs(s, index))}` : null
   const after = [walk, ride].filter(Boolean).join(' e ')
-  return after ? `Poi ${after}.` : 'Poi sei arrivato.'
+  const turns = describeFirstTurns(s)
+  return [after ? `Poi ${after}.` : 'Poi sei arrivato.', ...(turns ? [`Appena sceso ${turns}.`] : [])]
 }
 
 function describeLost(s: GuidanceState): Parts {

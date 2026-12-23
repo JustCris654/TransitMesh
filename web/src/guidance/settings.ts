@@ -96,6 +96,8 @@ export const TURN_PASSED_M = 10
 /** Turns closer than this to each other are told together. */
 export const TURN_JOIN_M = 20
 export const MAX_JOINED_TURNS = 3
+/** The turns this near the stop are told before getting off. */
+export const FIRST_TURNS_M = 50
 /** After so many new walks in so long, the traveller knows better: no more signals on foot. */
 export const QUIET_AFTER = 3
 export const QUIET_WITHIN_S = 600

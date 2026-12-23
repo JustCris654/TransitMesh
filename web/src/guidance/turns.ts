@@ -1,7 +1,7 @@
 import type { Direction, WalkStep } from '../api/contract.ts'
 import { formatDistance } from '../lib/format.ts'
 import * as set from './settings.ts'
-import { getLeg, getRideIndex, type GuidanceState } from './state.ts'
+import { getRideIndex, type GuidanceState } from './state.ts'
 
 /** What to do at the corners of a walk: the core gives the steps, the words are here. */
 
@@ -12,10 +12,10 @@ export interface Turn {
   step: WalkStep
 }
 
-/** The steps of the current walk with where they start on its path. A recording of an older version has none. */
-function listSteps(s: GuidanceState): Turn[] {
-  const { alongM } = s.tracks[s.legIndex].path
-  return (getLeg(s).steps ?? []).map((step, index) => ({ index, step, alongM: alongM[Math.min(step.start_index, alongM.length - 1)] }))
+/** The steps of a walk with where they start on its path. A recording of an older version has none. */
+function listSteps(s: GuidanceState, legIndex = s.legIndex): Turn[] {
+  const { alongM } = s.tracks[legIndex].path
+  return (s.itinerary.legs[legIndex].steps ?? []).map((step, index) => ({ index, step, alongM: alongM[Math.min(step.start_index, alongM.length - 1)] }))
 }
 
 /** `continue` asks for nothing, and what this app does not know yet only shows its name. */
@@ -53,6 +53,13 @@ export function describeTurn(s: GuidanceState, { step, alongM }: Turn, fromM = s
 /** `poi subito a destra`, for what follows a corner at once; empty when nothing does. */
 export function describeJoined([, ...others]: Turn[]) {
   return others.map(({ step }, index) => `poi ${index === 0 ? 'subito ' : ''}${describeStep(step, true)}`).join(', ')
+}
+
+/** The first corners of the walk after a ride, for who gets off: they are over before that is sure. `null` when there are none, or no walk. */
+export function describeFirstTurns(s: GuidanceState) {
+  if (!s.itinerary.legs[s.legIndex + 1]) return null
+  const turns = listSteps(s, s.legIndex + 1).filter((turn) => isToDo(turn) && turn.step.maneuver !== 'arrive' && turn.alongM <= set.FIRST_TURNS_M)
+  return turns.length === 0 ? null : turns.slice(0, set.MAX_JOINED_TURNS).map(({ step }, index) => describeStep(step, index > 0)).join(', poi ')
 }
 
 const TURNS: Record<Direction, string> = {

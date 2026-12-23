@@ -95,7 +95,8 @@ export const TEXTS = {
     if (!isSure) return `La tua fermata, ${stop}, dovrebbe essere ${stopsLeft > 1 ? place : 'la prossima'}: controlla il nome`
     return `Scendi ${place}: ${stop}`
   },
-  off_here: ({ stop }: { stop: string }) => `Scendi qui: ${stop}`,
+  /** `turns`: the first ones of the walk from there. */
+  off_here: ({ stop, turns }: { stop: string; turns: string | null }) => `Scendi qui: ${stop}${turns ? `. Poi ${turns}` : ''}`,
   passed: ({ next }: { next: string | null }) => `Hai passato la tua fermata. Scendi ${next ? `a ${next}` : 'alla prossima'}`,
   off_route: () => 'Non sei più sul percorso previsto',
   arrived: () => 'Sei arrivato',
