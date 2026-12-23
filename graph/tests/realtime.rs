@@ -633,5 +633,11 @@ async fn departures_have_the_number_of_a_train() {
         assert_eq!(of("EXTRA")["trip_short_name"], Value::Null, "added");
         let (_, trip) = get(&app, "/v1/trips/R1_0800").await;
         assert_eq!(trip["trip"]["short_name"], name);
+
+        let from = MIDNIGHT + i64::from(hm(8, 0));
+        let request = json!({"stop_ids": ["A"], "from": from, "to": from + 1});
+        let (_, next) = post(&app, "/v1/departures", request).await;
+        let onward = if number.is_null() { Value::Null } else { json!(["B", "C"]) };
+        assert_eq!(next["departures"][0][0]["onward_stop_ids"], onward);
     }
 }
