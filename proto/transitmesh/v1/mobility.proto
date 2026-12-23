@@ -22,6 +22,12 @@ service MobilityService {
   // The stations and stops whose name matches a text, the best ones first. For
   // a text field that suggests places while the traveller types.
   rpc SearchStops(SearchStopsRequest) returns (SearchStopsResponse);
+  // The places inside a bounding box, those served by rail first, then those
+  // with more routes: the first page is what a map shows of a large area.
+  rpc ListPlacesInBbox(ListPlacesInBboxRequest) returns (ListPlacesInBboxResponse);
+  // The place that each of the given stops belongs to. To keep a place, save
+  // one of its stops and ask for the place again.
+  rpc GetPlaces(GetPlacesRequest) returns (GetPlacesResponse);
   // One stop, with the routes that serve it and its departures on one day.
   rpc GetStop(GetStopRequest) returns (GetStopResponse);
   // All routes, ordered by `feed_id`, then `route_id`.
@@ -89,13 +95,55 @@ message SearchStopsResponse {
 // the two sides of a road, the same station in several feeds.
 message StopPlace {
   string name = 1;
-  // Of its main stop.
+  // Of its main stop, the first of `stops`.
   LatLon position = 2;
   // The modes that serve it, each once.
   repeated Mode modes = 3;
-  // All its stops, at least one. Stops that no trip uses, and those outside the
-  // street map of the core, are left out: no journey can start or end there.
+  // All its stops, the main one first. Stops that no trip uses, and those
+  // outside the street map of the core, are left out: no journey can start or
+  // end there.
+  //
+  // A place has no id. The main stop can change when a feed or the set of feeds
+  // changes, and so can the stops of a place: `GetPlaces` gives the place that
+  // a stop belongs to now.
   repeated Stop stops = 4;
+  // How many routes serve it, each counted once per feed.
+  uint32 route_count = 5;
+}
+
+// A stop of any feed.
+message StopRef {
+  string feed_id = 1;
+  string stop_id = 2;
+}
+
+message ListPlacesInBboxRequest {
+  // The places whose `position` is inside.
+  BoundingBox bbox = 1;
+  // At most this many places: 1 to 1000. 0 means 100.
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListPlacesInBboxResponse {
+  // Those with `MODE_RAIL` (rail and metro) come first, then the others. Within
+  // each group ordered by `route_count`, the highest first, then by `feed_id`
+  // and `stop_id` of the main stop. When the feeds change between two pages, a
+  // place can come twice or be missing.
+  repeated StopPlace places = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+}
+
+message GetPlacesRequest {
+  // 1 to 200.
+  repeated StopRef stops = 1;
+}
+
+message GetPlacesResponse {
+  // One for each stop of the request, in its order. Without `stops` when the
+  // stop is unknown, or is not part of any place.
+  repeated StopPlace places = 1;
 }
 
 message GetStopRequest {
