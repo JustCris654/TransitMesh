@@ -29,8 +29,13 @@ pub const DEFAULT_WALK_SPEED_MPS: f64 = 1.3;
 /// `POST /plan`
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlanRequest {
-    pub from: LatLon,
+    /// Required without `on_board`, not used with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<LatLon>,
     pub to: LatLon,
+    /// The traveller is on this vehicle at `departure`. Not with `arrive_by`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_board: Option<OnBoard>,
     /// RFC 3339 (`2026-11-30T08:15:00+01:00`) or local wall-clock time in the
     /// feed timezone without offset (`2026-11-30T08:15:00`). Omitted = now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -71,6 +76,16 @@ pub struct PlanRequest {
     pub leg_alternatives: bool,
 }
 
+/// A vehicle under way, as the start of a plan.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OnBoard {
+    pub feed_id: String,
+    pub trip_id: TripId,
+    pub service_date: NaiveDate,
+    /// 0-based position of the next stop in the stops of the trip, at least 1.
+    pub next_index: u32,
+}
+
 impl PlanRequest {
     /// The effective itinerary cap, or an error message for a 400.
     pub fn itinerary_cap(&self) -> Result<u8, String> {
@@ -106,13 +121,18 @@ impl PlanRequest {
 
     /// The effective walking speed, or an error message for a 400.
     pub fn walk_speed(&self) -> Result<f64, String> {
-        bounded(
-            "walk_speed_mps",
-            self.walk_speed_mps,
-            MIN_WALK_SPEED_MPS..=MAX_WALK_SPEED_MPS,
-            DEFAULT_WALK_SPEED_MPS,
-        )
+        walk_speed(self.walk_speed_mps)
     }
+}
+
+/// The effective value of a `walk_speed_mps`, or an error message for a 400.
+pub fn walk_speed(mps: Option<f64>) -> Result<f64, String> {
+    bounded(
+        "walk_speed_mps",
+        mps,
+        MIN_WALK_SPEED_MPS..=MAX_WALK_SPEED_MPS,
+        DEFAULT_WALK_SPEED_MPS,
+    )
 }
 
 /// `value` if inside `range`, `default` if absent, else the 400 message.
@@ -196,9 +216,21 @@ pub struct Leg {
     #[serde(default)]
     pub service_date: Option<NaiveDate>,
     pub headsign: Option<String>,
+    /// Number of the train.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trip_short_name: Option<String>,
+    /// Transit legs: 0-based positions of `from` and `to` in the stops of the
+    /// trip. A trip can call at the same stop twice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_index: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_index: Option<u32>,
     /// Stops strictly between `from` and `to`.
     pub intermediate_stops: Vec<StopCall>,
     pub geometry: Geometry,
+    /// Transit legs: `geometry` is the real line, not straight from stop to stop.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub geometry_follows_line: bool,
     /// Whether `departure` and `arrival` are predicted.
     #[serde(default)]
     pub realtime_state: RealtimeState,
@@ -237,6 +269,14 @@ pub struct LegAlternative {
     pub trip_id: TripId,
     pub service_date: Option<NaiveDate>,
     pub headsign: Option<String>,
+    /// As in [`Leg`], like the two positions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trip_short_name: Option<String>,
+    pub from_index: u32,
+    pub to_index: u32,
+    /// Seconds from `arrival` to the next ride, without the time to change
+    /// vehicles, or to the destination.
+    pub walk_after_s: u32,
     /// It fits between the legs before and after this one. False for the next
     /// departure when it comes too late for the rest of the itinerary.
     pub keeps_connections: bool,
@@ -425,14 +465,15 @@ mod tests {
 
     fn request(max: Option<u8>) -> PlanRequest {
         PlanRequest {
-            from: LatLon {
+            from: Some(LatLon {
                 lat: 45.48,
                 lon: 12.23,
-            },
+            }),
             to: LatLon {
                 lat: 45.44,
                 lon: 12.32,
             },
+            on_board: None,
             departure: None,
             arrive_by: false,
             max_itineraries: max,

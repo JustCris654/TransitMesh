@@ -7,15 +7,16 @@
 //! `/v1/patterns-by-stops` returns the trips of `date - 1`, `date` and
 //! `date + 1` shifted onto the reference date.
 //!
-//! The endpoints behind the mobility API (2.8 to 2.10, 2.14) are not faked: its
-//! test (`tests/grpc_mobility.rs`) runs the real graph.
+//! Of the endpoints behind the mobility API (2.8 to 2.10, 2.14) only one trip is
+//! there, for the plans from on board: the test of the others
+//! (`tests/grpc_mobility.rs`) runs the real graph.
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderValue};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -28,6 +29,7 @@ use tm_contract::graph::{
     MAX_CALENDAR_DAYS, MAX_SEGMENTS_PER_REQUEST, MAX_STOP_IDS_PER_REQUEST, MAX_WINDOW_SECONDS,
 };
 use tm_contract::http::{WireBody, WireFormat, WireResponse, SCHEMA_HEADER};
+use tm_contract::mobility::{Trip, TripDetail, TripDetailQuery, TripStopTime};
 use tm_contract::realtime::RealtimeState;
 use tm_contract::{parse_bbox, ErrorBody, ErrorCode, Geometry, Health, HealthStatus, Mode};
 
@@ -175,6 +177,7 @@ fn router(state: MockState) -> Router {
         .route("/v1/calendar", get(calendar))
         .route("/v1/patterns-by-stops", post(patterns_by_stops))
         .route("/v1/trip-segments", post(trip_segments))
+        .route("/v1/trips/{trip_id}", get(trip))
         .fallback(|| async { error(ErrorCode::NotFound, "no such endpoint") })
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -443,6 +446,60 @@ async fn trip_segments(
     WireResponse(format, TripSegmentsResponse { segments: out }).into_response()
 }
 
+async fn trip(
+    State(s): State<MockState>,
+    format: WireFormat,
+    Path(trip_id): Path<String>,
+    Query(q): Query<TripDetailQuery>,
+) -> Response {
+    let data = &s.data;
+    let of = |p: &'_ Pattern| p.trips.iter().find(|t| t.trip_id == trip_id).cloned();
+    let known = data.patterns.iter().find_map(|p| Some((p, of(p)?)));
+    let runs = q.date.is_none_or(|date| data.runs_on(date));
+    let Some((pattern, times)) = known.filter(|_| runs) else {
+        return error(ErrorCode::NotFound, format!("unknown trip_id {trip_id}"));
+    };
+    let calls = pattern.stop_ids.iter().zip(times.arrivals.iter().zip(&times.departures));
+    let stop_times: Vec<TripStopTime> = calls
+        .filter_map(|(id, (&arrival, &departure))| {
+            Some(TripStopTime {
+                stop: data.stops.iter().find(|s| s.stop_id == *id)?.clone(),
+                scheduled_stop_id: None,
+                arrival,
+                departure,
+                realtime_arrival: None,
+                realtime_departure: None,
+                realtime_state: RealtimeState::Scheduled,
+            })
+        })
+        .collect();
+    let route = data.routes.iter().find(|r| r.route_id == pattern.route_id);
+    let (Some(route), Some(first), Some(last)) = (route, stop_times.first(), stop_times.last())
+    else {
+        return error(ErrorCode::Internal, "a pattern without route or stops");
+    };
+    let found = TripDetail {
+        trip: Trip {
+            trip_id,
+            route_id: pattern.route_id.clone(),
+            headsign: times.headsign.clone(),
+            short_name: None,
+            direction_id: pattern.direction_id,
+            service_id: "MOCK".into(),
+            start_time: first.departure,
+            end_time: last.arrival,
+        },
+        route: route.clone(),
+        geometry: Geometry::LineString {
+            coordinates: stop_times.iter().map(|s| [s.stop.lon, s.stop.lat]).collect(),
+        },
+        stop_times,
+        realtime_state: RealtimeState::Scheduled,
+        alerts: Vec::new(),
+    };
+    WireResponse(format, found).into_response()
+}
+
 /// Builds a [`MockGraphData`] around `stops`, with the ACTV feed metadata of
 /// the contract examples and no transit service.
 pub fn data_with_stops(stops: Vec<Stop>) -> MockGraphData {
@@ -524,6 +581,7 @@ fn trips(
                 trip_id: format!("{prefix}{i:02}"),
                 service_date: NaiveDate::from_ymd_opt(2026, 11, 30).expect("valid date"),
                 headsign: Some(headsign.into()),
+                trip_short_name: None,
                 arrivals: times.clone(),
                 departures: times,
             }

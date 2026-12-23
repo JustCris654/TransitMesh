@@ -7,6 +7,7 @@ use tm_contract::realtime::{Alert, Effect, RealtimeState, Vehicle};
 use tm_contract::{Bbox, Geometry, LatLon, Mode};
 use tm_proto::v1;
 
+use super::mobility::{check_id, parse_date};
 use super::sharing::rental_mode;
 use crate::{ApiError, Planner};
 
@@ -34,6 +35,38 @@ pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
         .transpose()?;
     let shared = |&m: &i32| Ok(rental_mode(m, "sharing_modes")?.into());
     let sharing_modes = r.sharing_modes.iter().map(shared).collect::<Result<_, ApiError>>()?;
+    let on_board = r.on_board.map(|b| {
+        check_id("trip_id", &b.trip_id)?;
+        let date = parse_date(&b.service_date)?;
+        Ok::<_, ApiError>(plan::OnBoard {
+            feed_id: b.feed_id,
+            trip_id: b.trip_id,
+            service_date: date.ok_or_else(|| ApiError::invalid_request("service_date is required"))?,
+            next_index: b.next_index,
+        })
+    });
+    let on_board = on_board.transpose()?;
+    Ok(plan::PlanRequest {
+        from: match on_board {
+            None => Some(point(r.from, "from")?),
+            Some(_) => None,
+        },
+        to: point(r.to, "to")?,
+        on_board,
+        departure: Some(r.departure).filter(|d| !d.is_empty()),
+        arrive_by: r.arrive_by,
+        max_itineraries,
+        search_window_s: r.search_window_s,
+        max_access_m: r.max_access_m,
+        sharing_modes,
+        max_transfers: r.max_transfers,
+        avoid_modes: avoid_modes(&r.avoid_modes)?,
+        walk_speed_mps: r.walk_speed_mps,
+        leg_alternatives: r.leg_alternatives,
+    })
+}
+
+pub fn avoid_modes(modes: &[i32]) -> Result<Vec<Mode>, ApiError> {
     let avoided = |&m: &i32| {
         let known = Mode::TRANSIT.into_iter().find(|&t| mode(t) as i32 == m);
         known.ok_or_else(|| {
@@ -42,21 +75,7 @@ pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
             ApiError::invalid_request(message)
         })
     };
-    let avoid_modes = r.avoid_modes.iter().map(avoided).collect::<Result<_, ApiError>>()?;
-    Ok(plan::PlanRequest {
-        from: point(r.from, "from")?,
-        to: point(r.to, "to")?,
-        departure: Some(r.departure).filter(|d| !d.is_empty()),
-        arrive_by: r.arrive_by,
-        max_itineraries,
-        search_window_s: r.search_window_s,
-        max_access_m: r.max_access_m,
-        sharing_modes,
-        max_transfers: r.max_transfers,
-        avoid_modes,
-        walk_speed_mps: r.walk_speed_mps,
-        leg_alternatives: r.leg_alternatives,
-    })
+    modes.iter().map(avoided).collect()
 }
 
 /// `planner` is the one that made the plan: it knows the `route_type` of the
@@ -252,12 +271,8 @@ fn leg_route(feed_id: String, m: Mode, r: plan::LegRoute, planner: &Planner) -> 
     }
 }
 
-fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
-    let graph = l.feed_id.as_deref().and_then(|id| planner.graph_idx(id));
-    let graph = graph.map(|g| &planner.graphs[g as usize]);
-    let route = l.route.zip(l.feed_id.clone());
-    let route = route.map(|(r, feed_id)| leg_route(feed_id, l.mode, r, planner));
-    let alternative = |a: plan::LegAlternative| v1::LegAlternative {
+pub fn leg_alternative(a: plan::LegAlternative, planner: &Planner) -> v1::LegAlternative {
+    v1::LegAlternative {
         from: Some(place(a.from)),
         to: Some(place(a.to)),
         departure: time(a.departure),
@@ -266,8 +281,19 @@ fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
         trip_id: a.trip_id,
         service_date: a.service_date.map(|d| d.to_string()),
         headsign: a.headsign,
+        trip_short_name: a.trip_short_name,
         keeps_connections: a.keeps_connections,
-    };
+        from_index: a.from_index,
+        to_index: a.to_index,
+        walk_after_s: Some(a.walk_after_s),
+    }
+}
+
+fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
+    let graph = l.feed_id.as_deref().and_then(|id| planner.graph_idx(id));
+    let graph = graph.map(|g| &planner.graphs[g as usize]);
+    let route = l.route.zip(l.feed_id.clone());
+    let route = route.map(|(r, feed_id)| leg_route(feed_id, l.mode, r, planner));
     v1::Leg {
         mode: mode(l.mode) as i32,
         from: Some(place(l.from)),
@@ -281,6 +307,7 @@ fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
         trip_id: l.trip_id,
         service_date: l.service_date.map(|d| d.to_string()),
         headsign: l.headsign,
+        trip_short_name: l.trip_short_name,
         route,
         intermediate_stops: l
             .intermediate_stops
@@ -302,8 +329,11 @@ fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
             l.alerts.into_iter().map(|a| alert(&g.id, g.tz, a)).collect()
         }),
         rental: l.rental.map(rental),
-        alternatives: l.alternatives.into_iter().map(alternative).collect(),
+        alternatives: l.alternatives.into_iter().map(|a| leg_alternative(a, planner)).collect(),
         tight_change: l.tight_change,
+        from_index: l.from_index,
+        to_index: l.to_index,
+        geometry_follows_line: l.geometry_follows_line,
     }
 }
 

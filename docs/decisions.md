@@ -112,6 +112,19 @@ possible, what was chosen and why. Numbers are medians on an Apple M4 Max with t
 | Other departures of a ride | ask the graphs again; use the patterns the search holds | the patterns held | no graph call, and they are already at their real-time times |
 | Risk of missing a change | a probability from past delays; a rule; nothing | a rule: little to spare and more than 30 minutes lost | there are no past delays to learn from |
 
+## A journey while it runs
+
+| Question | Options | Choice | Why |
+| --- | --- | --- | --- |
+| How a client names its journey | an opaque id; the rides | the rides, with their positions in the trip | the core keeps no state and an id would have to hold the same; a trip can call at a stop twice |
+| Which API has the refresh | gRPC and JSON; gRPC only | gRPC only | the JSON API has the calls it had before the gRPC API, and no later one |
+| A ride that is gone, a feed that is down | an error; a state of that ride | a state | the other rides are still worth an answer |
+| Whether a change still works | seconds only; a verdict of its own; the rule of the plan | seconds and a verdict with the rule of the plan | a change must not be safe in one call and tight in the other |
+| Age of the real-time data | when the graph read the source; when a vehicle last sent its position | the newest position of the feed | no change to the graphs. A source of predictions that stops is seen only when the graph drops it, after five minutes |
+| A trip that its source drops for a minute | the core remembers it; the client does | the client | the core would need a state per trip or per journey |
+| A plan from on board | from the next stop, as a point; a first ride that is under way | a ride, from the stop before the next one | staying on board needs no change of vehicle, and the answer has the same form as the others |
+| A vehicle that should be further on | believe the timetable; believe the traveller | the traveller: it is late by the difference | they are on it |
+
 ## Taken from other planners, and left out
 
 Read in the sources of OpenTripPlanner and MOTIS (with its engine, nigiri).
@@ -120,9 +133,9 @@ Read in the sources of OpenTripPlanner and MOTIS (with its engine, nigiri).
 | --- | --- | --- |
 | Search back from every arrival for the latest departure | nigiri | taken, over the patterns already fetched |
 | Search by name, earlier and later journeys, other departures per ride | MOTIS | taken |
+| Refresh a chosen journey without a new search | MOTIS | taken, with the rides instead of an id |
 | How much time makes a change safe | OpenTripPlanner | taken, with a lower ceiling (5 minutes instead of 40) |
 | Vehicles left as they were found; the service area as a limit | MOTIS; OpenTripPlanner | taken |
-| Refresh a chosen journey without a new search | MOTIS | left for later: useful once more feeds have real time |
 | Price on walking and changes (several criteria) | nigiri | left out until travellers miss it: it multiplies the work of a search |
 | Reachability map | MOTIS | left for later |
 | Lower bounds from the destination | nigiri | left for later: speed only, and every graph would have to export its least times |

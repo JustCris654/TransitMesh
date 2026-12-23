@@ -32,7 +32,7 @@ impl ApiError {
 
 impl From<GraphError> for ApiError {
     fn from(e: GraphError) -> ApiError {
-        tracing::warn!(error = %e, "graph call failed");
+        tracing::warn!(error = e.for_log(), "graph call failed");
         ApiError::new(ErrorCode::GraphUnavailable, e.to_string())
     }
 }

@@ -58,7 +58,7 @@ Every non-2xx response from either service has this body:
 | --- | --- | --- | --- |
 | `invalid_request` | 400 | both | Malformed body, missing/ill-typed field, value out of range. |
 | `unauthorized` | 401 | core | Admin endpoint (3.5) without the right bearer token. |
-| `not_found` | 404 | both | Unknown path; unknown `trip_id` in `/v1/trip-segments`; unknown trip, stop or route in 2.8 to 2.10; admin endpoints while registration is off (3.5); unknown graph in `DELETE /admin/graphs/{feed_id}`. |
+| `not_found` | 404 | both | Unknown path; unknown `trip_id` in `/v1/trip-segments`; unknown trip, stop or route in 2.8 to 2.10, or in `on_board` of `/plan`; admin endpoints while registration is off (3.5); unknown graph in `DELETE /admin/graphs/{feed_id}`. |
 | `conflict` | 409 | core | Registration of a `feed_id` that a live graph at another URL already serves, or removal of a static graph (3.5). |
 | `payload_too_large` | 413 | graph | A documented list limit is exceeded. |
 | `outside_coverage` | 422 | core | Origin or destination is outside the street network or more than 500 m from any walkable way. |
@@ -390,6 +390,9 @@ position none can be left (`drop_off_type` 1). Stops on request (types 2 and 3)
 are ordinary stops. The last position is never in `no_pickup` and the first is
 never in `no_drop_off`, because there the restriction means nothing.
 
+**Trains.** `trip_short_name` of a trip is the number of the train, by the rules
+of 2.10. It is left out when there is none.
+
 **Real time.** Times are the best known ones (2.11), and the window applies to
 them. `realtime_version` names the state the answer was made with; `null` when
 the graph has none and answers from the timetable.
@@ -596,6 +599,8 @@ With a `date` the answer has the real-time state of that run (2.11):
 - `arrival`, `departure`: always the timetable. `realtime_arrival`,
   `realtime_departure`: the best known times at the stops that are `updated` or
   `added`, else `null`.
+- `scheduled_stop_id`: the stop of the timetable where the trip calls at another
+  platform of the station, left out elsewhere. `stop` is the one where it calls.
 - A trip that only the real-time data has is found with its date. Its
   `service_id` is empty, and its `arrival` and `departure` are the predicted
   ones.
@@ -1015,7 +1020,8 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
 
 | Field | Type | Rule |
 | --- | --- | --- |
-| `from`, `to` | `{lat, lon}` | Required. Outside coverage: 422 `outside_coverage`. |
+| `from`, `to` | `{lat, lon}` | Required. Outside coverage: 422 `outside_coverage`. `from` is not used with `on_board`, and can then be left out. |
+| `on_board` | object | Optional. The plan starts on a vehicle under way instead of at `from`, see below. Not with `arrive_by` (400); `sharing_modes` has no effect. |
 | `departure` | string | Optional, default now. RFC 3339 with offset, or a local wall-clock time without offset (`2026-11-30T06:15:00`) interpreted in the feed timezone. Unparseable: 400. Local date outside feed validity: 422 `date_out_of_range`. |
 | `arrive_by` | bool | Optional, default false. True: `departure`, then required (else 400), is the latest arrival at `to` instead of the earliest departure from `from`. |
 | `max_itineraries` | int | Optional, `3..=5`, default 3, else 400. An upper bound. |
@@ -1049,6 +1055,28 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
 {
   "from": { "lat": 45.4915, "lon": 12.243 },
   "to": { "lat": 45.4365, "lon": 12.317 }
+}
+```
+
+From on board (`on_board`): the traveller is on the trip `trip_id` of `feed_id`
+that runs on `service_date`, and `next_index` is the 0-based position, at least 1,
+of its next stop (2.7), or of the stop where it stands and one can still get off.
+This holds at the time `departure`, by default now. An unknown `feed_id` or a
+`next_index` that the trip does not have is 400, a trip that does not run on that
+date 404 `not_found`, and a graph that does not answer 502. No position is asked
+for.
+
+<!-- example: core.plan.request_on_board -->
+```json
+{
+  "to": { "lat": 45.4365, "lon": 12.317 },
+  "on_board": {
+    "feed_id": "actv-aut",
+    "trip_id": "AUT_ACTV_798_2534",
+    "service_date": "2026-11-30",
+    "next_index": 14
+  },
+  "departure": "2026-11-30T06:24:10+01:00"
 }
 ```
 
@@ -1098,6 +1126,13 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
   = trip arrival at the alighting stop, `intermediate_stops` = stops strictly
   between them, `geometry` from `/v1/trip-segments`, `distance_m` = geometry
   length.
+- Transit legs only, left out of the others: `from_index` and `to_index` are the
+  0-based positions of `from` and `to` in the stops of the trip (2.7, 2.9). They
+  name one call where a trip stops twice at the same place.
+  `geometry_follows_line: true`, left out when false, says that `geometry` is the
+  line of the vehicle (`from_shape` in 2.7) and not straight from stop to stop.
+  `trip_short_name` is the number of the train (2.10), also in `alternatives`, and
+  left out when there is none.
 - Real time (2.11): the search uses the best known times, so a delayed trip is
   found at its new time and a canceled one is not. `realtime_state` of a
   transit leg is `scheduled`, `updated` or `added`; when `updated`,
@@ -1105,6 +1140,19 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
   intermediate stop has its own `realtime_state`: `canceled` when the trip passes
   without stopping. `alerts` are those of 2.7, with the ids of the leg's
   `feed_id`.
+- With `on_board` every itinerary begins with a transit leg on that trip, without
+  a walk before it. Its `from` is the stop before the next one (`from_index` is
+  `next_index - 1`), its `departure` the requested time or, when the vehicle still
+  stands there, the time when it leaves; `to` is where the traveller gets off, at
+  a change or to walk to the destination. A journey that stays on board to the end
+  has only this ride. It counts as a ride in `transfers`, needs the time to change
+  vehicles after it, and has no `alternatives`. The vehicle has its best known
+  times, but reaches no stop before `departure`: when it should have left the next
+  one already, it is that much late from there on. The traveller is right
+  about the trip: one that is said not to run has the times of its timetable, and
+  can be left at every stop, because its restrictions (2.6) are not known then.
+  There are no later departures and no direct walk, so the answer is the Pareto
+  set over arrival and transfers.
 - With `leg_alternatives` a transit leg has `alternatives`, left out when there
   are none: other departures of any line between its two stops, or other stops
   of the same stations (`parent_station`), by `departure`. Those with
@@ -1114,7 +1162,9 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
   nearest to the leg's own departure; for the last transit leg, only those that no
   other one beats at both ends. The best departure after the leg's own is always
   there, with `keeps_connections: false` when it is too late for the rest of the
-  itinerary: it tells what a missed connection costs. All of them are trips that
+  itinerary: it tells what a missed connection costs. `walk_after_s` are the
+  seconds from its arrival to the stop of the next ride, or to the destination: at
+  another platform not those of the leg. All of them are trips that
   the search has looked at, at their best known times and without canceled ones,
   so a leg near the end of these can have no later departure.
 - `tight_change: true`, left out when false, marks a transit leg after a change
@@ -1222,6 +1272,8 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
           "trip_id": "AUT_ACTV_798_2534",
           "service_date": "2026-11-30",
           "headsign": "VENEZIA CORSIA C",
+          "from_index": 13,
+          "to_index": 22,
           "intermediate_stops": [
             { "stop_id": "6055", "name": "San Marco Manuzio", "lat": 45.492332, "lon": 12.24823, "arrival": "2026-11-30T06:25:00+01:00", "departure": "2026-11-30T06:25:00+01:00", "realtime_state": "updated" },
             { "stop_id": "6057", "name": "San Marco Cattaneo", "lat": 45.490131, "lon": 12.251319, "arrival": "2026-11-30T06:26:00+01:00", "departure": "2026-11-30T06:26:00+01:00", "realtime_state": "canceled" },
@@ -1236,6 +1288,7 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
             "type": "LineString",
             "coordinates": [[12.245396, 45.49316], [12.24823, 45.492332], [12.257099, 45.485058], [12.265535, 45.478283], [12.268441, 45.473347], [12.31911, 45.437992]]
           },
+          "geometry_follows_line": true,
           "realtime_state": "updated",
           "scheduled_departure": "2026-11-30T06:23:00+01:00",
           "scheduled_arrival": "2026-11-30T06:41:00+01:00",
@@ -1272,6 +1325,9 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
               "trip_id": "AUT_ACTV_798_2604",
               "service_date": "2026-11-30",
               "headsign": "VENEZIA CORSIA C",
+              "from_index": 13,
+              "to_index": 22,
+              "walk_after_s": 180,
               "keeps_connections": true
             }
           ]
@@ -1527,7 +1583,7 @@ which is normative for this API:
 
 - [`planner.proto`](../proto/transitmesh/v1/planner.proto): `PlannerService`.
   `Plan` and `GetInfo` have the validation and the semantics of `POST /plan`
-  (3.3) and `GET /info` (3.2).
+  (3.3) and `GET /info` (3.2). `RefreshItinerary` is described below.
 - [`mobility.proto`](../proto/transitmesh/v1/mobility.proto): `MobilityService`,
   the timetable data of the feeds. The core answers the lists of stops and
   routes from memory; trips and the timetable of a stop are one or more calls to
@@ -1574,6 +1630,54 @@ listed, and vehicles at a station
 are only counted there. When a system does not answer, its last state is served
 for ten minutes (three times the `ttl` of the document, if that is longer); then
 it is listed without vehicles and stations.
+
+`RefreshItinerary` says how a chosen journey stands now, without a search. The
+client sends the rides that are left, each with the `feed_id`, `trip_id`,
+`service_date`, `from_index` and `to_index` of its leg, and the seconds on foot
+after it. It never sends a position: only when the traveller can be at the first
+stop (`ready_at`), or nothing when they are on board. A traveller who is at the
+stop already keeps sending the time when they got there, not the present one:
+with that a ride without real time would be lost a minute after the departure of
+its timetable, while the bus may just be late. The call exists only here:
+the JSON API has the three calls it had before the gRPC API, and no later one.
+
+- **Rides.** The answer has one entry per ride, in the order of the request,
+  whatever happens to them. A trip that the feed does not have on that date (2.9),
+  or not with these stops, is `STATE_UNKNOWN`; a feed that does not answer, or
+  that the core does not have now, is `STATE_UNAVAILABLE`. Neither fails the
+  call. A ride has the same times, states and alerts as its leg in a new plan.
+- **Without real time** a ride is `STATE_SCHEDULED` and its timetable is taken as
+  true: `STATE_SCHEDULED` says only that nothing else is known. Sources drop a
+  trip now and then for a minute or two, often when it is about to leave: the
+  ride then goes from `STATE_LIVE` back to `STATE_SCHEDULED`, and its changes are
+  those of the timetable. The core keeps nothing between two calls, so a client
+  should hold on to the last live times for that long.
+- **Another platform.** Where the vehicle calls at another platform than in the
+  timetable, the stop has its `name` and its `code` next to the `stop_id`. The
+  walks stay those of the request, also in `spare_s`.
+- **Behind the vehicle.** The predictions for a stop usually end when the vehicle
+  has left it. Its times are then those of the timetable again (2.11).
+- **Changes.** `spare_s` is the departure of a ride minus the moment when the
+  traveller is at its first stop: `ready_at`, or the arrival of the ride before
+  plus the walk. Below 0 the change is `VERDICT_LOST`. It is `VERDICT_TIGHT` when
+  less is left than the time to change vehicles (5), or when `tight_change` (3.3)
+  would mark it, with the time on vehicles of the rides in the request. A change
+  has no verdict when one of its rides is canceled, skips the stop or is not
+  known.
+- **Arrival.** The last arrival plus the last walk, only while every ride can be
+  taken and no change is lost.
+- **Alternatives.** The rules of 3.3, between the two stops of the ride and from
+  the moment when the traveller can be there (for the first ride `ready_at`, or
+  now if that is later), for departures up to two hours after its end. For the
+  last ride `walk_after_s` goes from another platform by way of that of the
+  ride. A canceled or missed ride has them too. When the ride after it cannot be
+  taken or is not known, none of them has `keeps_connections`.
+- **Options.** `avoid_modes` and `walk_speed_mps` have the rules of 3.3 and are for
+  the other departures: none is of these modes, and the walks to another platform
+  take as long as at this speed. `walk_after_s` and the rides stay as they are.
+  A change is tight by what is left without these modes, as in a plan.
+- **State.** Every ride is from one real-time state (2.11), the current one. The
+  core does not log the rides.
 
 `SearchStops`, `ListPlacesInBbox` and `GetPlaces` answer with places, not stops.
 Stops become one place when they have the same `parent_station` in one feed, or,
@@ -1660,6 +1764,8 @@ Per `POST /plan` (departure resolved to local service date `D` and time `t`):
 
 1. Walk from origin and destination over OSM to find access and egress stops
    (up to the request's `max_access_m`, default 1 000 m).
+   With `on_board` there are only egress stops: one `GET /v1/trips/{trip_id}`
+   tells the stops of the vehicle, and round 1 is the ride on it.
 2. Round 1: `POST /v1/patterns-by-stops` with the access stops, `date = D`,
    and a window from `t` that covers a trip of this distance (1.5 h plus the
    distance at 30 km/h).
@@ -1679,6 +1785,12 @@ So `graph_calls` is about rounds + 1 (typically 4 to 7). Caching patterns
 across requests is allowed (keyed by `feed_version`, `date`, window) but cache
 hits must not be counted in `timing`.
 
+Per `RefreshItinerary`: one `GET /v1/trips/{trip_id}` per ride, all at once,
+next to the answers of `/v1/vehicles` and `/v1/alerts` that the core keeps for 10
+seconds. Only when `alternatives` are asked for, or when a change has little time
+to spare, one `POST /v1/patterns-by-stops` per graph with the stops where these
+rides start.
+
 ## 5. Defaults (non-normative, core tunables)
 
 | Setting | Default |
@@ -1693,6 +1805,7 @@ hits must not be counted in `timing`.
 | Graph selection corridor | `d(o,s) + d(s,d) <= 1.5 d(o,d) + 2 km` |
 | Search window | 3 h after departure, per request: `search_window_s` (30 min to 12 h) |
 | Later arrival of an itinerary for each transfer it has less than the fastest | at most 30 min |
+| Other departures in a refresh | up to 2 h after the end of the ride |
 | Next departure when nothing leaves in the search window | up to 24 h after the requested one |
 | Longest direct walk | 5 km |
 | Time to take and to return a shared vehicle | bicycle and kick scooter 60 s and 30 s, moped 90 s and 60 s, car 120 s and 240 s |
@@ -1706,5 +1819,11 @@ hits must not be counted in `timing`.
 ## 6. Out of scope for the MVP
 
 The ACTV ferry feed (`actv_nav.zip`), the traveller's own bicycle or car, fares,
-accessibility, GTFS `transfers.txt`, exact DST handling on change days, auth and
-deployment.
+accessibility, GTFS `transfers.txt`, auth and deployment.
+
+When the clocks change, `/plan` is an hour wrong about the trips of the service
+day before or after the one it plans on: a graph takes every service day as
+86 400 s long (2.6). On the night of 2026-10-25 the trips after midnight of the
+day before are an hour late in a plan, and in spring an hour early, so they may be
+missing. The rides of `RefreshItinerary`, but not their `alternatives`, and the
+times of 2.9 and 2.10 are right.

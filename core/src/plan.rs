@@ -205,10 +205,14 @@ pub fn street_leg(
         trip_id: None,
         service_date: None,
         headsign: None,
+        trip_short_name: None,
+        from_index: None,
+        to_index: None,
         intermediate_stops: Vec::new(),
         geometry: Geometry::LineString {
             coordinates: path.geometry,
         },
+        geometry_follows_line: false,
         realtime_state: RealtimeState::Scheduled,
         scheduled_departure: None,
         scheduled_arrival: None,
@@ -260,6 +264,7 @@ pub fn transit_leg(
     let scheduled_departure = scheduled(segment.as_ref().and_then(|s| s.scheduled_departure));
     let scheduled_arrival = scheduled(segment.as_ref().and_then(|s| s.scheduled_arrival));
     let realtime_state = segment.as_ref().map_or_else(Default::default, |s| s.realtime_state);
+    let geometry_follows_line = segment.as_ref().is_some_and(|s| s.from_shape);
     let (geometry, alerts) = segment.map(|s| (s.geometry, s.alerts)).unzip();
     let geometry = geometry.unwrap_or_else(|| Geometry::LineString {
         coordinates: stops[board..=alight]
@@ -282,8 +287,12 @@ pub fn transit_leg(
         trip_id: Some(pattern.trip_id(trip).to_string()),
         service_date,
         headsign: pattern.headsign(trip).map(str::to_string),
+        trip_short_name: pattern.trip_short_name(trip).map(str::to_string),
+        from_index: Some(board as u32),
+        to_index: Some(alight as u32),
         intermediate_stops,
         geometry,
+        geometry_follows_line,
         realtime_state,
         scheduled_departure,
         scheduled_arrival,

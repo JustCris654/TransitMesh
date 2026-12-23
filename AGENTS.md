@@ -95,6 +95,10 @@ Three kinds of process, with a strict split of responsibilities:
 5. A search back from each arrival gives its latest departure, without graph calls. Later departures repeat the pair of searches and ask the graphs only for new stops. When the hours of timetable held are too few, one call per graph adds the missing ones and the search repeats. `arrive_by` runs the same in a mirror.
 6. One `POST /v1/trip-segments` per graph for the geometry, the real-time state and the alerts of the rides that were kept.
 
+With `on_board` the search starts on a vehicle under way: its run leaves its pattern for one of its own, which begins at a stop index that no real stop has (`RunOnBoard` in `raptor.rs`). `RefreshItinerary` (`core/src/grpc/refresh.rs`, gRPC only) says how the rides of a chosen journey stand now, without a search. The core keeps no state for it.
+
+The log must not say where somebody is or goes: no trip, stop or position of a request, also not in the path or the text of a failed graph call (`GraphError::for_log`).
+
 A graph that fails or times out (5 s) is dropped from that search with a `warnings` entry; the core answers 502 only when no graph is left.
 
 ### Planner generations and hot reload (`core/src/registry.rs`, `admin.rs`, `lib.rs`)

@@ -6,7 +6,7 @@ use std::{
 };
 
 use axum::{
-    extract::{rejection::QueryRejection, Query, Request, State},
+    extract::{rejection::QueryRejection, MatchedPath, Query, Request, State},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -123,13 +123,16 @@ pub fn app(state: AppState) -> Router {
         .with_state(state)
 }
 
+/// With the route in place of the path, which can name the trip that somebody is
+/// on.
 async fn log_request(request: Request, next: Next) -> Response {
     let started = Instant::now();
-    let (method, path) = (request.method().clone(), request.uri().path().to_string());
+    let method = request.method().clone();
+    let route = request.extensions().get::<MatchedPath>().cloned();
     let response = next.run(request).await;
     tracing::debug!(
         %method,
-        %path,
+        route = route.as_ref().map_or("unknown", MatchedPath::as_str),
         status = response.status().as_u16(),
         elapsed_us = started.elapsed().as_micros() as u64,
         "request"

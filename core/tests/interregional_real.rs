@@ -115,10 +115,11 @@ async fn start() -> (Vec<tokio::task::JoinHandle<()>>, Arc<Planner>) {
 
 async fn plan(planner: &Arc<Planner>, from: [f64; 2], to: [f64; 2], max: u8) -> PlanResponse {
     let request = PlanRequest {
-        from: LatLon {
+        from: Some(LatLon {
             lat: from[1],
             lon: from[0],
-        },
+        }),
+        on_board: None,
         to: LatLon {
             lat: to[1],
             lon: to[0],

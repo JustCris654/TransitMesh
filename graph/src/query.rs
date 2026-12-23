@@ -226,6 +226,7 @@ pub fn patterns_by_stops(
                     trip_id: trip.trip_id.clone(),
                     service_date: service_date(shift),
                     headsign: trip.headsign.clone(),
+                    trip_short_name: feed.train_number(trip).map(str::to_string),
                     arrivals: pattern.arrivals(row).iter().map(|t| t + shift).collect(),
                     departures: pattern.departures(row).iter().map(|t| t + shift).collect(),
                 }
@@ -264,6 +265,10 @@ pub fn patterns_by_stops(
                     trip_id: run.trip_id.clone(),
                     service_date: run.date,
                     headsign: run.headsign.clone(),
+                    trip_short_name: run
+                        .trip
+                        .and_then(|t| feed.train_number(&feed.trips[t as usize]))
+                        .map(str::to_string),
                     arrivals,
                     departures,
                 })
@@ -387,6 +392,12 @@ impl<'a> Ride<'a> {
     pub fn planned(&self, stop: usize) -> Option<(i32, i32)> {
         let (pattern, row) = self.timetable?;
         Some((pattern.arrivals(row)[stop], pattern.departures(row)[stop]))
+    }
+
+    /// The stop of the timetable at a stop position where the run has another one.
+    pub fn planned_stop(&self, stop: usize) -> Option<u32> {
+        let planned = self.timetable?.0.stops[stop];
+        (planned != self.stops[stop]).then_some(planned)
     }
 
     /// Best known arrival and departure at a stop position; those of the
