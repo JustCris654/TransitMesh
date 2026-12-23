@@ -381,7 +381,7 @@ curl -s http://127.0.0.1:8080/plan \
 
 ### Example gRPC request
 
-`tm-core` serves the same planner over gRPC and gRPC-web on the same port ([`docs/contracts.md`](docs/contracts.md), section 3.6). Reflection is on, so [`grpcurl`](https://github.com/fullstorydev/grpcurl) needs no `.proto` file:
+`tm-core` serves the same planner over gRPC and gRPC-web on the same port ([`docs/contracts.md`](docs/contracts.md), section 3.6). Open <http://127.0.0.1:8080/> for the documentation of every method, with a form that calls it. Reflection is on, so [`grpcurl`](https://github.com/fullstorydev/grpcurl) needs no `.proto` file:
 
 ```bash
 grpcurl -plaintext 127.0.0.1:8080 describe transitmesh.v1.PlannerService

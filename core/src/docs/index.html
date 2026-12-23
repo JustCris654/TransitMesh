@@ -1,0 +1,790 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TransitMesh API</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --ink: light-dark(#1d2433, #e4e8f0);
+  --ink-soft: light-dark(#5b6475, #a3adbf);
+  --paper: light-dark(#ffffff, #161b26);
+  --panel: light-dark(#f4f6f9, #1e2533);
+  --line: light-dark(#dde1e8, #323c4e);
+  --control: light-dark(#8a93a3, #6f7b90);
+  --accent: light-dark(#0b6bcb, #74b4f7);
+  --on-accent: light-dark(#ffffff, #10151f);
+  --good: light-dark(#1b7a33, #7fd394);
+  --bad: light-dark(#b3261e, #ff9f96);
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box; }
+body { margin: 0; display: grid; grid-template-columns: 250px minmax(0, 1fr); }
+button, input, select { font: inherit; color: inherit; }
+code, pre, .mono { font-family: var(--mono); font-size: 0.87em; }
+code { overflow-wrap: anywhere; }
+a { color: var(--accent); text-underline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+h1, h2, h3, h4, p, ul, dl, dd, pre, fieldset { margin: 0; padding: 0; }
+h1 { font-size: 1.75rem; line-height: 1.2; letter-spacing: -0.015em; }
+h2 { font-size: 1.35rem; line-height: 1.25; letter-spacing: -0.01em; }
+h3 { font-size: 1.1rem; line-height: 1.3; }
+h4 { font-size: 0.93rem; line-height: 1.4; }
+
+/* Sidebar. The list is one line with its sections as stops. */
+#side { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 24px 12px 24px 24px;
+  border-right: 1px solid var(--line); background: var(--panel); }
+#side header { display: flex; justify-content: space-between; align-items: center; }
+#side .home { font-weight: 650; color: inherit; text-decoration: none; }
+#menu { display: none; }
+#side h2 { margin: 20px 0 4px; font-size: 0.87rem; letter-spacing: 0; }
+#side ul { list-style: none; border-left: 2px solid var(--line); }
+#side li a { position: relative; display: block; padding: 3px 8px 3px 14px; color: var(--ink-soft);
+  text-decoration: none; font-size: 0.93rem; overflow-wrap: anywhere; }
+#side li a:hover { color: var(--ink); }
+#side li a[aria-current] { color: var(--ink); font-weight: 600; }
+#side li a[aria-current]::before { content: ""; position: absolute; left: -7px; top: 0.55em; width: 12px;
+  height: 12px; border: 3px solid var(--accent); border-radius: 50%; background: var(--paper); }
+
+main { width: 100%; max-width: 1380px; padding: 28px 40px 96px; }
+main > section { padding: 28px 0; border-top: 1px solid var(--line); scroll-margin-top: 0; }
+main > section:first-of-type { border-top: 0; }
+.prose { max-width: 72ch; }
+.prose > p + p { margin-top: 0.6em; }
+.soft { color: var(--ink-soft); }
+#server { margin-top: 12px; padding-left: 12px; border-left: 4px solid var(--control); }
+#server.good { border-color: var(--good); }
+#server.bad { border-color: var(--bad); }
+
+.facts { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 14px 20px; max-width: 92ch; margin-top: 14px; }
+.facts dt { font-weight: 600; }
+.facts dd > * + * { margin-top: 6px; }
+.facts ul { list-style: none; }
+
+/* A method: documentation at the left, the call at the right. */
+.method { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 40px; align-items: start; }
+.method > header { grid-column: 1 / -1; }
+.method header .mono { margin: 4px 0 8px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.doc h4 { margin: 0 0 2px; }
+.doc h4:not(:first-child) { margin-top: 22px; }
+
+.fields { border-top: 1px solid var(--line); }
+.fields > div { display: grid; grid-template-columns: minmax(8.5rem, 32%) minmax(0, 1fr); gap: 0 14px;
+  padding: 6px 0; border-bottom: 1px solid var(--line); }
+.fields dt { font-weight: 600; }
+.fields .fields { margin: 6px 0 4px; }
+.fields .fields > div { grid-template-columns: minmax(7rem, 32%) minmax(0, 1fr); }
+summary { cursor: pointer; }
+.doc summary, .type summary { width: fit-content; color: var(--accent); font-size: 0.93rem; }
+.fields dd details[open] { padding-left: 10px; border-left: 2px solid var(--line); }
+
+.call { padding: 16px; border-radius: 6px; background: var(--panel); min-width: 0; }
+.call h4 { margin-bottom: 8px; }
+.row { display: grid; grid-template-columns: minmax(8.5rem, 34%) minmax(0, 1fr); gap: 4px 12px; align-items: center; margin-bottom: 6px; }
+.row label { overflow-wrap: anywhere; line-height: 1.25; }
+.row small { display: block; color: var(--ink-soft); font-size: 0.8rem; }
+.call input, .call select { width: 100%; min-width: 0; padding: 5px 8px; border: 1px solid var(--control);
+  border-radius: 4px; background: var(--paper); font-family: var(--mono); font-size: 0.87rem; }
+.call input:user-invalid { border-color: var(--bad); }
+fieldset { min-width: 0; margin: 8px 0; padding-left: 12px; border: 0; border-left: 2px solid var(--line); }
+legend { padding: 0 0 4px; font-weight: 600; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+button { padding: 5px 12px; border: 1px solid var(--control); border-radius: 4px; background: var(--paper); cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.main { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.code { display: flex; gap: 8px; align-items: flex-start; }
+.code pre { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 4px; background: var(--panel);
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+.call .code pre { background: var(--paper); }
+
+.result { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.result .status { display: flex; flex-wrap: wrap; gap: 2px 18px; align-items: baseline; }
+.result .good { color: var(--good); }
+.result .bad { color: var(--bad); }
+.result .message { margin-top: 4px; overflow-wrap: anywhere; }
+.json { max-height: 34rem; overflow: auto; padding: 8px 10px; border-radius: 4px; background: var(--paper);
+  font-family: var(--mono); font-size: 0.82rem; line-height: 1.55; }
+.json details > div, .json .leaf { padding-left: 14px; }
+.json .leaf { overflow-wrap: anywhere; }
+.json summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.json [open] > summary .preview { display: none; }
+.json .key { font-weight: 600; }
+.json .string { color: var(--good); }
+.json .other { color: var(--accent); }
+
+@media (max-width: 1080px) {
+  .method { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  body { display: block; }
+  #side { z-index: 1; height: auto; max-height: 100vh; padding: 8px 16px; border-right: 0; border-bottom: 1px solid var(--line); }
+  #menu { display: block; }
+  #side nav { padding-bottom: 12px; }
+  #side:not(.open) nav { display: none; }
+  #side li a { padding-block: 7px; }
+  #side li a[aria-current]::before { top: 0.85em; }
+  main { padding: 12px 16px 64px; }
+  main > section { padding: 24px 0; scroll-margin-top: 48px; }
+  .facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .facts dd { margin-bottom: 14px; }
+  .call { margin: 0 -8px; padding: 12px; }
+  /* 16px keeps iOS from zooming into a focused field. */
+  .call input, .call select { font-size: 16px; }
+  button { min-height: 40px; }
+}
+@media (max-width: 480px) {
+  .fields > div, .fields .fields > div { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+</head>
+<body>
+<div id="side">
+  <header><a class="home" href="#top">TransitMesh API</a><button id="menu" aria-expanded="false" aria-controls="nav">Contents</button></header>
+  <nav id="nav" aria-label="Contents">
+    <h2>Introduction</h2>
+    <ul>
+      <li><a href="#top">Overview</a></li>
+      <li><a href="#connect">Connect</a></li>
+      <li><a href="#conventions">Conventions</a></li>
+      <li><a href="#json">JSON endpoints</a></li>
+    </ul>
+  </nav>
+</div>
+<main>
+  <section id="top">
+    <div class="prose">
+      <h1>TransitMesh API</h1>
+      <p>Journeys and timetables of every transit feed loaded on this server. Each method below has a form that calls this server, filled with values that exist on it.</p>
+    </div>
+    <p id="server" role="status">Checking the server.</p>
+    <noscript><p>This page needs JavaScript. The <a href="docs/transitmesh/v1/planner.proto">proto files</a> hold the same documentation.</p></noscript>
+  </section>
+  <section id="connect">
+    <h2>Connect</h2>
+    <dl class="facts">
+      <dt>Address</dt>
+      <dd><code class="host"></code></dd>
+      <dt>Protocols</dt>
+      <dd>
+        <p>gRPC over HTTP/2 without TLS (h2c) for servers and command line tools.</p>
+        <p>gRPC-web over HTTP/1.1 on the same port for browsers. This page uses it.</p>
+      </dd>
+      <dt>Reflection</dt>
+      <dd>
+        <p>The server describes its own API, so tools such as grpcurl and Postman need no proto files.</p>
+        <div class="code" id="reflect"></div>
+      </dd>
+      <dt>Proto files</dt>
+      <dd>
+        <p>To generate a client, keep the folder <code>transitmesh/v1/</code> when you save them.</p>
+        <ul id="files"></ul>
+      </dd>
+    </dl>
+  </section>
+  <section id="conventions">
+    <h2>Conventions</h2>
+    <dl class="facts">
+      <dt>Ids</dt>
+      <dd>Stop, route and trip ids are the GTFS ids of their feed and are unique only inside it. Send them together with <code>feed_id</code>.</dd>
+      <dt>Pagination</dt>
+      <dd>List calls return at most <code>page_size</code> items. Send <code>next_page_token</code> as the <code>page_token</code> of the next request and leave the other fields unchanged. The last page has an empty token.</dd>
+      <dt>Errors</dt>
+      <dd>A failed call ends with a gRPC status code and a message. The <code>tm-error-code</code> trailer holds the TransitMesh error code, which is more specific.</dd>
+    </dl>
+  </section>
+  <section id="json">
+    <h2>JSON endpoints</h2>
+    <p class="prose">Plain HTTP on the same port, for clients that do not use gRPC.</p>
+    <dl class="facts">
+      <dt><code>GET /health</code></dt>
+      <dd><a href="health">Whether the server is ready</a> or still loading.</dd>
+      <dt><code>GET /info</code></dt>
+      <dd><a href="info">Coverage, timezone and feeds</a>.</dd>
+      <dt><code>GET /stops</code></dt>
+      <dd><a id="stops-link" href="stops?bbox=-180,-90,180,90">Stops in a box</a>: <code>bbox=min_lon,min_lat,max_lon,max_lat</code>, and <code>graph_id</code> for one feed.</dd>
+      <dt><code>POST /plan</code></dt>
+      <dd><p>Journeys between two points.</p><div class="code" id="curl"></div></dd>
+    </dl>
+  </section>
+</main>
+
+<script type="module">
+// ---- Protobuf wire format, driven by descriptors ----
+
+// Field type number: name, wire type, DataView accessor of the fixed-size types.
+const TYPES = {
+  1: ['double', 1, 'Float64'], 2: ['float', 5, 'Float32'], 3: ['int64', 0], 4: ['uint64', 0], 5: ['int32', 0],
+  6: ['fixed64', 1, 'BigUint64'], 7: ['fixed32', 5, 'Uint32'], 8: ['bool', 0], 9: ['string', 2], 11: ['message', 2],
+  12: ['bytes', 2], 13: ['uint32', 0], 14: ['enum', 0], 15: ['sfixed32', 5, 'Int32'], 16: ['sfixed64', 1, 'BigInt64'],
+  17: ['sint32', 0], 18: ['sint64', 0],
+};
+const [BOOL, STRING, MESSAGE, BYTES, ENUM] = [8, 9, 11, 12, 14];
+
+/** JSON-friendly number: a string when a double cannot hold it. */
+const plain = (n) => (Number.isSafeInteger(Number(n)) ? Number(n) : String(n));
+
+function decode(message, bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let pos = 0;
+  const varint = () => {
+    let value = 0n, shift = 0n, byte;
+    do {
+      byte = bytes[pos++];
+      value |= BigInt(byte & 127) << shift;
+      shift += 7n;
+    } while (byte & 128);
+    return value;
+  };
+  const chunk = () => {
+    const length = Number(varint());
+    return bytes.subarray(pos, (pos += length));
+  };
+  const fixed = (accessor, size) => {
+    const value = view[`get${accessor}`](pos, true);
+    pos += size;
+    return typeof value === 'bigint' ? plain(value) : value;
+  };
+  const read = (field) => {
+    const [name, wire, accessor] = TYPES[field.type];
+    if (accessor) return fixed(accessor, wire === 1 ? 8 : 4);
+    if (field.type === MESSAGE) return decode(field.ref, chunk());
+    if (field.type === STRING) return new TextDecoder().decode(chunk());
+    if (field.type === BYTES) return btoa(String.fromCharCode(...chunk()));
+    const value = varint();
+    if (field.type === BOOL) return value !== 0n;
+    if (name.startsWith('uint')) return plain(value);
+    if (name.startsWith('sint')) return plain((value >> 1n) ^ -(value & 1n));
+    const number = plain(BigInt.asIntN(64, value));
+    return field.type === ENUM ? field.ref?.values.find((v) => v.number === number)?.name ?? number : number;
+  };
+  const found = {};
+  while (pos < bytes.length) {
+    const tag = Number(varint());
+    const wire = tag & 7;
+    const field = message.fields.find((f) => f.number === tag >>> 3);
+    if (!field) {
+      if (wire === 0) varint();
+      else if (wire === 2) chunk();
+      else pos += wire === 1 ? 8 : 4;
+    } else if (!field.repeated) {
+      found[field.name] = read(field);
+    } else {
+      const list = (found[field.name] ??= []);
+      if (wire === 2 && TYPES[field.type][1] !== 2) {
+        for (const end = Number(varint()) + pos; pos < end; ) list.push(read(field)); // packed
+      } else list.push(read(field));
+    }
+  }
+  // Declaration order, with the default of the fields that proto3 does not send.
+  const out = {};
+  for (const field of message.fields) {
+    if (field.name in found) out[field.name] = found[field.name];
+    else if (field.repeated) out[field.name] = [];
+    else if (!field.optional) out[field.name] = zero(field);
+  }
+  return out;
+}
+
+function zero(field) {
+  if (field.type === ENUM) return field.ref?.values[0].name ?? 0;
+  return { [BOOL]: false, [STRING]: '', [BYTES]: '' }[field.type] ?? 0;
+}
+
+function encode(message, value) {
+  const out = [];
+  const varint = (n) => {
+    n = BigInt.asUintN(64, n);
+    for (; n > 127n; n >>= 7n) out.push(Number(n & 127n) | 128);
+    out.push(Number(n));
+  };
+  for (const field of message.fields) {
+    const [name, wire, accessor] = TYPES[field.type];
+    for (const item of [value[field.name] ?? []].flat()) {
+      varint(BigInt((field.number << 3) | wire));
+      if (accessor) {
+        const view = new DataView(new ArrayBuffer(wire === 1 ? 8 : 4));
+        view[`set${accessor}`](0, accessor.startsWith('Big') ? BigInt(item) : item, true);
+        out.push(...new Uint8Array(view.buffer));
+      } else if (wire === 2) {
+        const bytes = field.type === MESSAGE ? encode(field.ref, item)
+          : field.type === BYTES ? Uint8Array.from(atob(item), (c) => c.charCodeAt(0)) : new TextEncoder().encode(item);
+        varint(BigInt(bytes.length));
+        for (const byte of bytes) out.push(byte);
+      } else if (field.type === ENUM) {
+        const known = field.ref.values.find((v) => v.name === item);
+        if (!known) throw new Error(`${field.name}: ${item} is not a value of ${field.ref.name}`);
+        varint(BigInt(known.number));
+      }
+      else if (name.startsWith('sint')) varint((BigInt(item) << 1n) ^ (BigInt(item) >> 63n));
+      else varint(BigInt(item));
+    }
+  }
+  return Uint8Array.from(out);
+}
+
+// ---- API model from the descriptor set ----
+
+/** The part of google/protobuf/descriptor.proto that the page reads: [number, name, type, repeated]. */
+const schema = (...fields) => ({
+  fields: fields.map(([number, name, type, repeated]) => ({
+    number, name, repeated, optional: !repeated, type: typeof type === 'number' ? type : MESSAGE, ref: type,
+  })),
+});
+const INT = 5;
+const Location = schema([1, 'path', INT, true], [3, 'leading_comments', STRING], [4, 'trailing_comments', STRING]);
+const EnumProto = schema([1, 'name', STRING], [2, 'value', schema([1, 'name', STRING], [2, 'number', INT]), true]);
+const Field = schema([1, 'name', STRING], [3, 'number', INT], [4, 'label', INT], [5, 'type', INT],
+  [6, 'type_name', STRING], [9, 'oneof_index', INT], [17, 'proto3_optional', BOOL]);
+const Message = schema([1, 'name', STRING], [2, 'field', Field, true], [4, 'enum_type', EnumProto, true]);
+Message.fields.push({ number: 3, name: 'nested_type', type: MESSAGE, repeated: true, ref: Message });
+const Method = schema([1, 'name', STRING], [2, 'input_type', STRING], [3, 'output_type', STRING],
+  [5, 'client_streaming', BOOL], [6, 'server_streaming', BOOL]);
+const FileSet = schema([1, 'file', schema(
+  [1, 'name', STRING], [2, 'package', STRING], [4, 'message_type', Message, true], [5, 'enum_type', EnumProto, true],
+  [6, 'service', schema([1, 'name', STRING], [2, 'method', Method, true]), true],
+  [9, 'source_code_info', schema([1, 'location', Location, true])],
+), true]);
+
+function readApi(bytes) {
+  const files = decode(FileSet, bytes).file;
+  const types = new Map(); // ".package.Name" to a message or an enum
+  const services = [];
+  for (const file of files) {
+    const comments = new Map((file.source_code_info?.location ?? [])
+      .map((l) => [l.path.join(), [l.leading_comments, l.trailing_comments].filter(Boolean).join('\n\n')]));
+    const comment = (...path) => comments.get(path.join()) ?? '';
+    const prefix = file.package ? `.${file.package}.` : '.';
+    const addEnum = (e, scope, path) => types.set(prefix + scope + e.name, {
+      name: scope + e.name, comment: comment(...path),
+      values: e.value.map((v, i) => ({ name: v.name, number: v.number ?? 0, comment: comment(...path, 2, i) })),
+    });
+    const addMessage = (m, scope, path) => {
+      types.set(prefix + scope + m.name, {
+        name: scope + m.name, comment: comment(...path),
+        fields: m.field.map((f, i) => ({
+          name: f.name, number: f.number, type: f.type, typeName: f.type_name, repeated: f.label === 3,
+          // Fields with presence: without a value they are left out, not zero.
+          optional: f.proto3_optional || f.type === MESSAGE || f.oneof_index !== undefined,
+          label: f.label === 3 ? 'repeated' : f.proto3_optional ? 'optional' : '', comment: comment(...path, 2, i),
+        })),
+      });
+      m.nested_type.forEach((n, i) => addMessage(n, `${scope}${m.name}.`, [...path, 3, i]));
+      m.enum_type.forEach((e, i) => addEnum(e, `${scope}${m.name}.`, [...path, 4, i]));
+    };
+    file.message_type.forEach((m, i) => addMessage(m, '', [4, i]));
+    file.enum_type.forEach((e, i) => addEnum(e, '', [5, i]));
+    file.service.forEach((s, i) => services.push({
+      name: s.name, comment: comment(6, i),
+      methods: s.method.map((m, j) => ({
+        ...m, id: `${s.name}.${m.name}`, path: `${prefix.slice(1)}${s.name}/${m.name}`, comment: comment(6, i, 2, j),
+      })),
+    }));
+  }
+  for (const type of types.values()) for (const f of type.fields ?? []) f.ref = types.get(f.typeName);
+  for (const m of services.flatMap((s) => s.methods)) {
+    m.input = types.get(m.input_type);
+    m.output = types.get(m.output_type);
+  }
+  return { files, types, services };
+}
+
+// ---- gRPC-web ----
+
+const STATUS = ['OK', 'CANCELLED', 'UNKNOWN', 'INVALID_ARGUMENT', 'DEADLINE_EXCEEDED', 'NOT_FOUND', 'ALREADY_EXISTS',
+  'PERMISSION_DENIED', 'RESOURCE_EXHAUSTED', 'FAILED_PRECONDITION', 'ABORTED', 'OUT_OF_RANGE', 'UNIMPLEMENTED',
+  'INTERNAL', 'UNAVAILABLE', 'DATA_LOSS', 'UNAUTHENTICATED'];
+
+async function call(method, value) {
+  const payload = encode(method.input, value);
+  const body = new Uint8Array(5 + payload.length); // flags, big-endian length, message
+  new DataView(body.buffer).setUint32(1, payload.length);
+  body.set(payload, 5);
+  const started = performance.now();
+  const response = await fetch(method.path, {
+    method: 'POST', body, headers: { 'content-type': 'application/grpc-web+proto', 'x-grpc-web': '1' },
+  });
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const result = { ms: performance.now() - started, size: bytes.length, messages: [] };
+  if (!response.headers.get('content-type')?.startsWith('application/grpc-web')) {
+    return { ...result, status: `HTTP ${response.status}`, message: 'The server did not answer with gRPC-web.' };
+  }
+  // A call that fails at once has its status in the headers, any other in the last frame.
+  const trailers = new Headers(response.headers);
+  for (let pos = 0; pos < bytes.length; ) {
+    const end = pos + 5 + new DataView(bytes.buffer).getUint32(pos + 1);
+    const frame = bytes.subarray(pos + 5, end);
+    if (bytes[pos] & 128) {
+      for (const line of new TextDecoder().decode(frame).split('\r\n').filter(Boolean)) {
+        const colon = line.indexOf(':');
+        trailers.set(line.slice(0, colon), line.slice(colon + 1).trim());
+      }
+    } else result.messages.push(decode(method.output, frame));
+    pos = end;
+  }
+  const code = Number(trailers.get('grpc-status') ?? 2);
+  return {
+    ...result, ok: code === 0, status: `${STATUS[code]} (${code})`,
+    message: decodeURIComponent(trailers.get('grpc-message') ?? ''), errorCode: trailers.get('tm-error-code'),
+  };
+}
+
+// ---- Page ----
+
+const $ = (selector) => document.querySelector(selector);
+
+function h(tag, attributes, ...children) {
+  const element = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes ?? {})) {
+    if (name.startsWith('on')) element.addEventListener(name.slice(2), value);
+    else if (value !== undefined && value !== false) element.setAttribute(name, value === true ? '' : value);
+  }
+  element.append(...children.flat().filter((c) => c != null && c !== false));
+  return element;
+}
+
+/** Paragraphs of a proto comment, with `code` between backticks. */
+const prose = (comment) => comment.split(/\n\s*\n/).filter((p) => p.trim()).map((p) =>
+  h('p', null, p.trim().replace(/\s*\n\s*/g, ' ').split('`').map((part, i) => (i % 2 ? h('code', null, part) : part))));
+
+function copyButton(label, text) {
+  const button = h('button', { type: 'button', onclick: async () => {
+    // The clipboard API exists only on localhost and over HTTPS.
+    if (navigator.clipboard) await navigator.clipboard.writeText(text());
+    else {
+      const area = h('textarea', null, text());
+      document.body.append(area);
+      area.select();
+      document.execCommand('copy');
+      area.remove();
+      button.focus();
+    }
+    button.textContent = 'Copied';
+    setTimeout(() => (button.textContent = label), 1500);
+  } }, label);
+  return button;
+}
+
+/** Fills a `.code` box; call it again to change the text. */
+function showCode(box, text) {
+  const pre = h('pre', null, text);
+  box.replaceChildren(pre, copyButton('Copy', () => pre.textContent));
+}
+
+const quote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
+
+const lazyDetails = (summary, open, content) => {
+  const details = h('details', { open }, h('summary', null, summary));
+  const fill = () => details.childElementCount === 1 && details.append(content());
+  if (open) fill();
+  else details.addEventListener('toggle', fill);
+  return details;
+};
+
+const typeName = (field) => [field.label, field.ref?.name ?? TYPES[field.type][0]].filter(Boolean).join(' ');
+
+function typeBody(type) {
+  if (type.fields?.length === 0) return h('p', { class: 'soft' }, 'No fields.');
+  return h('dl', { class: 'fields' }, (type.fields ?? type.values).map((item) => h('div', null,
+    h('dt', null, h('code', null, item.name)),
+    h('dd', null,
+      h('span', { class: 'mono soft' }, type.fields ? typeName(item) : String(item.number)),
+      prose(item.comment),
+      item.ref && lazyDetails(`${item.ref.fields ? 'Fields' : 'Values'} of ${item.ref.name}`, false,
+        () => h('div', null, prose(item.ref.comment), typeBody(item.ref)))))));
+}
+
+const INTEGER_RANGE = { int32: [-(2 ** 31), 2 ** 31 - 1], uint32: [0, 2 ** 32 - 1], uint64: [0], fixed32: [0, 2 ** 32 - 1], fixed64: [0] };
+/** Example value of the inputs, by field path in the request ("from.lat"). */
+const inputs = [];
+
+/** The inputs of a message, and a function that reads them as an object. */
+function form(message, id, path = '') {
+  const readers = [];
+  const rows = message.fields.map((field) => {
+    const key = path + field.name;
+    if (field.type === MESSAGE && !field.repeated) {
+      const inner = form(field.ref, id, `${key}.`);
+      readers.push([field.name, () => { const v = inner.read(); return Object.keys(v).length ? v : undefined; }]);
+      return h('fieldset', null, h('legend', null, h('code', null, field.name)), inner.rows);
+    }
+    if (field.type === MESSAGE) return h('p', { class: 'soft' }, h('code', null, field.name), ' cannot be set on this page.');
+    const kind = TYPES[field.type][0];
+    const number = !field.repeated && ![BOOL, STRING, BYTES, ENUM].includes(field.type);
+    const choices = field.type === BOOL ? ['true', 'false'] : field.type === ENUM && field.ref.values.map((v) => v.name);
+    const [min, max] = INTEGER_RANGE[kind] ?? [];
+    const attributes = { id: `${id}.${key}`, name: key };
+    const input = choices && !field.repeated
+      ? h('select', attributes, h('option', { value: '' }, 'not set'), choices.map((c) => h('option', null, c)))
+      : h('input', { ...attributes, type: number ? 'number' : 'text', step: number && (/double|float/.test(kind) ? 'any' : 1),
+        min, max, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
+        placeholder: field.repeated ? 'a, b, c' : field.optional ? 'not set' : undefined });
+    inputs.push(input);
+    const parse = (text) => (field.type === BOOL ? text === 'true' : /string|bytes|enum/.test(kind) ? text : Number(text));
+    readers.push([field.name, () => (input.value === '' ? undefined
+      : field.repeated ? input.value.split(',').map((t) => parse(t.trim())) : parse(input.value))]);
+    return h('div', { class: 'row' },
+      h('label', { for: input.id }, h('code', null, field.name), h('small', null, typeName(field))), input);
+  });
+  const read = () => Object.fromEntries(readers.map(([name, get]) => [name, get()]).filter(([, v]) => v !== undefined));
+  return { rows, read };
+}
+
+function jsonView(value, key, depth = 0) {
+  const label = key === undefined ? [] : [h('span', { class: 'key' }, String(key)), ': '];
+  if (typeof value !== 'object') {
+    return h('div', { class: 'leaf' }, label, h('span', { class: typeof value === 'string' ? 'string' : 'other' }, JSON.stringify(value)));
+  }
+  const list = Array.isArray(value);
+  const entries = Object.entries(value);
+  if (!entries.length) return h('div', { class: 'leaf' }, label, list ? '[]' : '{}');
+  const preview = list ? `[${entries.length} item${entries.length > 1 ? 's' : ''}]` : JSON.stringify(value).slice(0, 160);
+  const open = (depth === 1 && list) || (depth === 2 && key === '0');
+  const content = () => {
+    const box = h('div');
+    const more = (from) => {
+      box.append(...entries.slice(from, from + 100).map(([k, v]) => jsonView(v, k, depth + 1)));
+      const left = entries.length - from - 100;
+      if (left > 0) {
+        const button = h('button', { type: 'button', onclick: () => { button.remove(); more(from + 100); } }, `Show more (${left} left)`);
+        box.append(button);
+      }
+    };
+    more(0);
+    return box;
+  };
+  return depth ? lazyDetails([...label, h('span', { class: list ? 'soft' : 'soft preview' }, preview)], open, content) : content();
+}
+
+function callPanel(method) {
+  const { rows, read } = form(method.input, method.id);
+  const command = h('div', { class: 'code' });
+  const status = h('div', { role: 'status' });
+  const body = h('div');
+  const result = h('div', { class: 'result', hidden: true }, status, body);
+  const updateCommand = () => {
+    const value = read();
+    showCode(command, ['grpcurl', location.protocol === 'http:' && '-plaintext',
+      Object.keys(value).length && `-d ${quote(JSON.stringify(value))}`, grpcHost, method.path].filter(Boolean).join(' '));
+  };
+  let last = 0;
+  const send = async () => {
+    const turn = ++last;
+    result.hidden = false;
+    status.replaceChildren('Waiting for the server.');
+    body.replaceChildren();
+    const answer = await call(method, read()).catch((e) => ({ status: 'No answer', message: `The call failed: ${e.message}.` }));
+    if (turn !== last) return; // a later call replaced this one
+    status.replaceChildren(
+      h('div', { class: 'status' },
+        h('strong', { class: answer.ok ? 'good' : 'bad' }, answer.status),
+        answer.errorCode && h('span', null, 'tm-error-code ', h('code', null, answer.errorCode)),
+        answer.ms !== undefined && h('span', { class: 'soft' }, `${answer.ms.toFixed(answer.ms < 10 ? 1 : 0)} ms`),
+        answer.size !== undefined && h('span', { class: 'soft' }, answer.size < 1024 ? `${answer.size} bytes` : `${(answer.size / 1024).toFixed(1)} KiB`)),
+      answer.message ? h('p', { class: 'message' }, answer.message) : '');
+    if (!answer.messages?.length) return;
+    const value = method.server_streaming ? answer.messages : answer.messages[0];
+    const token = method.input.fields.some((f) => f.name === 'page_token') && value.next_page_token;
+    body.append(
+      h('div', { class: 'actions' },
+        copyButton('Copy JSON', () => JSON.stringify(value, null, 2)),
+        token && h('button', { type: 'button', onclick: () => {
+          element.elements.page_token.value = token;
+          updateCommand();
+          send();
+          element.querySelector('.main').focus({ preventScroll: true });
+        } }, 'Next page')),
+      h('div', { class: 'json', tabindex: '0', role: 'region', 'aria-label': `Response of ${method.name}` }, jsonView(value)));
+  };
+  const element = h('form', {
+    class: 'call', 'aria-label': `Try ${method.name}`,
+    onsubmit: (e) => { e.preventDefault(); send(); },
+    oninput: updateCommand,
+    // The inputs change after the event.
+    onreset: () => setTimeout(updateCommand),
+  },
+  h('h4', null, 'Try it'), rows.length ? rows : h('p', { class: 'soft' }, 'This request has no fields.'),
+  h('div', { class: 'actions' }, h('button', { class: 'main' }, 'Send'), rows.length > 0 && h('button', { type: 'reset' }, 'Reset')),
+  command, result);
+  updateCommand();
+  element.addEventListener('examples', updateCommand);
+  return element;
+}
+
+const grpcHost = location.port ? location.host : `${location.hostname}:${location.protocol === 'https:' ? 443 : 80}`;
+
+function render(api) {
+  const main = $('main'), nav = $('nav');
+  const navigation = (title, items) => nav.append(h('h2', null, title),
+    h('ul', null, items.map(([id, text]) => h('li', null, h('a', { href: `#${id}` }, text)))));
+  $('#files').append(...api.files.map((f) => h('li', null, h('a', { href: `docs/${f.name}`, download: f.name.split('/').pop() }, f.name))),
+    h('li', null, h('a', { href: 'docs/descriptors.binpb' }, 'Descriptor set'), ', compiled, for ', h('code', null, 'grpcurl -protoset')));
+  for (const service of api.services) {
+    navigation(service.name, [[service.name, 'About'], ...service.methods.map((m) => [m.id, m.name])]);
+    main.append(h('section', { id: service.name }, h('div', { class: 'prose' }, h('h2', null, service.name), prose(service.comment))));
+    for (const m of service.methods) {
+      const [input, output] = [m.client_streaming, m.server_streaming].map((s) => (s ? 'stream ' : ''));
+      main.append(h('section', { id: m.id, class: 'method' },
+        h('header', null, h('h3', null, m.name),
+          h('p', { class: 'mono' }, `rpc ${m.name}(${input}${m.input.name}) returns (${output}${m.output.name})`),
+          h('div', { class: 'prose' }, prose(m.comment))),
+        h('div', { class: 'doc' },
+          h('h4', null, 'Request'), prose(m.input.comment), typeBody(m.input),
+          h('h4', null, 'Response'), prose(m.output.comment), typeBody(m.output)),
+        callPanel(m)));
+    }
+  }
+  const used = new Set(api.services.flatMap((s) => s.methods.flatMap((m) => [m.input, m.output])));
+  const others = [...api.types.values()].filter((t) => !used.has(t)).sort((a, b) => (a.name < b.name ? -1 : 1));
+  navigation('Types', others.map((t) => [`type.${t.name}`, t.name]));
+  main.append(...others.map((t) => h('section', { id: `type.${t.name}`, class: 'type' },
+    h('div', { class: 'prose' }, h('h3', null, t.name), prose(t.comment)), typeBody(t))));
+}
+
+/** Marks the section at the top of the window in the sidebar. */
+function followScroll() {
+  const visible = new Set();
+  const links = new Map([...document.querySelectorAll('#nav a')].map((a) => [a.hash.slice(1), a]));
+  const sections = [...document.querySelectorAll('main > section')];
+  const observer = new IntersectionObserver((changes) => {
+    for (const c of changes) visible[c.isIntersecting ? 'add' : 'delete'](c.target);
+    const current = sections.find((s) => visible.has(s));
+    if (!current) return;
+    $('#nav [aria-current]')?.removeAttribute('aria-current');
+    const link = links.get(current.id);
+    link.setAttribute('aria-current', 'location');
+    const side = $('#side'), top = link.offsetTop;
+    if (top < side.scrollTop + 40 || top > side.scrollTop + side.clientHeight - 60) side.scrollTop = top - side.clientHeight / 2;
+  }, { rootMargin: '-60px 0px -75% 0px' });
+  sections.forEach((s) => observer.observe(s));
+}
+
+// ---- Example values, from the data of this server ----
+
+/** Weekdays inside the timetable of a feed, from today on when it covers today. */
+function* weekdays(feed, today) {
+  const step = feed.valid_to < today ? -1 : 1;
+  const day = new Date(step < 0 ? feed.valid_to : feed.valid_from > today ? feed.valid_from : today);
+  for (let i = 0; i < 10; i++, day.setUTCDate(day.getUTCDate() + step)) {
+    const date = day.toISOString().slice(0, 10);
+    if (day.getUTCDay() % 6 && date >= feed.valid_from && date <= feed.valid_to) yield date;
+  }
+}
+
+/** An RFC 3339 time moved by some minutes, with its own offset. */
+function shift(time, minutes) {
+  const offset = time.match(/(Z|[+-]\d\d:\d\d)$/)[0];
+  const local = new Date(`${time.slice(0, 19)}Z`);
+  local.setUTCMinutes(local.getUTCMinutes() + minutes);
+  return local.toISOString().slice(0, 19) + offset;
+}
+
+const examplesAt = (from, to, others) => ({
+  page_size: 10, 'from.lat': from.lat, 'from.lon': from.lon, 'to.lat': to.lat, 'to.lon': to.lon,
+  'bbox.min_lon': (from.lon - 0.01).toFixed(4), 'bbox.min_lat': (from.lat - 0.01).toFixed(4),
+  'bbox.max_lon': (from.lon + 0.01).toFixed(4), 'bbox.max_lat': (from.lat + 0.01).toFixed(4), ...others,
+});
+
+async function findExamples(api) {
+  const methods = Object.fromEntries(api.services.flatMap((s) => s.methods).map((m) => [m.name, m]));
+  const ask = async (name, request) => {
+    const answer = await call(methods[name], request);
+    if (!answer.ok) throw new Error(`${name} answered ${answer.status}`);
+    return answer.messages[0];
+  };
+  const info = await ask('GetInfo', {});
+  const inside = ({ lat, lon }, b) => lat >= b.min_lat && lat <= b.max_lat && lon >= b.min_lon && lon <= b.max_lon;
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: info.timezone });
+  const current = (f) => f.valid_from <= today && today <= f.valid_to;
+  const feeds = info.feeds.toSorted((a, b) => current(b) - current(a) || b.stop_count - a.stop_count);
+  // One real trip gives every id, two points with a journey between them, and its time.
+  for (const feed of feeds.slice(0, 5)) {
+    for (const date of weekdays(feed, today)) {
+      const answer = await call(methods.ListTrips, { feed_id: feed.feed_id, date, page_size: 200 });
+      if (!answer.ok) break; // the graph of this feed does not answer
+      const { trips } = answer.messages[0];
+      const daytime = trips.filter((t) => t.start_time_s > 7 * 3600 && t.end_time_s < 21 * 3600)
+        .sort((a, b) => (b.end_time_s - b.start_time_s) - (a.end_time_s - a.start_time_s));
+      for (const { trip_id, route_id } of daytime.slice(0, 3)) {
+        const { stop_times } = await ask('GetTrip', { feed_id: feed.feed_id, trip_id, date });
+        const covered = stop_times.filter((s) => inside(s.stop, info.bbox));
+        if (covered.length < 2) continue;
+        const { stop: from, departure } = covered[0];
+        const far = ({ stop }) => Math.hypot(stop.lat - from.lat, (stop.lon - from.lon) * Math.cos(from.lat * Math.PI / 180));
+        const to = covered.reduce((a, b) => (far(b) > far(a) ? b : a)).stop;
+        return examplesAt(from, to, {
+          feed_id: feed.feed_id, stop_id: from.stop_id, route_id, trip_id, date, departure: shift(departure, -5),
+        });
+      }
+    }
+  }
+  // No trip to show: two points of the coverage, and no ids.
+  const [{ feed_id, bbox }] = feeds;
+  const [date] = weekdays(feeds[0], today);
+  const box = bbox ?? info.bbox;
+  const at = (part) => ({
+    lat: Number((box.min_lat + part * (box.max_lat - box.min_lat)).toFixed(5)),
+    lon: Number((box.min_lon + part * (box.max_lon - box.min_lon)).toFixed(5)),
+  });
+  return examplesAt(at(0.4), at(0.6), { feed_id, date, departure: date && `${date}T08:15:00` });
+}
+
+function showJsonExamples(examples) {
+  if (examples) $('#stops-link').href = `stops?bbox=${['min_lon', 'min_lat', 'max_lon', 'max_lat'].map((k) => examples[`bbox.${k}`])}`;
+  const point = (name) => ({ lat: examples?.[`${name}.lat`] ?? 0, lon: examples?.[`${name}.lon`] ?? 0 });
+  showCode($('#curl'), `curl -d ${quote(JSON.stringify({ from: point('from'), to: point('to'), departure: examples?.departure }))} ${new URL('plan', location.href)}`);
+}
+
+/** Waits until the server is ready, then puts the example values in the forms. */
+async function followServer(api) {
+  const say = (state, text) => { if ($('#server').textContent !== text) { $('#server').className = state; $('#server').textContent = text; } };
+  for (;;) {
+    const health = await fetch('health').then((r) => r.json()).catch(() => null);
+    if (health?.status === 'ok') break;
+    if (health) say('', 'The server is still loading its street network and timetables. You can read this page; calls answer UNAVAILABLE until it is ready.');
+    else say('bad', 'The server does not answer. This page tries again every 2 seconds.');
+    await new Promise((done) => setTimeout(done, 2000));
+  }
+  try {
+    const examples = await findExamples(api);
+    // A default value does not replace what the reader typed.
+    for (const input of inputs) if (examples[input.name] !== undefined) input.defaultValue = examples[input.name];
+    document.querySelectorAll('form').forEach((f) => f.dispatchEvent(new Event('examples')));
+    showJsonExamples(examples);
+    say('good', `The server is ready. The example values come from feed ${examples.feed_id}${examples.trip_id ? '' : ', without ids because it has no trip to show'}.`);
+  } catch (e) {
+    say('good', `The server is ready, but the forms have no example values: ${e.message}.`);
+  }
+}
+
+$('.host').textContent = grpcHost;
+showCode($('#reflect'), `grpcurl ${location.protocol === 'http:' ? '-plaintext ' : ''}${grpcHost} list`);
+showJsonExamples();
+const openMenu = (open) => {
+  $('#side').classList.toggle('open', open);
+  $('#menu').setAttribute('aria-expanded', open);
+};
+$('#menu').addEventListener('click', () => openMenu(!$('#side').classList.contains('open')));
+$('#side').addEventListener('click', (e) => e.target.closest('a') && openMenu(false));
+$('#side').addEventListener('keydown', (e) => e.key === 'Escape' && openMenu(false));
+
+try {
+  const response = await fetch('docs/descriptors.binpb');
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const api = readApi(new Uint8Array(await response.arrayBuffer()));
+  render(api);
+  followScroll();
+  document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  followServer(api);
+} catch (e) {
+  $('#server').className = 'bad';
+  $('#server').textContent = `The API description could not be loaded: ${e.message}. Reload the page to try again.`;
+}
+</script>
+</body>
+</html>
