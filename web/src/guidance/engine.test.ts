@@ -13,7 +13,7 @@ import { getPointAt, slicePath, toPath } from './path.ts'
 import { replay } from './replay.ts'
 import { play, predict, toWalk, Traveller, type Journey, type Played, type PlayOptions } from './simulation.ts'
 import { getAlightMs, getNeeds, hasSignal, type GuidanceEvent, type GuidanceState } from './state.ts'
-import { applyTrip, toTrack } from './track.ts'
+import { applyTrip, getLag, toTrack } from './track.ts'
 import { getNextTurns } from './turns.ts'
 import { describe as describeScreen, getTurnPoint, listNotes, listRideStops } from './view.ts'
 
@@ -247,6 +247,14 @@ describe('a train', () => {
     expect(find(played, 'next_off')).toMatchObject({ text: 'Scendi alla prossima: Rovereto' })
     expect(find(played, 'off_here').atMs - find(played, 'next_off').atMs).toBeGreaterThan(60_000)
   })
+})
+
+it('does not take the time that a train stands at a stop for a delay', () => {
+  const { track } = applyTrip({ leg: train.itinerary.legs[1], track: toTrack(train.itinerary.legs[1]), trip: train.trips[0], nowMs: 0 })!
+  const { alongM, arrivalMs } = track.stops[2]
+  const standing = { ...track, stops: track.stops.with(2, { ...track.stops[2], departureMs: arrivalMs + 360_000 }) }
+  // On one of the last coaches, 60 m before the point of the station.
+  expect([30, 300, 420].map((seconds) => getLag(standing, alongM - 60, arrivalMs + seconds * 1000))).toEqual([0, 0, 60_000])
 })
 
 it('stays on a train that goes on as another ride', () => {

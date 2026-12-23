@@ -46,7 +46,7 @@ import {
   type Tap,
   type Vehicle,
 } from './state.ts'
-import { applyTrip, applyUpdate, getAlightM, getAlongAt, getBoardM, getTimeAt, takeAlternative, toTrack, type Track } from './track.ts'
+import { applyTrip, applyUpdate, getAlightM, getAlongAt, getBoardM, getLag, getTimeAt, takeAlternative, toTrack, type Track } from './track.ts'
 import { describeFirstTurns, describeJoined, describeTurn, getNextTurns } from './turns.ts'
 
 /**
@@ -196,7 +196,7 @@ function follow(s: GuidanceState, fix: Fix) {
   s.trail = s.trail.with(-1, { ...fix, alongM })
   s.furthestM = Math.max(s.furthestM, alongM)
   s.entry ??= { atMs: fix.atMs, alongM }
-  if (isRide) s.lagMs = fix.atMs - getTimeAt(track, alongM)
+  if (isRide) s.lagMs = getLag(track, alongM, fix.atMs)
 }
 
 /** Where somebody on foot can have got to: a path often comes back close beside itself. `null` when they are not there. */

@@ -141,6 +141,8 @@ export const BOARDING_FAR_S = 300
 
 // On board.
 export const PASSED_STOP_M = 30
+/** On a train that stands at a stop, the traveller is no farther than this from the point of the stop. */
+export const STANDING_M = 150
 /** Less than this is the rounding of a timetable. */
 export const LAG_S = 120
 export const OFF_ROUTE_S = 20
