@@ -427,6 +427,8 @@ function replaceRide(s: GuidanceState, index: number, reason: (typeof GIVEN_UP)[
   if (!next) return lose(s, 'missed', null)
   if (reason !== 'canceled') s.givenUp = { leg, track: s.tracks[index] }
   setLeg(s, index, takeAlternative({ leg, alternative: next }))
+  // What was measured on the line of the other trip says nothing on this one.
+  if (index === s.legIndex) Object.assign(s, NEW_LEG, { waitingAt: s.waitingAt })
   Object.assign(s, { vehicle: null, toldDepartureMs: Date.parse(next.departure) })
   searchJourney(s, null, getArrivalMs(s) - set.BETTER_S * 1000)
 }

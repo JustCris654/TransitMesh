@@ -127,6 +127,13 @@ describe('a late bus without real-time data', () => {
     expect(find(played, 'boarded').text).toBe('Sei a bordo del bus 1. Scendi a Marco Centro, tra 17 fermate')
   })
 
+  it('is given up, and the next one is boarded instead', () => {
+    // The boat comes from far away: the stop is the twelfth of its line.
+    const played = playBus({ journey: change, lead: (traveller) => traveller.stay(80).walk(0).ride(1).walk(2).ride(3, { lateS: 720 }).walk(4).stay(60) })
+    expect(find(played, 'gone').text).toBe('Il battello 2 delle 17:22 risulta passato. Il prossimo passa alle 17:34')
+    expect(ids(played).slice(-6)).toEqual(['gone', 'arriving', 'boarded', 'next_off', 'off_here', 'arrived'])
+  })
+
   it('moves the arrival by what the position on the line says', () => {
     const played = playTimetable({ lateS: 420, untilMs: at('16:50:00') })
     expect(getAlightMs(played.state, 1)).toBeGreaterThan(at('17:01:00'))
