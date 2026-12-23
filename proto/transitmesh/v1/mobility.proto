@@ -206,7 +206,8 @@ message StopDeparture {
 }
 
 message ListDeparturesRequest {
-  // 1 to 200.
+  // 1 to 200. A stop that is repeated has its departures only at its first place in
+  // the answer, and is empty at the others.
   repeated StopRef stops = 1;
   // Start of the window: RFC 3339, or a local time without offset, as in
   // `PlanRequest.departure`. Empty: now.
