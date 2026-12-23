@@ -184,8 +184,14 @@ pub async fn assert_departures_are_those_of_the_stops(
         let request = serde_json::json!({
             "stop_ids": stop_ids, "from": window.start, "to": window.end
         });
-        let (status, body) = post(app, "/v1/departures", request).await;
+        let (status, mut body) = post(app, "/v1/departures", request).await;
         assert_eq!(status, StatusCode::OK, "{body}");
+        // Only this call tells where a train goes on to.
+        let lists = body["departures"].as_array_mut().unwrap().iter_mut();
+        for departure in lists.flat_map(|list| list.as_array_mut().unwrap()) {
+            let onward = departure.as_object_mut().unwrap().remove("onward_stop_ids");
+            assert!(onward.is_none() || !departure["trip_short_name"].is_null(), "{departure}");
+        }
         let expected: Vec<Vec<&Value>> = timetables
             .iter()
             .map(|t| t.iter().filter(|(at, _)| window.contains(at)).map(|(_, d)| d).collect())

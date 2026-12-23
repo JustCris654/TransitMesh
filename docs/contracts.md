@@ -870,6 +870,9 @@ has one there, in one request.
   best known departure, so a late trip is listed as long as it is to come, and a
   canceled one is listed at the time of the timetable. A list is sorted by the
   moment of departure, then `trip_id`.
+- `onward_stop_ids`: of a train with a `trip_short_name`, its stops after this
+  one, in order. Left out for every other departure. The core compares trains of
+  different feeds with it (3.6).
 - `routes`: every route of `departures`, once each, sorted by `route_id`.
 - `alerts` (2.12): those about one of the stops (also for one route only), their
   stations, one of `routes`, its agency or the whole feed that are in force at
