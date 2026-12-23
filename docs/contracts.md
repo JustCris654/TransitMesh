@@ -1788,7 +1788,12 @@ town, the latter also in the other language of the place (`Bozen`). A word that 
 only in the town counts less: `rovereto` gives the station of Rovereto and the
 other places with that name, and only then the rest of the town. A whole name with
 the town counts as a whole name, so `duomo milano` gives the `Duomo` of Milan
-first.
+first. The whole name of a town gives first a place of that town, although other
+towns have stops with that name: `bologna` gives Bologna Centrale, not the metro
+station Bologna in Rome. That one comes first when `near` is in Rome: places less
+than 10 km from `near` come before those far away, stations too. With a word that
+is not typed to its end the large stations come first, wherever they are; a last
+word of one or two letters counts as typed to its end.
 
 `SearchStops` and `ListPlacesInBbox` also have the `unavailable_feeds` of `GetInfo`
 (`unavailable_graphs` in 3.2): a place that is missing can be in one of them.
