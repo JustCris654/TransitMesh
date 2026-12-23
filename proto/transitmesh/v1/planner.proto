@@ -25,6 +25,7 @@ service PlannerService {
 }
 
 message PlanRequest {
+  // Required without `on_board`, not used with it.
   LatLon from = 1;
   LatLon to = 2;
   // RFC 3339 ("2026-11-30T08:15:00+01:00"), or local time in the timezone of
@@ -55,6 +56,22 @@ message PlanRequest {
   optional double walk_speed_mps = 11;
   // Also list the `alternatives` of every transit leg.
   bool leg_alternatives = 12;
+  // Start on this vehicle, where the traveller is at `departure`, instead of a
+  // place. Every itinerary then begins with a leg on it, from the stop before the
+  // next one to where the traveller gets off: at a change, or to walk to `to`.
+  // Not with `arrive_by`. `sharing_modes` has no effect.
+  OnBoard on_board = 14;
+}
+
+// A vehicle under way.
+message OnBoard {
+  string feed_id = 1;
+  string trip_id = 2;
+  // YYYY-MM-DD, as in the leg of the ride.
+  string service_date = 3;
+  // Position in the stops of the trip of the next stop, or of the one where the
+  // vehicle stands and the traveller can still get off. At least 1.
+  uint32 next_index = 4;
 }
 
 message PlanResponse {

@@ -1,16 +1,17 @@
 //! A journey while it runs, over real graph services with prepared real-time
-//! data: how `RefreshItinerary` sees its rides and changes.
+//! data: how `RefreshItinerary` sees its rides and changes, and plans that start
+//! on board. `plan_oracle.rs` has the rest about these plans.
 
 mod common;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::http::StatusCode;
 use axum::middleware::{from_fn, Next};
 use axum::response::IntoResponse;
-use common::{load_feed, serve};
+use common::{load_feed, post_json, send, serve};
 use tm_core::grpc::{realtime::Realtime, refresh::refresh};
 use tm_core::{Config, GraphSpec, Planner};
 use tm_graph::realtime::{
@@ -33,10 +34,14 @@ struct Stack {
     core: tm_core::AppState,
     live: Realtime,
     client: PlannerServiceClient<Channel>,
+    router: axum::Router,
     /// The graph `city`, whose real-time state the test sets.
     city: tm_graph::AppState,
     /// While set, graph `rail` answers 503.
     rail_is_down: Arc<AtomicBool>,
+    /// What the graph `city` hears after its next answers on these paths, one
+    /// after the other.
+    news: Arc<Mutex<Vec<(&'static str, Vec<TripUpdate>)>>>,
 }
 
 /// `[lon, lat]` of a crossing in the streets of the fixture `town`, 500 m from the
@@ -92,19 +97,35 @@ async fn stack() -> Stack {
             }
         },
     ));
+    let news: Arc<Mutex<Vec<(&str, Vec<TripUpdate>)>>> = Arc::default();
+    let (pending, state) = (news.clone(), city.clone());
+    let city_app = tm_graph::app(city.clone()).layer(from_fn(move |request, next: Next| {
+        let (pending, state) = (pending.clone(), state.clone());
+        let request: axum::extract::Request = request;
+        async move {
+            let path = request.uri().path().to_string();
+            let answer = next.run(request).await;
+            let mut pending = pending.lock().unwrap();
+            if pending.first().is_some_and(|(after, _)| path.starts_with(after)) {
+                set(&state, Snapshot { trips: pending.remove(0).1, ..Snapshot::default() });
+            }
+            answer
+        }
+    }));
     let streets = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/town.osm.pbf");
     let mut config = Config::single("127.0.0.1:0", "http://unused", streets);
     config.graphs = vec![
-        GraphSpec::required(Some("city"), &serve(tm_graph::app(city.clone())).await),
+        GraphSpec::required(Some("city"), &serve(city_app).await),
         GraphSpec::required(Some("rail"), &serve(rail_app).await),
     ];
     let planner = Planner::load(&config).await.unwrap();
     let core = tm_core::AppState::ready(planner);
     let live = Realtime::new(core.clone());
-    let url = serve(tm_core::app(core.clone())).await;
+    let router = tm_core::app(core.clone());
+    let url = serve(router.clone()).await;
     let channel = Endpoint::from_shared(url).unwrap().connect().await.unwrap();
     let client = PlannerServiceClient::new(channel);
-    Stack { core, live, client, city, rail_is_down }
+    Stack { core, live, client, router, city, rail_is_down, news }
 }
 
 fn set(graph: &tm_graph::AppState, snapshot: Snapshot) {
@@ -163,10 +184,42 @@ impl Stack {
     async fn refresh(&self, ready_at: &str, rides: &[ItineraryRide]) -> RefreshItineraryResponse {
         self.ask(asked(ready_at, rides), "00:00").await
     }
+
+    /// Plans from on board of a trip, one text per itinerary.
+    async fn plan(&self, on_board: OnBoard, time: &str, to: [f64; 2]) -> Vec<String> {
+        let request = PlanRequest {
+            departure: at(time),
+            on_board: Some(on_board),
+            to: point(to),
+            leg_alternatives: true,
+            ..Default::default()
+        };
+        let plan = self.client.clone().plan(request).await.unwrap().into_inner();
+        plan.itineraries.iter().map(|it| rides(&it.legs)).collect()
+    }
+}
+
+/// `B1 0-2 08:01 08:10`, a comma, and the next ride.
+fn rides(legs: &[Leg]) -> String {
+    let rides = legs.iter().filter(|l| l.trip_id.is_some());
+    let text = |l: &Leg| {
+        let times = [&l.departure, &l.arrival].map(|t| t[11..16].to_string()).join(" ");
+        format!("{} {}-{} {times}", l.trip_id(), l.from_index(), l.to_index())
+    };
+    rides.map(text).collect::<Vec<_>>().join(", ")
 }
 
 fn point([lon, lat]: [f64; 2]) -> Option<LatLon> {
     Some(LatLon { lat, lon })
+}
+
+fn on(trip_id: &str, next_index: u32) -> OnBoard {
+    OnBoard {
+        feed_id: "city".into(),
+        trip_id: trip_id.into(),
+        service_date: DAY.into(),
+        next_index,
+    }
 }
 
 /// `08:00` as a request has it, `""` as it is.
@@ -417,4 +470,92 @@ async fn a_refresh_names_the_right_call_run_and_vehicle() {
     let answer = stack.refresh("", &[ride("city", "L1", [3, 5], 0)]).await;
     assert_eq!(line(&answer.rides[0]).1, "08:15 08:23");
     assert_eq!(answer.rides[0].arrival, Some(ring.arrival.clone()));
+}
+
+#[tokio::test]
+async fn a_plan_starts_on_board() {
+    let stack = stack().await;
+    let (c, s) = (town(0, 6), town(2, 10));
+
+    // Stay on to C, change to the train. The first leg starts at the stop before.
+    let planned = "B1 0-2 08:01 08:10, T1 0-1 08:20 08:50";
+    assert_eq!(stack.plan(on("B1", 1), "08:01", s).await, [planned]);
+    let body = format!(
+        r#"{{"on_board":{{"feed_id":"city","trip_id":"B1","service_date":"{DAY}","next_index":1}},
+            "to":{{"lat":{},"lon":{}}},"departure":"{}","leg_alternatives":true}}"#,
+        s[1],
+        s[0],
+        at("08:01")
+    );
+    let (status, _, json) = send(&stack.router, post_json("/plan", &body)).await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    let plan: tm_contract::plan::PlanResponse = serde_json::from_value(json).unwrap();
+    let [bus, walk, train, _] = &plan.itineraries[0].legs[..] else { panic!("{plan:?}") };
+    assert_eq!((bus.from.name.as_str(), bus.to.name.as_str()), ("Stop A", "Stop C"));
+    assert_eq!((walk.from.name.as_str(), train.from.name.as_str()), ("Stop C", "Stop R"));
+    // There is no other departure of the vehicle one is on.
+    assert!(bus.alternatives.is_empty());
+    let others: Vec<_> = train.alternatives.iter().map(|a| &*a.trip_id).collect();
+    assert_eq!(others, ["T2"]);
+    assert_eq!(plan.itineraries[0].transfers, 1);
+
+    // Without real time the bus is still at least as late as the traveller sees.
+    let late = "B1 0-2 08:08 08:12, T1 0-1 08:20 08:50";
+    assert_eq!(stack.plan(on("B1", 1), "08:08", s).await, [late]);
+    let after_the_end = "B1 1-2 08:19 08:19, T2 0-1 09:20 09:50";
+    assert_eq!(stack.plan(on("B1", 2), "08:19", s).await, [after_the_end]);
+
+    // With it the bus is so late that the train is gone.
+    stack.set(vec![late_by("B1", 720)]);
+    let missed = "B1 0-2 08:13 08:22, T2 0-1 09:20 09:50";
+    assert_eq!(stack.plan(on("B1", 1), "08:13", s).await, [missed]);
+    // It does not stop at C: another bus goes there from B.
+    stack.set(vec![skips("B1", "C")]);
+    let detour = "B1 0-1 08:01 08:06, B2 1-2 08:36 08:40, T2 0-1 09:20 09:50";
+    assert_eq!(stack.plan(on("B1", 1), "08:01", s).await, [detour]);
+    // It is said not to run, but somebody is on it.
+    stack.set(vec![update("B1", DAY, TripChange::Canceled, vec![])]);
+    assert_eq!(stack.plan(on("B1", 1), "08:01", s).await, [planned]);
+    stack.set(vec![]);
+
+    // The second call of the ring line at A, and the run of the evening before.
+    assert_eq!(stack.plan(on("L1", 4), "08:17", town(0, 3)).await, ["L1 3-5 08:17 08:23"]);
+    let night = OnBoard { service_date: DAY_BEFORE.into(), ..on("N1", 1) };
+    assert_eq!(stack.plan(night, "00:31", c).await, ["N1 0-2 00:31 00:40"]);
+
+    let bad = |change: &dyn Fn(&mut PlanRequest)| {
+        let mut request = PlanRequest {
+            departure: at("08:01"),
+            on_board: Some(on("B1", 1)),
+            to: point(s),
+            ..Default::default()
+        };
+        change(&mut request);
+        let mut client = stack.client.clone();
+        async move { client.plan(request).await.unwrap_err().code() }
+    };
+    assert_eq!(bad(&|r| r.on_board = Some(on("B1", 0))).await, Code::InvalidArgument);
+    assert_eq!(bad(&|r| r.on_board = Some(on("B1", 3))).await, Code::InvalidArgument);
+    assert_eq!(bad(&|r| r.on_board = Some(on("B0", 1))).await, Code::NotFound);
+    assert_eq!(bad(&|r| r.arrive_by = true).await, Code::InvalidArgument);
+    assert_eq!(bad(&|r| r.on_board = None).await, Code::InvalidArgument);
+}
+
+/// The real-time state changes twice while a plan is made. The plan goes on with
+/// the one of its first patterns, also for the vehicle under way.
+#[tokio::test]
+async fn a_plan_from_on_board_sees_one_state() {
+    let stack = stack().await;
+    stack.set(vec![]);
+    // B1 does not stop at C, so B2 is needed after it.
+    let state = |delay_s: i32| {
+        let mut bus = late_by("B1", delay_s);
+        bus.calls.extend(skips("B1", "C").calls);
+        vec![bus, late_by("B2", delay_s)]
+    };
+    *stack.news.lock().unwrap() =
+        vec![("/v1/trips/", state(120)), ("/v1/patterns-by-stops", state(240))];
+    let planned = stack.plan(on("B1", 1), "08:01", town(0, 6)).await;
+    assert_eq!(planned, ["B1 0-1 08:02 08:08, B2 1-2 08:38 08:42"]);
+    assert!(stack.news.lock().unwrap().is_empty());
 }

@@ -58,7 +58,7 @@ Every non-2xx response from either service has this body:
 | --- | --- | --- | --- |
 | `invalid_request` | 400 | both | Malformed body, missing/ill-typed field, value out of range. |
 | `unauthorized` | 401 | core | Admin endpoint (3.5) without the right bearer token. |
-| `not_found` | 404 | both | Unknown path; unknown `trip_id` in `/v1/trip-segments`; unknown trip, stop or route in 2.8 to 2.10; admin endpoints while registration is off (3.5); unknown graph in `DELETE /admin/graphs/{feed_id}`. |
+| `not_found` | 404 | both | Unknown path; unknown `trip_id` in `/v1/trip-segments`; unknown trip, stop or route in 2.8 to 2.10, or in `on_board` of `/plan`; admin endpoints while registration is off (3.5); unknown graph in `DELETE /admin/graphs/{feed_id}`. |
 | `conflict` | 409 | core | Registration of a `feed_id` that a live graph at another URL already serves, or removal of a static graph (3.5). |
 | `payload_too_large` | 413 | graph | A documented list limit is exceeded. |
 | `outside_coverage` | 422 | core | Origin or destination is outside the street network or more than 500 m from any walkable way. |
@@ -1017,7 +1017,8 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
 
 | Field | Type | Rule |
 | --- | --- | --- |
-| `from`, `to` | `{lat, lon}` | Required. Outside coverage: 422 `outside_coverage`. |
+| `from`, `to` | `{lat, lon}` | Required. Outside coverage: 422 `outside_coverage`. `from` is not used with `on_board`, and can then be left out. |
+| `on_board` | object | Optional. The plan starts on a vehicle under way instead of at `from`, see below. Not with `arrive_by` (400); `sharing_modes` has no effect. |
 | `departure` | string | Optional, default now. RFC 3339 with offset, or a local wall-clock time without offset (`2026-11-30T06:15:00`) interpreted in the feed timezone. Unparseable: 400. Local date outside feed validity: 422 `date_out_of_range`. |
 | `arrive_by` | bool | Optional, default false. True: `departure`, then required (else 400), is the latest arrival at `to` instead of the earliest departure from `from`. |
 | `max_itineraries` | int | Optional, `3..=5`, default 3, else 400. An upper bound. |
@@ -1051,6 +1052,28 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
 {
   "from": { "lat": 45.4915, "lon": 12.243 },
   "to": { "lat": 45.4365, "lon": 12.317 }
+}
+```
+
+From on board (`on_board`): the traveller is on the trip `trip_id` of `feed_id`
+that runs on `service_date`, and `next_index` is the 0-based position, at least 1,
+of its next stop (2.7), or of the stop where it stands and one can still get off.
+This holds at the time `departure`, by default now. An unknown `feed_id` or a
+`next_index` that the trip does not have is 400, a trip that does not run on that
+date 404 `not_found`, and a graph that does not answer 502. No position is asked
+for.
+
+<!-- example: core.plan.request_on_board -->
+```json
+{
+  "to": { "lat": 45.4365, "lon": 12.317 },
+  "on_board": {
+    "feed_id": "actv-aut",
+    "trip_id": "AUT_ACTV_798_2534",
+    "service_date": "2026-11-30",
+    "next_index": 14
+  },
+  "departure": "2026-11-30T06:24:10+01:00"
 }
 ```
 
@@ -1112,6 +1135,19 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
   intermediate stop has its own `realtime_state`: `canceled` when the trip passes
   without stopping. `alerts` are those of 2.7, with the ids of the leg's
   `feed_id`.
+- With `on_board` every itinerary begins with a transit leg on that trip, without
+  a walk before it. Its `from` is the stop before the next one (`from_index` is
+  `next_index - 1`), its `departure` the requested time or, when the vehicle still
+  stands there, the time when it leaves; `to` is where the traveller gets off, at
+  a change or to walk to the destination. A journey that stays on board to the end
+  has only this ride. It counts as a ride in `transfers`, needs the time to change
+  vehicles after it, and has no `alternatives`. The vehicle has its best known
+  times, but reaches no stop before `departure`: when it should have left the next
+  one already, it is that much late from there on. The traveller is right
+  about the trip: one that is said not to run has the times of its timetable, and
+  can be left at every stop, because its restrictions (2.6) are not known then.
+  There are no later departures and no direct walk, so the answer is the Pareto
+  set over arrival and transfers.
 - With `leg_alternatives` a transit leg has `alternatives`, left out when there
   are none: other departures of any line between its two stops, or other stops
   of the same stations (`parent_station`), by `departure`. Those with
@@ -1723,6 +1759,8 @@ Per `POST /plan` (departure resolved to local service date `D` and time `t`):
 
 1. Walk from origin and destination over OSM to find access and egress stops
    (up to the request's `max_access_m`, default 1 000 m).
+   With `on_board` there are only egress stops: one `GET /v1/trips/{trip_id}`
+   tells the stops of the vehicle, and round 1 is the ride on it.
 2. Round 1: `POST /v1/patterns-by-stops` with the access stops, `date = D`,
    and a window from `t` that covers a trip of this distance (1.5 h plus the
    distance at 30 km/h).

@@ -7,6 +7,7 @@ use tm_contract::realtime::{Alert, Effect, RealtimeState, Vehicle};
 use tm_contract::{Bbox, Geometry, LatLon, Mode};
 use tm_proto::v1;
 
+use super::mobility::{check_id, parse_date};
 use super::sharing::rental_mode;
 use crate::{ApiError, Planner};
 
@@ -34,9 +35,24 @@ pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
         .transpose()?;
     let shared = |&m: &i32| Ok(rental_mode(m, "sharing_modes")?.into());
     let sharing_modes = r.sharing_modes.iter().map(shared).collect::<Result<_, ApiError>>()?;
+    let on_board = r.on_board.map(|b| {
+        check_id("trip_id", &b.trip_id)?;
+        let date = parse_date(&b.service_date)?;
+        Ok::<_, ApiError>(plan::OnBoard {
+            feed_id: b.feed_id,
+            trip_id: b.trip_id,
+            service_date: date.ok_or_else(|| ApiError::invalid_request("service_date is required"))?,
+            next_index: b.next_index,
+        })
+    });
+    let on_board = on_board.transpose()?;
     Ok(plan::PlanRequest {
-        from: point(r.from, "from")?,
+        from: match on_board {
+            None => Some(point(r.from, "from")?),
+            Some(_) => None,
+        },
         to: point(r.to, "to")?,
+        on_board,
         departure: Some(r.departure).filter(|d| !d.is_empty()),
         arrive_by: r.arrive_by,
         max_itineraries,
