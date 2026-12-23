@@ -172,7 +172,9 @@ shared vehicle, or that start in more than 12 hours, have no "Avvia".
 - "Sono alla fermata", "Sono a bordo" and "Sono sceso" correct the app, and work
   alone when the position is refused.
 - The journey is kept in `localStorage` until it ends (12 hours at most), so a
-  page loaded again goes on with it and finds out where the traveller is.
+  page loaded again goes on with it and finds out where the traveller is. What
+  cannot be read or started is deleted, and the planner opens as always. When the
+  shape of what is saved changes, raise `VERSION` in `src/lib/guided-journey.ts`.
 
 The engine (`src/guidance/engine.ts`) is a pure function: a state and an event
 give the next state and the messages. All its thresholds are starting values and

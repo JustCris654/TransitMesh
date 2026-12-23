@@ -43,6 +43,8 @@ export function startSession({ journey, onChange }: { journey: GuidedJourney; on
   let searchAtMs = 0
   let hasVehicles = true
 
+  // What cannot be started or drawn must not come back with the next visit: it is saved below, once it runs.
+  deleteJourney()
   const toStart = (itinerary: Itinerary, isResumed: boolean) => ({ type: 'start' as const, atMs: Date.now(), itinerary, request: journey.request, timeZone: journey.timeZone, isResumed })
   const start = toStart(journey.itinerary, journey.isResumed)
   let view: SessionView = { state: step(null, start).state, message: null, isPositionDenied: false, isSearchFailed: false }

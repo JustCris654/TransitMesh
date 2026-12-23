@@ -118,6 +118,21 @@ select {
   border-radius: 8px;
 }
 
+/* In sight also from the steps of an itinerary, further down the panel. */
+.panel__warning--action {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.panel__warning--action p {
+  margin: 0;
+}
+
 .badge {
   padding: 1px 7px;
   font-size: 0.7rem;

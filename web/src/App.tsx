@@ -3,6 +3,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { apiClient } from './api/client.ts'
 import type { Itinerary, LatLon, MapStop, PlanRequest, PlanResponse, SharingMode, StopPlace, TransitMode } from './api/contract.ts'
 import { CoverageLegend } from './components/coverage-legend.tsx'
+import { GuidanceBoundary } from './components/guidance/boundary.tsx'
 import { MapView } from './components/map-view.tsx'
 import { PlannerForm } from './components/planner-form.tsx'
 import { ResultsPanel } from './components/results-panel.tsx'
@@ -100,7 +101,8 @@ export function App() {
   const [pointsToShow, setPointsToShow] = useState<LatLon[]>(NO_POINTS)
 
   const [map, setMap] = useState<MapLibreMap | null>(null)
-  const { guided, start: startGuidance, end: endGuidance } = useGuidedJourney()
+  const guidance = useGuidedJourney()
+  const { guided } = guidance
 
   const coverage = useMemo(() => getCoverageEntries(feeds), [feeds])
   const regionBbox = useMemo(() => getRegionBbox(feeds), [feeds])
@@ -255,7 +257,7 @@ export function App() {
   }
 
   function handleStart(itinerary: Itinerary) {
-    if (planState.status === 'success') startGuidance({ itinerary, request: planState.request, timeZone, isResumed: false })
+    if (planState.status === 'success') guidance.start({ itinerary, request: planState.request, timeZone, isResumed: false })
   }
 
   function handleRetry() {
@@ -291,7 +293,9 @@ export function App() {
         onReady={setMap}
       />
       {guided ? (
-        <guided.Screen journey={guided.journey} map={map} onClose={endGuidance} />
+        <GuidanceBoundary onError={guidance.giveUp}>
+          <guided.Screen journey={guided.journey} map={map} onClose={guidance.end} />
+        </GuidanceBoundary>
       ) : (
         <>
           <CoverageLegend
@@ -317,6 +321,14 @@ export function App() {
               </span>
               {apiClient.config.isMockEnabled && <span className="badge">mock</span>}
             </header>
+            {guidance.hasFailed && (
+              <div className="panel__warning panel__warning--action" role="alert">
+                <p>La guida non si è avviata. Ricarica la pagina e riprova.</p>
+                <button type="button" className="button button--chip" onClick={guidance.reload}>
+                  Ricarica
+                </button>
+              </div>
+            )}
             {infoError !== null && <p className="panel__warning">Il server non risponde ancora: riprovo ogni pochi secondi.</p>}
             <PlannerForm
               origin={endpoints.origin}

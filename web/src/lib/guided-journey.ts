@@ -1,6 +1,7 @@
 import type { Itinerary, PlanRequest } from '../api/contract.ts'
 import { KEEP_JOURNEY_S } from '../guidance/settings.ts'
 import { isSharedLeg } from './legs.ts'
+import { readStored, writeStored } from './storage.ts'
 
 /** The journey under guidance, kept in the browser until it ends so that a page loaded again goes on with it. */
 export interface GuidedJourney {
@@ -13,22 +14,32 @@ export interface GuidedJourney {
 }
 
 const KEY = 'tm-guided-journey'
+/** To be raised when the shape of what is saved changes: a journey of another version is dropped. */
+const VERSION = 1
 
 export function saveJourney({ itinerary, request, timeZone }: Omit<GuidedJourney, 'isResumed'>) {
-  localStorage.setItem(KEY, JSON.stringify({ itinerary, request, timeZone, savedMs: Date.now() }))
+  writeStored(KEY, JSON.stringify({ version: VERSION, itinerary, request, timeZone, savedMs: Date.now() }))
 }
 
 export function deleteJourney() {
-  localStorage.removeItem(KEY)
+  writeStored(KEY, null)
 }
 
+/** What cannot be read, does not fit or is too old is deleted. */
 export function loadJourney(): GuidedJourney | null {
-  const saved = localStorage.getItem(KEY)
-  if (saved === null) return null
-  const { itinerary, request, timeZone, savedMs } = JSON.parse(saved)
-  if (Date.now() - savedMs < KEEP_JOURNEY_S * 1000) return { itinerary, request, timeZone, isResumed: true }
+  const saved = parse(readStored(KEY))
+  const isKnown = saved?.version === VERSION && Array.isArray(saved.itinerary?.legs) && saved.itinerary.legs.length > 0 && saved.request?.to && saved.timeZone
+  if (isKnown && Date.now() - saved.savedMs < KEEP_JOURNEY_S * 1000) return { itinerary: saved.itinerary, request: saved.request, timeZone: saved.timeZone, isResumed: true }
   deleteJourney()
   return null
+}
+
+function parse(text: string | null) {
+  try {
+    return JSON.parse(text ?? 'null')
+  } catch {
+    return null
+  }
 }
 
 /** Guidance follows walks and rides by public transport, today and not after their end. */
