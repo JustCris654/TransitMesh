@@ -466,6 +466,7 @@ cd web && npm run build           # tsc -b && vite build
 
 - [`docs/contracts.md`](docs/contracts.md) — Normative API specification (`tm-graph`, `tm-core`, `/admin/graphs`) with JSON examples validated by tests.
 - [`proto/transitmesh/v1/`](proto/transitmesh/v1/): messages and services of the public gRPC API.
+- [`docs/decisions.md`](docs/decisions.md): the choices behind the current design, with the options that were left out.
 - [`docs/graph-registration.md`](docs/graph-registration.md) — Detailed design of self-registration, the rebuild worker and generation hot swaps.
 - [`docs/interregional.md`](docs/interregional.md) — Multi-graph planning, elliptical corridor selection and fault handling.
 - [`docs/transitmesh-design.md`](docs/transitmesh-design.md) — Design vision for the prototype.
