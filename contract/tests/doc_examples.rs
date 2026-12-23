@@ -28,6 +28,8 @@ const EXPECTED_EXAMPLES: &[&str] = &[
     "graph.stop.response",
     "graph.alerts.response",
     "graph.vehicles.response",
+    "graph.departures.request",
+    "graph.departures.response",
     "core.info.response",
     "core.stops.response",
     "core.plan.request",
@@ -165,6 +167,12 @@ fn doc_examples_match_types() {
             }
             "graph.vehicles.response" => {
                 assert_wire_round_trip::<realtime::VehiclesResponse>(name, json, &mut layout)
+            }
+            "graph.departures.request" => {
+                assert_wire_round_trip::<mobility::DeparturesRequest>(name, json, &mut layout)
+            }
+            "graph.departures.response" => {
+                assert_wire_round_trip::<mobility::DeparturesResponse>(name, json, &mut layout)
             }
             "core.info.response" => assert_round_trip::<plan::InfoResponse>(name, json),
             "core.stops.response" => assert_round_trip::<plan::StopsResponse>(name, json),

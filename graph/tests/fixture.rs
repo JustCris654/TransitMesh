@@ -11,6 +11,7 @@ use tm_contract::graph::{
     CalendarResponse, FeedInfo, PatternsByStopsRequest, PatternsByStopsResponse, RoutesResponse,
     StopsResponse, TripSegmentsRequest, TripSegmentsResponse,
 };
+use tm_contract::mobility::{DeparturesRequest, DeparturesResponse};
 use tm_contract::realtime::{AlertsResponse, VehiclesResponse};
 use tm_contract::wire::{encode, AlignedVec, ValidatedArchive, WireType, RKYV_SCHEMA};
 use tm_graph::{app, AppState, Feed, FeedMeta};
@@ -431,7 +432,7 @@ async fn holiday_and_saturday_services() {
         summary(&tuesday_holiday),
         vec![("T1:0".into(), trips(&[("T1_HOL_1000", "2026-12-08")]))]
     );
-    assert_eq!(tuesday_holiday.patterns[0].trips[0].headsign, None);
+    assert_eq!(tuesday_holiday.patterns[0].trips[0].headsign.as_deref(), Some("Echo"), "its last stop");
     assert_eq!(tuesday_holiday.routes[0].route_id, "T1");
 
     let holiday_on_rail = patterns(json!({
@@ -493,8 +494,8 @@ async fn boarding_and_alighting_restrictions_split_patterns() {
     assert_eq!(ids(&patterns(leaving_at_b).await), ["X9:0", "X9:1"]);
     let headsigns = response.patterns[1].trips.iter().map(|t| &t.headsign);
     assert!(
-        headsigns.eq(&[None, Some("Bravo - Charlie".to_string())]),
-        "stop_headsign when the trip has none and it stays the same"
+        headsigns.eq(&["Charlie", "Bravo - Charlie"].map(|h| Some(h.to_string()))),
+        "the last stop when the stop_headsign changes, else the stop_headsign"
     );
     let (_, raw) = post(&fixture_app(), "/v1/patterns-by-stops", body).await;
     assert!(
@@ -790,6 +791,14 @@ async fn every_endpoint_negotiates_rkyv() {
     ]}))
     .unwrap();
     assert_negotiates::<_, TripSegmentsResponse>(&app, "/v1/trip-segments", Some(segments)).await;
+    // The night to 2026-12-01, with trips of two service days.
+    let next = DeparturesRequest {
+        stop_ids: vec!["A".into(), "NOPE".into()],
+        from: 1_796_079_600,
+        to: 1_796_079_600 + 7200,
+        max_per_line: None,
+    };
+    assert_negotiates::<_, DeparturesResponse>(&app, "/v1/departures", Some(next)).await;
 }
 
 #[tokio::test]

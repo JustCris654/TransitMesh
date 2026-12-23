@@ -35,7 +35,7 @@ web (React + MapLibre) ---gRPC-web---> core (Rust/Axum) -----HTTP----> graph (Ru
 | Dates | Service dates are `YYYY-MM-DD` in the feed timezone. |
 | Graph times | Integer seconds since "noon minus 12 h" of a reference service date (the GTFS service-day clock; equals local midnight except on DST change days). Values may be `>= 86400` (after-midnight service, ACTV goes up to 29:xx) and may be negative (see 2.6). |
 | Core times | RFC 3339 strings with the feed timezone offset, e.g. `2026-11-30T06:23:00+01:00`. Durations are integer seconds (`*_s`), distances integer metres (`*_m`). |
-| Unix times | Where real-time data has a moment that belongs to no service day (alerts, vehicle positions), the graph API has integer seconds since 1970-01-01 UTC. |
+| Unix times | Where a moment belongs to no service day (alerts, vehicle positions, the window of 2.14), the graph API has integer seconds since 1970-01-01 UTC. |
 | Mode | One of `walk`, `bus`, `tram`, `rail`, `ferry`. The graph maps GTFS `route_type` (`Mode::from_gtfs_route_type`): `0, 5, 900-999` tram; `1, 2, 7, 12, 100-199, 400-499, 1400-1499` rail; `4, 1000-1299` ferry; everything else bus. A leg of `/plan` can also be a ride on a shared vehicle, `bicycle`, `scooter`, `moped` or `car`: no graph sends these. |
 | Colours | `"#RRGGBB"` upper-case, or `null`. |
 | Health | Both services expose `GET /health` (2.1 / 3.1). |
@@ -170,6 +170,7 @@ are shown as JSON; 1.3 has the binary form.
 | GET | `/v1/stops/{stop_id}?date=..` | One stop: the routes that serve it, its departures on one day. |
 | GET | `/v1/alerts` | The alerts in force now. |
 | GET | `/v1/vehicles` | The last known positions of the vehicles. |
+| POST | `/v1/departures` | The next departures of a set of stops in a time window, whatever their service day. |
 
 ### 2.1 `GET /health`
 
@@ -673,6 +674,11 @@ of a station or entrance: 404.
   take passengers at the stop, so not those that end there. Times are graph
   times of `date`, sorted by `departure`, then `trip_id`. A trip that passes
   twice is listed twice. Empty on a date without service.
+- `trip_short_name`: the number of the train (`route_type` 2 or 100 to 199),
+  without the line that some feeds write before it (`RE_80 - 25528`).
+  `null` for any other vehicle, metro included, where the feeds have codes of the
+  operator (2.8 and 2.9 return these as they are), and for an added trip. A
+  changed run keeps the number of its trip.
 - Real time (2.11): `arrival` and `departure` are the best known times,
   `scheduled_arrival` and `scheduled_departure` the timetable (`null` for an
   added trip). A trip that is canceled, or skips the stop, is listed with its
@@ -712,6 +718,7 @@ of a station or entrance: 404.
       "trip_id": "AUT_ACTV_799_33759",
       "route_id": "T1_UM",
       "headsign": "MESTRE CENTRO A2",
+      "trip_short_name": null,
       "arrival": 22890,
       "departure": 22890,
       "scheduled_arrival": 22800,
@@ -722,6 +729,7 @@ of a station or entrance: 404.
       "trip_id": "AUT_ACTV_799_33147",
       "route_id": "T1_UM",
       "headsign": "VENEZIA CORSIA C",
+      "trip_short_name": null,
       "arrival": 22920,
       "departure": 22980,
       "scheduled_arrival": 22920,
@@ -829,6 +837,90 @@ where the vehicle stands. `bearing` is in degrees clockwise from north,
       "measured_at": 1796018700
     }
   ]
+}
+```
+
+### 2.14 `POST /v1/departures`
+
+The departures of a set of stops in a time window, from every service day that
+has one there, in one request.
+
+| Field | Type | Rule |
+| --- | --- | --- |
+| `stop_ids` | string[] | 1 to 200 ids (more: 413). |
+| `from`, `to` | int | Unix times. `from` is part of the window, `to` is not. `to >= from` and `to - from <= 129600` (36 h), else 400. |
+| `max_per_line` | int | Optional, at least 1: only the first departures of the window for each stop, route and headsign. Canceled ones do not count: they are listed until the limit is reached. |
+
+- `departures`: one list for each entry of `stop_ids`, in their order. An
+  unknown stop, or a station or entrance, has an empty one.
+- The entries are those of 2.10, with the same rules, and the `service_date` of
+  the run. Their times are graph times of that date. The window applies to the
+  best known departure, so a late trip is listed as long as it is to come, and a
+  canceled one is listed at the time of the timetable. A list is sorted by the
+  moment of departure, then `trip_id`.
+- `routes`: every route of `departures`, once each, sorted by `route_id`.
+- `alerts` (2.12): those about one of the stops (also for one route only), their
+  stations, one of `routes`, its agency or the whole feed that are in force at
+  some moment of the window.
+
+<!-- example: graph.departures.request -->
+```json
+{
+  "stop_ids": ["6027", "6084"],
+  "from": 1797373800,
+  "to": 1797381000,
+  "max_per_line": 3
+}
+```
+
+Response (at 23:30, two departures of the first stop shown):
+
+<!-- example: graph.departures.response -->
+```json
+{
+  "departures": [
+    [
+      {
+        "service_date": "2026-12-15",
+        "trip_id": "AUT_ACTV_799_33920",
+        "route_id": "T1_UM",
+        "headsign": "MESTRE CENTRO A2",
+        "trip_short_name": null,
+        "arrival": 87030,
+        "departure": 87030,
+        "scheduled_arrival": 86940,
+        "scheduled_departure": 86940,
+        "realtime_state": "updated"
+      },
+      {
+        "service_date": "2026-12-16",
+        "trip_id": "AUT_ACTV_799_33101",
+        "route_id": "T1_UM",
+        "headsign": "MESTRE CENTRO A2",
+        "trip_short_name": null,
+        "arrival": 1500,
+        "departure": 1500,
+        "scheduled_arrival": 1500,
+        "scheduled_departure": 1500,
+        "realtime_state": "scheduled"
+      }
+    ],
+    []
+  ],
+  "routes": [
+    {
+      "route_id": "T1_UM",
+      "agency_id": "ACTV",
+      "agency_name": "ACTVs.p.a",
+      "short_name": "T1",
+      "long_name": "Monte Celo Favaro - VENEZIA CORSIA C",
+      "route_type": 0,
+      "mode": "tram",
+      "color": "#E31E24",
+      "text_color": "#FFFFFF"
+    }
+  ],
+  "alerts": []
 }
 ```
 
@@ -1432,8 +1524,10 @@ which is normative for this API:
 - [`mobility.proto`](../proto/transitmesh/v1/mobility.proto): `MobilityService`,
   the timetable data of the feeds. The core answers the lists of stops and
   routes from memory; trips and the timetable of a stop are one or more calls to
-  the graphs (2.8 to 2.10). `SearchStops` finds stations and stops by name, also
-  from memory.
+  the graphs (2.8 to 2.10). `ListDepartures` is one call to each graph that has
+  one of the stops (2.14), all in parallel. `SearchStops`, `ListPlacesInBbox` and `GetPlaces`
+  find stations and stops by name, by area and by one of their stops, also from
+  memory.
 - [`sharing.proto`](../proto/transitmesh/v1/sharing.proto): `SharingService`,
   the shared vehicles of the systems in `TM_SHARING_FILE` (1.2). The core answers
   from memory, also while its planner is loading.
@@ -1457,7 +1551,12 @@ the first page. When a graph that the page needs does not answer, the call is
 later. Only in `RealtimeService` a call for all feeds leaves out the graphs that
 do not answer. An unknown `feed_id` is `INVALID_ARGUMENT` in every call; an unknown
 stop, route or trip is `NOT_FOUND`, and an id that is empty or longer than 1024
-bytes is `INVALID_ARGUMENT`.
+bytes is `INVALID_ARGUMENT`. Calls that take a list of stops do not fail for an
+unknown feed or stop: a client can have saved it long ago. `ListDepartures` does
+not fail when a graph does not answer either: like `Plan`, it has a `warnings`
+entry for each feed that is missing, and for each feed whose timetable does not
+cover the day of `from`. Such a feed is still asked: the last night goes on into
+the next day.
 
 Lists of shared vehicles work in the same way by `system_id`: an unknown one is
 `INVALID_ARGUMENT`, and so is a mode that is not of a shared vehicle. Without a
@@ -1469,8 +1568,9 @@ are only counted there. When a system does not answer, its last state is served
 for ten minutes (three times the `ttl` of the document, if that is longer); then
 it is listed without vehicles and stations.
 
-`SearchStops` answers with places, not stops. Stops become one place when they
-have the same `parent_station` in one feed, or, in any feed:
+`SearchStops`, `ListPlacesInBbox` and `GetPlaces` answer with places, not stops.
+Stops become one place when they have the same `parent_station` in one feed, or,
+in any feed:
 
 - the same name, at most 300 m from the main stop of the place;
 - or a name that contains the other, at most 400 m from it, if both are stations:
@@ -1478,6 +1578,15 @@ have the same `parent_station` in one feed, or, in any feed:
 
 Names are compared without case, accents, the order of the words, the marks of a
 station and a platform code at the end (`C4`, `"B"`).
+
+A place has no id, because its stops can change with the feeds. The first of its
+`stops` is the main one, which gives the position; `GetPlaces` finds the place of
+any of them again. `ListPlacesInBbox` does not go by `feed_id`: places served by
+rail or metro come first, then the others, each group by number of routes, the
+highest first, then by main stop. So the first page of a large area has the large
+stations, and not only the bus stations with many lines. A `page_token` holds that
+order, so it stays valid too, but a place that gets another number of routes, or
+its first or last train, between two pages can come twice or be missing.
 
 | Client | Protocol |
 | --- | --- |

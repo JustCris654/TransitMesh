@@ -1,4 +1,5 @@
-//! `MobilityService.SearchStops` on a real socket, over three fake graphs.
+//! The places of `MobilityService` (`SearchStops`, `ListPlacesInBbox`,
+//! `GetPlaces`) on a real socket, over three fake graphs.
 
 mod common;
 
@@ -9,7 +10,10 @@ use tm_contract::graph::{Pattern, Route, Stop};
 use tm_core::mock_graph::{self, MockGraphData};
 use tm_core::{Config, GraphSpec, Planner};
 use tm_proto::v1::mobility_service_client::MobilityServiceClient;
-use tm_proto::v1::{LatLon, Mode, SearchStopsRequest, StopPlace};
+use tm_proto::v1::{
+    BoundingBox, GetPlacesRequest, LatLon, ListPlacesInBboxRequest, ListStopsRequest, Mode,
+    SearchStopsRequest, StopPlace, StopRef,
+};
 use tonic::transport::{Channel, Endpoint};
 use tonic::Code;
 
@@ -121,10 +125,16 @@ fn feed(id: &str, rows: &[Row]) -> MockGraphData {
     data.with_derived_feed_fields()
 }
 
-async fn client() -> MobilityServiceClient<Channel> {
+/// A core over the feeds with these ids, in this order.
+async fn client(feeds: &[&str]) -> MobilityServiceClient<Channel> {
     let mut config = Config::single("127.0.0.1:0", "http://unused", fixture_path());
     config.graphs.clear();
-    for (id, rows) in [("rail", RAIL), ("other-rail", OTHER_RAIL), ("bus", BUS)] {
+    for &id in feeds {
+        let rows = match id {
+            "rail" => RAIL,
+            "other-rail" => OTHER_RAIL,
+            _ => BUS,
+        };
         let graph = mock_graph::spawn(feed(id, rows), "127.0.0.1:0")
             .await
             .unwrap();
@@ -152,9 +162,15 @@ fn request(query: &str) -> SearchStopsRequest {
     }
 }
 
+/// `name: stop ids`.
+fn line(p: &StopPlace) -> String {
+    let ids: Vec<&str> = p.stops.iter().map(|s| s.stop_id.as_str()).collect();
+    format!("{}: {}", p.name, ids.join(" "))
+}
+
 #[tokio::test]
 async fn finds_places_by_name() {
-    let client = client().await;
+    let client = client(&["rail", "other-rail", "bus"]).await;
     let search = |request: SearchStopsRequest| {
         let mut client = client.clone();
         async move {
@@ -166,12 +182,6 @@ async fn finds_places_by_name() {
                 .places
         }
     };
-    // `name: stop ids`.
-    let line = |p: &StopPlace| {
-        let ids: Vec<&str> = p.stops.iter().map(|s| s.stop_id.as_str()).collect();
-        format!("{}: {}", p.name, ids.join(" "))
-    };
-
     // One station from three feeds. The street next to it, whose name holds
     // the whole name of the station, is another place.
     let mestre = search(request("venezia mestre")).await;
@@ -259,5 +269,113 @@ async fn finds_places_by_name() {
     ] {
         let error = client.clone().search_stops(bad.clone()).await.unwrap_err();
         assert_eq!(error.code(), Code::InvalidArgument, "{bad:?}");
+    }
+}
+
+#[tokio::test]
+async fn finds_places_by_area_and_by_stop() {
+    let everywhere = BoundingBox {
+        min_lon: 11.0,
+        min_lat: 45.0,
+        max_lon: 13.0,
+        max_lat: 46.0,
+    };
+    let list = |bbox, page_size, page_token: &str| ListPlacesInBboxRequest {
+        bbox: Some(bbox),
+        page_size,
+        page_token: page_token.into(),
+    };
+    // The numbers of the stops, and so of the places, differ between the two.
+    let mut cores = [
+        client(&["rail", "other-rail", "bus"]).await,
+        client(&["bus", "other-rail", "rail"]).await,
+    ];
+    let all = cores[0].list_places_in_bbox(list(everywhere, 1000, "")).await;
+    let all = all.unwrap().into_inner();
+    assert_eq!(all.next_page_token, "");
+    let all = all.places;
+    let ranks: Vec<String> = all.iter().take(8).map(|p| format!("{} {}", p.route_count, line(p))).collect();
+    assert_eq!(
+        ranks,
+        [
+            "5 VENEZIA MESTRE: ME1 ME9 M c4",
+            "5 VICENZA: VI vv",
+            "3 VENEZIA S.LUCIA: SL fe",
+            "2 PADOVA: PD",
+            "1 PADOVA S. LAZZARO: PDL",
+            "3 S. Lucia: sl1 sl2",
+            "2 Venezia Mestre Via Piave: pv",
+            "2 Via Nazionale: vn1 vn2",
+        ],
+        "rail first, then the number of routes"
+    );
+    let (mut paged, mut token) = (Vec::new(), String::new());
+    for n in 0.. {
+        let page = cores[n % 2].list_places_in_bbox(list(everywhere, 3, &token)).await;
+        let page = page.unwrap().into_inner();
+        paged.extend(page.places);
+        token = page.next_page_token;
+        if token.is_empty() {
+            break;
+        }
+        assert_eq!(paged.len(), 3 * (n + 1), "only the last page is short");
+    }
+    assert_eq!(paged, all, "each place once, whichever generation answers");
+
+    // The place of the token, Vicenza, is not in this core, and nothing has rail.
+    let second = cores[0].list_places_in_bbox(list(everywhere, 2, "")).await.unwrap();
+    let token = second.into_inner().next_page_token;
+    let mut buses = client(&["bus"]).await;
+    let rest = buses.list_places_in_bbox(list(everywhere, 1, &token)).await.unwrap();
+    assert_eq!(line(&rest.into_inner().places[0]), "S. Lucia: sl1 sl2");
+
+    // The position of the place counts, bounds included: `vr2` is outside.
+    let LatLon { lat, lon } = at(5_000.0, 0.0);
+    let point = BoundingBox {
+        min_lon: lon,
+        min_lat: lat,
+        max_lon: lon,
+        max_lat: lat,
+    };
+    let found = cores[0].list_places_in_bbox(list(point, 0, "")).await.unwrap().into_inner();
+    assert_eq!(found.places.iter().map(line).collect::<Vec<_>>(), ["Via Roma: vr1 vr2"]);
+
+    let stop = |(feed_id, stop_id): (&str, &str)| StopRef {
+        feed_id: feed_id.into(),
+        stop_id: stop_id.into(),
+    };
+    let places = |stops: Vec<StopRef>| GetPlacesRequest { stops };
+    let wanted = [
+        ("bus", "sl2"),
+        ("rail", "ME9"),
+        ("bus", "nope"),
+        ("bus", "c4"),
+        // No trip uses it.
+        ("bus", "depot"),
+        ("nope", "sl2"),
+        ("other-rail", "M"),
+    ];
+    let found = cores[0].get_places(places(wanted.map(stop).into())).await;
+    let mut expected = vec![StopPlace::default(); wanted.len()];
+    expected[0] = all[5].clone();
+    for mestre in [1, 3, 6] {
+        expected[mestre] = all[0].clone();
+    }
+    assert_eq!(found.unwrap().into_inner().places, expected);
+    // The main stop comes first whatever its number.
+    let found = cores[1].get_places(places(vec![stop(("bus", "c4"))])).await;
+    assert_eq!(line(&found.unwrap().into_inner().places[0]), "VENEZIA MESTRE: ME1 c4 M ME9");
+
+    let core = &mut cores[0];
+    let stops = core.list_stops(ListStopsRequest { page_size: 1, ..Default::default() }).await;
+    let other_token = stops.unwrap().into_inner().next_page_token;
+    let no_box = ListPlacesInBboxRequest::default();
+    for bad in [list(everywhere, 1001, ""), list(everywhere, 0, &other_token), no_box] {
+        let error = core.list_places_in_bbox(bad.clone()).await.unwrap_err();
+        assert_eq!(error.code(), Code::InvalidArgument, "{bad:?}");
+    }
+    for bad in [vec![], vec![stop(("bus", "sl2")); 201], vec![stop(("bus", ""))]] {
+        let error = core.get_places(places(bad)).await.unwrap_err();
+        assert_eq!(error.code(), Code::InvalidArgument);
     }
 }

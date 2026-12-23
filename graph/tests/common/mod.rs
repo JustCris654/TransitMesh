@@ -20,6 +20,17 @@ pub fn load_fixture() -> Feed {
     Feed::load(&fixture_dir(), FeedMeta::actv("tiny")).expect("fixture loads")
 }
 
+/// A copy of the fixture to change; the test removes it.
+pub fn copy_fixture(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("tm-graph-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for entry in std::fs::read_dir(fixture_dir()).unwrap() {
+        let entry = entry.unwrap();
+        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+    dir
+}
+
 pub fn fixture_app() -> Router {
     app(AppState::ready(load_fixture()))
 }
@@ -138,4 +149,61 @@ pub fn assert_pattern_invariants(response: &PatternsByStopsResponse) {
             "a trip appears twice for one service date"
         );
     }
+}
+
+/// Checks `POST /v1/departures` against the timetables of the single stops
+/// (contract 2.10) of every service day around: the windows of three hours that
+/// start every 20 minutes from an hour before `midnight` to a day after it.
+pub async fn assert_departures_are_those_of_the_stops(
+    app: &Router,
+    date: &str,
+    midnight: i64,
+    stop_ids: &[&str],
+) {
+    let date: chrono::NaiveDate = date.parse().unwrap();
+    let mut timetables: Vec<Vec<(i64, Value)>> = Vec::new();
+    for stop_id in stop_ids {
+        let mut timetable = Vec::new();
+        for day in -2..=2 {
+            let date = date + chrono::Duration::days(day);
+            let path = percent_encoded(stop_id);
+            let (status, body) = get(app, &format!("/v1/stops/{path}?date={date}")).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            for departure in body["departures"].as_array().unwrap() {
+                let mut departure = departure.clone();
+                departure["service_date"] = date.to_string().into();
+                let time = departure["departure"].as_i64().unwrap();
+                timetable.push((midnight + day * 86_400 + time, departure));
+            }
+        }
+        timetable.sort_by_key(|(at, d)| (*at, d["trip_id"].to_string()));
+        timetables.push(timetable);
+    }
+    for start in (-3..=72).map(|n| midnight + n * 1200) {
+        let window = start..start + 3 * 3600;
+        let request = serde_json::json!({
+            "stop_ids": stop_ids, "from": window.start, "to": window.end
+        });
+        let (status, body) = post(app, "/v1/departures", request).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let expected: Vec<Vec<&Value>> = timetables
+            .iter()
+            .map(|t| t.iter().filter(|(at, _)| window.contains(at)).map(|(_, d)| d).collect())
+            .collect();
+        assert_eq!(body["departures"], serde_json::json!(expected), "{window:?}");
+        let mut routes: Vec<&str> = expected
+            .iter()
+            .flatten()
+            .map(|d| d["route_id"].as_str().unwrap())
+            .collect();
+        routes.sort();
+        routes.dedup();
+        let listed = body["routes"].as_array().unwrap().iter();
+        let listed: Vec<&str> = listed.map(|r| r["route_id"].as_str().unwrap()).collect();
+        assert_eq!(listed, routes);
+    }
+}
+
+fn percent_encoded(id: &str) -> String {
+    id.bytes().map(|b| format!("%{b:02X}")).collect()
 }
