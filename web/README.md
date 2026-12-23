@@ -156,8 +156,10 @@ hours, have no "Avvia".
   steps come from the core (`walk_steps`), the words from
   `src/guidance/turns.ts`. A turn is told once, early enough for the pace, with
   those that follow within 20 m; `CONTINUE` is not told, and of a manoeuvre that
-  the app does not know only the name of the street shows. After three new walks
-  in ten minutes the turns are only shown.
+  the app does not know only the name of the street shows. A new walk that begins
+  behind the traveller starts with "Torna indietro". After three new walks in ten
+  minutes the turns are only shown. The first turns after a ride are told with the
+  stop, because they are over before it is sure that the traveller got off.
 - The chosen itinerary is the truth about the ride: whoever moves along the line
   of the planned ride is on it. The position of the phone says where the
   traveller is, the best known times say when the vehicles come. A trip without
@@ -179,9 +181,13 @@ hours, have no "Avvia".
 - On board, a change that gets tight is told once, in the last ten minutes before
   it. One that is lost, or whose ride is canceled, gives way to the next
   departure, or to other journeys. These start from the vehicle (`on_board`), and
-  the ride goes on when one is chosen. Two answers in a row must say so.
-- Two rides in a row on the same train, of which two feeds have a part each, are
-  one ride: nobody is told to get off (`goesOn` in `src/guidance/state.ts`).
+  the ride goes on when one is chosen. Two answers in a row must say so, and one
+  is enough to say that the change works again. A journey that was found
+  disappears once its first vehicle has left.
+- A train can go on as a trip of another feed or version, with the same number.
+  Two such rides in a row are one ride: nobody is told to get off (`goesOn` in
+  `src/guidance/state.ts`). A journey found from on board can begin on that other
+  trip too: the traveller is still on the same train.
 - The warning that the ride could be missed comes when there is a minute less to
   spare than there was, or when the pace does not make it, not because the plan
   is tight.
@@ -205,11 +211,12 @@ are in `src/guidance/settings.ts`. `src/guidance/session.ts` connects it to the
 phone (`src/device/`) and to the core: `RefreshItinerary` for all rides to come
 every 20 to 60 s, and `GetTrip` once for each, because only it has the line
 before and after the ride. A refresh sends no position, only since when the
-traveller is at the stop, and nothing is asked while the page is hidden. On a
-core without `RefreshItinerary`, `GetTrip` and `ListVehiclePositions` do the same,
-and other journeys start from the next stop. The tests of the engine move
-simulated travellers (`src/guidance/simulation.ts`), whose phone can give a
-position every 1 to 10 seconds, with errors and pauses.
+traveller is at the stop. Nothing is asked while the page is hidden, nor from
+half an hour after the last arrival on. On a core without `RefreshItinerary`,
+`GetTrip` and `ListVehiclePositions` do the same, and other journeys start from
+the next stop. The tests of the engine move simulated travellers
+(`src/guidance/simulation.ts`), whose phone can give a position every 1 to 10
+seconds, with errors and pauses.
 
 "Registra il percorso per i test", before leaving, keeps every event with its
 positions in the IndexedDB of the browser. Nothing is sent: only the traveller
