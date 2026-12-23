@@ -404,9 +404,14 @@ fn next_departures(
         subjects.extend(routes.iter().map(|r| subject(Some(r.route_id.as_str()), from_ref(r))));
         overlay.alerts.about_any(&subjects, (from, to))
     });
-    let dated = |c: &Call| DatedDeparture {
-        service_date: c.date,
-        departure: departure_at(feed, &c.ride, c.position),
+    let dated = |c: &Call| {
+        let departure = departure_at(feed, &c.ride, c.position);
+        let onward = departure.trip_short_name.as_ref().map(|_| &c.ride.stops[c.position + 1..]);
+        DatedDeparture {
+            service_date: c.date,
+            onward_stop_ids: onward.into_iter().flatten().map(|&s| feed.stop_id(s).to_string()).collect(),
+            departure,
+        }
     };
     Ok(DeparturesResponse {
         departures: stops

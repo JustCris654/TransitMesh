@@ -24,7 +24,7 @@ use crate::graph_client::{CallStats, GraphError};
 use crate::graphs::RegionalGraph;
 use crate::plan::{resolve_departure, ServiceClock};
 use crate::planner::PlanGraphs;
-use crate::raptor::PatternStore;
+use crate::raptor::{PatternStore, Ride};
 use crate::stops::StopIdx;
 use crate::{ApiError, Planner};
 
@@ -500,8 +500,13 @@ impl<'a> Journey<'a> {
         let gap = Gap { from, to, ready, onward, change_s, next };
         let [departure, arrival] = [seen.departure(), seen.arrival()].map(time);
         let run = (&*seen.detail.trip.trip_id, Some(seen.clock.date));
-        let mut rides = trips.others(&gap, departure, |ride| trips.run(ride) == run);
+        // A canceled one is not among the trips.
+        let shown = store.rides(from, &[to], ServiceTime::MIN / 2).find(|r| trips.run(r) == run);
+        let is_shown = |ride: &Ride| {
+            trips.run(ride) == run || shown.is_some_and(|shown| trips.is_same(ride, &shown))
+        };
+        let mut rides = trips.others(&gap, departure, is_shown);
         rides.iter_mut().for_each(|other| other.keeps_connections &= is_open);
-        Some((rides, trips.is_costly_to_miss(&gap, departure, arrival)))
+        Some((rides, trips.is_costly_to_miss(&gap, departure, arrival, is_shown)))
     }
 }

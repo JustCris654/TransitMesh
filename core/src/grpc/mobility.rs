@@ -2,7 +2,7 @@
 //! trips and timetables from the graphs (`docs/contracts.md` 2.8 to 2.10, 2.14).
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Bound;
 
 use base64::prelude::{Engine, BASE64_URL_SAFE_NO_PAD};
@@ -10,7 +10,7 @@ use chrono::{NaiveDate, Utc};
 use chrono_tz::Tz;
 use tm_contract::graph::{Route, Stop};
 use tm_contract::mobility::{
-    DeparturesRequest, DeparturesResponse, StopDeparture, Trip, TripsQuery,
+    DatedDeparture, DeparturesRequest, DeparturesResponse, StopDeparture, Trip, TripsQuery,
     MAX_STOPS_PER_DEPARTURES,
 };
 use tm_contract::realtime::{Alert, RealtimeState};
@@ -24,6 +24,7 @@ use super::convert;
 use crate::graph_client::{CallStats, GraphError};
 use crate::graphs::RegionalGraph;
 use crate::plan::{check_point, resolve_departure, ServiceClock};
+use crate::same_train::{first_copies, is_same_station, TrainCall};
 use crate::stop_search::{place_key, Place};
 use crate::{ApiError, AppState, Planner};
 
@@ -260,6 +261,7 @@ impl MobilityService for Mobility {
             });
             calls.push((graph, positions, call));
         }
+        let mut answers = Vec::new();
         for (graph, positions, call) in calls {
             let found = match call.await.map_err(|e| ApiError::internal(e.to_string()))? {
                 Ok(found) => found,
@@ -270,14 +272,18 @@ impl MobilityService for Mobility {
                     continue;
                 }
             };
+            answers.push((graph, positions, found));
+        }
+        list_trains_once(&planner, &r.stops, &mut answers);
+        for (graph, positions, found) in answers {
+            answer.routes.extend(found.routes.iter().map(|r| route(&graph.id, r)));
+            answer.alerts.extend(alerts(graph, found.alerts));
             for (i, departures) in positions.into_iter().zip(found.departures) {
                 answer.stops[i].departures = departures
                     .into_iter()
                     .map(|d| stop_departure(d.departure, d.service_date, graph.tz))
                     .collect();
             }
-            answer.routes.extend(found.routes.iter().map(|r| route(&graph.id, r)));
-            answer.alerts.extend(alerts(graph, found.alerts));
         }
         Ok(Response::new(answer))
     }
@@ -610,6 +616,75 @@ fn stop(feed_id: &str, s: &Stop) -> v1::Stop {
         lon: s.lon,
         code: s.code.clone(),
         parent_station_id: s.parent_station.clone(),
+    }
+}
+
+/// What one graph answered, with the positions of its stops in the request.
+type Answer<'a> = (&'a RegionalGraph, Vec<usize>, DeparturesResponse);
+
+/// Leaves out the trains that are there from another feed too, or in another
+/// version. What tells the most stays: what is known in real time, then the train
+/// with more stops ahead (a feed can end at a border), then the one with a
+/// headsign, then the first by `feed_id` and `trip_id`.
+fn list_trains_once(planner: &Planner, stops: &[v1::StopRef], answers: &mut [Answer]) {
+    struct Listed<'a> {
+        graph: &'a RegionalGraph,
+        dated: &'a DatedDeparture,
+        call: TrainCall<'a>,
+        /// Which answer, stop and departure it is.
+        at: [usize; 3],
+    }
+    let point = |graph: &RegionalGraph, stop_id: &str| {
+        let stop = planner.stops.stop(planner.stops.idx(graph.idx, stop_id)?);
+        Some([stop.lon, stop.lat])
+    };
+    let mut by_number: HashMap<&str, Vec<Listed>> = HashMap::new();
+    for (a, (graph, positions, found)) in answers.iter().enumerate() {
+        for (s, (&position, departures)) in positions.iter().zip(&found.departures).enumerate() {
+            let Some(station) = point(graph, &stops[position].stop_id) else { continue };
+            for (d, dated) in departures.iter().enumerate() {
+                let StopDeparture { trip_short_name, scheduled_departure, .. } = &dated.departure;
+                let (Some(number), Some(time)) = (trip_short_name, *scheduled_departure) else {
+                    continue;
+                };
+                let departure = ServiceClock::new(dated.service_date, graph.tz).at(time).timestamp();
+                let call = TrainCall { number, departure, station };
+                let listed = Listed { graph, dated, call, at: [a, s, d] };
+                by_number.entry(number).or_default().push(listed);
+            }
+        }
+    }
+    let rank = |l: &Listed| {
+        let DatedDeparture { departure: d, onward_stop_ids, .. } = l.dated;
+        let is_scheduled = d.realtime_state == RealtimeState::Scheduled;
+        let ids = (l.graph.id.clone(), d.trip_id.clone());
+        (is_scheduled, Reverse(onward_stop_ids.len()), d.headsign.is_none(), ids)
+    };
+    // One of them ends where the other calls too. Parts of a train that split on
+    // the way do not, and each is the only one to its end.
+    let ends_on = |a: &Listed, b: &Listed| {
+        let end = a.dated.onward_stop_ids.last().and_then(|id| point(a.graph, id));
+        let mut calls = b.dated.onward_stop_ids.iter().filter_map(|id| point(b.graph, id));
+        end.is_some_and(|end| calls.any(|call| is_same_station(end, call)))
+    };
+    let is_same = |a: &Listed, b: &Listed| {
+        // A stop can be twice in the request.
+        let run = |l: &Listed| (l.graph.idx, l.dated.departure.trip_id.clone());
+        a.call.agrees_with(&b.call) && run(a) != run(b) && (ends_on(a, b) || ends_on(b, a))
+    };
+    let mut copies: HashSet<[usize; 3]> = HashSet::new();
+    for trains in by_number.values().filter(|trains| trains.len() > 1) {
+        let shown = first_copies(trains, rank, is_same);
+        copies.extend(trains.iter().zip(shown).filter(|(_, shown)| !shown).map(|(t, _)| t.at));
+    }
+    for (a, (.., found)) in answers.iter_mut().enumerate() {
+        for (s, departures) in found.departures.iter_mut().enumerate() {
+            let mut d = 0..;
+            departures.retain(|_| !copies.contains(&[a, s, d.next().unwrap_or_default()]));
+        }
+        let left = found.departures.iter().flatten();
+        let used: HashSet<&str> = left.map(|d| &*d.departure.route_id).collect();
+        found.routes.retain(|r| used.contains(&*r.route_id));
     }
 }
 

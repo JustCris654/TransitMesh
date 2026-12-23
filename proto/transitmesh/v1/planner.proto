@@ -77,7 +77,8 @@ message OnBoard {
 }
 
 message PlanResponse {
-  // Ordered by arrival, then transfers. Can be empty.
+  // Ordered by arrival, then transfers. Can be empty. Two that differ only by the
+  // feed of the same trains are one, with the feed that has real time.
   repeated Itinerary itineraries = 1;
   PlanTiming timing = 2;
   // Problems that did not stop the plan, such as a feed that did not answer.
@@ -140,7 +141,8 @@ message Leg {
   optional string service_date = 19;
   // Transit legs, with `leg_alternatives`: other departures of any line between
   // the two stops or their stations, by departure. Up to 3 that fit between the
-  // legs before and after this one, and the next one after this leg's.
+  // legs before and after this one, and the next one after this leg's. A train is
+  // there once, and never when it is the one of this leg.
   repeated LegAlternative alternatives = 20;
   // Transit legs after a change: there is little time to spare, and the next
   // departure arrives more than 30 minutes later.

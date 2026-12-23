@@ -57,6 +57,7 @@ stops by default, or the stops of a `GET /v1/stops`-shaped JSON file given in
 | `graph_client` | Graph API client labelled with its graph id; each call adds to a `CallStats` (per graph and total, mergeable across parallel tasks). Asks for rkyv and falls back to JSON (contract 1.3); `get` and `post` work for any endpoint whose types implement `WireType`. |
 | `raptor` | `PatternStore` (patterns fetched for one search, from all graphs, partitioned per graph per round) and the round-driven RAPTOR `Search`. The store keeps the graphs' rkyv answers and reads trips in place through `StoredPattern`; only stop ids are resolved when an answer is added. `RunOnBoard` takes the trip that the traveller is on out of its pattern. |
 | `alternatives` | Other departures of a ride, and whether a change is a risk, from the patterns of a store: for the legs of a plan and for a refresh. |
+| `same_train` | When two departures are one train, from two feeds or two versions of a feed: for the lists of departures, the other departures of a ride and the itineraries of a plan. |
 | `mock_graph` | Fake graph server over in-memory data, for tests and `tm-mock-graph`. `set_wire` makes it play a graph of another version. |
 | `plan`, `planner` | Departure parsing, service clock, journey selection, itinerary assembly, the `/plan` flow, graph snapshots, `Planner::build` over the shared street network. |
 | `serve` | The server: HTTP/1.1 and h2c on one port, the limit of requests per connection, the end of silent connections, graceful shutdown. |
@@ -503,7 +504,7 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    stay contiguous).
    With `leg_alternatives`, `alternatives.rs` lists for each ride the other trips
    of the `PatternStore` between the same stops or stations, without a graph
-   call. It also marks a `tight_change`, with or without the option: only a
+   call, each train once ("One train in several feeds" below). It also marks a `tight_change`, with or without the option: only a
    change with little time to spare looks for the next departure.
 
 With `on_board` the plan starts on a vehicle. `GET /v1/trips/{id}` gives its
@@ -537,6 +538,33 @@ several graphs). Each plan logs one info line:
 `plan total_ms=.. graph_ms=.. graph_calls=.. rounds=.. itineraries=.. calls=calendar=0.5 patterns-by-stops=1.4 ...`
 (per-call milliseconds; `RUST_LOG=tm_core=debug` adds search details).
 Graph errors and timeouts answer 502 `graph_unavailable`.
+
+## One train in several feeds
+
+Feeds overlap: `sta` and `trenord` have trains that `trenitalia` has too, and
+`italo` has several versions of a train with its connections. `same_train.rs` says
+when two departures are one train, from what is there when the answer is put
+together: nothing is merged and nothing is computed at startup. The number, the
+minute, the station and the way have to agree (contract 3.6), because to hide a
+train is worse than to show it twice.
+
+- **Departures** (`list_trains_once` in `grpc/mobility.rs`): the graphs give the
+  stops ahead of every train (contract 2.14), which tell a feed that ends at a
+  border from a train that splits on the way. Times are those of the timetable: a
+  delay is often known to one feed only.
+- **Other departures of a ride** come from the feed of the ride, so only its
+  versions are compared. Both go between the same stations, and the number and the
+  minute are enough.
+- **Itineraries** (`drop_copies`): the search does not know of the same train in
+  two feeds, and offers both when the walk or a delay makes one leave later. It
+  goes on for one more option when the numbers of an option are those of another,
+  and the choice is made on the legs, which have the timetable and the state in
+  real time.
+
+A train stays twice when its feeds give it different numbers, as trains that
+change their number at a border, or when the times of two versions are farther
+apart. When only one copy is found by a search, it can be the one without real
+time.
 
 ## Following a journey
 
@@ -621,6 +649,8 @@ them is down; `tests/stop_search.rs` finds places by name, town, area and stop;
 `tests/grpc_realtime.rs` plans before and after a delay;
 `tests/grpc_live_journey.rs` follows a journey through delays, canceled trips,
 skipped stops and a graph that is down, and plans from on board.
+`tests/same_train.rs` has a train in two feeds and in two versions, with and
+without real time, and one that only shares its number.
 `tests/walk_steps.rs` checks the steps of walks through a small quarter made by
 hand (`quarter.osm.pbf`): turns, also just before a bridge or where a path
 meets a street, a crossing with lights, bridges, underpasses with a lift or
