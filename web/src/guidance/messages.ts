@@ -71,7 +71,7 @@ export const TEXTS = {
   at_stop: ({ stop, vehicle, headsign }: { stop: string; vehicle: string; headsign: string | null }) =>
     `Sei alla fermata ${stop}. Aspetta il ${vehicle}${headsign ? ` per ${headsign}` : ''}`,
   arriving: ({ vehicle }: { vehicle: string }) => `Il ${vehicle} sta arrivando`,
-  delay: ({ vehicle, time, isLate }: { vehicle: string; time: string; isLate: boolean }) => `Il ${vehicle} è in ${isLate ? 'ritardo' : 'anticipo'}: passa alle ${time}`,
+  delay: ({ vehicle, time }: { vehicle: string; time: string }) => `Il ${vehicle} ora passa alle ${time}`,
   boarded: ({ vehicle, stop, count }: { vehicle: string; stop: string; count: string }) => `Sei a bordo del ${vehicle}. Scendi a ${stop}, tra ${count}`,
   /** `isSure`: the position of the phone says it, not the clock. */
   next_off: ({ stop, stopsLeft, isSure }: { stop: string; stopsLeft: number; isSure: boolean }) => {

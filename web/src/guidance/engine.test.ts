@@ -138,7 +138,7 @@ describe('real-time data', () => {
       answer: (atMs) => (atMs < at('16:54:00') ? { trips: bus.trips } : { trips: late, vehicles: [vehicleAt(bus, 0, atMs)] }),
     })
     expect(ids(played)).toEqual(['leave_now', 'delay', 'at_stop', 'arriving', 'boarded', 'next_off', 'off_here', 'arrived'])
-    expect(find(played, 'delay').text).toBe('Il bus 4L è in ritardo: passa alle 17:02')
+    expect(find(played, 'delay').text).toBe('Il bus 4L ora passa alle 17:02')
     expect(find(played, 'arriving').atMs).toBe(at('17:01:00'))
     expect(getLiveStatus(getDepartureTime(played.state.itinerary.legs[1]))?.text).toBe('+4 min')
   })
@@ -170,6 +170,12 @@ describe('real-time data', () => {
     })
     expect(ids(played)).toEqual(['leave_now', 'delay', 'at_stop', 'arriving', 'boarded', 'next_off', 'off_here', 'arrived'])
     expect(find(played, 'boarded').atMs).toBeLessThan(at('17:04:00'))
+  })
+
+  it('tells every change of the time, also back to one told before', () => {
+    const lateS = (atMs: number) => (atMs < at('16:51:00') || atMs > at('16:53:00') ? 300 : 0)
+    const played = playBus({ untilMs: at('16:55:00'), answer: (atMs) => ({ trips: bus.trips.map((trip) => predict(trip, lateS(atMs))) }) })
+    expect(played.messages.filter(({ id }) => id === 'delay').map(({ text }) => text.slice(-5))).toEqual(['17:03', '16:58', '17:03'])
   })
 
   it('keeps the prediction of a stop that the vehicle has left', () => {
