@@ -210,6 +210,7 @@ fn trip_detail(
             let is_predicted = matches!(state, RealtimeState::Updated | RealtimeState::Added);
             TripStopTime {
                 stop: feed.stops[stop as usize].stop.clone(),
+                scheduled_stop_id: ride.planned_stop(i).map(|s| feed.stop_id(s).to_string()),
                 arrival,
                 departure,
                 realtime_arrival: is_predicted.then_some(expected.0),

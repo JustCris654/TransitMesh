@@ -34,11 +34,20 @@ pub struct Gap<R, O> {
     pub to: StopIdx,
     /// When the traveller can get on at a stop.
     pub ready: R,
-    /// From getting off at a stop to being ready for the next ride, or at the
-    /// destination.
+    /// The walk from a stop to the next ride, or to the destination.
     pub onward: O,
+    /// Time to change vehicles after that walk, 0 when there is no next ride.
+    pub change_s: ServiceTime,
     /// Departure of the next ride, `None` when there is none.
     pub next: Option<ServiceTime>,
+}
+
+/// Another departure for a ride.
+pub struct Other {
+    pub ride: Ride,
+    pub keeps_connections: bool,
+    /// [`Gap::onward`] from where it ends.
+    pub onward_s: ServiceTime,
 }
 
 /// The trips held by a search, as other departures.
@@ -60,7 +69,7 @@ impl Departures<'_> {
         gap: &Gap<R, O>,
         departure: ServiceTime,
         is_shown: impl Fn(&Ride) -> bool,
-    ) -> Vec<(Ride, bool)>
+    ) -> Vec<Other>
     where
         R: Fn(StopIdx) -> Option<ServiceTime>,
         O: Fn(StopIdx) -> Option<ServiceTime>,
@@ -85,36 +94,42 @@ impl Departures<'_> {
         let mut fitting = if gap.next.is_some() { rides } else { best };
         fitting.retain(|&(_, there)| there <= limit);
         fitting.sort_by_key(|(r, _)| (r.departure - departure).abs());
-        let mut out: Vec<(Ride, bool)> = Vec::new();
-        let is_new = |out: &[(Ride, bool)], ride: &Ride| {
-            let is_listed = out.iter().any(|(known, _)| self.run(known) == self.run(ride));
+        let mut out: Vec<Other> = Vec::new();
+        let is_new = |out: &[Other], ride: &Ride| {
+            let is_listed = out.iter().any(|known| self.run(&known.ride) == self.run(ride));
             !is_listed && !is_shown(ride)
         };
-        for (ride, _) in fitting {
-            if out.len() < MAX_FITTING && is_new(&out, &ride) {
-                out.push((ride, true));
+        let other = |(ride, there): (Ride, ServiceTime)| Other {
+            ride,
+            keeps_connections: there <= limit,
+            onward_s: there - gap.change_s - ride.arrival,
+        };
+        for found in fitting {
+            if out.len() < MAX_FITTING && is_new(&out, &found.0) {
+                out.push(other(found));
             }
         }
-        out.extend(
-            next.filter(|(ride, _)| is_new(&out, ride))
-                .map(|(ride, there)| (ride, there <= limit)),
-        );
-        out.sort_by_key(|(r, _)| r.departure);
+        out.extend(next.filter(|(ride, _)| is_new(&out, ride)).map(other));
+        out.sort_by_key(|o| o.ride.departure);
         out
     }
 
-    /// Whether missing the ride that leaves at `departure`, after which the
-    /// traveller is ready at `there`, costs much time.
+    /// Whether missing the ride that is at `gap.from` and `gap.to` at these times
+    /// costs much time.
     pub fn is_costly_to_miss<R, O>(
         &self,
         gap: &Gap<R, O>,
         departure: ServiceTime,
-        there: ServiceTime,
+        arrival: ServiceTime,
     ) -> bool
     where
         R: Fn(StopIdx) -> Option<ServiceTime>,
         O: Fn(StopIdx) -> Option<ServiceTime>,
     {
+        let Some(onward_s) = (gap.onward)(gap.to) else {
+            return false;
+        };
+        let there = arrival + onward_s + gap.change_s;
         let later = self.rides(gap, departure + 1);
         let next = later.iter().map(|&(_, there)| there).min();
         // What the store does not hold leaves later still.
@@ -138,8 +153,8 @@ impl Departures<'_> {
                     self.store
                         .rides(from, &to, ready.max(earliest))
                         .filter_map(|ride| {
-                            let there = ride.arrival + (gap.onward)(self.alight_stop(&ride))?;
-                            Some((ride, there))
+                            let onward_s = (gap.onward)(self.alight_stop(&ride))?;
+                            Some((ride, ride.arrival + onward_s + gap.change_s))
                         }),
                 );
             }
@@ -200,7 +215,7 @@ pub struct Alternatives<'a> {
 
 impl Alternatives<'_> {
     /// Those of the ride that is the `i`-th leg of `journey`.
-    pub fn of(&self, journey: &Journey, i: usize) -> Vec<(Ride, bool)> {
+    pub fn of(&self, journey: &Journey, i: usize) -> Vec<Other> {
         let Some(shown) = self.departures.store.ride(&journey.legs[i]) else {
             return Vec::new();
         };
@@ -228,10 +243,7 @@ impl Alternatives<'_> {
             return false;
         }
         let gap = self.gap(journey, i, &shown);
-        (gap.onward)(gap.to).is_some_and(|onward_s| {
-            let there = shown.arrival + onward_s;
-            self.departures.is_costly_to_miss(&gap, shown.departure, there)
-        })
+        self.departures.is_costly_to_miss(&gap, shown.departure, shown.arrival)
     }
 
     /// What can take the place of `shown`, the `i`-th leg of `journey`, has to
@@ -257,10 +269,7 @@ impl Alternatives<'_> {
             None => Some(self.earliest + self.end_s(before.first()?, self.access, stop)?),
         };
         let onward = move |stop: StopIdx| match next {
-            Some(next) => {
-                let walk_s = trips.transfer_s(stop, trips.board_stop(&next))?;
-                Some(walk_s + self.change_s)
-            }
+            Some(next) => trips.transfer_s(stop, trips.board_stop(&next)),
             None => self.end_s(after.last()?, self.egress, stop),
         };
         Gap {
@@ -268,6 +277,7 @@ impl Alternatives<'_> {
             to: trips.alight_stop(shown),
             ready,
             onward,
+            change_s: next.map_or(0, |_| self.change_s),
             next: next.map(|next| next.departure),
         }
     }

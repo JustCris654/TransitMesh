@@ -389,6 +389,12 @@ impl<'a> Ride<'a> {
         Some((pattern.arrivals(row)[stop], pattern.departures(row)[stop]))
     }
 
+    /// The stop of the timetable at a stop position where the run has another one.
+    pub fn planned_stop(&self, stop: usize) -> Option<u32> {
+        let planned = self.timetable?.0.stops[stop];
+        (planned != self.stops[stop]).then_some(planned)
+    }
+
     /// Best known arrival and departure at a stop position; those of the
     /// timetable where the run does not stop.
     pub fn expected(&self, stop: usize) -> (i32, i32) {

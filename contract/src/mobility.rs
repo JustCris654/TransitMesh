@@ -80,6 +80,9 @@ pub struct TripDetail {
 #[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct TripStopTime {
     pub stop: Stop,
+    /// The stop of the timetable, when the trip calls at another platform.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduled_stop_id: Option<StopId>,
     /// Timetable, or the prediction for a trip that has none.
     pub arrival: ServiceTime,
     pub departure: ServiceTime,

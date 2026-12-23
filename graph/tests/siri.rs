@@ -731,6 +731,10 @@ async fn a_graph_polls_all_three_services() {
         departures("A2").await,
         [json!(["R1_0800", hm(8, 0), hm(8, 3), "updated"])]
     );
+    let (_, trip) = get(&app, &format!("/v1/trips/R1_0800?date={DAY}")).await;
+    let calls = trip["stop_times"].as_array().unwrap().iter();
+    let moved: Vec<_> = calls.map(|c| (&c["stop"]["stop_id"], &c["scheduled_stop_id"])).collect();
+    assert_eq!(json!(moved), json!([["A2", "A"], ["B", null], ["C", null]]));
     let (_, vehicles) = get(&app, "/v1/vehicles").await;
     assert_eq!(vehicles["vehicles"][0]["trip_id"], "R1_0800");
     let (_, alerts) = get(&app, "/v1/alerts").await;
