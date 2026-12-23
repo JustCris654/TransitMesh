@@ -13,6 +13,24 @@ enum Mode {
   // Rail and metro.
   MODE_RAIL = 4;
   MODE_FERRY = 5;
+  // The modes below are shared vehicles.
+  MODE_BICYCLE = 6;
+  // Kick scooter, ridden standing or seated.
+  MODE_SCOOTER = 7;
+  MODE_MOPED = 8;
+  MODE_CAR = 9;
+}
+
+// How the times of a trip or of one of its stops relate to the timetable.
+enum RealtimeState {
+  // No real-time data: the times are those of the timetable.
+  REALTIME_STATE_UNSPECIFIED = 0;
+  // The times are predicted or measured.
+  REALTIME_STATE_UPDATED = 1;
+  // The trip does not run, or skips this stop.
+  REALTIME_STATE_CANCELED = 2;
+  // A trip that is not in the timetable.
+  REALTIME_STATE_ADDED = 3;
 }
 
 // WGS84 degrees.
@@ -62,4 +80,11 @@ message Route {
   optional string color = 8;
   // "#RRGGBB".
   optional string text_color = 9;
+}
+
+// Licence of a data source, and the text to show with its data.
+message Licence {
+  string name = 1;
+  string url = 2;
+  string attribution = 3;
 }

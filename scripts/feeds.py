@@ -642,6 +642,8 @@ DEFAULT_CATALOG = "feeds/catalog.json"
 DEFAULT_DATA_DIR = "data"
 GRAPH_IMAGE = "transitmesh-graph"
 CORE_OSM_PATH = "data/osm/region-walk.osm.pbf"
+# GBFS systems of the core (shared vehicles), the same for every catalog.
+SHARING_CATALOG = "feeds/sharing.json"
 
 
 def compose_settings(catalog):
@@ -767,6 +769,8 @@ def compose_text(catalog, out_name=None, catalog_path=DEFAULT_CATALOG):
     w("    environment:")
     w('      TM_CORE_ADDR: "0.0.0.0:8080"')
     w(f"      TM_OSM_PATH: {yq(CORE_OSM_PATH)}")
+    w("      # Shared vehicles, read live from public GBFS feeds; empty turns them off.")
+    w(f"      TM_SHARING_FILE: {yq(SHARING_CATALOG)}")
     w("      # id=url per graph; id?=url marks a graph flagged optional in the catalog.")
     w("      TM_GRAPHS: >-")
     entries = [
@@ -776,6 +780,7 @@ def compose_text(catalog, out_name=None, catalog_path=DEFAULT_CATALOG):
         w(f"        {e}{',' if i < len(entries) - 1 else ''}")
     w("    volumes:")
     w(f"      - ./{data_dir}:/app/data:ro")
+    w(f"      - ./{SHARING_CATALOG}:/app/{SHARING_CATALOG}:ro")
     w("    depends_on:")
     for f in feeds:
         w(f"      {f['service']}:")
