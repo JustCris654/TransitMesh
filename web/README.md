@@ -144,8 +144,9 @@ does not answer (core still starting) the app retries it every 5 s.
 "Avvia" in the steps of an itinerary guides the traveller through it: on foot to
 the stop, while waiting, on board, at the stop to get off at and to the
 destination. It works while the page is open and the screen is on, and the page
-keeps the screen on. The position needs HTTPS or `localhost`. Journeys with a
-shared vehicle, or that start in more than 12 hours, have no "Avvia".
+keeps the screen on, or says that it cannot. The position needs HTTPS or
+`localhost`. Journeys with a shared vehicle, or that start in more than 12
+hours, have no "Avvia".
 
 - One instruction at a time, large, over a map that follows the traveller: close
   and turned to the walking direction on foot, else north up with what is to

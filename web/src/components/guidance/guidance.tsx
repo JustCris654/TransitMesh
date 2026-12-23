@@ -1,5 +1,5 @@
 import type { MapLibreMap } from 'maplibre-gl'
-import { useCallback, useEffect, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { isSoundLocked, unlockSound } from '../../device/signals.ts'
 import { SIGNALS } from '../../guidance/messages.ts'
 import { isRecordingWanted } from '../../guidance/recorder.ts'
@@ -50,9 +50,18 @@ function JourneyScreen({ journey, map, onEnd }: Omit<GuidanceProps, 'onClose'> &
     if (isOver) onEnd()
   }, [isOver, onEnd])
 
+  // Any tap lets the browser play sounds, also on the map: after the page was loaded again it needs one. Of a finger only the end counts.
+  useEffect(() => {
+    document.addEventListener('pointerdown', unlockSound)
+    document.addEventListener('pointerup', unlockSound)
+    return () => {
+      document.removeEventListener('pointerdown', unlockSound)
+      document.removeEventListener('pointerup', unlockSound)
+    }
+  }, [])
+
   return (
-    // Any tap lets the browser play sounds, also after the page was loaded again.
-    <section className={`guidance${screen?.isAlert ? ' guidance--alert' : ''}`} aria-label="Guida del viaggio" onPointerDown={unlockSound}>
+    <section className={`guidance${screen?.isAlert ? ' guidance--alert' : ''}`} aria-label="Guida del viaggio">
       {!isFollowing && (
         <button type="button" className="button guidance__follow" onClick={follow}>
           <span aria-hidden="true">◎</span> Centra su di me
@@ -74,20 +83,25 @@ function JourneyScreen({ journey, map, onEnd }: Omit<GuidanceProps, 'onClose'> &
 }
 
 function Instruction({ view, screen, send }: { view: SessionView; screen: View; send: (event: SessionEvent) => void }) {
-  const { state, message, isPositionDenied, isSearchFailed } = view
+  const { state, message, isPositionDenied, isScreenKept, isSearchFailed } = view
   const { title, figure, details, rideIndex, taps } = screen
   const signal = message && state.nowMs - message.atMs < MESSAGE_MS ? SIGNALS[message.id] : null
   const notes = [
     ...(isPositionDenied ? [describeDenied(state.phase === 'ready')] : listNotes(state)),
     ...(isSearchFailed && state.search ? ['Nessuna risposta: riprovo tra poco.'] : []),
+    ...(!isScreenKept && state.phase !== 'done' ? ['Lo schermo può spegnersi da solo: tienilo acceso, o non posso avvisarti.'] : []),
     ...(isSoundLocked() && state.phase !== 'done' ? ['Tocca lo schermo per attivare il suono.'] : []),
   ]
+
+  // The button that opened the guidance is gone: who does not see the screen starts from the instruction.
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  useEffect(() => titleRef.current?.focus(), [])
 
   return (
     <>
       <div className="guidance__instruction">
         {rideIndex !== null && <RideSign state={state} index={rideIndex} />}
-        <h2 className={rideIndex === null ? undefined : 'guidance__title--small'}>{title}</h2>
+        <h2 ref={titleRef} tabIndex={-1} className={rideIndex === null ? undefined : 'guidance__title--small'}>{title}</h2>
         {figure && <p className="guidance__figure">{figure}</p>}
         {details.map((detail) => (
           <p key={detail} className="guidance__detail">
@@ -101,32 +115,33 @@ function Instruction({ view, screen, send }: { view: SessionView; screen: View; 
         {signal?.isUrgent && message?.text}
       </p>
       <p className="visually-hidden" aria-live="polite">
-        {signal && !signal.isUrgent && message?.text}
+        {signal && !signal.isUrgent ? message?.text : state.lost?.reason === 'early' && title}
       </p>
-      {state.question ? (
-        <Question state={state} question={state.question} taps={taps} send={send} />
-      ) : (
-        taps.length > 0 && (
-          <div className="guidance__taps">
-            {taps.map(({ tap, label }) => (
-              <button key={tap} type="button" className="button guidance__tap" onClick={() => send({ type: 'tap', tap })}>
-                {label}
-              </button>
-            ))}
-          </div>
-        )
-      )}
-      {state.proposals && state.proposals.length > 0 && (
-        <div className="guidance__proposals">
-          {!state.lost && <p className="guidance__note">Arrivi prima così:</p>}
-          {state.proposals.map((itinerary, index) => (
-            <button key={`${index}-${itinerary.departure}`} type="button" className="itinerary-card" onClick={() => send({ type: 'choose', index })}>
-              <ItinerarySummary itinerary={itinerary} referenceDate={null} />
-              <LegChips legs={itinerary.legs} />
+      <div className="guidance__answers" aria-live="polite">
+        {state.question && <Question state={state} question={state.question} taps={taps} send={send} />}
+      </div>
+      {!state.question && taps.length > 0 && (
+        <div className="guidance__taps guidance__taps--fixed">
+          {taps.map(({ tap, label }) => (
+            <button key={tap} type="button" className="button guidance__tap" onClick={() => send({ type: 'tap', tap })}>
+              {label}
             </button>
           ))}
         </div>
       )}
+      <div className="guidance__answers" aria-live="polite">
+        {state.proposals && state.proposals.length > 0 && (
+          <div className="guidance__proposals">
+            {!state.lost && <p className="guidance__note">Arrivi prima così:</p>}
+            {state.proposals.map((itinerary, index) => (
+              <button key={`${index}-${itinerary.departure}`} type="button" className="itinerary-card" onClick={() => send({ type: 'choose', index })}>
+                <ItinerarySummary itinerary={itinerary} referenceDate={null} />
+                <LegChips legs={itinerary.legs} />
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       {notes.map((note) => (
         <p key={note} className="guidance__note guidance__note--warning">
           {note}
@@ -157,13 +172,13 @@ function RideSign({ state, index }: { state: GuidanceState; index: number }) {
   )
 }
 
-/** After a time without the page: where the traveller is now. */
+/** After a time without the page, or a late start: where the traveller is now. */
 function Question({ state, question, taps, send }: { state: GuidanceState; question: { options: Placement[]; isClear: boolean }; taps: View['taps']; send: (event: SessionEvent) => void }) {
   const current = { phase: state.phase, legIndex: state.legIndex }
   return (
     <div className="guidance__question" role="group" aria-label="Dove sei?">
       <p>
-        Mentre lo schermo era spento non potevo seguirti. {question.isClear ? describePlacement(state, current).question : 'Dove sei adesso?'}
+        Per guidarti devo sapere dove sei. {question.isClear ? describePlacement(state, current).question : 'Dove sei adesso?'}
       </p>
       <div className="guidance__taps">
         {question.isClear ? (

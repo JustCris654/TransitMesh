@@ -12,6 +12,9 @@ let audio: AudioContext | null = null
 /** Browsers play a sound only after a tap: call it in the handler of one. */
 export function unlockSound() {
   if (typeof AudioContext === 'undefined') return
+  // Else the silent switch of an iPhone turns the tones off too.
+  const { audioSession } = navigator as Navigator & { audioSession?: { type: string } }
+  if (audioSession) audioSession.type = 'playback'
   audio ??= new AudioContext()
   if (audio.state !== 'running') void audio.resume().catch(() => {})
 }
