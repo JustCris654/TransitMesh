@@ -8,6 +8,7 @@ pub mod fetch;
 pub mod gtfs_rt;
 pub mod overlay;
 pub mod poll;
+pub mod siri;
 
 use std::time::Duration;
 
@@ -45,6 +46,9 @@ pub struct TripRef {
     pub direction_id: Option<u8>,
     /// Service day. Not set: the one whose run is nearest to now.
     pub start_date: Option<NaiveDate>,
+    /// `start_date` is surely the service day. Otherwise one that does not fit
+    /// the current time can be a mistake of the source.
+    pub is_date_exact: bool,
     /// Departure from the first stop.
     pub start_time: Option<ServiceTime>,
 }
@@ -90,6 +94,11 @@ pub struct Vehicle {
     pub stop_id: Option<String>,
     /// Unix time in seconds.
     pub measured_at: i64,
+}
+
+/// Whether a vehicle can be there: 0, 0 is a receiver without a signal.
+fn is_position(lat: f64, lon: f64) -> bool {
+    lat.abs() <= 90.0 && lon.abs() <= 180.0 && (lat, lon) != (0.0, 0.0)
 }
 
 #[derive(Debug, Clone, PartialEq)]

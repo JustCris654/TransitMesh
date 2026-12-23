@@ -89,7 +89,7 @@ def data_path(data_dir, catalog_path):
 
 USAGES = ("open",)
 # No "," (separates the sources in TM_REALTIME) and no "user:password@".
-REALTIME_SOURCE = re.compile(r"gtfs-rt=https?://[^\s,@]+")
+REALTIME_SOURCE = re.compile(r"(gtfs-rt|siri-et|siri-vm|siri-sx)=https?://[^\s,@]+")
 
 
 def usage(feed):

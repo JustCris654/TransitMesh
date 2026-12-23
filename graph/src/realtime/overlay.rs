@@ -241,13 +241,16 @@ impl Clock {
     }
 
     fn date_of(&self, at: i64) -> Option<NaiveDate> {
-        let at = self.tz.timestamp_opt(at, 0).single()?;
-        Some(at.date_naive())
+        date_of(at, self.tz)
     }
 }
 
-/// Noon minus 12 hours.
-fn day_start(date: NaiveDate, tz: Tz) -> i64 {
+pub(super) fn date_of(at: i64, tz: Tz) -> Option<NaiveDate> {
+    Some(tz.timestamp_opt(at, 0).single()?.date_naive())
+}
+
+/// Unix time of second 0 of a service day: noon minus 12 hours.
+pub(super) fn day_start(date: NaiveDate, tz: Tz) -> i64 {
     let noon = date.and_hms_opt(12, 0, 0).expect("noon exists");
     let noon = tz
         .from_local_datetime(&noon)
@@ -267,7 +270,7 @@ fn read_run(feed: &Feed, clock: &Clock, update: &TripUpdate) -> Option<Run> {
     let starts_in = clock.start_of(date) + i64::from(run.departures[0]) - clock.now.timestamp();
     let is_prediction =
         update.change == TripChange::Updated && !update.calls.iter().any(|c| c.skipped);
-    if is_prediction && starts_in > MAX_OFFSET_S {
+    if is_prediction && !update.trip.is_date_exact && starts_in > MAX_OFFSET_S {
         return None;
     }
     match update.change {
@@ -315,6 +318,9 @@ fn find_run(feed: &Feed, clock: &Clock, r: &TripRef) -> Option<(u32, NaiveDate)>
         found.next().is_none().then_some((trip, date))
     };
     if let Some(date) = r.start_date {
+        if r.is_date_exact {
+            return on(date);
+        }
         // Some sources give a run that starts after 24:00 the date of the
         // calendar, a day after its service date.
         let before = date.pred_opt().and_then(on);

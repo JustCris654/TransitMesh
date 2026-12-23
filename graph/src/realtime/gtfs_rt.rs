@@ -4,8 +4,8 @@ use chrono::{DateTime, Utc};
 use prost::Message;
 
 use super::{
-    Alert, AlertTarget, CallUpdate, Effect, Prediction, Snapshot, TripChange, TripRef, TripUpdate,
-    Vehicle, MAX_AGE,
+    is_position, Alert, AlertTarget, CallUpdate, Effect, Prediction, Snapshot, TripChange, TripRef,
+    TripUpdate, Vehicle, MAX_AGE,
 };
 use crate::gtfs::{non_empty, parse_date, parse_time};
 
@@ -55,6 +55,7 @@ fn trip_ref(trip: &proto::TripDescriptor) -> TripRef {
         route_id: text(&trip.route_id),
         direction_id: trip.direction_id.and_then(|d| u8::try_from(d).ok()),
         start_date: trip.start_date.as_deref().and_then(|d| parse_date(d).ok()),
+        is_date_exact: false,
         start_time: trip
             .start_time
             .as_deref()
@@ -120,11 +121,9 @@ fn call_update(call: &StopTimeUpdate) -> CallUpdate {
 fn vehicle(entity_id: &str, v: &proto::VehiclePosition, published: i64) -> Option<Vehicle> {
     let position = v.position.as_ref()?;
     let (lat, lon) = (f64::from(position.latitude), f64::from(position.longitude));
-    // 0, 0 is a receiver without a signal.
-    let is_known = lat.abs() <= 90.0 && lon.abs() <= 180.0 && (lat, lon) != (0.0, 0.0);
     let descriptor = v.vehicle.clone().unwrap_or_default();
     let text = |t: Option<String>| t.filter(|t| !t.is_empty());
-    is_known.then(|| Vehicle {
+    is_position(lat, lon).then(|| Vehicle {
         vehicle_id: text(descriptor.id).unwrap_or_else(|| entity_id.to_string()),
         label: text(descriptor.label).or(text(descriptor.license_plate)),
         lat,
