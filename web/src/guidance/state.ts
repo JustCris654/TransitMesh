@@ -1,5 +1,5 @@
-import type { Itinerary, LatLon, Leg, PlanRequest, TransitMode, TripDetail, VehiclePosition } from '../api/contract.ts'
-import { formatClock } from '../lib/format.ts'
+import type { Itinerary, LatLon, Leg, PlanRequest, RefreshRequest, RideUpdate, TransitMode, TripDetail, VehiclePosition } from '../api/contract.ts'
+import { formatClock, formatDuration } from '../lib/format.ts'
 import { haversineMetres } from '../lib/geo.ts'
 import { getLineLabel, isTransitLeg } from '../lib/legs.ts'
 import { formatRfc3339 } from '../lib/time.ts'
@@ -33,8 +33,12 @@ export type GuidanceEvent = { atMs: number } & (
   | { type: 'start'; itinerary: Itinerary; request: PlanRequest; timeZone: string; isResumed: boolean }
   | { type: 'position'; lat: number; lon: number; accuracyM: number; measuredMs: number }
   | { type: 'tick' }
-  /** Answers of `GetTrip` and `ListVehiclePositions`; `isFailed` when the core did not answer. */
-  | { type: 'refresh'; trips: TripDetail[]; vehicles: VehiclePosition[]; isFailed: boolean }
+  /**
+   * How the rides stand; `isFailed` when the core did not answer. `updates` is
+   * the answer of `RefreshItinerary`, and `trips` are then only the lines that
+   * were not known. A core without that call gives `trips` and `vehicles`.
+   */
+  | { type: 'refresh'; trips: TripDetail[]; vehicles: VehiclePosition[]; updates?: RideUpdate[]; isFailed: boolean }
   /** The answer to `getNeeds().search`. */
   | { type: 'plan'; itineraries: Itinerary[] }
   /** One of the proposals. */
@@ -51,6 +55,15 @@ export interface Vehicle extends LatLon {
   alongM: number
   leastM: number
   measuredMs: number
+}
+
+/** A ride after the next change that cannot be taken as planned, or only just. */
+export interface ChangeProblem {
+  /** Of the ride, in the legs. */
+  index: number
+  kind: 'tight' | 'lost' | 'canceled'
+  /** How many refreshes in a row have said so. */
+  seen: number
 }
 
 export type LostReason = 'missed' | 'passed' | 'early' | 'off_route'
@@ -91,6 +104,8 @@ export interface GuidanceState {
   since: Record<string, number>
   /** Where the traveller waits: the stop, or where they said that they are at it. */
   waitingAt: LatLon | null
+  /** When they got there. */
+  atStopMs: number | null
   /** The last step of the walk that was told. */
   toldTurn: number
 
@@ -106,6 +121,9 @@ export interface GuidanceState {
   lost: { reason: LostReason; nextStop: string | null; nextM: number } | null
   search: { kind: 'journey' | 'walk'; request: PlanRequest; mustArriveBeforeMs: number } | null
   proposals: Itinerary[] | null
+  /** Without one of the `proposals` the journey cannot go on as planned; else they are only better. */
+  isWayNeeded: boolean
+  change: ChangeProblem | null
   /** When a new walk took the place of the one before. */
   rerouteMs: number[]
 
@@ -164,6 +182,26 @@ export function getRideAlong(s: GuidanceState) {
   if (hasSignal(s) && s.alongM !== null) return s.alongM
   const track = s.tracks[s.legIndex]
   return Math.max(s.alongM ?? getBoardM(track), Math.min(getAlightM(track), getAlongAt(track, s.nowMs - s.lagMs)))
+}
+
+/** The next stop of the vehicle under way where there is time to press the button, `null` when there is none. */
+export function getNextStop(s: GuidanceState) {
+  const { stops, board } = s.tracks[s.legIndex]
+  const alongM = getRideAlong(s)
+  return stops.find((stop, index) => index > board && !stop.isSkipped && stop.alongM > alongM + set.BUTTON_M) ?? null
+}
+
+/** Seconds from getting off the ride `index` to being at the stop of the one after it. */
+export function getWalkAfterS(s: GuidanceState, index: number) {
+  const next = s.itinerary.legs.findIndex((leg, at) => at > index && isTransitLeg(leg))
+  return s.itinerary.legs.slice(index + 1, next < 0 ? undefined : next).reduce((sum, leg) => sum + leg.duration_s, 0)
+}
+
+/** What there is between getting off and the departure of the ride `index`, in words. */
+export function getChangeTime(s: GuidanceState, index: number) {
+  const before = s.itinerary.legs.findLastIndex((leg, at) => at < index && isTransitLeg(leg))
+  const walkS = getWalkAfterS(s, before)
+  return { time: formatDuration((getDepartureMs(s, index) - getAlightMs(s, before)) / 1000), walk: walkS >= set.TIGHT_S ? formatDuration(walkS) : null }
 }
 
 /** Three new walks in a few minutes: whoever goes another way does not want to hear about it. */
@@ -257,6 +295,10 @@ export interface Needs {
   /** The rides whose times are wanted, and the one whose vehicle is. */
   rides: Leg[]
   vehicleOf: Leg | null
+  /** Of `rides`, those whose whole line is not known yet. */
+  lines: Leg[]
+  /** The same as one call; `null` when the plan came from a core without it. */
+  refresh: RefreshRequest | null
   refreshS: number
   search: PlanRequest | null
 }
@@ -268,5 +310,26 @@ export function getNeeds(s: GuidanceState): Needs {
   const toNextS = (nextMs - s.nowMs) / 1000
   const isBeforeRide = !isAboard(s) && toNextS < set.SOON_S
   const refreshS = toNextS > set.FAR_S ? set.REFRESH_FAR_S : isBeforeRide ? set.REFRESH_WAITING_S : set.REFRESH_S
-  return { rides, vehicleOf: isAboard(s) ? null : (rides[0] ?? null), refreshS, search: s.search?.request ?? null }
+  const lines = rides.filter((ride) => !s.tracks[s.itinerary.legs.indexOf(ride)].isWhole)
+  return { rides, vehicleOf: isAboard(s) ? null : (rides[0] ?? null), lines, refresh: toRefresh(s, rides), refreshS, search: s.search?.request ?? null }
+}
+
+/** No position is sent, only when the traveller is at the stop. */
+function toRefresh(s: GuidanceState, legs: Leg[]): RefreshRequest | null {
+  const rides = legs.flatMap(({ feed_id, trip_id, service_date, from_index, to_index, from, to }, at) => {
+    if (!feed_id || !trip_id || !service_date || from_index == null || to_index == null) return []
+    return [{ feed_id, trip_id, service_date, from_index, to_index, from_stop_id: from.stop_id, to_stop_id: to.stop_id, walk_after_s: getWalkAfterS(s, s.itinerary.legs.indexOf(legs[at])) }]
+  })
+  if (rides.length === 0 || rides.length < legs.length) return null
+  const isWaiting = s.phase === 'wait' || s.phase === 'board'
+  // Who waits was there since then: with the present time a late bus would be lost.
+  const readyMs = isWaiting ? (s.atStopMs ?? s.nowMs) : s.nowMs + (getWalkLeft(s) / getPace(s)) * 1000
+  return {
+    rides,
+    ready_at: isAboard(s) ? null : formatRfc3339({ epochMs: readyMs, timeZone: s.timeZone }),
+    // They are on the screen at the stop, and needed when a change is lost.
+    alternatives: isWaiting || (s.change !== null && s.change.kind !== 'tight'),
+    avoid_modes: s.request.avoid_modes,
+    walk_speed_mps: s.request.walk_speed_mps,
+  }
 }

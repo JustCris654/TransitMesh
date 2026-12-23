@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import type { Itinerary, LatLon, PlanRequest, TripDetail, VehiclePosition } from '../api/contract.ts'
 import { haversineMetres, toLonLat } from '../lib/geo.ts'
 import { getDepartureTime, getLiveStatus } from '../lib/realtime.ts'
@@ -112,6 +112,12 @@ describe('a whole journey', () => {
     expect(ids(played)).toEqual(WHOLE)
     expect(find(played, 'arriving').atMs).toBe(at('16:34:00'))
     expect(find(played, 'next_off').text).toBe('Scendi alla prossima: Marco Centro')
+  })
+
+  it('is the same on a core without a refresh of the journey', () => {
+    const played = playBus({ hasRefresh: false })
+    expect(ids(played)).toEqual(WHOLE)
+    expect(played.events.some((event) => event.type === 'refresh' && event.updates)).toBe(false)
   })
 
   it('is played again from its recording', () => {
@@ -518,6 +524,71 @@ describe('the turns of a walk', () => {
   })
 })
 
+describe('the next change', () => {
+  const late = (lateS: number) => (atMs: number) => ({ trips: atMs < at('17:00:00') ? change.trips : [predict(change.trips[0], lateS), ...change.trips.slice(1)] })
+  const lead = (lateS: number) => (traveller: Traveller) => traveller.stay(80).walk(0).ride(1, { lateS })
+  const searches: PlanRequest[] = []
+  const plan = (found: Itinerary[]) => (request: PlanRequest) => {
+    searches.push(request)
+    return found
+  }
+  beforeEach(() => void searches.splice(0))
+
+  it('says nothing when there is time enough', () => {
+    const played = playBus({ journey: change, lead: lead(180), answer: late(180) })
+    expect(ids(played).filter((id) => id.startsWith('change'))).toEqual([])
+    expect(searches).toEqual([])
+  })
+
+  it('that becomes tight is told once, on board', () => {
+    const played = playBus({ journey: change, lead: lead(300), answer: late(300) })
+    expect(ids(played).filter((id) => id.startsWith('change'))).toEqual(['change_risk'])
+    expect(find(played, 'change_risk').text).toBe('Al cambio hai 6 min, 5 min di cammino: scendi pronto')
+    const { state } = playBus({ journey: change, lead: lead(300), answer: late(300), untilMs: find(played, 'change_risk').atMs })
+    expect(state.phase).toBe('ride')
+    expect(describeScreen(state).details).toContain('Al cambio hai 6 min, 5 min di cammino.')
+  })
+
+  it('that is lost gives way to the next departure', () => {
+    const played = playBus({ journey: change, lead: (traveller) => lead(420)(traveller).walk(2).ride(3, { lateS: 720 }).walk(4).stay(60), answer: late(420), plan: plan([]) })
+    expect(ids(played).slice(ids(played).indexOf('boarded'))).toEqual(['boarded', 'change_lost', 'next_off', 'off_here', 'at_stop', 'arriving', 'boarded', 'next_off', 'off_here', 'arrived'])
+    // At 17:32 another line leaves.
+    expect(find(played, 'change_lost').text).toBe('Perdi il battello 2 delle 17:22. Il prossimo passa alle 17:34')
+    expect(played.state.itinerary.legs[3].trip_id).toBe(change.itinerary.legs[3].alternatives[1].trip_id)
+  })
+
+  it('with a ride that is canceled gives way to it too', () => {
+    const canceled: TripDetail = { ...change.trips[2], realtime_state: 'canceled' }
+    const played = playBus({ journey: change, lead: lead(0), answer: (atMs) => ({ trips: atMs < at('17:03:00') ? change.trips : [change.trips[0], canceled, change.trips[3]] }), plan: plan([]) })
+    expect(ids(played).filter((id) => id === 'canceled')).toHaveLength(1)
+    expect(find(played, 'canceled').text).toBe('Il battello 2 delle 17:22 è soppresso. Il prossimo passa alle 17:34')
+  })
+
+  it('is not lost for one answer that says so', () => {
+    let count = 0
+    const answer = (atMs: number) => (atMs >= at('17:04:00') && count++ === 0 ? late(900)(atMs) : late(0)(at('16:00:00')))
+    const played = playBus({ journey: change, lead: lead(0), answer })
+    expect(count).toBeGreaterThan(1)
+    expect(ids(played)).not.toContain('change_lost')
+  })
+
+  it('that cannot be made any more looks for another way from the next stop', () => {
+    const played = playBus({ journey: withLeg(change, 3, { alternatives: [] }), lead: lead(420), answer: late(420), plan: plan([change.itinerary]), untilMs: at('17:12:00') })
+    expect(find(played, 'change_lost').text).toBe('Perdi il battello 2 delle 17:22. Cerco un altro percorso')
+    expect(searches).toHaveLength(1)
+    expect(change.trips[0].stops.map(({ lat }) => lat)).toContain(searches[0].from.lat)
+    expect(played.state).toMatchObject({ phase: 'ride', lost: null, isWayNeeded: true, proposals: [change.itinerary] })
+    expect(describeScreen(played.state).details.slice(-2)).toEqual(['Perdi il battello 2 delle 17:22.', 'Scegli come proseguire:'])
+  })
+})
+
+it('tells the core since when the traveller is at the stop, not that they are there now', () => {
+  const played = playBus({ untilMs: at('16:57:50') })
+  expect(played.state.phase).toBe('wait')
+  expect(Date.parse(getNeeds(played.state).refresh!.ready_at!)).toBe(Math.floor(find(played, 'at_stop').atMs / 1000) * 1000)
+  expect(getNeeds(playBus({ untilMs: at('17:03:00') }).state).refresh?.ready_at).toBeNull()
+})
+
 it('looks for the position once it is allowed, and asks for it before', () => {
   const { state } = playBus({ distort: () => null, untilMs: at('16:49:30') })
   expect(listNotes(state, true)).toEqual(['Cerco la tua posizione…'])
@@ -773,6 +844,14 @@ it('finds the right call of a trip that comes to the same stop twice', () => {
   const earlier = { ...board, arrival: '2026-12-23T16:20:00+01:00', departure: '2026-12-23T16:20:00+01:00' }
   const loop: TripDetail = { ...bus.trips[0], stops: [earlier, first, board, ...rest] }
   expect(applyTrip({ leg, track: toTrack(leg), trip: loop, nowMs: 0 })?.track).toMatchObject({ board: 2, alight: loop.stops.length - 1 })
+})
+
+it('is not disturbed by an answer about a ride that is over', () => {
+  const whole = playBus()
+  const refresh = whole.events.findLast(({ type }) => type === 'refresh')!
+  const { state } = playBus({ untilMs: find(whole, 'arrived').atMs - 5000 })
+  expect(state).toMatchObject({ phase: 'walk', legIndex: 2 })
+  expect(step(state, { ...refresh, atMs: state.nowMs + 500 }).state.change).toBeNull()
 })
 
 it('goes on without the core, with the last times', () => {

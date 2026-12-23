@@ -140,7 +140,7 @@ function Instruction({ view, screen, send }: { view: SessionView; screen: View; 
       <div className="guidance__answers" aria-live="polite">
         {state.proposals && state.proposals.length > 0 && (
           <div className="guidance__proposals">
-            {!state.lost && <p className="guidance__note">Arrivi prima così:</p>}
+            {!state.isWayNeeded && <p className="guidance__note">Arrivi prima così:</p>}
             {state.proposals.map((itinerary, index) => (
               <button key={`${index}-${itinerary.departure}`} type="button" className="itinerary-card" onClick={() => send({ type: 'choose', index })}>
                 <ItinerarySummary itinerary={itinerary} referenceDate={null} />

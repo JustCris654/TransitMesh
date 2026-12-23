@@ -12,6 +12,8 @@ export type MessageId =
   | 'arriving'
   | 'delay'
   | 'boarded'
+  | 'change_risk'
+  | 'change_lost'
   | 'next_off'
   | 'off_here'
   | 'passed'
@@ -49,6 +51,8 @@ export const SIGNALS: Record<MessageId, Signal> = {
   arriving: URGENT,
   delay: { ...INFO, isNews: true },
   boarded: INFO,
+  change_risk: { ...INFO, isNews: true },
+  change_lost: { ...URGENT, isNews: true },
   next_off: { ...URGENT, vibration: 'long' },
   off_here: { ...INFO, isUrgent: true },
   passed: URGENT,
@@ -77,6 +81,9 @@ export const TEXTS = {
   arriving: ({ vehicle }: { vehicle: string }) => `Il ${vehicle} sta arrivando`,
   delay: ({ vehicle, time }: { vehicle: string; time: string }) => `Il ${vehicle} ora passa alle ${time}`,
   boarded: ({ vehicle, stop, count }: { vehicle: string; stop: string; count: string }) => `Sei a bordo del ${vehicle}. Scendi a ${stop}, tra ${count}`,
+  /** `time`: from the arrival to the next departure, with the walk between them. */
+  change_risk: ({ time, walk }: { time: string; walk: string | null }) => `Al cambio hai ${time}${walk ? `, ${walk} di cammino` : ''}: scendi pronto`,
+  change_lost: ({ vehicle, time, next }: Replaced) => `Perdi il ${vehicle} delle ${time}. ${describeNext(next)}`,
   /** `isSure`: the position of the phone says it, not the clock. */
   next_off: ({ stop, stopsLeft, isSure }: { stop: string; stopsLeft: number; isSure: boolean }) => {
     const place = stopsLeft > 1 ? `tra ${stopsLeft} fermate` : 'alla prossima'
