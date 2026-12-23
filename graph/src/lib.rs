@@ -9,6 +9,7 @@ pub mod config;
 pub mod feed;
 pub mod geometry;
 pub mod gtfs;
+pub mod mobility;
 pub mod query;
 
 pub use api::{app, AppState};
