@@ -1,6 +1,7 @@
 import type { Itinerary } from '../api/contract.ts'
 import { formatChanges, formatClock, formatDistance, formatDuration, getDayOffset } from '../lib/format.ts'
 import { countNetworkChanges, getItineraryKey, isTransitLeg } from '../lib/legs.ts'
+import { describeSharedRides } from '../lib/sharing.ts'
 import { LegChips } from './leg-chips.tsx'
 
 /** Clickable itinerary cards: times, total duration, changes, walking and leg chips. */
@@ -46,12 +47,20 @@ export function ItinerarySummary({ itinerary, referenceDate }: { itinerary: Itin
       </span>
       <span className="itinerary-summary__duration">{formatDuration(itinerary.duration_s)}</span>
       <span className="itinerary-summary__meta">
-        {itinerary.legs.some(isTransitLeg)
-          ? `${formatChanges({ transfers: itinerary.transfers, networkChanges: countNetworkChanges(itinerary) })} · ${formatDistance(itinerary.walk_distance_m)} a piedi`
-          : `solo a piedi · ${formatDistance(itinerary.walk_distance_m)}`}
+        {describeItinerary(itinerary)}
       </span>
     </div>
   )
+}
+
+/** `1 cambio · 2,1 km in bici · 300 m a piedi`, or `solo a piedi · 1,2 km`. */
+function describeItinerary(itinerary: Itinerary) {
+  const walk = formatDistance(itinerary.walk_distance_m)
+  const rides = describeSharedRides(itinerary.legs)
+  const hasTransit = itinerary.legs.some(isTransitLeg)
+  if (!hasTransit && rides.length === 0) return `solo a piedi · ${walk}`
+  const changes = formatChanges({ transfers: itinerary.transfers, networkChanges: countNetworkChanges(itinerary) })
+  return [...(hasTransit ? [changes] : []), ...rides, `${walk} a piedi`].join(' · ')
 }
 
 function DayOffset({ days }: { days: number }) {

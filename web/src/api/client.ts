@@ -17,6 +17,8 @@ import type {
   PlanRequest,
   PlanResponse,
   PlanWarning,
+  RentalVehicle,
+  SharingMode,
   StopsResponse,
   WarningCode,
 } from './contract.ts'
@@ -24,6 +26,7 @@ import { createApiError, isErrorCode, type ClientErrorCode } from './errors.ts'
 import * as common from './gen/transitmesh/v1/common_pb.ts'
 import { MobilityService } from './gen/transitmesh/v1/mobility_pb.ts'
 import * as planner from './gen/transitmesh/v1/planner_pb.ts'
+import type * as sharing from './gen/transitmesh/v1/sharing_pb.ts'
 import { decodePolyline } from '../lib/geo.ts'
 
 export interface ApiClient {
@@ -77,6 +80,7 @@ export function createApiClient({
       maxItineraries: request.max_itineraries,
       searchWindowS: request.search_window_s,
       maxAccessM: request.max_access_m,
+      sharingModes: request.sharing_modes?.map((mode) => SHARING_MODES_ON_WIRE[mode]),
     }
     return toPlanResponse(await call({ request: plannerClient.plan(message, { signal }), signal }))
   }
@@ -136,6 +140,17 @@ const MODES: Record<number, Mode> = {
   [common.Mode.TRAM]: 'tram',
   [common.Mode.RAIL]: 'rail',
   [common.Mode.FERRY]: 'ferry',
+  [common.Mode.BICYCLE]: 'bicycle',
+  [common.Mode.SCOOTER]: 'scooter',
+  [common.Mode.MOPED]: 'moped',
+  [common.Mode.CAR]: 'car',
+}
+
+const SHARING_MODES_ON_WIRE: Record<SharingMode, common.Mode> = {
+  bicycle: common.Mode.BICYCLE,
+  scooter: common.Mode.SCOOTER,
+  moped: common.Mode.MOPED,
+  car: common.Mode.CAR,
 }
 
 const WARNING_CODES: Record<number, WarningCode> = {
@@ -245,6 +260,23 @@ function toLeg(leg: planner.Leg): Leg {
       departure,
     })),
     geometry: { type: 'LineString', coordinates: decodePolyline(required(leg.geometry, 'leg geometry').points) },
+    rental: leg.rental ? toRentalVehicle(leg.rental) : null,
+  }
+}
+
+function toRentalVehicle(rental: sharing.RentalVehicle): RentalVehicle {
+  return {
+    system_id: rental.systemId,
+    system_name: rental.systemName,
+    mode: MODES[rental.mode] as SharingMode,
+    vehicle_id: rental.vehicleId ?? null,
+    type_name: rental.typeName ?? null,
+    motorized: rental.motorized,
+    range_m: rental.rangeM ?? null,
+    android_url: rental.androidUrl ?? null,
+    ios_url: rental.iosUrl ?? null,
+    web_url: rental.webUrl ?? null,
+    price: rental.price ?? null,
   }
 }
 
@@ -259,8 +291,8 @@ function toLegRoute(route: common.Route): LegRoute {
   }
 }
 
-function toPlace({ name, lat, lon, stopId, feedId }: planner.Place): Place {
-  return { name, lat, lon, stop_id: stopId ?? null, feed_id: feedId ?? null }
+function toPlace({ name, lat, lon, stopId, feedId, stationId }: planner.Place): Place {
+  return { name, lat, lon, stop_id: stopId ?? null, feed_id: feedId ?? null, station_id: stationId ?? null }
 }
 
 function wait({ ms, signal }: { ms: number; signal?: AbortSignal }) {

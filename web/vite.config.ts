@@ -14,6 +14,6 @@ export default defineConfig({
   },
   build: {
     // maplibre-gl alone is ~1 MB minified.
-    chunkSizeWarningLimit: 1500,
+    chunkSizeWarningLimit: 1700,
   },
 })

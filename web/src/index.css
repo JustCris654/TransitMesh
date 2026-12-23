@@ -11,6 +11,7 @@
   --destination: #d93025;
   --danger-bg: #fdecea;
   --danger-ink: #a50e0e;
+  --shared: #c2185b;
   --radius: 12px;
   --shadow: 0 8px 28px rgb(16 24 40 / 18%), 0 1px 3px rgb(16 24 40 / 10%);
   --panel-width: 384px;
@@ -681,6 +682,12 @@ select {
   border-radius: 0;
 }
 
+.step__rail--shared {
+  width: 0;
+  border-left: 6px dotted var(--shared);
+  border-radius: 0;
+}
+
 .step__rail--wait {
   width: 0;
   border-left: 2px solid var(--line);
@@ -712,6 +719,13 @@ select {
 
 .step--walk .step__mode {
   color: var(--ink-soft);
+}
+
+.step__rental-link {
+  align-self: flex-start;
+  margin-top: 2px;
+  text-decoration: none;
+  color: var(--accent);
 }
 
 .step__headsign {
@@ -954,6 +968,19 @@ select {
   line-height: 1;
   color: #5c3b00;
   background: #ffd76a;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 45%);
+  cursor: help;
+}
+
+.rental-marker {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: #ffffff;
+  background: var(--shared);
   border: 2px solid #ffffff;
   border-radius: 50%;
   box-shadow: 0 1px 4px rgb(0 0 0 / 45%);

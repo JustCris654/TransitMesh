@@ -14,9 +14,10 @@ import {
 import 'maplibre-gl/dist/maplibre-gl.css'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import type { Bbox, Itinerary, LatLon, MapStop } from '../api/contract.ts'
+import type { Bbox, Itinerary, LatLon, MapStop, Mode } from '../api/contract.ts'
 import type { Endpoint, EndpointRole } from '../lib/endpoints.ts'
 import { TEST_AREA_BBOX } from '../lib/endpoints.ts'
+import { MODE_PATHS } from '../lib/mode-paths.ts'
 import { getItineraryBbox, toItineraryFeatures } from '../lib/map-features.ts'
 import { toCoverageFeatures, type CoverageEntry } from '../lib/networks.ts'
 import { createPointMenuPopup } from './map-point-menu.ts'
@@ -58,7 +59,8 @@ export interface MapViewProps {
  * (draggable), the coverage of each regional graph (light outlines), the
  * stops of every network (from zoom 14, clickable) and, on top, the selected
  * itinerary (walk dashed, transit in line or operator colour, rail
- * with sleepers, stop circles, a marker where the network changes).
+ * with sleepers, shared vehicles dotted, stop circles, a marker where the
+ * network changes and where a shared vehicle is picked up).
  * A right click (a long press on touch) opens a menu to use the point as
  * origin or destination; on a network stop it opens that stop's popup.
  */
@@ -233,9 +235,10 @@ export function MapView({
     const features = toItineraryFeatures(itinerary)
     map.getSource<GeoJSONSource>(LEGS_SOURCE)?.setData(features.legs)
     map.getSource<GeoJSONSource>(STOPS_SOURCE)?.setData(features.stops)
-    const markers = features.interchanges.map(({ point, label }) =>
-      new Marker({ element: createInterchangeElement(label), anchor: 'center' }).setLngLat(point).addTo(map),
-    )
+    const markers = [
+      ...features.interchanges.map(({ point, label }) => ({ point, element: createInterchangeElement(label) })),
+      ...features.rentals.map(({ point, mode, label }) => ({ point, element: createRentalElement({ mode, label }) })),
+    ].map(({ point, element }) => new Marker({ element, anchor: 'center' }).setLngLat(point).addTo(map))
     // Fit the whole itinerary, from the first to the last point of every leg.
     const bbox = itinerary ? getItineraryBbox(itinerary) : null
     if (bbox) {
@@ -319,9 +322,18 @@ function addItineraryLayers(map: MapLibreMap) {
     id: 'legs-transit',
     type: 'line',
     source: LEGS_SOURCE,
-    filter: ['==', ['get', 'isWalk'], false],
+    filter: ['all', ['==', ['get', 'isWalk'], false], ['==', ['get', 'isShared'], false]],
     layout: { 'line-join': 'round', 'line-cap': 'round' },
     paint: { 'line-color': ['get', 'color'], 'line-width': 6 },
+  })
+  // Round dots on the white casing: neither the dashes of a walk nor the solid line of a bus.
+  map.addLayer({
+    id: 'legs-shared',
+    type: 'line',
+    source: LEGS_SOURCE,
+    filter: ['==', ['get', 'isShared'], true],
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': ['get', 'color'], 'line-width': 6, 'line-dasharray': [0, 1.5] },
   })
   // Rail legs get white "sleepers" so a train reads differently from a bus at a glance.
   map.addLayer({
@@ -386,6 +398,17 @@ function createInterchangeElement(label: string) {
   element.title = label
   element.setAttribute('aria-label', label)
   element.textContent = '⇄'
+  return element
+}
+
+/** Round badge with the glyph of the shared vehicle where it is picked up; the text is its tooltip. */
+function createRentalElement({ mode, label }: { mode: Mode; label: string }) {
+  const element = document.createElement('div')
+  element.className = 'rental-marker'
+  element.title = label
+  element.setAttribute('role', 'img')
+  element.setAttribute('aria-label', label)
+  element.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24"><path fill="currentColor" d="${MODE_PATHS[mode]}"/></svg>`
   return element
 }
 
