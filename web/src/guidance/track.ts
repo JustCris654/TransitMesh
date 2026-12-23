@@ -1,7 +1,7 @@
 import type { LatLon, Leg, LegAlternative, RealtimeState, RideUpdate, TripDetail, TripStop } from '../api/contract.ts'
 import { toLonLat } from '../lib/geo.ts'
 import { getLength, getPointAt, placeStops, toPath, type Path } from './path.ts'
-import { KEEP_PREDICTION_S, SKETCH_M } from './settings.ts'
+import { KEEP_PREDICTION_S, SKETCH_M, STANDING_M } from './settings.ts'
 
 export interface TrackStop extends LatLon {
   name: string
@@ -149,6 +149,12 @@ export function getTimeAt({ stops }: Track, alongM: number) {
   if (next < 0) return stops[stops.length - 1].arrivalMs
   const [from, to] = [stops[next - 1], stops[next]]
   return from.departureMs + ((to.arrivalMs - from.departureMs) * (alongM - from.alongM)) / (to.alongM - from.alongM)
+}
+
+/** How late a vehicle is that is at a point of its line. One that stands at a stop as long as planned is not. */
+export function getLag(track: Track, alongM: number, atMs: number) {
+  const stop = track.stops.find(({ alongM: stopM, arrivalMs, departureMs }) => departureMs > arrivalMs && atMs >= arrivalMs && Math.abs(stopM - alongM) <= STANDING_M)
+  return stop ? Math.max(0, atMs - stop.departureMs) : atMs - getTimeAt(track, alongM)
 }
 
 /** Where on its line the vehicle is due at a time. */
