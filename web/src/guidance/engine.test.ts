@@ -251,6 +251,34 @@ describe('a long platform', () => {
   })
 })
 
+describe('a ride of one short stop', () => {
+  // 191 m, from Corso Rosmini to Via Savioli.
+  const { stops } = timetable.trips[0]
+  const [from, to] = stops.slice(11, 13)
+  const { track } = applyTrip({ leg: timetable.itinerary.legs[1], track: toTrack(timetable.itinerary.legs[1]), trip: timetable.trips[0], nowMs: 0 })!
+  const { path } = track
+  const toWay = (coordinates: [number, number][]) => ({ type: 'LineString' as const, coordinates })
+  const hop = withLeg(withLeg(timetable, 0, { geometry: toWay([[from.lon, from.lat + 0.0018], toLonLat(from)]), distance_m: 200, duration_s: 154 }), 1, {
+    ...{ from: { ...timetable.itinerary.legs[1].from, ...from }, to: { ...timetable.itinerary.legs[1].to, ...to }, departure: from.departure, arrival: to.arrival },
+    ...{ intermediate_stops: [], alternatives: [], geometry: toWay(slicePath({ path, fromM: track.stops[11].alongM, toM: track.stops[12].alongM })) },
+  })
+  const start = formatRfc3339({ epochMs: Date.parse(from.departure) - 330_000, timeZone: 'Europe/Rome' }).slice(11, 19)
+
+  it('has its alert before the stop, and on the screen', () => {
+    const lead = (traveller: Traveller) => traveller.stay(30).walk(0).ride(1).stay(60)
+    const played = playBus({ journey: hop, start, lead })
+    const { atMs, text } = find(played, 'next_off')
+    expect(text).toBe(`Scendi alla prossima: ${to.name}`)
+    expect(find(played, 'off_here').atMs - atMs).toBeGreaterThan(5000)
+    expect(describeScreen(playBus({ journey: hop, start, lead, untilMs: atMs }).state)).toMatchObject({ title: 'Scendi alla prossima', figure: to.name, isAlert: true })
+  })
+
+  it('has none for who walks along its road', () => {
+    const played = playBus({ journey: hop, start, noiseM: 12, lead: (traveller) => traveller.stay(30).walk(0).stay(150).walkAlong(1, 190).stay(60) })
+    expect(ids(played)).not.toContain('next_off')
+  })
+})
+
 describe('late or lost', () => {
   it('moves on to the next departure when the bus cannot be caught, and proposes only what is much earlier', () => {
     const [better, same] = [at('17:12:00'), at('17:21:00')].map((arrivalMs) => ({ ...bus.itinerary, arrival: new Date(arrivalMs).toISOString() }))
