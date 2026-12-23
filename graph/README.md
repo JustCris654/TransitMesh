@@ -277,27 +277,12 @@ loading; on Linux with glibc the freed load buffers are returned to the OS with
 `malloc_trim`). Its 77 792 trips in 943 distinct groups of route, stop sequence
 and restrictions become 950 patterns.
 
-## M2 real-data numbers
+`python3 graph/examples/bench_http.py 127.0.0.1:8081` times the same two calls
+over HTTP, against a running graph.
 
-ACTV zip `f38f3460291c`, release build. Each latency is the median of 20
-sequential HTTP/1.1 requests after three warm-ups on one persistent connection,
-timed through reading the last response byte. Client JSON decoding is outside
-the timer. Measured first over two local OS pipes (the thread's sandbox had no TCP),
-then re-run by the orchestrator over TCP loopback with
-`python3 graph/examples/bench_http.py 127.0.0.1:8081` against the release
-server (TCP medians in brackets).
+## Checks on the real feed
 
-| Request | 2 h median | 4 h median |
-| --- | ---: | ---: |
-| 50 stops | 0.92 ms (0.85) | 1.17 ms (1.08) |
-| 200 stops | 1.40 ms (1.19) | 1.75 ms (1.63) |
-| 500 stops | 1.77 ms (1.82) | 1.94 ms (1.90) |
-
-The windows start at 07:00 on Monday 2026-11-30. Stops are the nearest boarding
-locations to Mestre station (45.4826, 12.2316), with no excluded patterns.
-The 500-stop, 4 h response was 462,832 bytes. Ten full-length segments (first
-trip of each of the first ten patterns in the 50-stop, 2 h response) took
-**1.13 ms** (TCP 1.25 ms) for 127,990 bytes.
+ACTV `feed_version` f38f3460291c:
 
 | Calendar date | Active service | Trips |
 | --- | --- | ---: |
