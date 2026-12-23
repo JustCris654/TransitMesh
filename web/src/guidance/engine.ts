@@ -680,6 +680,7 @@ function getOnBoard(s: GuidanceState, say: Say | null) {
 // On board.
 
 function advanceRide(s: GuidanceState, say: Say) {
+  if (isPastJoint(s)) return stayOn(s, say, true)
   if (checkOffRoute(s, say)) return
   if (hasLeftEarly(s)) return lose(s, 'early', null)
   if (s.lost || !isTimeToGetOff(s)) return
@@ -693,10 +694,19 @@ function advanceRide(s: GuidanceState, say: Say) {
   tellOff(s, 'next_off', say)
 }
 
+/** Off the line of this ride and on that of the next, which is the same train: no position came at the stop between the two. */
+function isPastJoint(s: GuidanceState) {
+  const fix = getFix(s)
+  if (!fix || !hasSignal(s) || s.besideM <= getBesideLimit(s) || !goesOn(s)) return false
+  const next = s.tracks[s.legIndex + 1]
+  const { alongM, besideM } = projectOn({ path: next.path, point: fix, fromM: getBoardM(next), toM: getAlightM(next) })
+  return next.isExact && besideM <= getBesideLimit(s) && alongM > getBoardM(next)
+}
+
 /** The next ride is the same train: it takes over at the stop between the two. */
-function stayOn(s: GuidanceState, say: Say) {
+function stayOn(s: GuidanceState, say: Say, isPast = false) {
   say('stay_on', getTripKey(s, s.legIndex), TEXTS.stay_on({ stop: getExit(s).name }))
-  if (getRideAlong(s) < getAlightM(s.tracks[s.legIndex]) - set.OFF_HERE_M) return
+  if (!isPast && getRideAlong(s) < getAlightM(s.tracks[s.legIndex]) - set.OFF_HERE_M) return
   const { lagMs } = s
   enter(s, 'ride', s.legIndex + 1)
   s.lagMs = lagMs
