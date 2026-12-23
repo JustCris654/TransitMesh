@@ -70,7 +70,7 @@ describe('a whole journey', () => {
     expect(ids(played)).toEqual(WHOLE)
     expect(played.messages.map(({ text }) => text)).toEqual([
       'Parti ora per il bus 4L delle 16:58',
-      'Tra 20 m gira leggermente a sinistra lungo Piazzetta Ventidue Marzo, poi subito leggermente a destra',
+      'Gira a destra, poi subito leggermente a sinistra, poi leggermente a destra',
       'Tra 30 m gira a sinistra e attraversa Via Antonio Olivi',
       'Tra 30 m gira a destra in Corso del Popolo',
       'Sei alla fermata Corso del Popolo Mestrina. Aspetta il bus 4L per VENEZIA',
