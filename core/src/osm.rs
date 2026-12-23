@@ -43,6 +43,34 @@ impl RawOsm {
         self.way_ends.push(end);
         self.way_access.push(access);
     }
+
+    /// Adds a way whose points at `barriers` stop motor traffic. Each becomes
+    /// two points at the same place, joined by a way for everybody else.
+    fn push_barred_way(&mut self, access: Access, mut refs: &[u32], barriers: &[usize]) {
+        let mut first = None;
+        let mut passed = 0;
+        for &at in barriers {
+            let (before, after) = refs.split_at(at - passed);
+            let beyond = self.points.len() as u32;
+            self.points.push(self.points[after[0] as usize]);
+            let (near, far) = if after.len() > 1 {
+                (after[0], beyond)
+            } else {
+                // The barrier is where this way meets the next one.
+                (beyond, after[0])
+            };
+            if !(first.is_none() && before.is_empty()) {
+                self.push_way(access, first.into_iter().chain(before.iter().copied()).chain([near]));
+            }
+            self.push_way(access.without_road(), [near, far]);
+            first = Some(far);
+            refs = &after[1..];
+            passed = at + 1;
+        }
+        if !refs.is_empty() {
+            self.push_way(access, first.into_iter().chain(refs.iter().copied()));
+        }
+    }
 }
 
 /// What one PBF blob holds, with OSM node ids.
@@ -50,6 +78,8 @@ impl RawOsm {
 struct Block {
     ids: Vec<i64>,
     points: Vec<PointE7>,
+    /// Positions in `points` of what stops motor traffic.
+    barriers: Vec<u32>,
     ways: Vec<(Access, Vec<i64>)>,
     bbox: Option<Bbox>,
 }
@@ -137,6 +167,43 @@ pub fn way_access<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)> + Clone
     Access::new(foot, cycling, road, is_oneway, cycles_both_ways)
 }
 
+/// Whether a node with these tags stops cars and mopeds: a bollard and the
+/// like, or a gate, unless an access tag says otherwise.
+fn stops_motors<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)>) -> bool {
+    let mut barrier = "";
+    let mut t = VehicleTags::default();
+    for (key, value) in tags {
+        match key {
+            "barrier" => barrier = value,
+            _ => t.read(key, value),
+        }
+    }
+    let is_narrow = matches!(
+        barrier,
+        "bollard"
+            | "block"
+            | "cycle_barrier"
+            | "motorcycle_barrier"
+            | "jersey_barrier"
+            | "log"
+            | "debris"
+            | "chain"
+            | "kissing_gate"
+            | "turnstile"
+            | "full-height_turnstile"
+            | "stile"
+    );
+    !barrier.is_empty() && t.motor_access().map_or(is_narrow, |a| a == MotorAccess::Closed)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MotorAccess {
+    Open,
+    /// Local traffic only.
+    Local,
+    Closed,
+}
+
 /// The tags that matter to vehicles; empty when missing.
 #[derive(Default)]
 struct VehicleTags<'a> {
@@ -213,7 +280,8 @@ impl<'a> VehicleTags<'a> {
         }
     }
 
-    /// Kind of road for motor traffic, with the speed limit when it is known.
+    /// Kind of road for motor traffic, with its speed limit, assumed where it is
+    /// not tagged. Without motor traffic it is only known from the tag.
     fn road(&self, class: &str, car_only: bool) -> (Road, Option<u8>) {
         let limit = self.limit();
         // Speed limit where it is not tagged, and what the road itself allows.
@@ -231,18 +299,10 @@ impl<'a> VehicleTags<'a> {
             "living_street" => (10, 10),
             _ => return (Road::CLOSED, limit),
         };
-        let keys = [
-            self.motorcar,
-            self.motor_vehicle,
-            self.vehicle,
-            self.access,
-            "yes",
-        ];
-        let local = match keys.into_iter().find(|v| !v.is_empty()) {
-            Some("yes" | "designated" | "permissive" | "official" | "unknown") => false,
-            Some("destination" | "customers") => true,
-            _ => return (Road::CLOSED, limit),
-        };
+        let access = self.motor_access().unwrap_or(MotorAccess::Open);
+        if access == MotorAccess::Closed {
+            return (Road::CLOSED, limit);
+        }
         let mean_kmh = match limit.unwrap_or(default_limit) {
             0..=10 => 10,
             11..=20 => 15,
@@ -257,8 +317,27 @@ impl<'a> VehicleTags<'a> {
             101..=110 => 100,
             _ => 115,
         };
-        let kmh = if local { 10 } else { mean_kmh.min(top_kmh) };
-        (Road::new(kmh, car_only || self.bars_mopeds), limit)
+        let kmh = if access == MotorAccess::Local {
+            10
+        } else {
+            mean_kmh.min(top_kmh)
+        };
+        (Road::new(kmh, car_only || self.bars_mopeds), limit.or(Some(default_limit)))
+    }
+
+    /// What the most specific access tag says to cars, if there is any.
+    fn motor_access(&self) -> Option<MotorAccess> {
+        let tags = [
+            self.motorcar,
+            self.motor_vehicle,
+            self.vehicle,
+            self.access,
+        ];
+        Some(match tags.into_iter().find(|v| !v.is_empty())? {
+            "yes" | "designated" | "permissive" | "official" | "unknown" => MotorAccess::Open,
+            "destination" | "customers" => MotorAccess::Local,
+            _ => MotorAccess::Closed,
+        })
     }
 
     /// Speed limit in km/h from the tags.
@@ -338,6 +417,7 @@ pub fn read_pbf(path: &Path) -> Result<RawOsm, String> {
     let mut blobs = BlobReader::from_path(path).map_err(error)?;
     let mut raw = RawOsm::default();
     let mut ids: Vec<i64> = Vec::new();
+    let mut barriers: Vec<u32> = Vec::new();
     loop {
         let batch = blobs
             .by_ref()
@@ -362,6 +442,7 @@ pub fn read_pbf(path: &Path) -> Result<RawOsm, String> {
             .collect::<Result<Vec<Block>, _>>()
             .map_err(error)?;
         for block in &mut blocks {
+            barriers.extend(block.barriers.iter().map(|i| ids.len() as u32 + i));
             let first = ids.len().saturating_sub(1);
             ids.append(&mut block.ids);
             if !ids[first..].is_sorted() || (ids.len() > first + 1 && !raw.way_ends.is_empty()) {
@@ -373,16 +454,31 @@ pub fn read_pbf(path: &Path) -> Result<RawOsm, String> {
             raw.points.append(&mut block.points);
             raw.bbox = raw.bbox.or(block.bbox);
         }
-        let ways: Vec<Vec<(Access, Vec<u32>)>> = blocks
+        // Per way its attributes, its points and which of them are barriers.
+        type Way = (Access, Vec<u32>, Vec<usize>);
+        let ways: Vec<Vec<Way>> = blocks
             .into_par_iter()
             .map(|block| {
                 let ways = block.ways.iter();
-                ways.map(|(access, way)| (*access, node_indices(&ids, way)))
-                    .collect()
+                ways.map(|(access, way)| {
+                    let refs = node_indices(&ids, way);
+                    let barred = if access.is_road() {
+                        let is_barrier = |&at: &usize| barriers.binary_search(&refs[at]).is_ok();
+                        (0..refs.len()).filter(is_barrier).collect()
+                    } else {
+                        Vec::new()
+                    };
+                    (*access, refs, barred)
+                })
+                .collect()
             })
             .collect();
-        for (access, way) in ways.into_iter().flatten() {
-            raw.push_way(access, way);
+        for (access, way, barred) in ways.into_iter().flatten() {
+            if barred.is_empty() {
+                raw.push_way(access, way);
+            } else {
+                raw.push_barred_way(access, &way, &barred);
+            }
         }
     }
 }
@@ -391,10 +487,16 @@ fn read_block(block: &PrimitiveBlock) -> Block {
     let mut out = Block::default();
     block.for_each_element(|element| match element {
         Element::DenseNode(n) => {
+            if stops_motors(n.tags()) {
+                out.barriers.push(out.ids.len() as u32);
+            }
             out.ids.push(n.id());
             out.points.push([n.decimicro_lon(), n.decimicro_lat()]);
         }
         Element::Node(n) => {
+            if stops_motors(n.tags()) {
+                out.barriers.push(out.ids.len() as u32);
+            }
             out.ids.push(n.id());
             out.points.push([n.decimicro_lon(), n.decimicro_lat()]);
         }
@@ -455,6 +557,41 @@ mod tests {
         ]));
     }
 
+    #[test]
+    fn a_barrier_cuts_the_road_where_it_stands() {
+        let road = way_access([("highway", "residential")]);
+        let link = road.without_road();
+        // Ways after cutting 0-1-2-3 at `barriers`; 4 and 5 are the new points.
+        let cut = |barriers: &[usize]| {
+            let mut raw = RawOsm {
+                points: vec![[0, 0], [10, 0], [20, 0], [30, 0]],
+                ..RawOsm::default()
+            };
+            raw.push_barred_way(road, &[0, 1, 2, 3], barriers);
+            let mut start = 0;
+            let ends = raw.way_ends.iter().map(|&end| end as usize);
+            let ways: Vec<(Access, Vec<u32>)> = ends
+                .zip(&raw.way_access)
+                .map(|(end, &access)| (access, raw.refs[std::mem::replace(&mut start, end)..end].to_vec()))
+                .collect();
+            ways
+        };
+        let way = |access, refs: &[u32]| (access, refs.to_vec());
+        assert_eq!(cut(&[1]), [way(road, &[0, 1]), way(link, &[1, 4]), way(road, &[4, 2, 3])]);
+        assert_eq!(cut(&[0]), [way(link, &[0, 4]), way(road, &[4, 1, 2, 3])]);
+        assert_eq!(cut(&[3]), [way(road, &[0, 1, 2, 4]), way(link, &[4, 3])]);
+        assert_eq!(
+            cut(&[1, 2]),
+            [
+                way(road, &[0, 1]),
+                way(link, &[1, 4]),
+                way(road, &[4, 2]),
+                way(link, &[2, 5]),
+                way(road, &[5, 3]),
+            ]
+        );
+    }
+
     /// Use of a way by every profile, along it and against it.
     #[test]
     fn vehicle_rules() {
@@ -505,6 +642,8 @@ mod tests {
             ("highway=residential bicycle=dismount", [PUSH, PUSH, both(24), both(24)]),
             // Fast and rough roads.
             ("highway=secondary maxspeed=50", [CYCLE, CYCLE, both(35), both(35)]),
+            ("highway=secondary", [SLOW, PUSH, both(40), both(58)]),
+            ("highway=secondary lit=yes", [CYCLE, CYCLE, both(35), both(35)]),
             ("highway=secondary maxspeed=70", [SLOW, PUSH, both(40), both(58)]),
             ("highway=secondary maxspeed=70 cycleway:right=lane", [CYCLE, PUSH, both(40), both(58)]),
             ("highway=primary source:maxspeed=IT:rural", [SLOW, PUSH, both(40), both(75)]),
@@ -525,6 +664,16 @@ mod tests {
             ("highway=residential motor_vehicle=destination", [CYCLE, CYCLE, both(10), both(10)]),
             ("highway=construction", [SHUT; 4]),
         ];
+        for (tags, is_barrier) in [
+            ("barrier=bollard", true),
+            ("barrier=bollard bicycle=yes motor_vehicle=yes", false),
+            ("barrier=gate", false),
+            ("barrier=gate access=private foot=yes", true),
+            ("highway=crossing", false),
+        ] {
+            let tags_of = tags.split(' ').map(|tag| tag.split_once('=').unwrap());
+            assert_eq!(stops_motors(tags_of), is_barrier, "{tags}");
+        }
         for (tags, expected) in rules {
             let access = way_access(tags.split(' ').map(|tag| tag.split_once('=').unwrap()));
             let found = Profile::ALL.map(|p| [p.on(access), p.on(access.reversed())]);

@@ -142,6 +142,10 @@ traffic (`destination`, `customers`) cost a car 10 km/h, so that through
 traffic keeps off them. Where a primary or secondary road has no limit, `lit`
 or a `sidewalk` make it a road in town, else it counts as one with 70 km/h.
 
+A bollard, a block or a gate closed by its access tags stops cars and mopeds:
+the road is cut there into two vertices at the same place, joined by a link of
+no length for everybody else.
+
 What the network does not know:
 
 - hills: OSM has no elevation, a climb costs as much as a flat street;
