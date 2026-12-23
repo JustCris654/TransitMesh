@@ -20,6 +20,7 @@ import {
   getLeg,
   getMarginS,
   getNextStop,
+  getOwnPace,
   getPace,
   getRideAlong,
   getRideIndex,
@@ -101,7 +102,7 @@ const ADVANCE: Record<Exclude<Phase, 'done'>, (s: GuidanceState, say: Say) => vo
 }
 
 /** Nothing is known yet of where the traveller is on the leg. */
-const NEW_LEG = { alongM: null, alongMs: 0, furthestM: 0, besideM: Infinity, entry: null, lagMs: 0, waitingAt: null, toldTurn: -1 }
+const NEW_LEG = { alongM: null, alongMs: 0, furthestM: 0, besideM: Infinity, entry: null, lagMs: 0, waitingAt: null, toldTurn: -1, bestMarginS: -Infinity }
 const NOT_LOST = { lost: null, search: null, proposals: null }
 
 function begin({ atMs, itinerary, request, timeZone, isResumed }: Extract<GuidanceEvent, { type: 'start' }>): GuidanceState {
@@ -289,7 +290,11 @@ function advanceWalk(s: GuidanceState, say: Say) {
   if (checkBoarding(s, index) || checkAtStop(s, index, say) || checkMissed(s, index, say)) return
   if (checkNotLeft(s)) return
   const leftS = (getDepartureMs(s, index) - s.nowMs) / 1000
-  if (holds(s, 'late', hasSignal(s) && leftS > 0 && getMarginS(s) < set.LATE_RISK_S, set.LATE_RISK_FOR_S))
+  const marginS = getMarginS(s)
+  s.bestMarginS = Math.max(s.bestMarginS, marginS)
+  // A plan with little to spare is no news: a minute less than there was is, or a pace that does not make it. That of the plan is only a guess.
+  const isWorse = marginS < s.bestMarginS - set.LATE_RISK_S || marginS < (getOwnPace(s) === null ? -set.LATE_RISK_S : 0)
+  if (holds(s, 'late', hasSignal(s) && leftS > 0 && marginS < set.LATE_RISK_S && isWorse, set.LATE_RISK_FOR_S))
     say('late_risk', getTimeKey(s, index), TEXTS.late_risk({ vehicle: nameVehicle(s, index), wait: formatDuration(leftS), distance: formatDistance(getWalkLeft(s)) }))
   // Away from the stop for a while: there is no path back.
   if (getLeg(s).mode === 'walk') followPath(s, say)

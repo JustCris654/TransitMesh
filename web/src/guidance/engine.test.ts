@@ -418,6 +418,24 @@ describe('late or lost', () => {
   })
 })
 
+describe('the warning on the way to the stop', () => {
+  // The bus leaves at 16:58, and the walk takes 344 s at the pace of the plan.
+  const playWalk = (start: string, lead: (traveller: Traveller) => Traveller) => playBus({ start, lead, untilMs: at('16:57:00') })
+
+  it('does not come for a walk that was planned with little to spare', () => {
+    expect(ids(playWalk('16:51:40', (traveller) => traveller.walk(0).stay(60)))).not.toContain('late_risk')
+  })
+
+  it('comes when there is less time than there was', () => {
+    const played = playWalk('16:51:00', (traveller) => traveller.walk(0, { untilM: 200 }).stay(60).walkTo(bus.itinerary.legs[1].from))
+    expect(ids(played)).toContain('late_risk')
+  })
+
+  it('comes when the pace does not make it', () => {
+    expect(ids(playWalk('16:51:50', (traveller) => traveller.walk(0, { mps: 1.15 })))).toContain('late_risk')
+  })
+})
+
 describe('on foot', () => {
   it('asks for another walk after leaving the path, not more than every 30 seconds', () => {
     const searches: PlanRequest[] = []
