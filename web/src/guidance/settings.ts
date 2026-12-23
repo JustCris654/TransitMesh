@@ -199,6 +199,8 @@ export const TIGHT_S = 60
 /** Shortly before getting off the times are good. Until then a change counts as lost only when this much is missing. */
 export const CHANGE_SOON_S = 600
 export const LOST_FAR_S = 180
+/** One that was lost works again with this much to spare: the times waver. */
+export const WORKS_S = 30
 /** One refresh can be wrong. */
 export const AGREEING_REFRESHES = 2
 
