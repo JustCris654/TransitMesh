@@ -116,7 +116,7 @@ function describeWalk(s: GuidanceState): Parts {
     const backMs = departureMs - set.BUS_MARGIN_S * 1000
     return { title: backMs > s.nowMs ? `Torna entro le ${toClock(s, backMs)}` : 'Torna alla fermata', figure: distance, details: [`${ride.from.name} · il ${nameVehicle(s, index)} passa alle ${toClock(s, departureMs)}`], taps: [AT_STOP, ABOARD] }
   }
-  const marginS = getMarginS(s)
+  const marginS = s.shownMarginS ?? getMarginS(s)
   const spare = marginS >= set.LATE_RISK_S ? `arrivi con ${formatDuration(marginS)} di anticipo` : marginS >= 0 ? 'arrivi giusto in tempo' : 'rischi di perderlo'
   const isChange = s.itinerary.legs.slice(0, s.legIndex).some(isTransitLeg)
   return {

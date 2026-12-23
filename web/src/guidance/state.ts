@@ -112,6 +112,8 @@ export interface GuidanceState {
   isBehind: boolean
   /** The most seconds to spare that there were on this walk. */
   bestMarginS: number
+  /** Those on the screen. */
+  shownMarginS: number | null
 
   /** The vehicle of the ride to come, on its line. */
   vehicle: Vehicle | null
