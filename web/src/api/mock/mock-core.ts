@@ -1,13 +1,16 @@
-import type { Alert, Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingArea, SharingMode, SharingSystem, StopDeparture, StopPlace, StopsResponse, StopTimetable, TransitRoute, VehiclePosition } from '../contract.ts'
+import type { Alert, Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, LegAlternative, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingArea, SharingMode, SharingSystem, StopDeparture, StopPlace, StopsResponse, StopTimetable, TransitRoute, VehiclePosition } from '../contract.ts'
 import { createApiError } from '../errors.ts'
 import { haversineMetres, isInsideBbox, lineLengthMetres, toLonLat } from '../../lib/geo.ts'
 import {
   DEFAULT_MAX_ACCESS_M,
   DEFAULT_SEARCH_WINDOW_S,
+  DEFAULT_WALK_SPEED_MPS,
   MAX_ACCESS_MAX_M,
   MAX_ACCESS_MIN_M,
   SEARCH_WINDOW_MAX_S,
   SEARCH_WINDOW_MIN_S,
+  WALK_SPEED_MAX_MPS,
+  WALK_SPEED_MIN_MPS,
 } from '../../lib/search-options.ts'
 import { formatRfc3339, getZoneOffsetMinutes, parseDeparture, toServiceDate } from '../../lib/time.ts'
 import { MOCK_ALERTS, MOCK_CLOSED_STOP_ID, MOCK_INFO, MOCK_PATTERNS, MOCK_TEMPLATES, MOCK_TIME_ZONE, type MockPattern, type MockStop, type MockTemplate } from './mock-network.ts'
@@ -21,10 +24,10 @@ import { findMockRental, MOCK_STATIONS, MOCK_SYSTEMS, MOCK_VEHICLES } from './mo
  * `graph_out_of_range` warning) for any origin/destination. Mestre centro to
  * Treviso centro gives the interregional fixture: bus ACTV, train, bus MOM.
  * Trips near `nowMs` have the real-time data of their line. With `sharing_modes` it adds rides on the vehicles of `mock-sharing.ts`: for
- * the whole way, and from Mestre to the station and on by train.
+ * the whole way, and from Mestre to the station and on by train. With
+ * `leg_alternatives` each ride lists the other trips between its two stops.
  */
 
-const WALK_SPEED_MPS = 1.3
 const MAX_DIRECT_WALK_M = 2000
 const MIN_TRANSIT_DIRECT_M = 500
 
@@ -226,6 +229,9 @@ export function buildMockPlan({
   const maxAccessM = request.max_access_m ?? DEFAULT_MAX_ACCESS_M
   if (!Number.isInteger(maxAccessM) || maxAccessM < MAX_ACCESS_MIN_M || maxAccessM > MAX_ACCESS_MAX_M)
     throw invalidRequest(`max_access_m must be between ${MAX_ACCESS_MIN_M} and ${MAX_ACCESS_MAX_M}`)
+  const walkMps = request.walk_speed_mps ?? DEFAULT_WALK_SPEED_MPS
+  if (!(walkMps >= WALK_SPEED_MIN_MPS && walkMps <= WALK_SPEED_MAX_MPS))
+    throw invalidRequest(`walk_speed_mps must be between ${WALK_SPEED_MIN_MPS} and ${WALK_SPEED_MAX_MPS}`)
   if (!isInsideBbox({ point: request.from, bbox: MOCK_INFO.bbox }))
     throw outsideCoverage('origin is more than 500 m from the street network')
   if (!isInsideBbox({ point: request.to, bbox: MOCK_INFO.bbox }))
@@ -244,7 +250,11 @@ export function buildMockPlan({
         .join(', ')})`,
     })
   const expiredFeedIds = new Set(expiredFeeds.map((feed) => feed.feed_id))
-  const templates = MOCK_TEMPLATES.filter((template) => template.patterns.every((id) => !expiredFeedIds.has(MOCK_PATTERNS[id].feed_id)))
+  const avoidModes = request.avoid_modes ?? []
+  const templates = MOCK_TEMPLATES.filter(({ patterns, transfers }) => {
+    if (transfers.length > (request.max_transfers ?? Infinity)) return false
+    return patterns.every((id) => !expiredFeedIds.has(MOCK_PATTERNS[id].feed_id) && !avoidModes.includes(MOCK_PATTERNS[id].mode))
+  })
 
   const startS = Math.ceil(departureMs / 1000)
   const origin: Place = { name: 'Origin', lat: request.from.lat, lon: request.from.lon, stop_id: null, feed_id: null, station_id: null }
@@ -254,10 +264,10 @@ export function buildMockPlan({
   /** The answer to a departure at `fromS`: the first choices, and the runs after them. */
   const planFrom = (fromS: number) => {
     const common = { nowS: Math.floor(nowMs / 1000), templates, origin, destination, startS: fromS, searchWindowS, maxAccessM }
-    const walkOnly = buildWalkLeg({ from: origin, to: destination, departureS: fromS })
+    const walkOnly = buildWalkLeg({ from: origin, to: destination, departureS: fromS, walkMps })
     return {
-      firstChoices: directM < MIN_TRANSIT_DIRECT_M ? [] : planTemplates({ ...common, skippedTrips: 0 }),
-      laterChoices: directM < MIN_TRANSIT_DIRECT_M ? [] : planTemplates({ ...common, skippedTrips: 1 }),
+      firstChoices: directM < MIN_TRANSIT_DIRECT_M ? [] : planTemplates({ ...common, walkMps, skippedTrips: 0 }),
+      laterChoices: directM < MIN_TRANSIT_DIRECT_M ? [] : planTemplates({ ...common, walkMps, skippedTrips: 1 }),
       walkChoices: walkOnly.distance_m <= MAX_DIRECT_WALK_M ? [toItinerary([walkOnly])] : [],
       sharedChoices: (request.sharing_modes ?? []).flatMap((mode) => planShared({ mode, ...common })),
     }
@@ -271,7 +281,9 @@ export function buildMockPlan({
   const fill = sortItineraries(laterChoices).slice(0, maxItineraries - picked.length)
   return toPlanResponse(sortItineraries([...picked, ...fill]))
 
-  function toPlanResponse(itineraries: Itinerary[]): PlanResponse {
+  function toPlanResponse(found: Itinerary[]): PlanResponse {
+    const bounds = request.arrive_by ? { fromS: startS - searchWindowS, untilS: startS } : { fromS: startS, untilS: Infinity }
+    const itineraries = found.map((itinerary) => addOtherDepartures({ itinerary, bounds, isListed: request.leg_alternatives ?? false, nowS: Math.floor(nowMs / 1000) }))
     const rounds = Math.max(1, ...itineraries.map((itinerary) => itinerary.transfers + 2))
     const graphs = buildGraphTimings({ origin, destination, itineraries, expiredFeedIds, maxAccessM, graphMs: Math.round(latencyMs * 0.4), rounds })
     const warnings: PlanWarning[] = graphs
@@ -376,6 +388,7 @@ function planTemplates({
   searchWindowS,
   maxAccessM,
   skippedTrips,
+  walkMps,
   nowS,
 }: {
   templates: MockTemplate[]
@@ -385,10 +398,11 @@ function planTemplates({
   searchWindowS: number
   maxAccessM: number
   skippedTrips: number
+  walkMps: number
   nowS: number
 }) {
   return templates.flatMap((template) => {
-    const itinerary = planTemplate({ template, origin, destination, startS, searchWindowS, maxAccessM, skippedTrips, nowS })
+    const itinerary = planTemplate({ template, origin, destination, startS, searchWindowS, maxAccessM, skippedTrips, walkMps, nowS })
     return itinerary ? [itinerary] : []
   })
 }
@@ -401,6 +415,7 @@ function planTemplate({
   searchWindowS,
   maxAccessM,
   skippedTrips,
+  walkMps,
   nowS,
 }: {
   template: MockTemplate
@@ -410,6 +425,7 @@ function planTemplate({
   searchWindowS: number
   maxAccessM: number
   skippedTrips: number
+  walkMps: number
   nowS: number
 }): Itinerary | null {
   const rides = resolveRides({ template, origin, destination })
@@ -418,8 +434,8 @@ function planTemplate({
   const firstStop = toPlace(rides[0].pattern.stops[rides[0].boardIndex], rides[0].pattern.feed_id)
   const lastRide = rides[rides.length - 1]
   const lastStop = toPlace(lastRide.pattern.stops[lastRide.alightIndex], lastRide.pattern.feed_id)
-  const accessProbe = buildWalkLeg({ from: origin, to: firstStop, departureS: startS })
-  const egressProbe = buildWalkLeg({ from: lastStop, to: destination, departureS: startS })
+  const accessProbe = buildWalkLeg({ from: origin, to: firstStop, departureS: startS, walkMps })
+  const egressProbe = buildWalkLeg({ from: lastStop, to: destination, departureS: startS, walkMps })
   if (accessProbe.distance_m > maxAccessM || egressProbe.distance_m > maxAccessM) return null
 
   const transitAndTransfers: Leg[] = []
@@ -436,12 +452,12 @@ function planTemplate({
     const transfer = template.transfers[index]
     if (!transfer) continue
     const next = rides[index + 1]
-    const transferWalk = buildWalkLeg({ from: leg.to, to: toPlace(next.pattern.stops[next.boardIndex], next.pattern.feed_id), departureS: earliestS })
+    const transferWalk = buildWalkLeg({ from: leg.to, to: toPlace(next.pattern.stops[next.boardIndex], next.pattern.feed_id), departureS: earliestS, walkMps })
     transitAndTransfers.push(transferWalk)
     earliestS = toEpochS(transferWalk.arrival)
   }
-  const access = buildWalkLeg({ from: origin, to: firstStop, departureS: firstBoardS - accessProbe.duration_s })
-  const egress = buildWalkLeg({ from: lastStop, to: destination, departureS: earliestS })
+  const access = buildWalkLeg({ from: origin, to: firstStop, departureS: firstBoardS - accessProbe.duration_s, walkMps })
+  const egress = buildWalkLeg({ from: lastStop, to: destination, departureS: earliestS, walkMps })
   return toItinerary([access, ...transitAndTransfers, egress])
 }
 
@@ -587,7 +603,86 @@ function buildRideLeg({ ride, earliestS, skippedTrips, nowS }: { ride: Ride; ear
     scheduled_arrival: hasSchedule ? formatTime(tripStartS + offsets[alight]) : null,
     alerts: findMockAlerts({ feedId: pattern.feed_id, routeId: pattern.route.route_id, stopIds: [stops[board].stop_id, stops[alight].stop_id], nowS }),
     rental: null,
+    alternatives: [],
+    tight_change: false,
   }
+}
+
+/** As the core: a change is tight below a part of the time on board, within limits, when the next arrival is much later. */
+const TIGHT_CHANGE = { partOfRides: 15, minS: 120, maxS: 300, minLossS: 1800 }
+const MAX_ALTERNATIVES = 3
+/** How far from the shown departure other ones are looked for. */
+const ALTERNATIVES_SPAN_S = 7200
+
+/** Marks the tight changes and, with `isListed`, adds the other departures of each ride. */
+function addOtherDepartures({
+  itinerary,
+  bounds,
+  isListed,
+  nowS,
+}: {
+  itinerary: Itinerary
+  bounds: { fromS: number; untilS: number }
+  isListed: boolean
+  nowS: number
+}): Itinerary {
+  const rides = itinerary.legs.filter((leg) => leg.route !== null)
+  const onBoardS = rides.reduce((sum, ride) => sum + ride.duration_s, 0)
+  const tightS = Math.min(Math.max(onBoardS / TIGHT_CHANGE.partOfRides, TIGHT_CHANGE.minS), TIGHT_CHANGE.maxS)
+  const sumDurations = (legs: Leg[]) => legs.reduce((sum, leg) => sum + leg.duration_s, 0)
+  const legs = itinerary.legs.map((leg, index) => {
+    if (leg.route === null) return leg
+    const rideIndex = rides.indexOf(leg)
+    const [previous, next] = [rides[rideIndex - 1], rides[rideIndex + 1]]
+    const before = itinerary.legs.slice(previous ? itinerary.legs.indexOf(previous) + 1 : 0, index)
+    const after = itinerary.legs.slice(index + 1, next ? itinerary.legs.indexOf(next) : undefined)
+    const readyS = (previous ? toEpochS(previous.arrival) : bounds.fromS) + sumDurations(before)
+    const limitS = (next ? toEpochS(next.departure) : bounds.untilS) - sumDurations(after)
+
+    const departureS = toEpochS(leg.departure)
+    const others = listOtherTrips({ leg, nowS }).filter((other) => toEpochS(other.departure) >= readyS)
+    const [following] = others.filter((other) => toEpochS(other.departure) > departureS).sort((a, b) => Date.parse(a.arrival) - Date.parse(b.arrival))
+    const isLossLarge = !following || toEpochS(following.arrival) - toEpochS(leg.arrival) > TIGHT_CHANGE.minLossS
+    const tight_change = previous !== undefined && departureS - readyS < tightS && isLossLarge
+    if (!isListed) return { ...leg, tight_change }
+
+    const distance = (other: LegAlternative) => Math.abs(toEpochS(other.departure) - departureS)
+    const listed = others
+      .filter((other) => toEpochS(other.arrival) <= limitS)
+      .sort((a, b) => distance(a) - distance(b))
+      .slice(0, MAX_ALTERNATIVES)
+    if (following && !listed.includes(following)) listed.push({ ...following, keeps_connections: toEpochS(following.arrival) <= limitS })
+    return { ...leg, tight_change, alternatives: listed.sort((a, b) => Date.parse(a.departure) - Date.parse(b.departure)) }
+  })
+  return { ...itinerary, legs }
+}
+
+/** The trips of any line of the feed from the first to the last stop of `leg`, but for its own. */
+function listOtherTrips({ leg, nowS }: { leg: Leg; nowS: number }): LegAlternative[] {
+  const departureS = toEpochS(leg.departure)
+  const patterns = Object.values(MOCK_PATTERNS).filter((pattern) => pattern.feed_id === leg.feed_id)
+  return patterns.flatMap((pattern) => {
+    const board = stopIndex({ pattern, stopId: leg.from.stop_id ?? '' })
+    const alight = stopIndex({ pattern, stopId: leg.to.stop_id ?? '' })
+    if (board < 0 || alight < 0) return []
+    const rideS = pattern.hops_s.slice(Math.min(board, alight), Math.max(board, alight)).reduce((sum, hop) => sum + hop, 0)
+    return listDepartures({ pattern, direction: board < alight ? 0 : 1, stopId: pattern.stops[board].stop_id, fromS: departureS - ALTERNATIVES_SPAN_S, untilS: departureS + ALTERNATIVES_SPAN_S, nowS })
+      .filter((trip) => trip.trip_id !== leg.trip_id && trip.realtime_state !== 'canceled')
+      .map(
+        ({ trip_id, headsign, departure }): LegAlternative => ({
+          mode: pattern.mode,
+          feed_id: pattern.feed_id,
+          from: leg.from,
+          to: leg.to,
+          departure,
+          arrival: formatTime(toEpochS(departure) + rideS),
+          route: { ...pattern.route },
+          trip_id,
+          headsign,
+          keeps_connections: true,
+        }),
+      )
+  })
 }
 
 /** Predictions cover the trips under way and those of the next hour and a half. */
@@ -622,10 +717,10 @@ function nextAlignedTime({ pattern, notBeforeS }: { pattern: MockPattern; notBef
   return k * pattern.headway_s + pattern.phase_s - offsetS
 }
 
-function buildWalkLeg({ from, to, departureS }: { from: Place; to: Place; departureS: number }): Leg {
+function buildWalkLeg({ from, to, departureS, walkMps = DEFAULT_WALK_SPEED_MPS }: { from: Place; to: Place; departureS: number; walkMps?: number }): Leg {
   const coordinates = walkPath({ from, to })
   const distance = Math.round(lineLengthMetres(coordinates))
-  const duration = Math.round(distance / WALK_SPEED_MPS)
+  const duration = Math.round(distance / walkMps)
   return {
     mode: 'walk',
     feed_id: null,
@@ -645,6 +740,8 @@ function buildWalkLeg({ from, to, departureS }: { from: Place; to: Place; depart
     scheduled_arrival: null,
     alerts: [],
     rental: null,
+    alternatives: [],
+    tight_change: false,
   }
 }
 

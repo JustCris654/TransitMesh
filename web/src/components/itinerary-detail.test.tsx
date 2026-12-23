@@ -76,6 +76,34 @@ describe('ItineraryDetail, real time', () => {
   })
 })
 
+describe('ItineraryDetail, other departures', () => {
+  const [itinerary] = plan({ departure: '2026-12-01T23:20:00+01:00', leg_alternatives: true }).filter(({ transfers }) => transfers === 1)
+  const [first, second] = itinerary.legs.filter((leg) => leg.route !== null)
+  const render = (changes: Partial<Leg>) =>
+    renderText({ ...itinerary, legs: itinerary.legs.map((leg) => (leg === second ? { ...leg, ...changes } : leg)) }).text
+  const other = (departure: string, arrival: string) => ({ ...second.alternatives[0], departure: `${departure}:00+01:00`, arrival: `${arrival}:00+01:00` })
+  const ride = { departure: '2026-12-01T23:40:00+01:00', arrival: '2026-12-01T23:55:00+01:00' }
+  const alternatives = [
+    { ...other('2026-12-01T23:36', '2026-12-01T23:58'), route: { ...second.route!, short_name: 'R 9' }, headsign: null, from: { ...second.from, name: 'Binario 4' } },
+    { ...other('2026-12-02T00:20', '2026-12-02T01:10'), keeps_connections: false },
+    other('2026-12-02T00:30', '2026-12-02T00:50'),
+  ]
+
+  it('lists them with their line, and says which one misses the connection', () => {
+    const text = render({ ...ride, alternatives })
+    expect(text).toContain('Altre partenze: 23:36, 00:20 (+1), 00:30 (+1)')
+    expect(text).toContain('23:36 → 23:58 R 9 da Binario 4 00:20 (+1)')
+    expect(text.match(/non arriva in tempo per il resto del viaggio/g)).toHaveLength(1 + first.alternatives.filter((ride) => !ride.keeps_connections).length)
+    expect(text).not.toContain('Cambio stretto')
+    expect(render({ alternatives: [] }).match(/Altre partenze/g)).toHaveLength(1)
+  })
+
+  it('warns of a tight change with the ride that arrives first after it', () => {
+    expect(render({ ...ride, alternatives, tight_change: true })).toContain('Cambio stretto: se lo perdi, la prossima corsa tra queste fermate parte alle 00:30 (+1).')
+    expect(render({ ...ride, alternatives: [alternatives[0]], tight_change: true })).toContain('Cambio stretto: se lo perdi, non risultano altre corse tra queste fermate.')
+  })
+})
+
 describe('ItineraryDetail, shared vehicles', () => {
   it('shows a ride between two stations, then the train', () => {
     const itinerary = plan({ sharing_modes: ['bicycle'] }).find(({ legs }) => legs.some((leg) => leg.mode === 'bicycle'))!

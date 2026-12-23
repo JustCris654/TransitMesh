@@ -105,6 +105,7 @@ export function ResultsPanel({
               searchWindowS: planState.request.search_window_s,
               maxAccessM: planState.request.max_access_m,
               isArriveBy: planState.request.arrive_by,
+              isLimited: planState.request.max_transfers !== undefined || (planState.request.avoid_modes ?? []).length > 0,
             })}
           </span>
         </div>

@@ -59,6 +59,12 @@ describe('describeEmptyResultsHint', () => {
     expect(describeEmptyResultsHint({ isArriveBy: true })).toMatch(/^Nessuna corsa utile nelle ore prima dell'orario scelto\. Prova/)
   })
 
+  it('suggests lifting the limits on changes and modes first', () => {
+    const hint = describeEmptyResultsHint({ isLimited: true })
+    expect(hint).toContain('più cambi e tutti i mezzi pubblici')
+    expect(hint).not.toContain('Finestra di ricerca')
+  })
+
   it('omits both suggestions when both controls are already at their maximum', () => {
     const hint = describeEmptyResultsHint({ searchWindowS: SEARCH_WINDOW_MAX_S, maxAccessM: MAX_ACCESS_MAX_M })
     expect(hint).not.toContain('Finestra di ricerca')

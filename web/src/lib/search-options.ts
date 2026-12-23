@@ -1,7 +1,9 @@
+import type { TransitMode } from '../api/contract.ts'
+
 /**
- * Search-window and access-walk options for `Plan` (`search_window_s`,
- * `max_access_m`), shared by the planner form, the empty-result hint and the
- * mock core validation.
+ * Options of `Plan` (`search_window_s`, `max_access_m`, `max_transfers`,
+ * `walk_speed_mps`, `avoid_modes`), shared by the planner form, the
+ * empty-result hint and the mock core.
  */
 
 export interface SearchOption {
@@ -33,24 +35,52 @@ export const MAX_ACCESS_OPTIONS: readonly SearchOption[] = [
   { value: 5000, label: '5 km' },
 ]
 
+/** No `max_transfers` in the request: the core has its own limit. */
+export const ANY_TRANSFERS = Infinity
+
+export const MAX_TRANSFERS_OPTIONS: readonly SearchOption[] = [
+  { value: ANY_TRANSFERS, label: 'Senza limite' },
+  { value: 0, label: 'Nessuno' },
+  { value: 1, label: 'Al massimo 1' },
+  { value: 2, label: 'Al massimo 2' },
+]
+
+/** Contract bounds and default for `PlanRequest.walk_speed_mps`. */
+export const WALK_SPEED_MIN_MPS = 0.5
+export const WALK_SPEED_MAX_MPS = 2
+export const DEFAULT_WALK_SPEED_MPS = 1.3
+
+export const WALK_SPEED_OPTIONS: readonly SearchOption[] = [
+  { value: 0.9, label: 'Lento (3 km/h)' },
+  { value: DEFAULT_WALK_SPEED_MPS, label: 'Normale (5 km/h)' },
+  { value: 1.7, label: 'Veloce (6 km/h)' },
+]
+
+/** In the order of the form. */
+export const TRANSIT_MODES: readonly TransitMode[] = ['bus', 'tram', 'rail', 'ferry']
+
 const MAX_SEARCH_WINDOW_OPTION_S = Math.max(...SEARCH_WINDOW_OPTIONS.map((option) => option.value))
 const MAX_ACCESS_OPTION_M = Math.max(...MAX_ACCESS_OPTIONS.map((option) => option.value))
 
 /**
  * Italian hint shown when `Plan` returns no itineraries. Suggests
  * widening the search window and/or access walk only when they are not already
- * at their maximum option. With `isArriveBy` the window lies before the chosen time.
+ * at their maximum option. With `isArriveBy` the window lies before the chosen
+ * time; with `isLimited` the search had fewer changes or modes than it could.
  */
 export function describeEmptyResultsHint({
   searchWindowS = DEFAULT_SEARCH_WINDOW_S,
   maxAccessM = DEFAULT_MAX_ACCESS_M,
   isArriveBy = false,
+  isLimited = false,
 }: {
   searchWindowS?: number
   maxAccessM?: number
   isArriveBy?: boolean
+  isLimited?: boolean
 } = {}): string {
   const nothing = `Nessuna corsa utile nelle ore ${isArriveBy ? 'prima dell' : 'dopo l'}'orario scelto.`
+  if (isLimited) return `${nothing} Prova a permettere più cambi e tutti i mezzi pubblici, oppure scegli un altro orario.`
   const canWidenWindow = searchWindowS < MAX_SEARCH_WINDOW_OPTION_S
   const canWidenAccess = maxAccessM < MAX_ACCESS_OPTION_M
   if (canWidenWindow && canWidenAccess)
