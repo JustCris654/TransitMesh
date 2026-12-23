@@ -278,7 +278,9 @@ export const PlanWarning_CodeSchema: GenEnum<PlanWarning_Code> = /*@__PURE__*/
  */
 export type Itinerary = Message<"transitmesh.v1.Itinerary"> & {
   /**
-   * RFC 3339 with offset, as every time of an itinerary.
+   * RFC 3339 with the offset at the stop, as every time of an itinerary: a ride
+   * can end in another offset than it starts. The way to the first stop and from
+   * the last one has the offset of that stop.
    *
    * @generated from field: string departure = 1;
    */
@@ -1326,10 +1328,10 @@ export type RefreshItineraryResponse = Message<"transitmesh.v1.RefreshItineraryR
   rides: RideUpdate[];
 
   /**
-   * At the destination, RFC 3339 with offset. Not set when the journey does not
-   * work any more, or when a ride of it is not known: a ride that is not
-   * STATE_SCHEDULED or STATE_LIVE, a skipped stop at its start or end, a change
-   * that is lost.
+   * At the destination, RFC 3339 with the offset at the last stop. Not set when
+   * the journey does not work any more, or when a ride of it is not known: a ride
+   * that is not STATE_SCHEDULED or STATE_LIVE, a skipped stop at its start or end,
+   * a change that is lost.
    *
    * @generated from field: optional string arrival = 2;
    */
@@ -1362,8 +1364,8 @@ export type RideUpdate = Message<"transitmesh.v1.RideUpdate"> & {
   state: RideUpdate_State;
 
   /**
-   * At the two stops of the ride, RFC 3339 with the offset of the feed timezone,
-   * as every time of this message. Best known: predicted, else from the
+   * At the two stops of the ride, RFC 3339 with the offset at each of them, as
+   * every time of this message. Best known: predicted, else from the
    * timetable. The predictions for a stop usually end when the vehicle has left
    * it, so `departure` can go back to the timetable during the ride.
    *
