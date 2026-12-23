@@ -231,6 +231,11 @@ export function MapView({
     }
   }, [])
 
+  // During the guidance taps on the map do nothing: a popup would stay, and go on asking for its departures.
+  useEffect(() => {
+    if (isGuiding) popupRef.current?.remove()
+  }, [isGuiding])
+
   useEffect(() => {
     const map = mapRef.current
     if (!map || !isStyleReady) return
