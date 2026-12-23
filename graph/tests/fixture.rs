@@ -11,6 +11,7 @@ use tm_contract::graph::{
     CalendarResponse, FeedInfo, PatternsByStopsRequest, PatternsByStopsResponse, RoutesResponse,
     StopsResponse, TripSegmentsRequest, TripSegmentsResponse,
 };
+use tm_contract::mobility::{DeparturesRequest, DeparturesResponse};
 use tm_contract::realtime::{AlertsResponse, VehiclesResponse};
 use tm_contract::wire::{encode, AlignedVec, ValidatedArchive, WireType, RKYV_SCHEMA};
 use tm_graph::{app, AppState, Feed, FeedMeta};
@@ -790,6 +791,14 @@ async fn every_endpoint_negotiates_rkyv() {
     ]}))
     .unwrap();
     assert_negotiates::<_, TripSegmentsResponse>(&app, "/v1/trip-segments", Some(segments)).await;
+    // The night to 2026-12-01, with trips of two service days.
+    let next = DeparturesRequest {
+        stop_ids: vec!["A".into(), "NOPE".into()],
+        from: 1_796_079_600,
+        to: 1_796_079_600 + 7200,
+        max_per_line: None,
+    };
+    assert_negotiates::<_, DeparturesResponse>(&app, "/v1/departures", Some(next)).await;
 }
 
 #[tokio::test]
