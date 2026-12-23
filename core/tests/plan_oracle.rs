@@ -625,6 +625,7 @@ async fn ask(
         "max_itineraries": MAX_ITINERARIES,
         "search_window_s": WINDOW_S,
         "max_access_m": ACCESS_M as u32,
+        "leg_alternatives": true,
     });
     if options.max_transfers != DEFAULTS.max_transfers {
         body["max_transfers"] = options.max_transfers.into();
@@ -650,9 +651,14 @@ async fn ask(
         wrong: None,
     };
     case.expected = case.expected();
-    let wrong = [feasible, best_journeys, no_better_one, worth_offering]
-        .iter()
-        .find_map(|check| check(&case).err());
+    let checks = [
+        feasible,
+        best_journeys,
+        no_better_one,
+        worth_offering,
+        alternatives,
+    ];
+    let wrong = checks.iter().find_map(|check| check(&case).err());
     case.wrong = wrong.map(|what| format!("{what}\n{}", case.describe()));
     case
 }
@@ -808,6 +814,85 @@ fn worth_offering(case: &Case) -> Result<(), String> {
                     hms(b.0),
                     hms(b.1),
                     b.2
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The alternatives of a ride are other trips between its two stops, up to four,
+/// which say whether they miss what comes next. No trip after the ride arrives
+/// before those listed after it.
+fn alternatives(case: &Case) -> Result<(), String> {
+    let (net, options) = (&case.net, &case.options);
+    let runs = net.runs(-1..=3, options.avoid);
+    let node = |p: &Place| (0..NODES).find(|&n| coord(n) == [p.lon, p.lat]);
+    for it in case.transit() {
+        let is_ride = |l: &&Leg| l.mode != Mode::Walk;
+        let rides: Vec<&Leg> = it.legs.iter().filter(is_ride).collect();
+        // The core holds the trips that are on their way in this time.
+        let held = match case.arrive_by {
+            true => it.departure.timestamp().max(case.at - DAY)..=case.at,
+            false => case.at..=it.arrival.timestamp().min(case.at + DAY),
+        };
+        for (i, ride) in rides.iter().enumerate() {
+            let (from, to) = (node(&ride.from).unwrap(), node(&ride.to).unwrap());
+            let ready = match i.checked_sub(1).map(|before| rides[before]) {
+                Some(last) => {
+                    let change_s = net.change_s(options, node(&last.to).unwrap(), from);
+                    last.arrival.timestamp() + change_s.unwrap()
+                }
+                None if case.arrive_by => i64::MIN,
+                None => case.at + net.access_s(options, case.from, from).unwrap(),
+            };
+            let due = match rides.get(i + 1) {
+                Some(next) => {
+                    let change_s = net.change_s(options, to, node(&next.from).unwrap());
+                    next.departure.timestamp() - change_s.unwrap()
+                }
+                None if case.arrive_by => case.at - net.access_s(options, to, case.to).unwrap(),
+                None => i64::MAX,
+            };
+            // (is held, departure, arrival) of the trips from `from` to `to`.
+            let trips: Vec<(bool, i64, i64, &str)> = runs
+                .iter()
+                .flat_map(|run| {
+                    let is_held = run.departures[0] <= *held.end()
+                        && *run.arrivals.last().unwrap() >= *held.start();
+                    let boards = (0..run.nodes.len())
+                        .filter(|&b| run.nodes[b] == from && !run.no_pickup.contains(&(b as u32)));
+                    boards.filter_map(move |b| {
+                        let alight = (b + 1..run.nodes.len()).find(|&a| {
+                            run.nodes[a] == to && !run.no_drop_off.contains(&(a as u32))
+                        })?;
+                        let times = (run.departures[b], run.arrivals[alight]);
+                        Some((is_held, times.0, times.1, run.id.as_str()))
+                    })
+                })
+                .collect();
+            let shown = (ride.departure.timestamp(), ride.arrival.timestamp());
+            let mut after = i64::MAX;
+            for a in &ride.alternatives {
+                let (left, arrival) = (a.departure.timestamp(), a.arrival.timestamp());
+                let exists = trips
+                    .iter()
+                    .any(|t| (t.1, t.2, t.3) == (left, arrival, a.trip_id.as_str()));
+                if !exists || left < ready || a.keeps_connections != (arrival <= due) {
+                    return Err(format!("wrong alternative {a:?} of {ride:?}"));
+                }
+                if left > shown.0 {
+                    after = after.min(arrival);
+                }
+            }
+            if ride.alternatives.len() > 4 {
+                return Err(format!("too many alternatives of {ride:?}"));
+            }
+            let known = trips.iter().filter(|t| t.0 && t.1 > shown.0);
+            let best = known.map(|t| t.2).min();
+            if best.is_some_and(|best| best < after) {
+                return Err(format!(
+                    "no departure after {ride:?} that arrives at {best:?}"
                 ));
             }
         }

@@ -186,6 +186,7 @@ async fn rides(stack: &Stack, time: &str, arrive_by: bool) -> Vec<Leg> {
         departure: format!("{DAY}T{time}"),
         arrive_by,
         max_itineraries: Some(5),
+        leg_alternatives: true,
         ..Default::default()
     };
     let mut client = PlannerServiceClient::new(stack.channel.clone());
@@ -213,6 +214,11 @@ async fn a_delay_changes_the_plan() {
         planned.iter().map(line).collect::<Vec<_>>(),
         ["E1 08:02", "L1 08:10", "E2 08:32"]
     );
+    let others = |l: &Leg| -> Vec<String> {
+        let others = l.alternatives.iter();
+        others.map(|a| format!("{} {}", a.trip_id, &a.departure[11..16])).collect()
+    };
+    assert_eq!(others(&planned[0]), ["L1 08:10", "E2 08:32"]);
     assert_eq!(planned[0].realtime_state(), v1::RealtimeState::Unspecified);
     assert_eq!(planned[1].intermediate_stops.len(), 1);
 
@@ -220,6 +226,8 @@ async fn a_delay_changes_the_plan() {
     let live = rides(&stack, "08:00:00", false).await;
     assert_eq!(live.iter().map(line).collect::<Vec<_>>(), ["L1 08:10", "E1 08:27"]);
     let [local, express] = &live[..] else { unreachable!() };
+    // The canceled E2 is no alternative any more, and E1 is one at its new time.
+    assert_eq!(others(local), ["E1 08:27"]);
     assert_eq!(local.service_date(), DAY);
     let skipped = &local.intermediate_stops[0];
     assert_eq!(skipped.realtime_state(), v1::RealtimeState::Canceled);

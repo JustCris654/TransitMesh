@@ -5,7 +5,7 @@ mod common;
 use axum::http::StatusCode;
 use chrono::{DateTime, FixedOffset};
 use common::{grid, post_json, ready_app, ready_app_with, send};
-use tm_contract::plan::{Itinerary, PlanResponse};
+use tm_contract::plan::{Itinerary, Leg, PlanResponse};
 use tm_contract::{ErrorBody, ErrorCode, Geometry, Mode};
 use tm_core::mock_graph;
 
@@ -22,6 +22,90 @@ fn body(from: [f64; 2], to: [f64; 2], departure: &str, max: u8) -> String {
         "max_itineraries": max,
     })
     .to_string()
+}
+
+/// Line 3 joins the fixture: from S1 to S5, which now is one station with S3.
+/// Line 2 leaves S5 a minute later.
+#[tokio::test]
+async fn alternatives_of_a_ride() {
+    let mut data = mock_graph::fixture();
+    for stop in &mut data.stops {
+        if ["S3", "S5"].contains(&stop.stop_id.as_str()) {
+            stop.parent_station = Some("EAST".into());
+        }
+    }
+    let mut line3 = data.patterns[0].clone();
+    line3.pattern_id = "R3:0".into();
+    line3.route_id = "R3".into();
+    line3.stop_ids = vec!["S1".into(), "S5".into()];
+    line3.trips.truncate(18);
+    for trip in &mut line3.trips {
+        trip.trip_id = trip.trip_id.replace('T', "X");
+        // A minute after line 1, 4 minutes to S5.
+        let start = trip.departures[0] + 60;
+        trip.departures = vec![start, start + 240];
+        trip.arrivals.clone_from(&trip.departures);
+    }
+    data.patterns.push(line3);
+    for trip in &mut data.patterns[1].trips {
+        for time in trip.arrivals.iter_mut().chain(&mut trip.departures) {
+            *time += 60;
+        }
+    }
+    let mut route3 = data.routes[0].clone();
+    (route3.route_id, route3.short_name) = ("R3".into(), Some("3".into()));
+    data.routes.push(route3);
+    let (_mock, router) = ready_app_with(data.with_derived_feed_fields()).await;
+
+    let mut request: serde_json::Value =
+        serde_json::from_str(&body(NEAR_S1, NEAR_S4, "2026-11-30T06:15:00+01:00", 3)).unwrap();
+    // Too far to walk from S5: line 2 is needed.
+    request["max_access_m"] = 100.into();
+    let without = plan(&router, &request.to_string()).await;
+    request["leg_alternatives"] = true.into();
+    let with = plan(&router, &request.to_string()).await;
+    assert_eq!(with.timing.graph_calls + 1, without.timing.graph_calls);
+
+    let list = |leg: &Leg| -> Vec<(String, String, bool)> {
+        let others = leg.alternatives.iter();
+        others
+            .map(|a| {
+                let line = a.route.short_name.clone().unwrap();
+                (
+                    format!("{line} {}", a.departure.format("%H:%M")),
+                    a.to.stop_id.clone().unwrap(),
+                    a.keeps_connections,
+                )
+            })
+            .collect()
+    };
+    let expected = |others: &[(&str, &str, bool)]| -> Vec<(String, String, bool)> {
+        let own = |&(ride, to, fits): &(&str, &str, bool)| (ride.into(), to.into(), fits);
+        others.iter().map(own).collect()
+    };
+    let ride = &transit(&with)[0].legs;
+    assert_eq!(ride[1].trip_id.as_deref(), Some("X02"), "{ride:#?}");
+    // Line 1 leaves a minute earlier for the other platform and is in time for
+    // line 2 too. The bus after this one is not.
+    assert_eq!(
+        list(&ride[1]),
+        expected(&[("1 06:20", "S3", true), ("3 06:31", "S5", false)])
+    );
+    // To the destination all of them are in time.
+    assert_eq!(ride[2].trip_id.as_deref(), Some("U02"));
+    assert_eq!(
+        list(&ride[2]),
+        expected(&[
+            ("2 06:37", "S4", true),
+            ("2 06:47", "S4", true),
+            ("2 06:57", "S4", true)
+        ])
+    );
+    assert!(without
+        .itineraries
+        .iter()
+        .flat_map(|i| &i.legs)
+        .all(|l| l.alternatives.is_empty()));
 }
 
 async fn plan(router: &axum::Router, body: &str) -> PlanResponse {

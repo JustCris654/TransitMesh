@@ -66,6 +66,9 @@ pub struct PlanRequest {
     /// go stays the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub walk_speed_mps: Option<f64>,
+    /// Also list the `alternatives` of every transit leg.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub leg_alternatives: bool,
 }
 
 impl PlanRequest {
@@ -210,6 +213,29 @@ pub struct Leg {
     /// Set for a ride on a shared vehicle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rental: Option<RentalVehicle>,
+    /// With `leg_alternatives`: other departures of any line between the two
+    /// stops or their stations, by departure.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternatives: Vec<LegAlternative>,
+}
+
+/// Another vehicle for a transit leg.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LegAlternative {
+    pub mode: Mode,
+    pub feed_id: String,
+    /// Can be another platform of the station than in the leg, as `to`.
+    pub from: Place,
+    pub to: Place,
+    pub departure: DateTime<FixedOffset>,
+    pub arrival: DateTime<FixedOffset>,
+    pub route: LegRoute,
+    pub trip_id: TripId,
+    pub service_date: Option<NaiveDate>,
+    pub headsign: Option<String>,
+    /// It fits between the legs before and after this one. False for the next
+    /// departure when it comes too late for the rest of the itinerary.
+    pub keeps_connections: bool,
 }
 
 /// A vehicle, or a kind of vehicle at a station, that can be rented.
@@ -412,6 +438,7 @@ mod tests {
             max_transfers: None,
             avoid_modes: Vec::new(),
             walk_speed_mps: None,
+            leg_alternatives: false,
         }
     }
 

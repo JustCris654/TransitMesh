@@ -2,6 +2,7 @@
 
 pub mod access;
 pub mod admin;
+pub mod alternatives;
 pub mod config;
 mod docs;
 pub mod error;
