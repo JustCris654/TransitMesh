@@ -108,6 +108,8 @@ export interface GuidanceState {
   atStopMs: number | null
   /** The last step of the walk that was told. */
   toldTurn: number
+  /** The most seconds to spare that there were on this walk. */
+  bestMarginS: number
 
   /** The vehicle of the ride to come, on its line. */
   vehicle: Vehicle | null
@@ -239,11 +241,15 @@ export function getWalkLeft(s: GuidanceState) {
 /** Metres a second: the traveller's own pace of the last minute once they are under way, else that of the plan. */
 export function getPace(s: GuidanceState) {
   const leg = getLeg(s)
-  const planned = leg.mode === 'walk' && leg.distance_m > 0 && leg.duration_s > 0 ? leg.distance_m / leg.duration_s : 1.3
+  return getOwnPace(s) ?? (leg.mode === 'walk' && leg.distance_m > 0 && leg.duration_s > 0 ? leg.distance_m / leg.duration_s : 1.3)
+}
+
+/** `null` until the walk is long enough to say. */
+export function getOwnPace(s: GuidanceState) {
   const { entry } = s
-  if (s.phase !== 'walk' || !entry || s.alongM === null || s.alongM - entry.alongM < set.PACE_AFTER_M) return planned
+  if (s.phase !== 'walk' || !entry || s.alongM === null || s.alongM - entry.alongM < set.PACE_AFTER_M) return null
   const first = s.trail.find((fix) => fix.atMs >= entry.atMs && fix.alongM !== undefined)
-  if (first?.alongM === undefined || s.alongMs - first.atMs < set.PACE_WINDOW_S * 1000) return planned
+  if (first?.alongM === undefined || s.alongMs - first.atMs < set.PACE_WINDOW_S * 1000) return null
   return Math.min(set.HURRY_MPS, Math.max(set.MIN_PACE_MPS, ((s.alongM - first.alongM) * 1000) / (s.alongMs - first.atMs)))
 }
 
