@@ -1,5 +1,6 @@
 import { useRef, type FormEvent } from 'react'
-import type { FeedSummary, LatLon, Mode, SharingMode, StopPlace, TransitMode } from '../api/contract.ts'
+import type { FeedSummary, LatLon, Mode, SharingMode, TransitMode } from '../api/contract.ts'
+import { geocoder } from '../api/geocoder.ts'
 import type { Endpoint, EndpointRole } from '../lib/endpoints.ts'
 import { getFeedsWithoutTimetable, isDateInValidity, type Validity } from '../lib/feeds.ts'
 import { formatDate } from '../lib/format.ts'
@@ -41,7 +42,7 @@ export interface PlannerFormProps {
   showMissingNetworks: boolean
   /** Where the map is, to find the nearest of places with the same name. */
   getMapCenter: () => LatLon | null
-  onPickPlace: (options: { role: EndpointRole; place: StopPlace }) => void
+  onPickPlace: (options: { role: EndpointRole; endpoint: Endpoint }) => void
   onPickTrip: (trip: SampleTrip) => void
   onClear: (role: EndpointRole | 'all') => void
   onSwap: () => void
@@ -62,6 +63,9 @@ const POINT_MENU_HINT =
   typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches
     ? 'tieni premuto sulla mappa'
     : 'tasto destro sulla mappa'
+
+const SEARCH_LABEL = geocoder ? 'cerca una fermata o un indirizzo' : 'cerca una fermata'
+const SEARCH_HINT = geocoder ? 'Fermata, indirizzo o punto sulla mappa' : 'Cerca una fermata o clicca la mappa'
 
 const TIME_KINDS: [label: string, isArriveBy: boolean][] = [
   ['Parti alle', false],
@@ -125,7 +129,7 @@ export function PlannerForm({
     requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('.endpoint__input, [type="submit"]')?.focus())
   }
 
-  function handlePickPlace(options: { role: EndpointRole; place: StopPlace }) {
+  function handlePickPlace(options: { role: EndpointRole; endpoint: Endpoint }) {
     onPickPlace(options)
     focusNext()
   }
@@ -316,7 +320,7 @@ function EndpointRow({
   endpoint: Endpoint | null
   isNext: boolean
   getMapCenter: () => LatLon | null
-  onPick: (options: { role: EndpointRole; place: StopPlace }) => void
+  onPick: (options: { role: EndpointRole; endpoint: Endpoint }) => void
   onClear: (options: { role: EndpointRole; isKeyboard: boolean }) => void
 }) {
   const title = role === 'origin' ? 'Partenza' : 'Arrivo'
@@ -334,10 +338,10 @@ function EndpointRow({
           </span>
         ) : (
           <EndpointSearch
-            label={`${title}: cerca una fermata`}
-            placeholder={isNext ? 'Cerca una fermata o clicca la mappa' : `Cerca, o ${POINT_MENU_HINT}`}
+            label={`${title}: ${SEARCH_LABEL}`}
+            placeholder={isNext ? SEARCH_HINT : `Cerca, o ${POINT_MENU_HINT}`}
             getNear={getMapCenter}
-            onPick={(place) => onPick({ role, place })}
+            onPick={(found) => onPick({ role, endpoint: found })}
           />
         )}
       </div>
