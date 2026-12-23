@@ -1737,10 +1737,10 @@ the JSON API has the three calls it had before the gRPC API, and no later one.
   taken and no change is lost.
 - **Alternatives.** The rules of 3.3, between the two stops of the ride and from
   the moment when the traveller can be there (for the first ride `ready_at`, or
-  now if that is later), for departures up to two hours after its end. For the
-  last ride `walk_after_s` goes from another platform by way of that of the
-  ride. A canceled or missed ride has them too. When the ride after it cannot be
-  taken or is not known, none of them has `keeps_connections`.
+  now if that is later), for departures up to two hours after the end of the last
+  ride asked about. For that one `walk_after_s` goes from another platform by way of
+  that of the ride. A canceled or missed ride has them too. When the ride after it
+  cannot be taken or is not known, none of them has `keeps_connections`.
 - **Options.** `avoid_modes` and `walk_speed_mps` have the rules of 3.3 and are for
   the other departures: none is of these modes, and the walks to another platform
   take as long as at this speed. `walk_after_s` and the rides stay as they are.
@@ -1874,7 +1874,7 @@ rides start.
 | Graph selection corridor | `d(o,s) + d(s,d) <= 1.5 d(o,d) + 2 km` |
 | Search window | 3 h after departure, per request: `search_window_s` (30 min to 12 h) |
 | Later arrival of an itinerary for each transfer it has less than the fastest | at most 30 min |
-| Other departures in a refresh | up to 2 h after the end of the ride |
+| Other departures in a refresh | up to 2 h after the end of the last ride asked about |
 | Next departure when nothing leaves in the search window | up to 24 h after the requested one |
 | Longest direct walk | 5 km |
 | Time to take and to return a shared vehicle | bicycle and kick scooter 60 s and 30 s, moped 90 s and 60 s, car 120 s and 240 s |

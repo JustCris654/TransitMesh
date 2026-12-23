@@ -1419,9 +1419,10 @@ export type RideUpdate = Message<"transitmesh.v1.RideUpdate"> & {
 
   /**
    * Other departures of any line between the two stops or their stations, up to
-   * two hours after the end of this one, as in `Leg.alternatives`. For a ride that has not
-   * begun, also a canceled one, when it is known from when the traveller can take
-   * another: from `ready_at` or now, the later one, or after the ride before.
+   * two hours after the end of the last ride of the request, as in
+   * `Leg.alternatives`. For a ride that has not begun, also a canceled one, when it
+   * is known from when the traveller can take another: from `ready_at` or now, the
+   * later one, or after the ride before.
    *
    * @generated from field: repeated transitmesh.v1.LegAlternative alternatives = 10;
    */
