@@ -1,5 +1,6 @@
 //! Central planner. See `docs/contracts.md`, section "Core API".
 
+pub mod access;
 pub mod admin;
 pub mod config;
 mod docs;
