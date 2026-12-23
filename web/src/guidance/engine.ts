@@ -900,7 +900,8 @@ function readPlan(s: GuidanceState, itineraries: Itinerary[], say: Say) {
   const walk = itineraries[0]?.legs[0]
   if (walk?.mode !== 'walk' || getLeg(s).mode !== 'walk') return
   setLeg(s, s.legIndex, { ...walk, to: getLeg(s).to })
-  Object.assign(s, NEW_LEG, { isBehind: beginsBehind(s) })
+  // The stop is the same, and with it the time that there was.
+  Object.assign(s, NEW_LEG, { isBehind: beginsBehind(s), bestMarginS: s.bestMarginS })
   const fix = getFix(s)
   if (fix) follow(s, fix)
   if (!isQuiet(s)) say('rerouted', null, TEXTS.rerouted(s))

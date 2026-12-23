@@ -515,6 +515,12 @@ describe('the warning on the way to the stop', () => {
   it('comes when the pace does not make it', () => {
     expect(ids(playWalk('16:51:50', (traveller) => traveller.walk(0, { mps: 1.15 })))).toContain('late_risk')
   })
+
+  it('comes too for who goes another way, with a new walk every 30 seconds', () => {
+    const { from } = bus.itinerary.legs[1]
+    const played = playBus({ start: '16:48:00', lead: (traveller) => traveller.walk(0, { untilM: 100 }).walkTo({ lat: from.lat + 0.006, lon: from.lon }), plan: (request) => [toWalk(request, bus.itinerary)], untilMs: at('16:57:00') })
+    expect(find(played, 'missed').atMs - find(played, 'late_risk').atMs).toBeGreaterThan(45_000)
+  })
 })
 
 describe('on foot', () => {
