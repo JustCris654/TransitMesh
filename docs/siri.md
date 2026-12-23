@@ -42,6 +42,11 @@ An answer is one of these:
   part as the server allows (`maxSize` at Entur). All the parts, and the requests
   of the other sources on the same server, must fit its rate limit.
 
+A whole answer must arrive within 20 seconds, else it counts as lost. The other
+sources of the same graph wait for it. The timetable of STA has up to 14 MB and is
+not compressed, so its graph needs about 6 Mbit/s; the largest answer that the graph
+accepts, 64 MiB, needs 27 Mbit/s.
+
 An answer that is not SIRI, is cut off or has `Status` false leaves the state as
 it was. One answer must be about the operators of the feed: ask a national
 endpoint for one data set (`datasetId` at Entur), because vehicle numbers and
