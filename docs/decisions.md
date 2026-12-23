@@ -1,0 +1,130 @@
+# Design decisions, December 2026
+
+The choices behind the binary graph API, the gRPC API, the search, real time and shared vehicles: what was
+possible, what was chosen and why. Numbers are medians on an Apple M4 Max with the ten north-east Italy feeds.
+
+## Graph API: rkyv
+
+| Question | Options | Choice | Why |
+| --- | --- | --- | --- |
+| How the core reads pattern answers | decode to owned types; read the archive in place | in place, after one validation | the core drops most of an answer after one scan, so building it costs more than reading it |
+| How two versions agree | a version in the path; a schema header next to the media type | `x-tm-rkyv-schema`, JSON when it differs | a rolling restart must never read an archive of another layout |
+| JSON | drop it; keep it as the default | default for every client that does not ask for rkyv | `curl` and mixed versions keep working |
+| rkyv version | latest; `=0.8.15` | `=0.8.15` | later ones need Rust 1.85; the project states 1.83. The advisories fixed after it are about hash tables, B-trees and shared pointers, which the graph types do not use |
+| HTTP/2 between core and graphs | yes; no | no | the issue leaves it out, and there is one call per graph per round |
+
+## Search
+
+| Question | Options | Choice | Why |
+| --- | --- | --- | --- |
+| Algorithm | contraction or transfer patterns with long preparation; RAPTOR | RAPTOR, forward and back | a graph can be reloaded at any time; the preparation of the others would start again |
+| Later departures | one search per departure (range RAPTOR); a search back from every arrival | search back, then again after the departure found | the second search reads only stops the first one reached and calls no graph |
+| Hours of timetable to load | a fixed window; one that grows | starts with 1.5 h plus the length of the trip, grows until the arrival is certain | a fixed one either misses long trips or loads too much for short ones |
+| Change time | 60 s at one stop and only the walk between two; the longer of walk and 60 s; walk plus 60 s | walk plus 60 s | the first one, used before, allowed changes in 21 s; the second leaves nothing to spare after a walk of a minute |
+| Extra changes | every option on the Pareto front; a price | an extra change must save 2 minutes; one with fewer changes may arrive 30 minutes later per change | the plain front offered changes that save seconds |
+| The same train in two feeds | match by train number; hide by time | later departures leave at least 2 minutes after the fastest option | train numbers differ between feeds |
+| Nothing in the window | an empty answer; the next departure | the next departure within 24 h | "nothing found" is wrong when a bus leaves at six |
+| Longest direct walk | 20 km; 5 km | 5 km | nobody walks 13 km instead of a bus in the morning |
+| Stops where boarding or alighting is forbidden | the graph hides the stop; the graph says it and the core checks | the graph sends two short lists, the core checks | a stop where nobody may board can still be one to get off at, so it cannot be left out; most patterns have no list |
+
+## Public API: gRPC
+
+| Question | Options | Choice | Why |
+| --- | --- | --- | --- |
+| Where it listens | its own port; the HTTP port | the HTTP port, gRPC and gRPC-web side by side | one address to publish, and browsers need no proxy |
+| JSON API | remove it; keep it | kept (`/plan`, `/info`, `/stops`) | the benchmark and `curl` use it. Removing it is an open proposal |
+| Documentation page | grpcui; Swagger through a REST gateway; own page | own page at `/`, built in the browser from the descriptor set | no second process, no REST mapping to keep; a new method appears by itself |
+| Times | `Timestamp`; RFC 3339 text with offset | text with offset | the offset of the feed's time zone is part of the answer, and OTP does the same |
+| Geometry | arrays of doubles; encoded polyline | encoded polyline | compact, and what OTP and most clients already use |
+| Trips | loaded in the core; asked from the graphs | asked from the graphs | the core holds no timetable; stops and routes it already has |
+| Pages | offset; keyset token | keyset (feed, last id) | survives a reload of a graph and does not depend on the order of graphs |
+| Errors | status code only; code plus `tm-error-code` | both | a client can tell "outside coverage" from a wrong field |
+| protoc | needed on the machine; `protox` | `protox` | `cargo build` stays the only command |
+
+## Shared vehicles: GBFS
+
+| Question | Options | Choice | Why |
+| --- | --- | --- | --- |
+| Which process reads GBFS | the graphs; a new service; the core | the core | the rides need its street network, and vehicles do not belong to a timetable |
+| How live data reaches a request | locks on shared state; an immutable snapshot | one `Arc<Snapshot>`, swapped after each poll | a request sees one state from start to end; the planner is not rebuilt |
+| Which systems | every public feed; only named open licences | named open licences (five systems) | the repository is public. Verona Bike and BikeMi are public but name no licence: they work with a local file in `TM_SHARING_FILE` |
+| A vehicle without a return rule | leave it anywhere; back to a station | as it was found: on the street anywhere, at a station to a station | what MOTIS does; no Italian feed says it |
+| Zones where every ride is allowed | only permissions, as the specification says; the service area | the service area: a ride cannot end outside | that is how operators draw them, and OTP does the same |
+| TLS | the system's OpenSSL; `rustls` with built-in roots | `rustls` with `ring` | the container image has no certificates |
+
+## Stop search
+
+| Question | Options | Choice | Why |
+| --- | --- | --- | --- |
+| Engine | a search service; a full-text crate; own index | own in-memory index | 15,000 places, a typical query takes 1 to 15 µs, no new dependency |
+| What a result is | a stop; a place | a place that groups stops of all feeds | Venezia S. Lucia is in several feeds and has many platforms |
+| Ranking | text score only; weights; fixed order | whole words, rail, exact name, routes, distance | predictable, and "santa lucia" gives the station first |
+
+## Timetables: NeTEx
+
+| Question | Options | Choice | Why |
+| --- | --- | --- | --- |
+| Where NeTEx is read | convert to GTFS before; a loader next to the GTFS one | a loader in `tm-graph` that fills the same in-memory feed | nothing after the loader changes, and there is no second tool to run |
+| Profile | one national profile; the common subset | the common subset, checked on Norwegian, Italian and Luxembourg files | the Italian and Nordic profiles differ mostly in what they leave out |
+| Bad data | refuse the dataset; skip and count | skip the journey and count it; stop at malformed XML | one bad journey must not take a feed away |
+| Feeds in the catalog | add the Italian access point; add none | none | its files carry no licence |
+
+## Real time: GTFS-RT and SIRI
+
+| Question | Options | Choice | Why |
+| --- | --- | --- | --- |
+| Which process reads it | the core; each graph | each graph, for its own feed | ids and times belong to the timetable, and the core holds none |
+| How it reaches the search | corrections applied by the core; patterns that already hold the predicted times | patterns with the predicted times | the search stays the same, and pays nothing when there is no real time |
+| Consistency inside a plan | none; a version of the state in every answer | a version: all calls of a plan read the same state | half a plan on old times would be wrong without a sign |
+| Trips that overtake because of a delay | accept it; split the pattern | split the pattern | the search takes the first departure as the best one |
+| Trips with an unknown id | drop them; match by line and planned times (GTFS-RT: direction and first departure; SIRI: the times at the stops) | match when exactly one trip fits | ACTV and STA publish ids that are not in their GTFS |
+| SIRI | its own model; the model of GTFS-RT | the same model | the API and the search do not know which standard a feed speaks |
+| SIRI transport | subscriptions; SIRI Lite over HTTP | SIRI Lite, whole answers or changes | no public endpoint needed on our side |
+| Source that stops answering | keep the last state; drop it at once; drop it after a while | drop it after five minutes | old predictions are worse than the timetable |
+
+## Street network for vehicles
+
+| Question | Options | Choice | Why |
+| --- | --- | --- | --- |
+| Network | one per vehicle; one with attributes | one, with who may use an edge and how fast in the word of its length | a network 3.5 % larger instead of several |
+| Trip on a shared vehicle | search from every vehicle; one search with the vehicle as part of the state | one search over walking, riding and walking again | with 50 times the vehicles a trip takes about a fifth longer, and the way to the stops 2 to 8 times as long, not 50 |
+| Direct trip | Dijkstra; A*; contraction hierarchies | A* | 0.8 to 1.7 ms for 5 km with 1,000 free vehicles in town. Hierarchies need one preparation per vehicle type and per set of zones |
+| Access and egress | A* per stop; Dijkstra from the point | Dijkstra with a time limit | every stop in reach is needed, so there is no single target to aim at |
+| Turn restrictions, hills, traffic | read them; leave them out | left out, and documented | the extracts drop the relations; heights and traffic need data the project does not have |
+
+## Journeys on shared vehicles
+
+| Question | Options | Choice | Why |
+| --- | --- | --- | --- |
+| Where a vehicle can be used | only from door to door; also to and from public transport | both, at one end or at both | reaching the station is the main use of a shared bicycle |
+| When it is shown next to public transport | always; when it saves time | when it saves at least 5 minutes over every journey on foot, or there is none, and spares enough next to riding all the way | otherwise the list fills with options that differ by seconds |
+| Vehicles for a later departure | those of now; none; stations only | free ones within 30 minutes from now, then only stations | a free vehicle is gone soon, a station refills |
+| Several modes at once | one search per mode; one with the fastest vehicle | one kind of search for public transport, with the fastest vehicle at each stop (four runs at most); one per mode from door to door | keeps the plan within twice the time of one without vehicles, on average |
+| Operators without a service area | return anywhere; nowhere | within the area of their vehicles plus 1 km | they do not say it, and a bicycle left in another town is a fine |
+| Linking vehicles to streets | inside each request; with the planner; a task of its own | a task of its own, per system that changed | requests do not pay for it and the planner is not rebuilt |
+
+## Options of a plan
+
+| Question | Options | Choice | Why |
+| --- | --- | --- | --- |
+| Walking speed | compute the walks again; scale the stored ones | scale the time, keep the limits as distances | no street search between stops per request |
+| Avoided modes | filter the answers; keep the patterns out of the search | out of the search | a filter would leave an empty list where another line exists |
+| Other departures of a ride | ask the graphs again; use the patterns the search holds | the patterns held | no graph call, and they are already at their real-time times |
+| Risk of missing a change | a probability from past delays; a rule; nothing | a rule: little to spare and more than 30 minutes lost | there are no past delays to learn from |
+
+## Taken from other planners, and left out
+
+Read in the sources of OpenTripPlanner and MOTIS (with its engine, nigiri).
+
+| Idea | From | State |
+| --- | --- | --- |
+| Search back from every arrival for the latest departure | nigiri | taken, over the patterns already fetched |
+| Search by name, earlier and later journeys, other departures per ride | MOTIS | taken |
+| How much time makes a change safe | OpenTripPlanner | taken, with a lower ceiling (5 minutes instead of 40) |
+| Vehicles left as they were found; the service area as a limit | MOTIS; OpenTripPlanner | taken |
+| Refresh a chosen journey without a new search | MOTIS | left for later: useful once more feeds have real time |
+| Price on walking and changes (several criteria) | nigiri | left out until travellers miss it: it multiplies the work of a search |
+| Reachability map | MOTIS | left for later |
+| Lower bounds from the destination | nigiri | left for later: speed only, and every graph would have to export its least times |
+| Transfer patterns, ULTRA | research papers | left out: minutes to hours of preparation, started again at every reload |
+| Wheelchair filter, fares, on-demand transport | OpenTripPlanner | left out: hardly any Italian feed has the data |

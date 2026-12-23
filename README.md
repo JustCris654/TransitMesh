@@ -30,7 +30,7 @@ flowchart TB
     web["<b>web</b><br/>React + TypeScript · MapLibre GL"]
 
     subgraph core["tm-core (Axum, :8080)"]
-        osm["OSM walk network<br/>(Arc&lt;StreetGraph&gt;)"]
+        osm["OSM street network<br/>(Arc&lt;StreetGraph&gt;)"]
         stops["Stop linking<br/>and OSM transfers"]
         reg["Registry + Rebuild Worker<br/>(atomic hot swap)"]
         raptor["Graph selection (corridor + BFS)<br/>+ Distributed RAPTOR engine"]
@@ -44,14 +44,14 @@ flowchart TB
         gn["<b>tm-graph (:808N)</b><br/>1 GTFS or NeTEx dataset"]
     end
 
-    web -->|"gRPC-web<br/>Plan · GetInfo · ListStopsInBbox"| core
+    web -->|"gRPC-web<br/>plans, stops, vehicles, real time"| core
     core -->|"HTTP/rkyv or JSON (/v1/*) in parallel"| graphs
     graphs -.->|"POST · DELETE /admin/graphs"| core
 ```
 
 Responsibilities are strictly separated and checked against the typed contract (`tm-contract`):
 
-- **`tm-core`** owns the entire walk network (OpenStreetMap), links every stop from every graph into a single index space, precomputes intra-network and inter-network walk transfers, and runs a single **RAPTOR** search across all relevant networks. **It never reads GTFS or NeTEx files.**
+- **`tm-core`** owns the entire street network (OpenStreetMap), links every stop from every graph into a single index space, precomputes intra-network and inter-network walk transfers, and runs a single **RAPTOR** search across all relevant networks. **It never reads GTFS or NeTEx files.**
 - **`tm-graph`** is a lightweight microservice that holds no search state: it loads **a single GTFS or NeTEx dataset** into memory, indexes it into RAPTOR-ready patterns, and answers point queries over transit data. **It holds no street maps, computes no transfers, and runs no route searches.**
 - **`tm-contract`** defines the Rust types shared by both APIs, with their JSON (`serde`) and binary (`rkyv`, graph API only) forms. A test suite (`contract/tests/doc_examples.rs`) checks that every JSON example in [`docs/contracts.md`](docs/contracts.md) matches the compiled types.
 - **`web/`** is the user interface (React + MapLibre). It talks only to `tm-core`, with gRPC-web ([`proto/transitmesh/v1/`](proto/transitmesh/v1/)), and includes an offline mock mode.
@@ -132,7 +132,7 @@ Even though processes communicate over HTTP, graph calls run **in parallel per g
 
 | Area / module | Responsibilities on the core |
 | --- | --- |
-| **OSM loading** (`osm.rs`, `street.rs`) | Parallel decoding of PBF blobs, filtering walkable ways, building the CSR walk graph, connected components and spatial snapping grid. |
+| **OSM loading** (`osm.rs`, `street.rs`) | Parallel decoding of PBF blobs, keeping the ways open to walkers, bicycles or motor vehicles, building the CSR street graph, connected components and spatial snapping grid. |
 | **Stop linking and transfers** (`stops.rs`) | Global numbering of all stops across all graphs (`StopIdx`), parallel snapping (Rayon) onto `StreetGraph`, precomputation of all intra-graph and inter-graph walk transfers. |
 | **Search by name** (`stop_search.rs`) | Groups the stops of all graphs into the stations and stops a traveller sees, by name and distance, and finds them by the starts of their words (`MobilityService.SearchStops`). Built with the planner: 2.6 MB for the 26 000 linked stops of the north-east. |
 | **Graph adjacency and selection** (`graphs.rs`) | Building the adjacency graph between regional graphs; for each `/plan`, dynamically selecting `endpoint` and `bridge` graphs inside the elliptical corridor. |
@@ -141,7 +141,7 @@ Even though processes communicate over HTTP, graph calls run **in parallel per g
 | **RAPTOR engine** (`raptor.rs`) | Round-based search, forward or backward in time, over a `PatternStore` populated lazily from the graphs; Pareto front on `(arrival, transfers)`, each option with its latest departure. |
 | **`/plan` orchestration** (`planner.rs`, `plan.rs`) | Request validation, `ServiceClock` and timezone handling, parallel HTTP calls to graphs, itinerary filtering/deduplication, and assembly of contiguous `Leg` entries. |
 | **Registry and hot reload** (`registry.rs`, `admin.rs`) | `/admin/graphs` API, graph state machine, coalescing (500 ms), asynchronous rebuilds, and atomic swap of `Planner` generations. |
-| **Client API** (`lib.rs`) | `GET /health`, `GET /info`, `GET /stops` (served directly from core RAM without calling graphs), and `POST /plan`. |
+| **Client API** (`lib.rs`, `grpc/`, `docs.rs`) | gRPC and gRPC-web: `PlannerService`, `MobilityService`, `SharingService`, `RealtimeService`. JSON: `GET /health`, `GET /info`, `GET /stops` (served directly from core RAM without calling graphs) and `POST /plan`. Documentation page at `GET /`. |
 
 > **What does NOT run on the core:** the core never opens or parses GTFS or NeTEx files and never permanently stores public transit timetables, trips or shapes.
 
@@ -149,7 +149,7 @@ Even though processes communicate over HTTP, graph calls run **in parallel per g
 
 1. **Shared street network (`Arc<StreetGraph>`)** (built once at startup, immutable across generations):
    - Vertices only where ways end or meet, with compact `i32` coordinates (precision $10^{-7}$ degrees).
-   - Undirected edge list with Haversine lengths in whole millimetres (`u32`) and, for each edge, the nodes in between as varint differences (about 4 bytes each).
+   - Undirected edge list with, in one `u32`, the Haversine length in millimetres (steps of 64 mm above 2 km) and 10 bits for who may use it and how fast, and, for each edge, the nodes in between as varint differences (about 4 bytes each).
    - Adjacency list in **CSR** (*Compressed Sparse Row*) format (`first_out`, `out`).
    - **Connected component** labels and sizes.
    - **CSR spatial grid** ($0.002^\circ \times 0.003^\circ$ cells, roughly $220 \times 235\text{ m}$ at $45^\circ\text{ N}$) mapping each cell to the edges with a segment whose bounding box intersects it.
@@ -186,7 +186,7 @@ Each `tm-graph` instance is a standalone process serving **exactly one dataset**
 3. **FIFO pattern construction** (`feed.rs`): groups trips by `(route_id, stop sequence, boarding and alighting restrictions)` and splits them into non-overtaking lanes (see the [`split_overtaking` algorithm](#3-non-overtaking-fifo-patterns-and-patterns-by-stops-queries)).
 4. **Calendar resolution** (`calendar.rs`): combines weekly rules from `calendar.txt` with exceptions (additions and removals) from `calendar_dates.txt` (both optional) and computes `valid_from..=valid_to` over services that have at least one trip, ignoring dates before `feed_start_date`.
 5. **Read-only query execution** (`query.rs`, `geometry.rs`): answers HTTP requests from the core for metadata, stops, routes, calendar, patterns by stops in a time window, and geometry clipping.
-6. **Real time** (`realtime/`, optional): with `--realtime gtfs-rt=URL` a background task polls GTFS Realtime feeds and lays delays, cancellations, skipped stops and added trips over the timetable. `Feed` stays immutable: a trip that differs from its timetable on a service date is hidden from its pattern and listed in a pattern of its own overlay, which is built off the request path, swapped atomically, and pinned by its version for all calls of one `/plan`. The search therefore needs no special case for real time.
+6. **Real time** (`realtime/`, optional): with `--realtime KIND=URL` a background task polls GTFS Realtime or SIRI Lite sources ([`docs/siri.md`](docs/siri.md)) and lays delays, cancellations, skipped stops and added trips over the timetable. `Feed` stays immutable: a trip that differs from its timetable on a service date is hidden from its pattern and listed in a pattern of its own overlay, which is built off the request path, swapped atomically, and pinned by its version for all calls of one `/plan`. The search therefore needs no special case for real time.
 7. **Optional self-registration** (`register.rs`): when started with `--register-url` and `TM_REGISTER_TOKEN`, once loading finishes it spawns a task for each configured core to handle initial registration (exponential backoff on network/5xx errors), periodic heartbeats, and `DELETE` on `SIGINT`/`SIGTERM`.
 
 > **What does NOT run on the graph:** no OpenStreetMap data, no walk or transfer calculations, no knowledge of other graphs, and no route search algorithms.
@@ -222,6 +222,7 @@ All communication between `tm-core` and `tm-graph` uses HTTP/1.1 (`docs/contract
 | **Service check for `/plan`** | `GET /v1/calendar` | `from=D-1&to=D` (or `D+1` if the search can go on after midnight; max 31 days) | For each date: `in_feed_range`, active `service_ids`, `trip_count` | Once per `(graph, date)`, then served from the core's `CalendarCache` |
 | **RAPTOR search (round $k$)** | `POST /v1/patterns-by-stops` | `stop_ids` (only newly marked stops in that graph not yet queried, max 10 000), `date`, `[from_time, to_time]` (max 36 h), `exclude_pattern_ids` (patterns the core already holds) | Every non-excluded pattern that can be boarded at one or more of those stops, with **all** active trips on `D-1`, `D`, `D+1` intersecting the window (times already shifted onto `D`'s clock), plus referenced `routes` and `unknown_stop_ids` | 1 call per graph per round that reaches new stops (typically 2–5 rounds) |
 | **Final itinerary assembly** | `POST /v1/trip-segments` | List of `(trip_id, service_date, from_index, to_index)` only for trips actually used in the selected itineraries (batches of max 200) | Segment `stop_ids` sequence, GeoJSON `LineString` geometry clipped from the GTFS shape (`from_shape: true/false`), real-time state with the timetable, and alerts | 1 call per graph appearing in the final itineraries |
+| **gRPC lists and live data** | `GET /v1/trips`, `/v1/trips/{id}`, `/v1/stops/{id}`, `/v1/alerts`, `/v1/vehicles` | Filters, ids, date | Trips, timetables, alerts, positions | When a client asks; alerts and positions are kept for 10 s |
 
 > **Why call counts stay low:** in `POST /v1/patterns-by-stops`, trip selection depends on the **pattern** and the time window, not on the individual queried stop. A pattern fetched in round 1 is therefore complete for all subsequent rounds and for the searches of later departures. With `exclude_pattern_ids` and per-stop `fetched` tracking, the core never downloads the same pattern twice or queries the same stop twice during a `/plan` request, except to add the hours that are missing when the window grows.
 
@@ -229,15 +230,15 @@ All communication between `tm-core` and `tm-graph` uses HTTP/1.1 (`docs/contract
 
 ## Algorithms
 
-### 1. Building and indexing the walk network (`StreetGraph`)
+### 1. Building and indexing the street network (`StreetGraph`)
 
 - **OSM filter (`core/src/osm.rs`):** decodes PBF blobs in parallel and keeps the `way` elements that can be walked, cycled or driven on, with 10 bits that say by whom, how fast and in which direction (`core/src/access.rs`; rules and limits in [`core/README.md`](core/README.md#street-network)). Walkers use the ways with walkable `highway` tags (excludes `motorway`, `motorway_link`, `construction`, `proposed`, `planned`, `abandoned`, `disused`, `razed`, `raceway`, `bus_guideway`, `escape`, `via_ferrata`, `no`, and any road with `motorroad=yes`; respects `foot=*` precedence over `access=*` and `motorroad`). All walkable ways are treated as bidirectional.
-- **Compact representation (`core/src/street.rs`):** the vertices are the nodes where a way ends or turns back, or that are used twice; the nodes in between are kept as the shape of an edge, so geometries stay exact. Edges are stored in a **CSR** adjacency structure with Haversine weights in whole millimetres, so a walk has the same length in both directions.
+- **Compact representation (`core/src/street.rs`):** the vertices are the nodes where a way ends or turns back, or that are used twice; the nodes in between are kept as the shape of an edge, so geometries stay exact. Edges are stored in a **CSR** adjacency structure with Haversine weights in millimetres (steps of 64 mm above 2 km), so a walk has the same length in both directions.
 - **Connected components and snapping:** an iterative DFS labels connected components and records their sizes. `snap(point, radius)` uses a uniform CSR grid ($0.002^\circ \times 0.003^\circ$) and projects the point onto the edges of the cells within the radius, nearest cells first, **preferring components with at least 200 nodes** (`MIN_MAJOR_COMPONENT_NODES`, counting OSM nodes): enclosed courtyards or isolated platforms are only used when no main street lies within range. Two points closer to each other than one of them is to its street are joined by a straight line (stops on a platform between the tracks).
 
 ### 2. Walk routing: bounded Dijkstra and A\*
 
-Both algorithms (`core/src/walk.rs`) work in millimetres (duration converted at a fixed walking speed of `1.3 m/s`, rounded up to a whole second) over a **`thread_local!`** hash table of labels that grows with the vertices a search reaches, so both its time and its memory depend on the search rather than on the size of the whole street network.
+Both algorithms (`core/src/walk.rs`) work in millimetres (duration converted at `1.3 m/s`, or at the `walk_speed_mps` of the request, rounded up to a whole second) over a **`thread_local!`** hash table of labels that grows with the vertices a search reaches, so both its time and its memory depend on the search rather than on the size of the whole street network.
 
 - **Bounded Dijkstra (one-to-many):**
   - Uses a binary priority queue and stops once past the distance limit.
@@ -313,7 +314,7 @@ All times exchanged between the core and graphs are `ServiceTime` (`i32`) intege
 | --- | --- |
 | [`contract/`](contract/) | `tm-contract` crate: wire types for the graph, core and admin APIs, the content negotiation of the graph API, plus tests verifying the JSON examples in `docs/contracts.md`. |
 | [`proto/`](proto/) | `.proto` files of the public gRPC API (`transitmesh.v1`) and the `tm-proto` crate generated from them. |
-| [`core/`](core/) | `tm-core` crate: OSM walk network, stop linking, transfers, graph selection, RAPTOR, `Registry` + hot reloading, HTTP and gRPC APIs (`:8080`), and the `tm-mock-graph` test binary. |
+| [`core/`](core/) | `tm-core` crate: OSM street network, stop linking, transfers, graph selection, RAPTOR, `Registry` + hot reloading, HTTP and gRPC APIs (`:8080`), and the `tm-mock-graph` test binary. |
 | [`graph/`](graph/) | `tm-graph` crate: GTFS and NeTEx loading, FIFO pattern construction, calendar, `/v1/*` queries, geometry clipping and self-registration (`:8081`). |
 | [`web/`](web/) | Vite + React + TypeScript + MapLibre GL frontend (`:5173`), with an offline mock mode (`VITE_TM_MOCK=true`). |
 | [`docs/`](docs/) | API contract specification, architectural design, hot-reloading details, interregional planning and data licences. |
@@ -431,7 +432,7 @@ cd web && npm run generate
 | `tm-graph` | `TM_FEED_PATH` / `--feed` | `data/gtfs/actv_aut.zip` | Path to the GTFS zip or directory, or to the NeTEx file or directory. `TM_GTFS_PATH` and `--gtfs` mean the same |
 | `tm-graph` | `TM_FEED_ID` / `--feed-id` | — | Unique graph identifier |
 | `tm-graph` | `TM_FEED_NAME`, `TM_FEED_LICENCE_*`, `TM_FEED_ATTRIBUTION` | — | Metadata and attribution exposed on `/v1/feed` |
-| `tm-graph` | `TM_REALTIME` / `--realtime` | none | Real-time sources, `gtfs-rt=URL`, comma-separated or repeated |
+| `tm-graph` | `TM_REALTIME` / `--realtime` | none | Real-time sources, `KIND=URL` with `KIND` `gtfs-rt`, `siri-et`, `siri-vm` or `siri-sx`, comma-separated or repeated |
 | `tm-graph` | `TM_REALTIME_INTERVAL_S` / `--realtime-interval-s` | `30` (`1..=300`) | Seconds between two requests to the real-time sources |
 | `tm-graph` | `TM_REGISTER_URL` / `--register-url` | disabled | One or more comma-separated core URLs for self-registration |
 | `tm-graph` | `TM_ADVERTISE_URL` / `--advertise-url` | from `--addr` | URL sent to the core for calling back into the graph |
@@ -456,7 +457,7 @@ cd web && npm run build           # tsc -b && vite build
 - **Fixed street network at runtime:** the OSM extract is loaded once when the core starts. A hot-registered graph whose stops fall outside the extract is accepted into the registry, but ends up with `0` linked stops.
 - **Public transit, walking and shared vehicles only:** no bicycle or car of one's own, fares or accessibility.
 - **Real time per feed:** only feeds whose publisher has open GTFS Realtime data get predictions: ACTV, and Rome in the whole-Italy stack.
-- **Simplified transfer model:** walking speed is fixed at `1.3 m/s` and the minimum same-stop transfer time is fixed at `60 s`. `transfers.txt` and `levels.txt` are currently ignored.
+- **Simplified transfer model:** every change takes `60 s` on top of the walk, whatever the station. `transfers.txt` and `levels.txt` are currently ignored.
 - **Corridor heuristic:** a `bridge` graph that is only useful via a detour longer than $1.5 \cdot d(O,D) + 2\text{ km}$ is not queried.
 - **No persistent pattern cache:** across separate requests, the core only caches `/v1/calendar` per `(graph, date)`.
 
@@ -466,6 +467,7 @@ cd web && npm run build           # tsc -b && vite build
 
 - [`docs/contracts.md`](docs/contracts.md) — Normative API specification (`tm-graph`, `tm-core`, `/admin/graphs`) with JSON examples validated by tests.
 - [`proto/transitmesh/v1/`](proto/transitmesh/v1/): messages and services of the public gRPC API.
+- [`docs/decisions.md`](docs/decisions.md): the choices behind the current design, with the options that were left out.
 - [`docs/graph-registration.md`](docs/graph-registration.md) — Detailed design of self-registration, the rebuild worker and generation hot swaps.
 - [`docs/interregional.md`](docs/interregional.md) — Multi-graph planning, elliptical corridor selection and fault handling.
 - [`docs/transitmesh-design.md`](docs/transitmesh-design.md) — Design vision for the prototype.
