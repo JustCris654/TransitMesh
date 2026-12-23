@@ -316,11 +316,13 @@ async fn stops_and_trips_tell_their_state() {
     let first = &express.stop_times[0];
     assert_eq!(first.departure_s, 8 * 3600 + 120);
     assert_eq!(first.departure(), "2026-12-16T08:27:00+01:00");
+    assert_eq!(first.scheduled_departure(), "2026-12-16T08:02:00+01:00");
     let local = trip(&stack, "L1", DAY).await;
     assert_eq!(local.stop_times[1].realtime_state(), v1::RealtimeState::Canceled);
     assert_eq!(local.alerts[0].alert_id, "works");
     let undated = trip(&stack, "E1", "").await;
     assert_eq!(undated.realtime_state(), v1::RealtimeState::Unspecified);
+    assert_eq!(undated.stop_times[0].scheduled_departure, None);
 }
 
 #[tokio::test]
