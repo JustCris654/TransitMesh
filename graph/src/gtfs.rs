@@ -5,7 +5,7 @@ use std::{
     fs::File,
     io::{self, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
 };
 
 use chrono::NaiveDate;
@@ -30,7 +30,7 @@ pub fn load_error(message: impl Into<String>) -> LoadError {
 /// Where the GTFS tables come from: a `.zip` (production) or a directory of
 /// `.txt` files (fixtures).
 pub enum Source {
-    Zip(Mutex<File>),
+    Zip(SharedFile),
     Dir(PathBuf),
 }
 
@@ -47,39 +47,31 @@ impl Source {
             };
             load_error(format!("cannot read GTFS {}: {e}{hint}", path.display()))
         })?;
-        Ok(Source::Zip(Mutex::new(file)))
+        Ok(Source::Zip(SharedFile::new(file)))
     }
 
-    /// First 12 hex chars of the SHA-256 of the zip; for a directory, of the
-    /// sorted file names and contents.
+    /// [`ContentHash`] of the zip, or of the `.txt` files of a directory.
     pub fn version(&self) -> Result<String, LoadError> {
-        let mut hasher = Sha256::new();
+        let mut hash = ContentHash::default();
         match self {
-            Source::Zip(file) => {
-                io::copy(&mut SharedFile::new(file), &mut hasher)
-                    .map_err(|e| load_error(format!("cannot read GTFS zip: {e}")))?;
-            }
+            Source::Zip(file) => hash
+                .add(None, file.clone())
+                .map_err(|e| load_error(format!("cannot read GTFS zip: {e}")))?,
             Source::Dir(dir) => {
-                let mut names: Vec<PathBuf> = std::fs::read_dir(dir)
+                let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
                     .map_err(|e| load_error(format!("cannot list {}: {e}", dir.display())))?
                     .filter_map(|entry| entry.ok().map(|entry| entry.path()))
                     .filter(|path| path.extension().is_some_and(|ext| ext == "txt"))
                     .collect();
-                names.sort();
-                for name in names {
-                    let content = std::fs::read(&name)
-                        .map_err(|e| load_error(format!("cannot read {}: {e}", name.display())))?;
-                    hasher.update(name.file_name().unwrap_or_default().as_encoded_bytes());
-                    hasher.update([0]);
-                    hasher.update(&content);
+                files.sort();
+                for path in files {
+                    File::open(&path)
+                        .and_then(|file| hash.add(Some(&path), file))
+                        .map_err(|e| load_error(format!("cannot read {}: {e}", path.display())))?;
                 }
             }
         }
-        let digest = hasher.finalize();
-        Ok(digest.iter().take(6).fold(String::new(), |mut hex, b| {
-            let _ = write!(hex, "{b:02x}");
-            hex
-        }))
+        Ok(hash.version())
     }
 
     /// Runs `read` on the table's byte stream; `Ok(None)` when the file is absent.
@@ -99,7 +91,7 @@ impl Source {
                 read(&mut file).map(Some)
             }
             Source::Zip(file) => {
-                let mut archive = zip::ZipArchive::new(BufReader::new(SharedFile::new(file)))
+                let mut archive = zip::ZipArchive::new(BufReader::new(file.clone()))
                     .map_err(|e| load_error(format!("invalid GTFS zip: {e}")))?;
                 let Some(index) = find_zip_entry(&archive, name) else {
                     return Ok(None);
@@ -113,20 +105,48 @@ impl Source {
     }
 }
 
-/// A reader with its own position in the zip, which stays open for the whole
-/// load: a file that takes its path meanwhile does not mix with it.
-struct SharedFile<'a> {
-    file: &'a Mutex<File>,
-    position: u64,
-}
+/// `feed_version`: the first 12 hex chars of the SHA-256 of the files of a feed.
+#[derive(Default)]
+pub struct ContentHash(Sha256);
 
-impl SharedFile<'_> {
-    fn new(file: &Mutex<File>) -> SharedFile<'_> {
-        SharedFile { file, position: 0 }
+impl ContentHash {
+    /// `path` is that of a file in a directory, whose name counts as well.
+    pub fn add(&mut self, path: Option<&Path>, mut content: impl Read) -> io::Result<()> {
+        if let Some(path) = path {
+            self.0
+                .update(path.file_name().unwrap_or_default().as_encoded_bytes());
+            self.0.update([0]);
+        }
+        io::copy(&mut content, &mut self.0).map(|_| ())
+    }
+
+    pub fn version(self) -> String {
+        let digest = self.0.finalize();
+        digest.iter().take(6).fold(String::new(), |mut hex, b| {
+            let _ = write!(hex, "{b:02x}");
+            hex
+        })
     }
 }
 
-impl Read for SharedFile<'_> {
+/// A reader of a file that stays open for the whole load: a file that takes its
+/// path meanwhile does not mix with it. Every clone has its own position.
+#[derive(Clone)]
+pub struct SharedFile {
+    file: Arc<Mutex<File>>,
+    position: u64,
+}
+
+impl SharedFile {
+    pub fn new(file: File) -> SharedFile {
+        SharedFile {
+            file: Arc::new(Mutex::new(file)),
+            position: 0,
+        }
+    }
+}
+
+impl Read for SharedFile {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let mut file = self.file.lock().expect("no reader panics");
         file.seek(SeekFrom::Start(self.position))?;
@@ -136,7 +156,7 @@ impl Read for SharedFile<'_> {
     }
 }
 
-impl Seek for SharedFile<'_> {
+impl Seek for SharedFile {
     fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
         let mut file = self.file.lock().expect("no reader panics");
         file.seek(SeekFrom::Start(self.position))?;

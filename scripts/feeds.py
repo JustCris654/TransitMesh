@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Catalog-driven GTFS fetch, clip, report, smoke test and docker compose
+"""Catalog-driven feed fetch, clip, report, smoke test and docker compose
 generation (feeds/catalog.json).
 
 Called by scripts/fetch-data.sh; standard library only (plus curl for
@@ -26,6 +26,10 @@ mapped into it), --only ID[,ID..].
 Every feed must have "usage": "open" (open licence stated by the publisher).
 Custom "request_headers" are not allowed.
 
+A feed is GTFS unless it says "format": "netex". A NeTEx feed is a zip of XML
+files or one XML file, plain or gzipped, and is used as published: it cannot be
+clipped, and the "cells" command cannot read its stops.
+
 Downloads are skipped when the file exists (--force re-downloads). Feeds
 with a "resolve" block get their current URL from the publisher's page first;
 when the resolved URL differs from the one recorded for the existing file, a
@@ -38,6 +42,7 @@ script wrote so stale ones can be removed when the catalog drops them).
 import argparse
 import csv
 import datetime
+import gzip
 import hashlib
 import io
 import json
@@ -87,13 +92,21 @@ def usage(feed):
     return feed.get("usage")
 
 
+def is_netex(feed):
+    return feed.get("format") == "netex"
+
+
 def check_feed(feed):
-    """Catalog sanity checks that matter for licensing; raises SystemExit."""
+    """Catalog sanity checks, for licensing above all; raises SystemExit."""
     u = usage(feed)
     if u not in USAGES:
         raise SystemExit(f"{feed['id']}: usage must be 'open', got {u!r}")
     if "request_headers" in feed:
         raise SystemExit(f"{feed['id']}: request_headers are not allowed")
+    if feed.get("format", "gtfs") not in ("gtfs", "netex"):
+        raise SystemExit(f"{feed['id']}: format must be 'gtfs' or 'netex'")
+    if is_netex(feed) and feed.get("clip"):
+        raise SystemExit(f"{feed['id']}: a NeTEx feed cannot be clipped")
 
 
 def selected(catalog, only=None):
@@ -241,6 +254,21 @@ def validate(path):
     return n
 
 
+def validate_netex(path):
+    """Checks that the file, or an entry of it when it is a zip, is NeTEx."""
+    if zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path) as z:
+            name = next((n for n in z.namelist() if n.lower().endswith(".xml")), None)
+            start = z.open(name).read(1 << 16) if name else b""
+    else:
+        with open(path, "rb") as f:
+            is_gzip = f.read(2) == b"\x1f\x8b"
+        with gzip.open(path) if is_gzip else open(path, "rb") as f:
+            start = f.read(1 << 16)
+    if b"PublicationDelivery" not in start:
+        raise FeedError(f"{path} is not NeTEx (an HTML page?)")
+
+
 def bbox_of(pts):
     lons = [p[0] for p in pts]
     lats = [p[1] for p in pts]
@@ -336,8 +364,9 @@ def process_feed(feed, args, state, catalog_poly_sha):
             "downloaded_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
         download_note = "downloaded"
+    check = validate_netex if is_netex(feed) else validate
     try:
-        raw_boarding = validate(raw)
+        raw_boarding = check(raw)
     except FeedError:
         if download_note == "downloaded":
             os.remove(raw)  # do not keep an error page as "existing file"
@@ -363,7 +392,7 @@ def process_feed(feed, args, state, catalog_poly_sha):
             log(f"{feed['id']}: {clip_note}")
         validate(final)
 
-    s = summary(final)
+    s = {} if is_netex(feed) else summary(final)
     lines += [
         f"[{feed['id']}]",
         f"usage: {usage(feed)}",
@@ -378,20 +407,13 @@ def process_feed(feed, args, state, catalog_poly_sha):
         f"licence: {feed['licence_name']} <{feed['licence_url']}>",
         f"attribution: {feed['attribution']}",
         f"download: {rel(data_dir, raw)} ({download_note}, {human(os.path.getsize(raw))}, sha256 {raw_sha})",
-        f"raw_boarding_stops: {raw_boarding}",
+        f"raw_boarding_stops: {'unknown (NeTEx)' if is_netex(feed) else raw_boarding}",
         f"clip: {clip_note}",
         f"file: {rel(data_dir, final)} ({human(os.path.getsize(final))}"
         + (f", sha256 {sha256(final)})" if final != raw else ", same as download)"),
-        f"boarding_stops: {s['boarding_stops']}",
-        f"stop_bbox: {s['stop_bbox']}",
-        f"calendar: {s['calendar']}",
     ]
-    if "feed_info_validity" in s:
-        lines.append(f"feed_info_validity: {s['feed_info_validity']}")
-    if "feed_version" in s:
-        lines.append(f"feed_version: {s['feed_version']}")
-    lines += [f"agency: {s['agency']}", f"routes: {s['routes']}", ""]
-    return lines
+    lines += [f"{key}: {value}" for key, value in s.items()]
+    return lines + [""]
 
 
 def cleanup(catalog, data_dir, state):
@@ -598,6 +620,8 @@ def cmd_cells(args):
         if not os.path.exists(path):
             log(f"cells: skipping {feed['id']} (no {path})")
             continue
+        if is_netex(feed):
+            raise SystemExit(f"cells: cannot read the stops of {feed['id']} (NeTEx)")
         with zipfile.ZipFile(path) as z:
             pts = boarding_points(z)
         n += len(pts)

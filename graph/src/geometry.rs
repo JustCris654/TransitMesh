@@ -115,7 +115,7 @@ fn point_at(points: &[[f64; 2]], position: f64) -> [f64; 2] {
     ]
 }
 
-fn metres(a: [f64; 2], b: [f64; 2]) -> f64 {
+pub(crate) fn metres(a: [f64; 2], b: [f64; 2]) -> f64 {
     let dx = (a[0] - b[0]) * METRES_PER_DEGREE_LON_AT_EQUATOR * a[1].to_radians().cos();
     let dy = (a[1] - b[1]) * METRES_PER_DEGREE_LAT;
     dx.hypot(dy)

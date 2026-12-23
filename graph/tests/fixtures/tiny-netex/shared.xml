@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PublicationDelivery xmlns="http://www.netex.org.uk/netex" xmlns:gml="http://www.opengis.net/gml/3.2" version="1.1">
+  <dataObjects>
+    <CompositeFrame id="shared" version="1">
+      <FrameDefaults>
+        <DefaultLocale>
+          <TimeZone>Europe/Rome</TimeZone>
+          <DefaultLanguage>it</DefaultLanguage>
+        </DefaultLocale>
+      </FrameDefaults>
+      <frames>
+        <ResourceFrame id="resources" version="1">
+          <organisations>
+            <Operator id="TA" version="1">
+              <Name>Tiny Transit</Name>
+              <ContactDetails><Url>https://tiny.example</Url></ContactDetails>
+            </Operator>
+          </organisations>
+        </ResourceFrame>
+        <ServiceFrame id="services" version="1">
+          <Network id="TinyNet" version="1">
+            <Name>Tiny network</Name>
+            <AuthorityRef ref="TA"/>
+            <groupsOfLines>
+              <GroupOfLines id="Express" version="1"><Name>Express lines</Name></GroupOfLines>
+            </groupsOfLines>
+          </Network>
+          <lines>
+            <Line id="R1" version="1"><Name>Old name</Name><TransportMode>rail</TransportMode></Line>
+          </lines>
+          <destinationDisplays>
+            <DestinationDisplay id="to-C" version="1"><FrontText>Charlie</FrontText></DestinationDisplay>
+            <DestinationDisplay id="via-B" version="1"><FrontText>Bravo - Charlie</FrontText></DestinationDisplay>
+          </destinationDisplays>
+          <scheduledStopPoints>
+            <ScheduledStopPoint id="p:A" version="1"/>
+            <ScheduledStopPoint id="p:B" version="1"/>
+            <ScheduledStopPoint id="p:C" version="1"/>
+            <!-- The same places for the express, whose links have no geometry. -->
+            <ScheduledStopPoint id="x:A" version="1"/>
+            <ScheduledStopPoint id="x:B" version="1"/>
+            <ScheduledStopPoint id="x:C" version="1"/>
+            <ScheduledStopPoint id="D" version="1">
+              <Name>Delta</Name>
+              <Location><Longitude>12.3200</Longitude><Latitude>45.4400</Latitude></Location>
+            </ScheduledStopPoint>
+            <ScheduledStopPoint id="E" version="1">
+              <Name>Echo</Name>
+              <Location><Longitude>12.3300</Longitude><Latitude>45.4500</Latitude></Location>
+            </ScheduledStopPoint>
+          </scheduledStopPoints>
+          <stopAssignments>
+            <PassengerStopAssignment order="1" id="a1" version="1">
+              <ScheduledStopPointRef ref="p:A"/><QuayRef ref="A"/>
+            </PassengerStopAssignment>
+            <PassengerStopAssignment order="2" id="a2" version="1">
+              <ScheduledStopPointRef ref="p:B"/><StopPlaceRef ref="B"/>
+            </PassengerStopAssignment>
+            <PassengerStopAssignment order="3" id="a3" version="1">
+              <ScheduledStopPointRef ref="p:C"/><StopPlaceRef ref="C"/>
+            </PassengerStopAssignment>
+            <PassengerStopAssignment order="4" id="a4" version="1">
+              <ScheduledStopPointRef ref="x:A"/><StopPlaceRef ref="STA"/><QuayRef ref="A"/>
+            </PassengerStopAssignment>
+            <PassengerStopAssignment order="5" id="a5" version="1">
+              <ScheduledStopPointRef ref="x:B"/><StopPlaceRef ref="B"/>
+            </PassengerStopAssignment>
+            <PassengerStopAssignment order="6" id="a6" version="1">
+              <ScheduledStopPointRef ref="x:C"/><StopPlaceRef ref="C"/>
+            </PassengerStopAssignment>
+          </stopAssignments>
+          <serviceLinks>
+            <ServiceLink id="A-B" version="1">
+              <projections>
+                <LinkSequenceProjection id="A-B-line" version="1">
+                  <gml:LineString gml:id="g1" srsDimension="2" srsName="4326">
+                    <gml:posList>45.4826 12.2316 45.4860 12.2350 45.4900 12.2400</gml:posList>
+                  </gml:LineString>
+                </LinkSequenceProjection>
+              </projections>
+              <FromPointRef ref="p:A"/>
+              <ToPointRef ref="p:B"/>
+            </ServiceLink>
+            <ServiceLink id="B-C" version="1">
+              <gml:LineString gml:id="g2">
+                <gml:pos>45.4900 12.2400</gml:pos>
+                <gml:pos>45.4950 12.2450</gml:pos>
+                <gml:pos>45.5000 12.2500</gml:pos>
+              </gml:LineString>
+              <FromPointRef ref="p:B"/>
+              <ToPointRef ref="p:C"/>
+            </ServiceLink>
+          </serviceLinks>
+        </ServiceFrame>
+        <ServiceCalendarFrame id="calendar" version="1">
+          <ServiceCalendar id="year" version="1">
+            <dayTypes>
+              <DayType id="WK" version="1">
+                <properties><PropertyOfDay><DaysOfWeek>Weekdays</DaysOfWeek></PropertyOfDay></properties>
+              </DayType>
+              <DayType id="SA" version="1">
+                <properties><PropertyOfDay><DaysOfWeek>Saturday</DaysOfWeek></PropertyOfDay></properties>
+              </DayType>
+              <DayType id="HOL" version="1">
+                <properties><PropertyOfDay><DaysOfWeek>Everyday</DaysOfWeek><HolidayTypes>AnyHoliday</HolidayTypes></PropertyOfDay></properties>
+              </DayType>
+            </dayTypes>
+            <operatingDays>
+              <OperatingDay id="day-1115" version="1"><CalendarDate>2026-11-15</CalendarDate></OperatingDay>
+              <OperatingDay id="day-1208" version="1"><CalendarDate>2026-12-08</CalendarDate></OperatingDay>
+              <OperatingDay id="day-1220" version="1"><CalendarDate>2026-12-20</CalendarDate></OperatingDay>
+              <OperatingDay id="day-1231" version="1"><CalendarDate>2026-12-31</CalendarDate></OperatingDay>
+            </operatingDays>
+            <operatingPeriods>
+              <OperatingPeriod id="autumn" version="1">
+                <FromOperatingDayRef ref="day-1115"/>
+                <ToOperatingDayRef ref="day-1231"/>
+              </OperatingPeriod>
+              <UicOperatingPeriod id="saturdays" version="1">
+                <FromDate>2026-11-15T00:00:00</FromDate>
+                <ToDate>2026-12-31T00:00:00</ToDate>
+                <ValidDayBits>00000010000001000000100000010000001000000100000</ValidDayBits>
+              </UicOperatingPeriod>
+            </operatingPeriods>
+            <dayTypeAssignments>
+              <DayTypeAssignment order="1" id="d1" version="1">
+                <OperatingDayRef ref="day-1208"/>
+                <DayTypeRef ref="WK"/>
+                <isAvailable>false</isAvailable>
+              </DayTypeAssignment>
+              <DayTypeAssignment order="2" id="d2" version="1">
+                <OperatingPeriodRef ref="autumn"/>
+                <DayTypeRef ref="WK"/>
+              </DayTypeAssignment>
+              <DayTypeAssignment order="3" id="d3" version="1">
+                <UicOperatingPeriodRef ref="saturdays"/>
+                <DayTypeRef ref="SA"/>
+              </DayTypeAssignment>
+              <DayTypeAssignment order="3" id="d3b" version="1">
+                <OperatingPeriodRef ref="autumn"/>
+                <DayTypeRef ref="HOL"/>
+              </DayTypeAssignment>
+              <DayTypeAssignment order="4" id="d4" version="1">
+                <OperatingDayRef ref="day-1208"/>
+                <DayTypeRef ref="HOL"/>
+              </DayTypeAssignment>
+              <DayTypeAssignment order="5" id="d5" version="1">
+                <Date>2026-11-29</Date>
+                <DayTypeRef ref="HOL"/>
+              </DayTypeAssignment>
+              <DayTypeAssignment order="5" id="d5" version="2">
+                <Date>2027-01-02</Date>
+                <DayTypeRef ref="HOL"/>
+              </DayTypeAssignment>
+            </dayTypeAssignments>
+          </ServiceCalendar>
+        </ServiceCalendarFrame>
+      </frames>
+    </CompositeFrame>
+  </dataObjects>
+</PublicationDelivery>

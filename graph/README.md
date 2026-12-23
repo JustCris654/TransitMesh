@@ -1,6 +1,6 @@
 # tm-graph
 
-Regional graph service of the TransitMesh MVP: loads one GTFS feed and
+Regional graph service of the TransitMesh MVP: loads one GTFS or NeTEx feed and
 answers the transit data questions of [`docs/contracts.md`](../docs/contracts.md)
 section 2. No street data, no search.
 
@@ -9,14 +9,14 @@ section 2. No street data, no search.
 ```bash
 scripts/fetch-data.sh                        # or just download data/gtfs/actv_aut.zip
 cargo run --release -p tm-graph              # 0.0.0.0:8081, data/gtfs/actv_aut.zip
-cargo run --release -p tm-graph -- --port 9081 --gtfs path/to/feed.zip
+cargo run --release -p tm-graph -- --port 9081 --feed path/to/feed.zip
 ```
 
 | Flag | Env | Default |
 | --- | --- | --- |
 | `--addr HOST:PORT` | `TM_GRAPH_ADDR` | `0.0.0.0:8081` |
 | `--port PORT` (overrides only the port) | | |
-| `--gtfs PATH` (zip, or a directory of `.txt` files) | `TM_GTFS_PATH` | `data/gtfs/actv_aut.zip` |
+| `--feed PATH`, the GTFS or [NeTEx](#netex) data; `--gtfs` is the same | `TM_FEED_PATH`, else `TM_GTFS_PATH` | `data/gtfs/actv_aut.zip` |
 | `--feed-id ID` | `TM_FEED_ID` | `actv-aut` |
 | `--name NAME` | `TM_FEED_NAME` | preset for the feed id |
 | `--licence-name NAME` | `TM_FEED_LICENCE_NAME` | preset |
@@ -33,14 +33,95 @@ the ACTV texts unless overridden. Several regional graphs are just several
 processes, one feed each (`docs/interregional.md`):
 
 ```bash
-cargo run --release -p tm-graph -- --port 8082 --gtfs data/gtfs/mom_treviso.zip --feed-id mom-treviso
-cargo run --release -p tm-graph -- --port 8083 --gtfs data/gtfs/trenitalia_veneto.zip --feed-id trenitalia-veneto
+cargo run --release -p tm-graph -- --port 8082 --feed data/gtfs/mom_treviso.zip --feed-id mom-treviso
+cargo run --release -p tm-graph -- --port 8083 --feed data/gtfs/trenitalia_veneto.zip --feed-id trenitalia-veneto
 ```
 
 Flags win over env vars. `RUST_LOG=tm_graph=debug` logs every request with
 its latency. The port is bound before loading, so `/health` says `loading`
 (and `/v1/*` answers 503 `not_ready`) until the feed is in memory. A feed that
 fails to load exits the process with status 1.
+
+A GTFS feed is a zip or a directory of `.txt` files. The format is detected from
+the content, not from the name.
+
+## NeTEx
+
+A NeTEx dataset is an XML file, plain, gzipped or in a zip, or a directory with
+any number of these, also in subdirectories. All files of a directory are one
+dataset and refer to each other's objects; files that are not XML are left out
+and counted in the log. A directory with a `stops.txt` is GTFS. The Italian
+national access point publishes one file per dataset. The Norwegian datasets of
+an operator have no stop coordinates: they need the national stop registry next
+to them.
+
+```bash
+mkdir ruter && cd ruter
+curl -O https://storage.googleapis.com/marduk-production/outbound/netex/rb_rut-aggregated-netex.zip
+curl -O https://storage.googleapis.com/marduk-production/tiamat/Current_latest.zip
+cd .. && cargo run --release -p tm-graph -- --feed ruter --feed-id ruter
+```
+
+The reader fills the tables that the GTFS reader fills, and the feed is the same
+from there on. Ids pass through unchanged:
+
+| Graph | NeTEx |
+| --- | --- |
+| `trip_id` | `ServiceJourney` |
+| `stop_id` | the `Quay` that a `PassengerStopAssignment` gives the `ScheduledStopPoint`, else the `StopPlace`, else the `ScheduledStopPoint` itself. Only stops that a journey calls at are loaded |
+| `parent_station` | the `StopPlace` of the `Quay` |
+| `route_id`, names, colours | `Line` with `PublicCode` (or `ShortName`), `Name` and `Presentation` |
+| `route_type` | `TransportMode` of the `Line`: tram 0, metro and urbanRail 1, rail and intercityRail 2, water and ferry 4, cableway 6, funicular 7, trolleyBus 11, coach 200, air 1100, taxi 1500, any other 3 |
+| agency | `AuthorityRef` of the `Line`, else of its `Network`, else its `OperatorRef`. The organisation with most lines is the publisher |
+| time zone | the first `TimeZone` in a `FrameDefaults` |
+| stop sequence | `StopPointInJourneyPattern` in the order of `order`; `ForBoarding` and `ForAlighting` false forbid boarding and alighting |
+| times | `TimetabledPassingTime` with its day offsets, matched to the stops by `StopPointInJourneyPatternRef`. They are local times, also when they end in `Z` or an offset. In files without day offsets, a time that goes back by more than 12 hours is on the next day |
+| service days | `DayTypeAssignment`s to an `OperatingPeriod` (on the `DaysOfWeek` of the `DayType`), a `UicOperatingPeriod` (`ValidDayBits`), an `OperatingDay` or a `Date`; a single day overrides a period and `isAvailable` false overrides true. Plus the `DatedServiceJourney`s of the journey, minus those with `ServiceAlteration` `cancellation` or `replaced`, whatever their version. A period of more than 10 years is cut to 5 years before and after the day of the load |
+| `headsign` | `DestinationDisplay` of the journey, of the first stop of the pattern or of the pattern, else the name of the last stop |
+| `short_name` | `PublicCode` of the journey; for trains also a numeric `PrivateCode` or `Name` |
+| `direction_id` | `DirectionType` of the journey, pattern or `Route`: outbound 0, inbound 1 |
+| shape | the `LineString`s of the `ServiceLink`s between the stops, straight lines where one has none |
+
+Of an object that comes more than once, the highest `version` counts; a journey
+whose highest version is cancelled does not run. Journeys without a known
+pattern, line or running day, stops without coordinates, geometries in projected
+coordinates, day types without dates, invalid times and a second, different
+journey with the same id and version are left out and counted in the log
+("skipped rows or objects of the feed").
+
+A file that is not well-formed XML stops the load, and so does one that is
+truncated, damaged (a zip or gzip checksum), nested more than 100 levels deep or
+in UTF-16. The other encodings that an XML declaration can name are decoded.
+
+Holidays (`HolidayTypes`) and days of a month or year (`WeeksOfMonth`,
+`MonthOfYear`, `DayOfMonth`, `DayOfYear`, `Seasons`) are not resolved: such a day
+type runs on no day of its periods, only on the single days it is assigned to
+(`NotHoliday`, `WorkingDay` and `SchoolDay` next to `DaysOfWeek` leave those
+weekdays, holidays included), and is counted in the log.
+
+Not read: `FlexibleLine`s (on demand, no fixed times), `TemplateServiceJourney`
+(counted in the log), `HeadwayJourneyGroup` and `Call`s (none of the datasets
+below has them), validity conditions of frames and objects, interchanges, fares
+and facilities.
+
+Medians of 5 runs on an Apple M4 Max that was also running other builds. The XML
+of the Norwegian operators includes the stop registry, 400 MB in one file, which
+takes most of the time of the first two:
+
+| Dataset | Trips | XML | NeTEx load, peak | GTFS load, peak |
+| --- | --- | --- | --- | --- |
+| Go-Ahead Norge (`goa`) | 403 | 0.4 GB | 0.70 s, 168 MB | 0.23 s, 36 MB |
+| Brakar (`bra`) | 6 263 | 0.5 GB | 0.73 s, 194 MB | 0.08 s, 41 MB |
+| Ruter, Oslo (`rut`) | 64 604 | 1.8 GB | 1.36 s, 474 MB | 0.76 s, 209 MB |
+| Luxembourg, 725 files | 50 302 | 0.8 GB | 0.41 s, 229 MB | |
+| Trenitalia | 16 936 | 0.3 GB | 0.74 s, 291 MB | |
+| GTT, Torino | 37 857 | 0.6 GB | 1.30 s, 195 MB | |
+| TPL FVG | 37 051 | 0.5 GB | 0.96 s, 196 MB | |
+| AMT, Genova | 82 093 | 1.0 GB | 1.73 s, 203 MB | |
+
+The GTFS of the Norwegian operators is what Entur makes from the same NeTEx:
+stops, trips, times, restrictions, patterns and running days are the same in both
+(`tests/netex_real.rs`).
 
 ## Registration
 
@@ -73,6 +154,11 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
 
 - `src/gtfs.rs`: zip or directory source, streaming CSV with named columns
   (BOM and whitespace tolerant), time/date/colour parsing.
+- `src/netex.rs`: finds the XML files of a dataset and reads them in parallel,
+  one pass per file. `netex/xml.rs` pulls the elements one by one without
+  building a tree, so memory follows the timetable and not the XML;
+  `netex/records.rs` keeps what a feed needs of each object, with references as
+  ids; `netex/tables.rs` resolves them once all files are read.
 - `src/feed.rs`: loads the tables (shapes on a second thread), names a trip
   without `trip_headsign` after its `stop_headsign` when that is the same along
   the whole trip, resolves each
@@ -108,7 +194,8 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
 
 `cargo test -p tm-graph` runs unit tests, the endpoint tests in
 `tests/fixture.rs` against the hand-written feed in `tests/fixtures/tiny`
-(see its README), and `tests/actv_smoke.rs` against `data/gtfs/actv_aut.zip`
+(see its README), `tests/netex.rs`, which wants the same answers from
+`tests/fixtures/tiny-netex`, and `tests/actv_smoke.rs` against `data/gtfs/actv_aut.zip`
 (or `TM_GTFS_PATH`), which is skipped when the file is absent. The smoke test
 also checks the contract's ACTV examples when the zip is the one they came
 from. In a debug build it spends about 20 s loading the real feed.
@@ -116,6 +203,8 @@ from. In a debug build it spends about 20 s loading the real feed.
 (`calendar_dates.txt` only; 4 358 stops, 1 185 patterns, 0.5 s) and the
 clipped Trenitalia Veneto feed (150 stations, 379 patterns, 0.1 s):
 `cargo test --release -p tm-graph --test regional_smoke -- --ignored --nocapture`.
+`tests/netex_real.rs` (ignored) compares Norwegian NeTEx datasets with the GTFS
+of the same operators; its header has the downloads.
 Routes carry `agency_name` from `agency.txt`.
 
 ## Performance (ACTV, `feed_version` e51d7f890eb9)
@@ -181,6 +270,6 @@ service in `calendar_dates.txt`.
   bus 12L trip `AUT_ACTV_798_926` (indices 1–10) returned 201. Both returned
   the requested stop slice and exact stop endpoints. Every interior coordinate
   occurred in order on the trip's GTFS shape, and both reported `from_shape: true`.
-- The graph loader reads GTFS only. Segment geometry comes from GTFS shape
+- Segment geometry comes from GTFS shape
   vertices and stop coordinates. The `tm-graph` dependency tree contains no
   OSM reader or street-routing engine.

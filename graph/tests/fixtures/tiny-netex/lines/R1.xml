@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PublicationDelivery xmlns="http://www.netex.org.uk/netex" version="1.1">
+  <dataObjects>
+    <CompositeFrame id="line-R1" version="1">
+      <frames>
+        <ServiceFrame id="services-R1" version="1">
+          <routes>
+            <Route id="R1:out" version="1"><LineRef ref="R1"/><DirectionType>outbound</DirectionType></Route>
+            <Route id="R1:in" version="1"><LineRef ref="R1"/><DirectionType>inbound</DirectionType></Route>
+          </routes>
+          <lines>
+            <Line id="R1" version="2">
+              <Name>Station A - Charlie</Name>
+              <TransportMode>bus</TransportMode>
+              <PublicCode>1</PublicCode>
+              <OperatorRef ref="TA"/>
+              <Presentation><Colour>aa0000</Colour><TextColour>ffffff</TextColour></Presentation>
+            </Line>
+          </lines>
+          <journeyPatterns>
+            <JourneyPattern id="R1:long" version="1">
+              <RouteRef ref="R1:out"/>
+              <DestinationDisplayRef ref="to-C"/>
+              <pointsInSequence>
+                <StopPointInJourneyPattern id="R1:long:1" order="1" version="1"><ScheduledStopPointRef ref="p:A"/></StopPointInJourneyPattern>
+                <StopPointInJourneyPattern id="R1:long:2" order="2" version="1"><ScheduledStopPointRef ref="p:B"/></StopPointInJourneyPattern>
+                <StopPointInJourneyPattern id="R1:long:3" order="3" version="1"><ScheduledStopPointRef ref="p:C"/></StopPointInJourneyPattern>
+              </pointsInSequence>
+              <linksInSequence>
+                <ServiceLinkInJourneyPattern id="R1:long:l1" order="1" version="1"><ServiceLinkRef ref="A-B"/></ServiceLinkInJourneyPattern>
+                <ServiceLinkInJourneyPattern id="R1:long:l2" order="2" version="1"><ServiceLinkRef ref="B-C"/></ServiceLinkInJourneyPattern>
+              </linksInSequence>
+            </JourneyPattern>
+            <JourneyPattern id="R1:short" version="1">
+              <RouteRef ref="R1:out"/>
+              <DestinationDisplayRef ref="to-C"/>
+              <pointsInSequence>
+                <StopPointInJourneyPattern id="R1:short:1" order="1" version="1"><ScheduledStopPointRef ref="p:A"/></StopPointInJourneyPattern>
+                <StopPointInJourneyPattern id="R1:short:2" order="2" version="1"><ScheduledStopPointRef ref="p:B"/></StopPointInJourneyPattern>
+                <StopPointInJourneyPattern id="R1:short:3" order="3" version="1"><ScheduledStopPointRef ref="p:C"/></StopPointInJourneyPattern>
+              </pointsInSequence>
+            </JourneyPattern>
+            <JourneyPattern id="R1:no-shape" version="1">
+              <RouteRef ref="R1:out"/>
+              <DestinationDisplayRef ref="to-C"/>
+              <pointsInSequence>
+                <StopPointInJourneyPattern id="R1:no-shape:1" order="1" version="1"><ScheduledStopPointRef ref="x:A"/></StopPointInJourneyPattern>
+                <StopPointInJourneyPattern id="R1:no-shape:2" order="2" version="1"><ScheduledStopPointRef ref="x:B"/></StopPointInJourneyPattern>
+                <StopPointInJourneyPattern id="R1:no-shape:3" order="3" version="1"><ScheduledStopPointRef ref="x:C"/></StopPointInJourneyPattern>
+              </pointsInSequence>
+            </JourneyPattern>
+            <JourneyPattern id="R1:back" version="1">
+              <RouteRef ref="R1:in"/>
+              <pointsInSequence>
+                <StopPointInJourneyPattern id="R1:back:1" order="1" version="1"><ScheduledStopPointRef ref="p:C"/></StopPointInJourneyPattern>
+                <StopPointInJourneyPattern id="R1:back:2" order="2" version="1"><ScheduledStopPointRef ref="p:B"/></StopPointInJourneyPattern>
+                <StopPointInJourneyPattern id="R1:back:3" order="3" version="1"><ScheduledStopPointRef ref="p:A"/></StopPointInJourneyPattern>
+              </pointsInSequence>
+            </JourneyPattern>
+          </journeyPatterns>
+        </ServiceFrame>
+        <TimetableFrame id="times-R1" version="1">
+          <vehicleJourneys>
+            <ServiceJourney id="R1_0800" version="1">
+              <dayTypes><DayTypeRef ref="WK"/></dayTypes>
+              <JourneyPatternRef ref="R1:long"/>
+              <LineRef ref="R1"/>
+              <passingTimes>
+                <TimetabledPassingTime><DepartureTime>08:00:00</DepartureTime></TimetabledPassingTime>
+                <TimetabledPassingTime><DepartureTime>08:10:00</DepartureTime></TimetabledPassingTime>
+                <TimetabledPassingTime><ArrivalTime>08:20:00</ArrivalTime></TimetabledPassingTime>
+              </passingTimes>
+            </ServiceJourney>
+            <ServiceJourney id="R1_0805_SLOW" version="1">
+              <dayTypes><DayTypeRef ref="WK"/></dayTypes>
+              <JourneyPatternRef ref="R1:long"/>
+              <LineRef ref="R1"/>
+              <passingTimes>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:1"/><DepartureTime>08:05:00</DepartureTime></TimetabledPassingTime>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:2"/><DepartureTime>08:20:00</DepartureTime></TimetabledPassingTime>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:3"/><ArrivalTime>08:40:00</ArrivalTime></TimetabledPassingTime>
+              </passingTimes>
+            </ServiceJourney>
+            <ServiceJourney id="R1_0810_FAST" version="1">
+              <dayTypes><DayTypeRef ref="WK"/></dayTypes>
+              <JourneyPatternRef ref="R1:short"/>
+              <LineRef ref="R1"/>
+              <passingTimes>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:short:1"/><DepartureTime>08:10:00</DepartureTime></TimetabledPassingTime>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:short:2"/><DepartureTime>08:15:00</DepartureTime></TimetabledPassingTime>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:short:3"/><ArrivalTime>08:25:00</ArrivalTime></TimetabledPassingTime>
+              </passingTimes>
+            </ServiceJourney>
+            <ServiceJourney id="R1_0900" version="1">
+              <dayTypes><DayTypeRef ref="WK"/></dayTypes>
+              <JourneyPatternRef ref="R1:no-shape"/>
+              <LineRef ref="R1"/>
+              <passingTimes>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:no-shape:1"/><DepartureTime>09:00:00</DepartureTime></TimetabledPassingTime>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:no-shape:3"/><ArrivalTime>09:20:00</ArrivalTime></TimetabledPassingTime>
+              </passingTimes>
+            </ServiceJourney>
+            <ServiceJourney id="R1_LATE" version="1">
+              <dayTypes><DayTypeRef ref="WK"/></dayTypes>
+              <JourneyPatternRef ref="R1:long"/>
+              <LineRef ref="R1"/>
+              <passingTimes>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:1"/><DepartureTime>00:30:00</DepartureTime><DepartureDayOffset>1</DepartureDayOffset></TimetabledPassingTime>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:2"/><DepartureTime>00:45:00</DepartureTime><DepartureDayOffset>1</DepartureDayOffset></TimetabledPassingTime>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:3"/><ArrivalTime>01:00:00</ArrivalTime><ArrivalDayOffset>1</ArrivalDayOffset></TimetabledPassingTime>
+              </passingTimes>
+            </ServiceJourney>
+            <ServiceJourney id="R1_0035_FAST" version="1">
+              <dayTypes><DayTypeRef ref="WK"/></dayTypes>
+              <JourneyPatternRef ref="R1:long"/>
+              <LineRef ref="R1"/>
+              <passingTimes>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:1"/><DepartureTime>00:35:00</DepartureTime></TimetabledPassingTime>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:2"/><DepartureTime>00:40:00</DepartureTime></TimetabledPassingTime>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:3"/><ArrivalTime>00:50:00</ArrivalTime></TimetabledPassingTime>
+              </passingTimes>
+            </ServiceJourney>
+            <ServiceJourney id="R1_SA_0800" version="1">
+              <dayTypes><DayTypeRef ref="SA"/></dayTypes>
+              <JourneyPatternRef ref="R1:long"/>
+              <LineRef ref="R1"/>
+              <passingTimes>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:1"/><DepartureTime>08:00:00</DepartureTime></TimetabledPassingTime>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:2"/><DepartureTime>08:10:00</DepartureTime></TimetabledPassingTime>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:3"/><ArrivalTime>08:20:00</ArrivalTime></TimetabledPassingTime>
+              </passingTimes>
+            </ServiceJourney>
+            <ServiceJourney id="R1_BACK_0830" version="1">
+              <dayTypes><DayTypeRef ref="WK"/></dayTypes>
+              <JourneyPatternRef ref="R1:back"/>
+              <LineRef ref="R1"/>
+              <passingTimes>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:back:1"/><DepartureTime>08:30:00</DepartureTime></TimetabledPassingTime>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:back:2"/><DepartureTime>08:40:00</DepartureTime></TimetabledPassingTime>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:back:3"/><ArrivalTime>08:50:00</ArrivalTime></TimetabledPassingTime>
+              </passingTimes>
+            </ServiceJourney>
+            <ServiceJourney id="R1_WITHDRAWN" version="1">
+              <dayTypes><DayTypeRef ref="WK"/></dayTypes>
+              <JourneyPatternRef ref="R1:long"/>
+              <LineRef ref="R1"/>
+              <passingTimes>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:1"/><DepartureTime>13:00:00</DepartureTime></TimetabledPassingTime>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:3"/><ArrivalTime>13:20:00</ArrivalTime></TimetabledPassingTime>
+              </passingTimes>
+            </ServiceJourney>
+            <ServiceJourney id="R1_WITHDRAWN" version="2">
+              <dayTypes><DayTypeRef ref="WK"/></dayTypes>
+              <JourneyPatternRef ref="R1:long"/>
+              <LineRef ref="R1"/>
+              <ServiceAlteration>cancellation</ServiceAlteration>
+              <passingTimes>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:1"/><DepartureTime>13:00:00</DepartureTime></TimetabledPassingTime>
+                <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:3"/><ArrivalTime>13:20:00</ArrivalTime></TimetabledPassingTime>
+              </passingTimes>
+            </ServiceJourney>
+          </vehicleJourneys>
+        </TimetableFrame>
+      </frames>
+    </CompositeFrame>
+  </dataObjects>
+</PublicationDelivery>

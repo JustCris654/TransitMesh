@@ -24,7 +24,7 @@ async fn main() -> std::io::Result<()> {
             std::process::exit(2);
         }
     };
-    tracing::info!(addr = %config.addr, gtfs_path = %config.gtfs_path.display(), feed_id = %config.feed_id, "starting graph");
+    tracing::info!(addr = %config.addr, feed_path = %config.feed_path.display(), feed_id = %config.feed_id, "starting graph");
 
     // Bind first so /health answers "loading" while the feed loads.
     let listener = tokio::net::TcpListener::bind(&config.addr).await?;
@@ -35,7 +35,7 @@ async fn main() -> std::io::Result<()> {
     let period = Duration::from_secs(config.register_interval_s);
     let (ready, loaded) = tokio::sync::oneshot::channel();
     tokio::task::spawn_blocking(
-        move || match Feed::load(&config.gtfs_path, config.feed_meta()) {
+        move || match Feed::load(&config.feed_path, config.feed_meta()) {
             Ok(feed) => {
                 tm_graph::release_freed_memory();
                 let counts = &feed.info.counts;
@@ -55,7 +55,7 @@ async fn main() -> std::io::Result<()> {
                     "feed loaded"
                 );
                 for (reason, count) in &feed.stats.skipped_rows {
-                    tracing::warn!(%reason, count, "skipped GTFS rows");
+                    tracing::warn!(%reason, count, "skipped rows or objects of the feed");
                 }
                 let request = RegisterRequest {
                     feed_id: feed.info.feed_id.clone(),
@@ -66,7 +66,7 @@ async fn main() -> std::io::Result<()> {
                 let _ = ready.send(request);
             }
             Err(error) => {
-                tracing::error!(%error, "cannot load GTFS feed");
+                tracing::error!(%error, "cannot load the feed");
                 std::process::exit(1);
             }
         },

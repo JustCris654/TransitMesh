@@ -1,0 +1,203 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<n:PublicationDelivery xmlns:n="http://www.netex.org.uk/netex" version="1.1">
+  <n:dataObjects>
+    <n:CompositeFrame id="lines-X9-T1" version="1">
+      <n:frames>
+        <n:ServiceFrame id="services-X9-T1" version="1">
+          <n:lines>
+            <n:Line id="X9" version="1">
+              <n:Name>Express</n:Name>
+              <n:TransportMode>bus</n:TransportMode>
+              <n:PublicCode>X9</n:PublicCode>
+              <n:RepresentedByGroupRef ref="Express"/>
+            </n:Line>
+            <n:Line id="T1" version="1">
+              <n:Name>Delta &#45; Echo</n:Name>
+              <n:ShortName>T1</n:ShortName>
+              <n:TransportMode>tram</n:TransportMode>
+              <n:AuthorityRef ref="TA"/>
+            </n:Line>
+            <n:FlexibleLine id="FLEX" version="1">
+              <n:Name>On demand</n:Name>
+              <n:TransportMode>bus</n:TransportMode>
+            </n:FlexibleLine>
+          </n:lines>
+          <n:journeyPatterns>
+            <n:ServiceJourneyPattern id="X9:not-from-B" version="1">
+              <n:RouteView><n:LineRef ref="X9"/></n:RouteView>
+              <n:DirectionType>outbound</n:DirectionType>
+              <n:pointsInSequence>
+                <n:StopPointInJourneyPattern id="X9:not-from-B:10" order="10" version="1"><n:ScheduledStopPointRef ref="x:C"/><n:ForBoarding>false</n:ForBoarding></n:StopPointInJourneyPattern>
+                <n:StopPointInJourneyPattern id="X9:not-from-B:2" order="2" version="1"><n:ScheduledStopPointRef ref="x:A"/><n:ForAlighting>false</n:ForAlighting></n:StopPointInJourneyPattern>
+                <n:StopPointInJourneyPattern id="X9:not-from-B:9" order="9" version="1"><n:ScheduledStopPointRef ref="x:B"/><n:ForBoarding>false</n:ForBoarding></n:StopPointInJourneyPattern>
+              </n:pointsInSequence>
+            </n:ServiceJourneyPattern>
+            <n:ServiceJourneyPattern id="X9:shape" version="1">
+              <n:RouteView><n:LineRef ref="X9"/></n:RouteView>
+              <n:DirectionType>outbound</n:DirectionType>
+              <n:pointsInSequence>
+                <n:StopPointInJourneyPattern id="X9:shape:10" order="10" version="1"><n:ScheduledStopPointRef ref="p:C"/></n:StopPointInJourneyPattern>
+                <n:StopPointInJourneyPattern id="X9:shape:2" order="2" version="1"><n:ScheduledStopPointRef ref="p:A"/><n:OnwardServiceLinkRef ref="A-B"/></n:StopPointInJourneyPattern>
+                <n:StopPointInJourneyPattern id="X9:shape:9" order="9" version="1"><n:ScheduledStopPointRef ref="p:B"/><n:OnwardServiceLinkRef ref="B-C"/></n:StopPointInJourneyPattern>
+              </n:pointsInSequence>
+            </n:ServiceJourneyPattern>
+            <n:ServiceJourneyPattern id="X9:not-to-B" version="1">
+              <n:RouteView><n:LineRef ref="X9"/></n:RouteView>
+              <n:DirectionType>outbound</n:DirectionType>
+              <n:pointsInSequence>
+                <n:StopPointInJourneyPattern id="X9:not-to-B:10" order="10" version="1"><n:ScheduledStopPointRef ref="x:C"/></n:StopPointInJourneyPattern>
+                <n:StopPointInJourneyPattern id="X9:not-to-B:2" order="2" version="1"><n:ScheduledStopPointRef ref="x:A"/></n:StopPointInJourneyPattern>
+                <n:StopPointInJourneyPattern id="X9:not-to-B:9" order="9" version="1"><n:ScheduledStopPointRef ref="x:B"/><n:ForBoarding>true</n:ForBoarding><n:ForAlighting>false</n:ForAlighting></n:StopPointInJourneyPattern>
+              </n:pointsInSequence>
+            </n:ServiceJourneyPattern>
+            <n:ServiceJourneyPattern id="X9:plain" version="1">
+              <n:RouteView><n:LineRef ref="X9"/></n:RouteView>
+              <n:DirectionType>outbound</n:DirectionType>
+              <n:pointsInSequence>
+                <n:StopPointInJourneyPattern id="X9:plain:10" order="10" version="1"><n:ScheduledStopPointRef ref="x:C"/></n:StopPointInJourneyPattern>
+                <n:StopPointInJourneyPattern id="X9:plain:2" order="2" version="1"><n:ScheduledStopPointRef ref="x:A"/><n:DestinationDisplayRef ref="via-B"/></n:StopPointInJourneyPattern>
+                <n:StopPointInJourneyPattern id="X9:plain:9" order="9" version="1"><n:ScheduledStopPointRef ref="x:B"/></n:StopPointInJourneyPattern>
+              </n:pointsInSequence>
+            </n:ServiceJourneyPattern>
+            <n:ServiceJourneyPattern id="X9:one-stop" version="1">
+              <n:RouteView><n:LineRef ref="X9"/></n:RouteView>
+              <n:DirectionType>outbound</n:DirectionType>
+              <n:pointsInSequence>
+                <n:StopPointInJourneyPattern id="X9:one-stop:2" order="2" version="1"><n:ScheduledStopPointRef ref="x:A"/></n:StopPointInJourneyPattern>
+              </n:pointsInSequence>
+            </n:ServiceJourneyPattern>
+            <n:ServiceJourneyPattern id="T1:out" version="1">
+              <n:RouteView><n:LineRef ref="T1"/></n:RouteView>
+              <n:DirectionType>outbound</n:DirectionType>
+              <n:pointsInSequence>
+                <n:StopPointInJourneyPattern id="T1:out:1" order="1" version="1"><n:ScheduledStopPointRef ref="D"/></n:StopPointInJourneyPattern>
+                <n:StopPointInJourneyPattern id="T1:out:2" order="2" version="1"><n:ScheduledStopPointRef ref="E"/></n:StopPointInJourneyPattern>
+              </n:pointsInSequence>
+            </n:ServiceJourneyPattern>
+          </n:journeyPatterns>
+        </n:ServiceFrame>
+        <n:TimetableFrame id="times-X9-T1" version="1">
+          <n:vehicleJourneys>
+            <n:ServiceJourney id="X9_BROKEN" version="1">
+              <n:Name>Corsa X9_BROKEN</n:Name>
+              <n:dayTypes><n:DayTypeRef ref="WK"/></n:dayTypes>
+              <n:ServiceJourneyPatternRef ref="X9:one-stop"/>
+              <n:passingTimes>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:one-stop:2"/><n:DepartureTime>07:00:00</n:DepartureTime><n:DepartureDayOffset>0</n:DepartureDayOffset></n:TimetabledPassingTime>
+              </n:passingTimes>
+            </n:ServiceJourney>
+            <n:ServiceJourney id="X9_0700" version="1">
+              <n:Name>Corsa X9_0700</n:Name>
+              <n:ServiceJourneyPatternRef ref="X9:not-from-B"/>
+              <n:passingTimes>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:not-from-B:10"/><n:ArrivalTime>07:20:00</n:ArrivalTime><n:ArrivalDayOffset>0</n:ArrivalDayOffset></n:TimetabledPassingTime>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:not-from-B:2"/><n:DepartureTime>07:00:00</n:DepartureTime><n:DepartureDayOffset>0</n:DepartureDayOffset></n:TimetabledPassingTime>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:not-from-B:9"/><n:ArrivalTime>07:10:00</n:ArrivalTime><n:ArrivalDayOffset>0</n:ArrivalDayOffset><n:DepartureTime>07:10:00</n:DepartureTime><n:DepartureDayOffset>0</n:DepartureDayOffset></n:TimetabledPassingTime>
+              </n:passingTimes>
+            </n:ServiceJourney>
+            <n:ServiceJourney id="X9_0730" version="1">
+              <n:Name>Corsa X9_0730</n:Name>
+              <n:ServiceJourneyPatternRef ref="X9:not-from-B"/>
+              <n:passingTimes>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:not-from-B:10"/><n:ArrivalTime>07:50:00</n:ArrivalTime><n:ArrivalDayOffset>0</n:ArrivalDayOffset></n:TimetabledPassingTime>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:not-from-B:2"/><n:DepartureTime>07:30:00</n:DepartureTime><n:DepartureDayOffset>0</n:DepartureDayOffset></n:TimetabledPassingTime>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:not-from-B:9"/><n:ArrivalTime>07:40:00</n:ArrivalTime><n:ArrivalDayOffset>0</n:ArrivalDayOffset><n:DepartureTime>07:40:00</n:DepartureTime><n:DepartureDayOffset>0</n:DepartureDayOffset></n:TimetabledPassingTime>
+              </n:passingTimes>
+            </n:ServiceJourney>
+            <n:ServiceJourney id="X9_0800" version="1">
+              <n:Name>Corsa X9_0800</n:Name>
+              <n:ServiceJourneyPatternRef ref="X9:shape"/>
+              <n:passingTimes>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:shape:10"/><n:ArrivalTime>08:20:00</n:ArrivalTime><n:ArrivalDayOffset>0</n:ArrivalDayOffset></n:TimetabledPassingTime>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:shape:2"/><n:DepartureTime>08:00:00</n:DepartureTime><n:DepartureDayOffset>0</n:DepartureDayOffset></n:TimetabledPassingTime>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:shape:9"/><n:ArrivalTime>08:10:00</n:ArrivalTime><n:ArrivalDayOffset>0</n:ArrivalDayOffset><n:DepartureTime>08:10:00</n:DepartureTime><n:DepartureDayOffset>0</n:DepartureDayOffset></n:TimetabledPassingTime>
+              </n:passingTimes>
+            </n:ServiceJourney>
+            <n:ServiceJourney id="X9_0830" version="1">
+              <n:Name>Corsa X9_0830</n:Name>
+              <n:ServiceJourneyPatternRef ref="X9:not-to-B"/>
+              <n:passingTimes>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:not-to-B:10"/><n:ArrivalTime>08:50:00</n:ArrivalTime><n:ArrivalDayOffset>0</n:ArrivalDayOffset></n:TimetabledPassingTime>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:not-to-B:2"/><n:DepartureTime>08:30:00</n:DepartureTime><n:DepartureDayOffset>0</n:DepartureDayOffset></n:TimetabledPassingTime>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:not-to-B:9"/><n:ArrivalTime>08:40:00</n:ArrivalTime><n:ArrivalDayOffset>0</n:ArrivalDayOffset><n:DepartureTime>08:40:00</n:DepartureTime><n:DepartureDayOffset>0</n:DepartureDayOffset></n:TimetabledPassingTime>
+              </n:passingTimes>
+            </n:ServiceJourney>
+            <n:ServiceJourney id="X9_0900" version="1">
+              <n:Name>Corsa X9_0900</n:Name>
+              <n:ServiceJourneyPatternRef ref="X9:plain"/>
+              <n:passingTimes>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:plain:10"/><n:ArrivalTime>09:10:00</n:ArrivalTime><n:ArrivalDayOffset>0</n:ArrivalDayOffset></n:TimetabledPassingTime>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:plain:2"/><n:DepartureTime>09:00:00</n:DepartureTime><n:DepartureDayOffset>0</n:DepartureDayOffset></n:TimetabledPassingTime>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:plain:9"/><n:ArrivalTime>09:12:00</n:ArrivalTime><n:ArrivalDayOffset>0</n:ArrivalDayOffset><n:DepartureTime>09:12:00</n:DepartureTime><n:DepartureDayOffset>0</n:DepartureDayOffset></n:TimetabledPassingTime>
+              </n:passingTimes>
+            </n:ServiceJourney>
+            <n:ServiceJourney id="X9_GARBLED" version="1">
+              <n:Name>Corsa X9_GARBLED</n:Name>
+              <n:ServiceJourneyPatternRef ref="X9:plain"/>
+              <n:passingTimes>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:plain:10"/><n:ArrivalTime>10:20:00</n:ArrivalTime><n:ArrivalDayOffset>0</n:ArrivalDayOffset></n:TimetabledPassingTime>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:plain:2"/><n:DepartureTime>10:00:00</n:DepartureTime><n:DepartureDayOffset>0</n:DepartureDayOffset></n:TimetabledPassingTime>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:plain:9"/><n:ArrivalTime>10:10:00</n:ArrivalTime><n:ArrivalDayOffset>1</n:ArrivalDayOffset><n:DepartureTime>10:10:00</n:DepartureTime><n:DepartureDayOffset>1</n:DepartureDayOffset></n:TimetabledPassingTime>
+              </n:passingTimes>
+            </n:ServiceJourney>
+            <n:ServiceJourney id="X9_CANCELLED" version="1">
+              <n:Name>Corsa X9_CANCELLED</n:Name>
+              <n:ServiceJourneyPatternRef ref="X9:plain"/>
+              <n:passingTimes>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:plain:10"/><n:ArrivalTime>11:20:00</n:ArrivalTime><n:ArrivalDayOffset>0</n:ArrivalDayOffset></n:TimetabledPassingTime>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:plain:2"/><n:DepartureTime>11:00:00</n:DepartureTime><n:DepartureDayOffset>0</n:DepartureDayOffset></n:TimetabledPassingTime>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:plain:9"/><n:ArrivalTime>11:10:00</n:ArrivalTime><n:ArrivalDayOffset>0</n:ArrivalDayOffset><n:DepartureTime>11:10:00</n:DepartureTime><n:DepartureDayOffset>0</n:DepartureDayOffset></n:TimetabledPassingTime>
+              </n:passingTimes>
+            </n:ServiceJourney>
+            <n:ServiceJourney id="X9_LOST" version="1">
+              <n:Name>Corsa X9_LOST</n:Name>
+              <n:dayTypes><n:DayTypeRef ref="WK"/></n:dayTypes>
+              <n:ServiceJourneyPatternRef ref="X9:nowhere"/>
+              <n:passingTimes>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:nowhere:2"/><n:DepartureTime>12:00:00</n:DepartureTime><n:DepartureDayOffset>0</n:DepartureDayOffset></n:TimetabledPassingTime>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="X9:nowhere:9"/><n:ArrivalTime>12:10:00</n:ArrivalTime><n:ArrivalDayOffset>0</n:ArrivalDayOffset></n:TimetabledPassingTime>
+              </n:passingTimes>
+            </n:ServiceJourney>
+            <n:ServiceJourney id="T1_SA_1000" version="1">
+              <n:Name>Corsa T1_SA_1000</n:Name>
+              <n:dayTypes><n:DayTypeRef ref="SA"/></n:dayTypes>
+              <n:ServiceJourneyPatternRef ref="T1:out"/>
+              <n:FlexibleLineView><n:LineRef ref="T1"/></n:FlexibleLineView>
+              <n:passingTimes>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="T1:out:1"/><n:DepartureTime>10:00:00</n:DepartureTime><n:DepartureDayOffset>0</n:DepartureDayOffset></n:TimetabledPassingTime>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="T1:out:2"/><n:ArrivalTime>10:15:00</n:ArrivalTime><n:ArrivalDayOffset>0</n:ArrivalDayOffset></n:TimetabledPassingTime>
+              </n:passingTimes>
+            </n:ServiceJourney>
+            <n:ServiceJourney id="T1_HOL_1000" version="1">
+              <n:Name>Corsa T1_HOL_1000</n:Name>
+              <n:dayTypes><n:DayTypeRef ref="HOL"/></n:dayTypes>
+              <n:ServiceJourneyPatternRef ref="T1:out"/>
+              <n:FlexibleLineView><n:LineRef ref="T1"/></n:FlexibleLineView>
+              <n:passingTimes>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="T1:out:1"/><n:DepartureTime>10:00:00</n:DepartureTime><n:DepartureDayOffset>0</n:DepartureDayOffset></n:TimetabledPassingTime>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="T1:out:2"/><n:ArrivalTime>10:15:00</n:ArrivalTime><n:ArrivalDayOffset>0</n:ArrivalDayOffset></n:TimetabledPassingTime>
+              </n:passingTimes>
+            </n:ServiceJourney>
+            <n:ServiceJourney id="FLEX_1" version="1">
+              <n:Name>Corsa FLEX_1</n:Name>
+              <n:dayTypes><n:DayTypeRef ref="WK"/></n:dayTypes>
+              <n:ServiceJourneyPatternRef ref="T1:out"/>
+              <n:FlexibleLineView><n:LineRef ref="FLEX"/></n:FlexibleLineView>
+              <n:passingTimes>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="T1:out:1"/><n:DepartureTime>08:00:00</n:DepartureTime><n:DepartureDayOffset>0</n:DepartureDayOffset></n:TimetabledPassingTime>
+                <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="T1:out:2"/><n:ArrivalTime>18:00:00</n:ArrivalTime><n:ArrivalDayOffset>0</n:ArrivalDayOffset></n:TimetabledPassingTime>
+              </n:passingTimes>
+            </n:ServiceJourney>
+            <n:DatedServiceJourney id="X9_0700:1220" version="1"><n:ServiceJourneyRef ref="X9_0700"/><n:OperatingDayRef ref="day-1220"/></n:DatedServiceJourney>
+            <n:DatedServiceJourney id="X9_0730:1220" version="1"><n:ServiceJourneyRef ref="X9_0730"/><n:OperatingDayRef ref="day-1220"/></n:DatedServiceJourney>
+            <n:DatedServiceJourney id="X9_0800:1220" version="1"><n:ServiceJourneyRef ref="X9_0800"/><n:OperatingDayRef ref="day-1220"/></n:DatedServiceJourney>
+            <n:DatedServiceJourney id="X9_0830:1220" version="1"><n:ServiceJourneyRef ref="X9_0830"/><n:OperatingDayRef ref="day-1220"/></n:DatedServiceJourney>
+            <n:DatedServiceJourney id="X9_0900:1220" version="1"><n:ServiceJourneyRef ref="X9_0900"/><n:OperatingDayRef ref="day-1220"/></n:DatedServiceJourney>
+            <n:DatedServiceJourney id="X9_GARBLED:1220" version="1"><n:ServiceJourneyRef ref="X9_GARBLED"/><n:OperatingDayRef ref="day-1220"/></n:DatedServiceJourney>
+            <n:DatedServiceJourney id="X9_CANCELLED:1220" version="1"><n:ServiceJourneyRef ref="X9_CANCELLED"/><n:ServiceAlteration>cancellation</n:ServiceAlteration><n:OperatingDayRef ref="day-1220"/></n:DatedServiceJourney>
+          </n:vehicleJourneys>
+        </n:TimetableFrame>
+      </n:frames>
+    </n:CompositeFrame>
+  </n:dataObjects>
+</n:PublicationDelivery>
