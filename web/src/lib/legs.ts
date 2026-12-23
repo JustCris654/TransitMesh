@@ -26,6 +26,8 @@ export const DEFAULT_MODE_COLORS: Record<Mode, string> = {
 
 const HEX_COLOR = /^#[0-9A-F]{6}$/i
 const RAIL_CODE_PREFIX = /^\d+_/
+/** With every channel above this, a line cannot be seen on white and says nothing. Yellow and light blue are colours. */
+const NEAR_WHITE = 200
 const DARK_TEXT = '#1D2433'
 const LIGHT_TEXT = '#FFFFFF'
 
@@ -56,10 +58,11 @@ export function resolveLegColors(leg: Leg) {
 
 /**
  * Line colour and readable text colour: the route's GTFS colour, else the
- * operator's (known graphs), else the mode's.
+ * operator's (known graphs), else the mode's. A white line has that of its mode.
  */
 export function resolveLineColors({ feedId, mode, route }: Line): LegColors {
   const routeColor = route?.color
+  if (routeColor && isNearWhite(routeColor)) return { color: DEFAULT_MODE_COLORS[mode], textColor: LIGHT_TEXT }
   const color =
     routeColor && HEX_COLOR.test(routeColor)
       ? routeColor.toUpperCase()
@@ -167,6 +170,10 @@ export function getWaitSeconds({ previous, next }: { previous: Leg; next: Leg })
 export function getItineraryKey(itinerary: Itinerary) {
   const trips = itinerary.legs.map((leg) => leg.trip_id ? `${leg.feed_id ?? ''}:${leg.trip_id}` : leg.mode).join('|')
   return `${itinerary.departure}/${itinerary.arrival}/${trips}`
+}
+
+function isNearWhite(hex: string) {
+  return HEX_COLOR.test(hex) && [1, 3, 5].every((start) => parseInt(hex.slice(start, start + 2), 16) >= NEAR_WHITE)
 }
 
 function getRelativeLuminance(hex: string) {
