@@ -7,14 +7,20 @@ import {
   getNetworkChange,
   getWaitSeconds,
   getWalkDescription,
-  isTransitLeg,
+  isSharedLeg,
   MODE_LABELS,
   resolveLegColors,
   type NetworkChange,
 } from '../lib/legs.ts'
+import { getArrivalTime, getDepartureTime, getLiveStatus } from '../lib/realtime.ts'
+import { describeRental } from '../lib/sharing.ts'
+import { AlertList } from './alert-list.tsx'
 import { ItinerarySummary } from './itinerary-list.tsx'
 import { LegChip, LegChips } from './leg-chips.tsx'
+import { LiveBadge } from './live-badge.tsx'
+import { LiveClock } from './live-clock.tsx'
 import { ModeIcon } from './mode-icon.tsx'
+import { RentalLink } from './rental-link.tsx'
 
 const MIN_WAIT_SHOWN_S = 60
 
@@ -78,7 +84,8 @@ export function ItineraryDetail({ itinerary, origin, destination, referenceDate,
 }
 
 function LegSteps({ leg, change, fromName, toName }: { leg: Leg; change: NetworkChange | null; fromName: string; toName: string }) {
-  if (!isTransitLeg(leg))
+  if (isSharedLeg(leg)) return <SharedLegStep leg={leg} />
+  if (leg.mode === 'walk')
     return (
       <div className={`step step--walk${change ? ' step--network-change' : ''}`}>
         <span className="step__time">{formatClock(leg.departure)}</span>
@@ -101,16 +108,21 @@ function LegSteps({ leg, change, fromName, toName }: { leg: Leg; change: Network
   const { color } = resolveLegColors(leg)
   const stopsRidden = leg.intermediate_stops.length + 1
   const operator = getLegOperator(leg)
+  const departure = getLiveStatus(getDepartureTime(leg))
+  const arrival = getLiveStatus(getArrivalTime(leg))
   const transit = (
     <div className="step step--transit">
       <span className="step__time">
-        {formatClock(leg.departure)}
-        <span className="step__time-end">{formatClock(leg.arrival)}</span>
+        <LiveClock time={getDepartureTime(leg)} />
+        <span className="step__time-end">
+          <LiveClock time={getArrivalTime(leg)} />
+        </span>
       </span>
       <span className="step__rail" style={{ background: color }} aria-hidden="true" />
       <span className="step__body">
         <span className="step__mode">
           <LegChip leg={leg} />
+          <LiveBadge status={departure} />
           {leg.headsign && <span className="step__headsign">direzione {leg.headsign}</span>}
         </span>
         {operator && (
@@ -131,7 +143,15 @@ function LegSteps({ leg, change, fromName, toName }: { leg: Leg; change: Network
               {leg.intermediate_stops.map((stop, index) => (
                 // A loop line can call at the same stop twice, so the id alone is not a key.
                 <li key={`${index}-${stop.stop_id}`}>
-                  <span className="step__intermediate-time">{formatClock(stop.departure)}</span> {stop.name}
+                  {stop.is_skipped ? (
+                    <>
+                      <s>{stop.name}</s> <LiveBadge status={{ kind: 'canceled', text: 'non ferma qui' }} />
+                    </>
+                  ) : (
+                    <>
+                      <span className="step__intermediate-time">{formatClock(stop.departure)}</span> {stop.name}
+                    </>
+                  )}
                 </li>
               ))}
             </ul>
@@ -140,8 +160,9 @@ function LegSteps({ leg, change, fromName, toName }: { leg: Leg; change: Network
           )}
         </details>
         <span className="step__stop">
-          Scendi a <strong>{toName}</strong>
+          Scendi a <strong>{toName}</strong> {arrival?.text !== departure?.text && <LiveBadge status={arrival} />}
         </span>
+        <AlertList alerts={leg.alerts} />
       </span>
     </div>
   )
@@ -158,6 +179,46 @@ function LegSteps({ leg, change, fromName, toName }: { leg: Leg; change: Network
       </div>
       {transit}
     </>
+  )
+}
+
+/** Ride on a shared vehicle: what it is, where to take and leave it, range, price and the operator's link. */
+function SharedLegStep({ leg }: { leg: Leg }) {
+  const { rental } = leg
+  const facts = rental ? describeRental(rental) : ''
+  return (
+    <div className="step step--shared">
+      <span className="step__time">
+        {formatClock(leg.departure)}
+        <span className="step__time-end">{formatClock(leg.arrival)}</span>
+      </span>
+      <span className="step__rail step__rail--shared" aria-hidden="true" />
+      <span className="step__body">
+        <span className="step__mode">
+          <LegChip leg={leg} />
+          {rental?.type_name && <span className="step__headsign">{rental.type_name}</span>}
+        </span>
+        {leg.from.station_id === null ? (
+          <span>Prendi il mezzo in strada</span>
+        ) : (
+          <span>
+            Ritira alla stazione <strong>{leg.from.name}</strong>
+          </span>
+        )}
+        <span className="step__sub">
+          {formatDistance(leg.distance_m)} · {formatDuration(leg.duration_s)}
+          {facts && ` · ${facts}`}
+        </span>
+        {leg.to.station_id === null ? (
+          <span>Lascia il mezzo dove l'operatore lo consente</span>
+        ) : (
+          <span>
+            Riconsegna alla stazione <strong>{leg.to.name}</strong>
+          </span>
+        )}
+        {rental && <RentalLink rental={rental} />}
+      </span>
+    </div>
   )
 }
 
@@ -183,8 +244,8 @@ function NetworkChangeBadge({ change }: { change: NetworkChange }) {
  * when the user picked one, else "Partenza" / "Destinazione".
  */
 function getPlaceName({ place, origin, destination }: { place: Place; origin: Endpoint | null; destination: Endpoint | null }) {
-  if (place.stop_id !== null) return place.name
+  if (place.stop_id !== null || place.station_id !== null) return place.name
   if (place.name === 'Origin') return origin?.isNamed ? origin.label : 'Partenza'
   if (place.name === 'Destination') return destination?.isNamed ? destination.label : 'Destinazione'
-  return place.name
+  return place.name || 'Mezzo condiviso'
 }

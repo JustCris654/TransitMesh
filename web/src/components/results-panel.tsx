@@ -1,9 +1,10 @@
 import type { Itinerary, PlanWarning, Timing } from '../api/contract.ts'
 import { describeError } from '../api/errors.ts'
-import type { PlanState } from '../hooks/use-plan.ts'
+import type { MoreState, PlanState } from '../hooks/use-plan.ts'
 import type { Endpoint } from '../lib/endpoints.ts'
 import type { Validity } from '../lib/feeds.ts'
 import { formatGraphTimings, formatTiming, formatWeekdayDate } from '../lib/format.ts'
+import type { Direction } from '../lib/more-itineraries.ts'
 import { describeWarning } from '../lib/networks.ts'
 import { describeEmptyResultsHint } from '../lib/search-options.ts'
 import { ItineraryDetail } from './itinerary-detail.tsx'
@@ -22,6 +23,8 @@ export interface ResultsPanelProps {
   onSelect: (key: string) => void
   onBack: () => void
   onRetry: () => void
+  /** Look for itineraries before or after those in the list. */
+  onMore: (direction: Direction) => void
 }
 
 /** Idle hint, loading, error, empty, result list or the selected itinerary. */
@@ -36,9 +39,10 @@ export function ResultsPanel({
   onSelect,
   onBack,
   onRetry,
+  onMore,
 }: ResultsPanelProps) {
   if (planState.status === 'idle')
-    return <p className="results__hint">Scegli partenza e arrivo sulla mappa, poi premi «Cerca».</p>
+    return <p className="results__hint">Scegli partenza e arrivo, per nome o sulla mappa, poi premi «Cerca».</p>
 
   if (planState.status === 'loading')
     return (
@@ -100,6 +104,7 @@ export function ResultsPanel({
             {describeEmptyResultsHint({
               searchWindowS: planState.request.search_window_s,
               maxAccessM: planState.request.max_access_m,
+              isArriveBy: planState.request.arrive_by,
             })}
           </span>
         </div>
@@ -116,9 +121,45 @@ export function ResultsPanel({
       </h2>
       <Warnings warnings={warnings} />
       <ItineraryList itineraries={itineraries} referenceDate={referenceDate} onSelect={onSelect} />
+      <MoreItineraries more={planState.more} onMore={onMore} />
       <TimingNote timing={timing} isMock={isMock} />
     </>
   )
+}
+
+const MORE_BUTTONS: [Direction, string, string][] = [
+  ['earlier', '↑ Prima', 'Cerca itinerari prima di questi'],
+  ['later', '↓ Dopo', 'Cerca itinerari dopo questi'],
+]
+
+function MoreItineraries({ more, onMore }: { more: MoreState | null; onMore: (direction: Direction) => void }) {
+  const isLoading = more?.status === 'loading'
+  return (
+    <div className="results__more">
+      {MORE_BUTTONS.map(([direction, label, description]) => (
+        // `aria-disabled` keeps the focus on the button while it searches.
+        <button
+          key={direction}
+          type="button"
+          className="button button--chip"
+          aria-label={description}
+          aria-disabled={isLoading}
+          onClick={() => !isLoading && onMore(direction)}
+        >
+          {isLoading && more.direction === direction ? 'Cerco…' : label}
+        </button>
+      ))}
+      <span role="status">{more && describeMore(more)}</span>
+    </div>
+  )
+}
+
+function describeMore(more: MoreState) {
+  if (more.status === 'loading') return null
+  if (more.status === 'error') return 'Ricerca non riuscita, riprova.'
+  const place = more.direction === 'earlier' ? 'prima' : 'dopo'
+  if (more.added === 0) return `Niente altro ${place}: prova una finestra di ricerca più ampia.`
+  return more.added === 1 ? `1 itinerario in più ${place}` : `${more.added} itinerari in più ${place}`
 }
 
 /** Non-fatal `Plan` warnings: a network left out of this plan. */

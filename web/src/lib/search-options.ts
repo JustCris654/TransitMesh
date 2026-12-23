@@ -39,22 +39,25 @@ const MAX_ACCESS_OPTION_M = Math.max(...MAX_ACCESS_OPTIONS.map((option) => optio
 /**
  * Italian hint shown when `Plan` returns no itineraries. Suggests
  * widening the search window and/or access walk only when they are not already
- * at their maximum option.
+ * at their maximum option. With `isArriveBy` the window lies before the chosen time.
  */
 export function describeEmptyResultsHint({
   searchWindowS = DEFAULT_SEARCH_WINDOW_S,
   maxAccessM = DEFAULT_MAX_ACCESS_M,
+  isArriveBy = false,
 }: {
   searchWindowS?: number
   maxAccessM?: number
+  isArriveBy?: boolean
 } = {}): string {
+  const nothing = `Nessuna corsa utile nelle ore ${isArriveBy ? 'prima dell' : 'dopo l'}'orario scelto.`
   const canWidenWindow = searchWindowS < MAX_SEARCH_WINDOW_OPTION_S
   const canWidenAccess = maxAccessM < MAX_ACCESS_OPTION_M
   if (canWidenWindow && canWidenAccess)
-    return "Nessuna corsa utile nelle ore dopo l'orario scelto. Prova ad ampliare «Finestra di ricerca» o la distanza a piedi, oppure scegli un altro orario o punti più vicini a una fermata o a una stazione."
+    return `${nothing} Prova ad ampliare «Finestra di ricerca» o la distanza a piedi, oppure scegli un altro orario o punti più vicini a una fermata o a una stazione.`
   if (canWidenWindow)
-    return "Nessuna corsa utile nelle ore dopo l'orario scelto. Prova ad ampliare «Finestra di ricerca», oppure scegli un altro orario o punti più vicini a una fermata o a una stazione."
+    return `${nothing} Prova ad ampliare «Finestra di ricerca», oppure scegli un altro orario o punti più vicini a una fermata o a una stazione.`
   if (canWidenAccess)
-    return "Nessuna corsa utile nelle ore dopo l'orario scelto. Prova ad aumentare la distanza a piedi, oppure scegli un altro orario o punti più vicini a una fermata o a una stazione."
-  return "Nessuna corsa utile nelle ore dopo l'orario scelto. Prova un altro orario, o punti più vicini a una fermata o a una stazione."
+    return `${nothing} Prova ad aumentare la distanza a piedi, oppure scegli un altro orario o punti più vicini a una fermata o a una stazione.`
+  return `${nothing} Prova un altro orario, o punti più vicini a una fermata o a una stazione.`
 }

@@ -2,6 +2,8 @@ import { Code, ConnectError, createClient, type Transport } from '@connectrpc/co
 import { createGrpcWebTransport } from '@connectrpc/connect-web'
 import { readApiConfig, type ApiConfig } from './config.ts'
 import type {
+  Alert,
+  AlertEffect,
   Bbox,
   FeedSummary,
   GraphPlanStatus,
@@ -9,6 +11,7 @@ import type {
   GraphTiming,
   InfoResponse,
   Itinerary,
+  LatLon,
   Leg,
   LegRoute,
   MapStop,
@@ -17,13 +20,24 @@ import type {
   PlanRequest,
   PlanResponse,
   PlanWarning,
+  RealtimeState,
+  RentalVehicle,
+  SharingArea,
+  SharingMode,
+  SharingSystem,
+  StopPlace,
+  StopTimetable,
   StopsResponse,
+  TransitRoute,
+  VehiclePosition,
   WarningCode,
 } from './contract.ts'
 import { createApiError, isErrorCode, type ClientErrorCode } from './errors.ts'
 import * as common from './gen/transitmesh/v1/common_pb.ts'
 import { MobilityService } from './gen/transitmesh/v1/mobility_pb.ts'
 import * as planner from './gen/transitmesh/v1/planner_pb.ts'
+import * as realtime from './gen/transitmesh/v1/realtime_pb.ts'
+import * as sharing from './gen/transitmesh/v1/sharing_pb.ts'
 import { decodePolyline } from '../lib/geo.ts'
 
 export interface ApiClient {
@@ -34,10 +48,23 @@ export interface ApiClient {
   fetchPlan: (options: { request: PlanRequest; signal?: AbortSignal }) => Promise<PlanResponse>
   /** Every stop of the loaded graphs inside `bbox`: all pages of `MobilityService.ListStopsInBbox`. */
   fetchStops: (options: { bbox: Bbox; signal?: AbortSignal }) => Promise<StopsResponse>
+  /** `MobilityService.SearchStops`: the best places first; `not_found` when the core has no such call. */
+  searchStops: (options: { query: string; near: LatLon | null; limit: number; signal?: AbortSignal }) => Promise<StopPlace[]>
+  /** `MobilityService.GetStop`: the departures of one service day (`YYYY-MM-DD`). */
+  fetchStopTimetable: (options: { feedId: string; stopId: string; date: string; signal?: AbortSignal }) => Promise<StopTimetable>
+  /** `SharingService.ListSharingSystems`; `not_found` when the core has no such service. */
+  fetchSharingSystems: (options?: { signal?: AbortSignal }) => Promise<SharingSystem[]>
+  /** All pages of `SharingService.ListSharingVehicles` and `ListSharingStations`. */
+  fetchSharingArea: (options: { bbox: Bbox; signal?: AbortSignal }) => Promise<SharingArea>
+  /** `RealtimeService.ListVehiclePositions`; `not_found` when the core has no such service. */
+  fetchVehiclePositions: (options: { bbox: Bbox; signal?: AbortSignal }) => Promise<VehiclePosition[]>
+  /** Every route of a feed: all pages of `MobilityService.ListRoutes`. */
+  fetchRoutes: (options: { feedId: string; signal?: AbortSignal }) => Promise<TransitRoute[]>
 }
 
-/** The largest page the contract allows. */
-const STOPS_PAGE_SIZE = 5000
+/** The largest pages the contract allows. */
+const PLACES_PAGE_SIZE = 5000
+const ROUTES_PAGE_SIZE = 1000
 
 /**
  * Core API client (gRPC-web), the only module that knows the wire format: the
@@ -54,6 +81,8 @@ export function createApiClient({
 }): ApiClient {
   const plannerClient = createClient(planner.PlannerService, transport)
   const mobilityClient = createClient(MobilityService, transport)
+  const realtimeClient = createClient(realtime.RealtimeService, transport)
+  const sharingClient = createClient(sharing.SharingService, transport)
 
   async function fetchInfo({ signal }: { signal?: AbortSignal } = {}) {
     if (config.isMockEnabled) {
@@ -74,9 +103,11 @@ export function createApiClient({
       from: request.from,
       to: request.to,
       departure: request.departure,
+      arriveBy: request.arrive_by,
       maxItineraries: request.max_itineraries,
       searchWindowS: request.search_window_s,
       maxAccessM: request.max_access_m,
+      sharingModes: request.sharing_modes?.map((mode) => SHARING_MODES_ON_WIRE[mode]),
     }
     return toPlanResponse(await call({ request: plannerClient.plan(message, { signal }), signal }))
   }
@@ -87,22 +118,149 @@ export function createApiClient({
       await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
       return mock.buildMockStops({ bbox })
     }
-    const [minLon, minLat, maxLon, maxLat] = bbox
-    const stops: MapStop[] = []
-    let pageToken = ''
-    do {
-      const message = { bbox: { minLon, minLat, maxLon, maxLat }, pageSize: STOPS_PAGE_SIZE, pageToken }
-      const page = await call({ request: mobilityClient.listStopsInBbox(message, { signal }), signal })
-      for (const { stopId, name, lat, lon, feedId } of page.stops) stops.push({ stop_id: stopId, name, lat, lon, feed_id: feedId })
-      pageToken = page.nextPageToken
-    } while (pageToken)
-    return { stops }
+    const stops = await fetchPages(signal, async (pageToken) => {
+      const message = { bbox: toBoundingBox(bbox), pageSize: PLACES_PAGE_SIZE, pageToken }
+      const page = await mobilityClient.listStopsInBbox(message, { signal })
+      return { items: page.stops, nextPageToken: page.nextPageToken }
+    })
+    return { stops: stops.map(toMapStop) }
   }
 
-  return { config, fetchInfo, fetchPlan, fetchStops }
+  async function searchStops({ query, near, limit, signal }: { query: string; near: LatLon | null; limit: number; signal?: AbortSignal }) {
+    if (config.isMockEnabled) {
+      const mock = await import('./mock/mock-core.ts')
+      await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
+      return mock.searchMockStops({ query, near, limit })
+    }
+    const { places } = await call({ request: mobilityClient.searchStops({ query, near: near ?? undefined, limit }, { signal }), signal })
+    return places.map(({ name, position, modes, stops }): StopPlace => {
+      const { lat, lon } = required(position, 'position')
+      return { name, lat, lon, modes: modes.map((mode) => MODES[mode]), stops: stops.map(toMapStop) }
+    })
+  }
+
+  async function fetchStopTimetable({ feedId, stopId, date, signal }: { feedId: string; stopId: string; date: string; signal?: AbortSignal }) {
+    if (config.isMockEnabled) {
+      const mock = await import('./mock/mock-core.ts')
+      await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
+      return mock.buildMockStopTimetable({ feedId, stopId, date, nowMs: Date.now() })
+    }
+    const answer = await call({ request: mobilityClient.getStop({ feedId, stopId, date }, { signal }), signal })
+    const routes = new Map(answer.routes.map((route) => [route.routeId, toTransitRoute(route)]))
+    return {
+      departures: answer.departures.map((departure) => ({
+        trip_id: departure.tripId,
+        feed_id: feedId,
+        route: routes.get(departure.routeId) ?? null,
+        headsign: departure.headsign ?? null,
+        departure: departure.departure,
+        scheduled_departure: departure.scheduledDeparture ?? null,
+        realtime_state: REALTIME_STATES[departure.realtimeState] ?? null,
+      })),
+      alerts: answer.alerts.map(toAlert),
+    }
+  }
+
+  async function fetchSharingArea({ bbox, signal }: { bbox: Bbox; signal?: AbortSignal }) {
+    if (config.isMockEnabled) {
+      const mock = await import('./mock/mock-core.ts')
+      await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
+      return mock.buildMockSharingArea({ bbox })
+    }
+    const toMessage = (pageToken: string) => ({ bbox: toBoundingBox(bbox), pageSize: PLACES_PAGE_SIZE, pageToken })
+    const [vehicles, stations] = await Promise.all([
+      fetchPages(signal, async (pageToken) => {
+        const page = await sharingClient.listSharingVehicles(toMessage(pageToken), { signal })
+        return { items: page.vehicles, nextPageToken: page.nextPageToken }
+      }),
+      fetchPages(signal, async (pageToken) => {
+        const page = await sharingClient.listSharingStations(toMessage(pageToken), { signal })
+        return { items: page.stations, nextPageToken: page.nextPageToken }
+      }),
+    ])
+    return {
+      vehicles: vehicles.map(({ lat, lon, rental }) => ({ lat, lon, rental: toRentalVehicle(required(rental, 'rental')) })),
+      stations: stations.map((station) => ({
+        system_id: station.systemId,
+        station_id: station.stationId,
+        name: station.name,
+        lat: station.lat,
+        lon: station.lon,
+        vehicles: station.vehicles.map(({ mode, count }) => ({ mode: MODES[mode] as SharingMode, count })),
+        free_docks: station.freeDocks ?? null,
+        is_renting: station.isRenting,
+        is_returning: station.isReturning,
+      })),
+    }
+  }
+
+  async function fetchVehiclePositions({ bbox, signal }: { bbox: Bbox; signal?: AbortSignal }) {
+    if (config.isMockEnabled) {
+      const mock = await import('./mock/mock-core.ts')
+      await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
+      return mock.buildMockVehiclePositions({ bbox, nowMs: Date.now() })
+    }
+    const vehicles = await fetchPages(signal, async (pageToken) => {
+      const page = await realtimeClient.listVehiclePositions({ bbox: toBoundingBox(bbox), pageSize: PLACES_PAGE_SIZE, pageToken }, { signal })
+      return { items: page.vehicles, nextPageToken: page.nextPageToken }
+    })
+    return vehicles.map(
+      ({ feedId, vehicleId, label, lat, lon, bearing, routeId, measuredAt }): VehiclePosition => ({
+        feed_id: feedId,
+        vehicle_id: vehicleId,
+        label: label ?? null,
+        lat,
+        lon,
+        bearing: bearing ?? null,
+        route_id: routeId ?? null,
+        measured_at: measuredAt,
+      }),
+    )
+  }
+
+  async function fetchRoutes({ feedId, signal }: { feedId: string; signal?: AbortSignal }) {
+    if (config.isMockEnabled) return (await import('./mock/mock-core.ts')).buildMockRoutes({ feedId })
+    const routes = await fetchPages(signal, async (pageToken) => {
+      const page = await mobilityClient.listRoutes({ feedId, pageSize: ROUTES_PAGE_SIZE, pageToken }, { signal })
+      return { items: page.routes, nextPageToken: page.nextPageToken }
+    })
+    return routes.map(toTransitRoute)
+  }
+
+  async function fetchSharingSystems({ signal }: { signal?: AbortSignal } = {}) {
+    if (config.isMockEnabled) {
+      const mock = await import('./mock/mock-core.ts')
+      await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
+      return mock.buildMockSharingSystems({ nowMs: Date.now() })
+    }
+    const { systems } = await call({ request: sharingClient.listSharingSystems({}, { signal }), signal })
+    return systems.map(
+      ({ systemId, name, modes, licence, updatedAt }): SharingSystem => ({
+        system_id: systemId,
+        name,
+        modes: modes.map((mode) => MODES[mode] as SharingMode),
+        licence: licence ? { name: licence.name, url: licence.url, attribution: licence.attribution } : null,
+        updated_at: updatedAt ?? null,
+      }),
+    )
+  }
+
+  return { config, fetchInfo, fetchPlan, fetchStops, searchStops, fetchStopTimetable, fetchSharingSystems, fetchSharingArea, fetchVehiclePositions, fetchRoutes }
 }
 
 export const apiClient = createApiClient({ config: readApiConfig(import.meta.env) })
+
+/** Reads a paginated list to its end. */
+async function fetchPages<T>(signal: AbortSignal | undefined, fetchPage: (pageToken: string) => Promise<{ items: T[]; nextPageToken: string }>) {
+  const all: T[] = []
+  let pageToken = ''
+  do {
+    const page = await call({ request: fetchPage(pageToken), signal })
+    all.push(...page.items)
+    pageToken = page.nextPageToken
+  } while (pageToken)
+  return all
+}
 
 /** Awaits a call and turns its failure into an `ApiError`, or an `AbortError` once `signal` is aborted. */
 async function call<T>({ request, signal }: { request: Promise<T>; signal?: AbortSignal }): Promise<T> {
@@ -136,6 +294,33 @@ const MODES: Record<number, Mode> = {
   [common.Mode.TRAM]: 'tram',
   [common.Mode.RAIL]: 'rail',
   [common.Mode.FERRY]: 'ferry',
+  [common.Mode.BICYCLE]: 'bicycle',
+  [common.Mode.SCOOTER]: 'scooter',
+  [common.Mode.MOPED]: 'moped',
+  [common.Mode.CAR]: 'car',
+}
+
+const SHARING_MODES_ON_WIRE: Record<SharingMode, common.Mode> = {
+  bicycle: common.Mode.BICYCLE,
+  scooter: common.Mode.SCOOTER,
+  moped: common.Mode.MOPED,
+  car: common.Mode.CAR,
+}
+
+const REALTIME_STATES: Record<number, RealtimeState> = {
+  [common.RealtimeState.UPDATED]: 'updated',
+  [common.RealtimeState.CANCELED]: 'canceled',
+  [common.RealtimeState.ADDED]: 'added',
+}
+
+const ALERT_EFFECTS: Record<number, AlertEffect> = {
+  [realtime.Alert_Effect.NO_SERVICE]: 'no_service',
+  [realtime.Alert_Effect.REDUCED_SERVICE]: 'reduced_service',
+  [realtime.Alert_Effect.SIGNIFICANT_DELAYS]: 'significant_delays',
+  [realtime.Alert_Effect.DETOUR]: 'detour',
+  [realtime.Alert_Effect.ADDITIONAL_SERVICE]: 'additional_service',
+  [realtime.Alert_Effect.MODIFIED_SERVICE]: 'modified_service',
+  [realtime.Alert_Effect.STOP_MOVED]: 'stop_moved',
 }
 
 const WARNING_CODES: Record<number, WarningCode> = {
@@ -190,6 +375,14 @@ function toBbox({ minLon, minLat, maxLon, maxLat }: common.BoundingBox): Bbox {
   return [minLon, minLat, maxLon, maxLat]
 }
 
+function toMapStop({ stopId, name, lat, lon, feedId }: common.Stop): MapStop {
+  return { stop_id: stopId, name, lat, lon, feed_id: feedId }
+}
+
+function toBoundingBox([minLon, minLat, maxLon, maxLat]: Bbox) {
+  return { minLon, minLat, maxLon, maxLat }
+}
+
 function toPlanResponse(plan: planner.PlanResponse): PlanResponse {
   const timing = required(plan.timing, 'timing')
   return {
@@ -236,15 +429,50 @@ function toLeg(leg: planner.Leg): Leg {
     route: leg.route ? toLegRoute(leg.route) : null,
     trip_id: leg.tripId ?? null,
     headsign: leg.headsign ?? null,
-    intermediate_stops: leg.intermediateStops.map(({ stopId, name, lat, lon, arrival, departure }) => ({
+    intermediate_stops: leg.intermediateStops.map(({ stopId, name, lat, lon, arrival, departure, realtimeState }) => ({
       stop_id: stopId,
       name,
       lat,
       lon,
       arrival,
       departure,
+      is_skipped: realtimeState === common.RealtimeState.CANCELED,
     })),
     geometry: { type: 'LineString', coordinates: decodePolyline(required(leg.geometry, 'leg geometry').points) },
+    realtime_state: REALTIME_STATES[leg.realtimeState] ?? null,
+    scheduled_departure: leg.scheduledDeparture ?? null,
+    scheduled_arrival: leg.scheduledArrival ?? null,
+    alerts: leg.alerts.map(toAlert),
+    rental: leg.rental ? toRentalVehicle(leg.rental) : null,
+  }
+}
+
+function toAlert(alert: realtime.Alert): Alert {
+  return {
+    feed_id: alert.feedId,
+    alert_id: alert.alertId,
+    header: alert.header,
+    description: alert.description,
+    url: alert.url ?? null,
+    effect: ALERT_EFFECTS[alert.effect] ?? 'other',
+    starts_at: alert.startsAt ?? null,
+    ends_at: alert.endsAt ?? null,
+  }
+}
+
+function toRentalVehicle(rental: sharing.RentalVehicle): RentalVehicle {
+  return {
+    system_id: rental.systemId,
+    system_name: rental.systemName,
+    mode: MODES[rental.mode] as SharingMode,
+    vehicle_id: rental.vehicleId ?? null,
+    type_name: rental.typeName ?? null,
+    motorized: rental.motorized,
+    range_m: rental.rangeM ?? null,
+    android_url: rental.androidUrl ?? null,
+    ios_url: rental.iosUrl ?? null,
+    web_url: rental.webUrl ?? null,
+    price: rental.price ?? null,
   }
 }
 
@@ -259,8 +487,12 @@ function toLegRoute(route: common.Route): LegRoute {
   }
 }
 
-function toPlace({ name, lat, lon, stopId, feedId }: planner.Place): Place {
-  return { name, lat, lon, stop_id: stopId ?? null, feed_id: feedId ?? null }
+function toTransitRoute(route: common.Route): TransitRoute {
+  return { ...toLegRoute(route), feed_id: route.feedId, mode: MODES[route.mode] }
+}
+
+function toPlace({ name, lat, lon, stopId, feedId, stationId }: planner.Place): Place {
+  return { name, lat, lon, stop_id: stopId ?? null, feed_id: feedId ?? null, station_id: stationId ?? null }
 }
 
 function wait({ ms, signal }: { ms: number; signal?: AbortSignal }) {

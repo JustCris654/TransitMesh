@@ -18,8 +18,8 @@ function makeLeg(overrides: Partial<Leg>): Leg {
   return {
     mode: 'walk',
     feed_id: null,
-    from: { name: 'Origin', lat: 45.4915, lon: 12.243, stop_id: null, feed_id: null },
-    to: { name: 'MESTRE CENTRO A1', lat: 45.49316, lon: 12.245396, stop_id: '6027', feed_id: 'actv-aut' },
+    from: { name: 'Origin', lat: 45.4915, lon: 12.243, stop_id: null, feed_id: null, station_id: null },
+    to: { name: 'MESTRE CENTRO A1', lat: 45.49316, lon: 12.245396, stop_id: '6027', feed_id: 'actv-aut', station_id: null },
     departure: '2026-11-30T06:19:10+01:00',
     arrival: '2026-11-30T06:22:30+01:00',
     duration_s: 200,
@@ -29,6 +29,11 @@ function makeLeg(overrides: Partial<Leg>): Leg {
     headsign: null,
     intermediate_stops: [],
     geometry: { type: 'LineString', coordinates: [[12.243, 45.4915], [12.245396, 45.49316]] },
+    realtime_state: null,
+    scheduled_departure: null,
+    scheduled_arrival: null,
+    alerts: [],
+    rental: null,
     ...overrides,
   }
 }
@@ -41,7 +46,7 @@ const tram = makeLeg({
   route: { route_id: 'T1_UM', agency_name: 'ACTVs.p.a', short_name: 'T1', long_name: 'Monte Celo Favaro - VENEZIA CORSIA C', color: '#E31E24', text_color: '#FFFFFF' },
   trip_id: 'AUT_ACTV_798_2534',
   intermediate_stops: [
-    { stop_id: '6055', name: 'San Marco Manuzio', lat: 45.492332, lon: 12.24823, arrival: '2026-11-30T06:25:00+01:00', departure: '2026-11-30T06:25:00+01:00' },
+    { stop_id: '6055', name: 'San Marco Manuzio', lat: 45.492332, lon: 12.24823, arrival: '2026-11-30T06:25:00+01:00', departure: '2026-11-30T06:25:00+01:00', is_skipped: false },
   ],
 })
 
@@ -75,7 +80,7 @@ describe('getWaitSeconds', () => {
 })
 
 describe('getWalkDescription', () => {
-  const stop = (name: string, stop_id: string) => ({ name, lat: 45.49, lon: 12.24, stop_id, feed_id: 'actv-aut' })
+  const stop = (name: string, stop_id: string) => ({ name, lat: 45.49, lon: 12.24, stop_id, feed_id: 'actv-aut', station_id: null })
 
   it('describes access and egress walks as from → to', () => {
     expect(getWalkDescription({ leg: makeLeg({}), fromName: 'Partenza', toName: 'MESTRE CENTRO A1' })).toBe('Partenza → MESTRE CENTRO A1')
@@ -131,6 +136,7 @@ describe('map features', () => {
       lon: 12.24 + i * 0.006,
       arrival: '2026-12-01T00:10:00+01:00',
       departure: '2026-12-01T00:10:00+01:00',
+      is_skipped: false,
     }))
     const bus = makeLeg({
       mode: 'bus',
@@ -158,7 +164,7 @@ describe('map features', () => {
 })
 
 describe('interregional legs', () => {
-  const railStop = (name: string) => ({ name, lat: 45.482031, lon: 12.23208, stop_id: `rail-${name}`, feed_id: 'trenitalia-veneto' })
+  const railStop = (name: string) => ({ name, lat: 45.482031, lon: 12.23208, stop_id: `rail-${name}`, feed_id: 'trenitalia-veneto', station_id: null })
   const bus = makeLeg({
     mode: 'bus',
     feed_id: 'actv-aut',
@@ -166,7 +172,7 @@ describe('interregional legs', () => {
     trip_id: 'b1',
   })
   const interchange = makeLeg({
-    from: { name: 'Stazione MESTRE FS C3', lat: 45.4826, lon: 12.2318, stop_id: '6080', feed_id: 'actv-aut' },
+    from: { name: 'Stazione MESTRE FS C3', lat: 45.4826, lon: 12.2318, stop_id: '6080', feed_id: 'actv-aut', station_id: null },
     to: railStop('VENEZIA MESTRE'),
     distance_m: 161,
     duration_s: 124,

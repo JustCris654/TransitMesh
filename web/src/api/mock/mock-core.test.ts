@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Itinerary, PlanRequest } from '../contract.ts'
 import { formatAttribution, getRegionBbox } from '../../lib/networks.ts'
 import { countNetworkChanges, getItineraryOperators, getNetworkChange } from '../../lib/legs.ts'
-import { buildMockInfo, buildMockPlan } from './mock-core.ts'
+import { buildMockInfo, buildMockPlan, searchMockStops } from './mock-core.ts'
 
 /** Places on the mock network (`mock-network.ts`). */
 const stazione = { point: { lat: 45.48245, lon: 12.23175 } } // Venezia Mestre FS
@@ -92,6 +92,17 @@ describe('buildMockPlan', () => {
     expect(Date.parse(now.itineraries[0].departure)).toBeGreaterThanOrEqual(NOW)
     const local = plan({ departure: '2026-11-30T08:02:00' })
     expect(local.itineraries).toEqual(plan().itineraries)
+  })
+
+  it('arrives by the given time, as late as it can', () => {
+    const deadline = Date.parse(DEPARTURE)
+    const { itineraries } = plan({ arrive_by: true })
+    expect(itineraries.length).toBeGreaterThanOrEqual(3)
+    for (const itinerary of itineraries) {
+      expectContractInvariants(itinerary, deadline - 10800_000)
+      expect(Date.parse(itinerary.arrival)).toBeLessThanOrEqual(deadline)
+    }
+    expect(Math.max(...itineraries.map((itinerary) => Date.parse(itinerary.arrival)))).toBeGreaterThan(deadline - 900_000)
   })
 
   it('returns an empty list when nothing is reachable', () => {
@@ -218,5 +229,17 @@ describe('buildMockPlan, interregional', () => {
     expect(warnings).toEqual([expect.objectContaining({ code: 'graph_out_of_range', graph_id: 'actv-aut' })])
     expect(timing.graphs.find((graph) => graph.graph_id === 'actv-aut')).toMatchObject({ status: 'out_of_range', calls: 0 })
     expect(itineraries.flatMap((itinerary) => itinerary.legs).some((leg) => leg.feed_id === 'actv-aut')).toBe(false)
+  })
+})
+
+describe('mock stop search', () => {
+  it('matches the start of every word, without accents, rail first', () => {
+    const search = (query: string) => searchMockStops({ query, near: null, limit: 3 }).map(({ name, stops }) => [name, stops.length])
+    expect(search('ven mestre')).toEqual([['VENEZIA MESTRE', 1]])
+    expect(search('santa lucia')).toEqual([['VENEZIA S.LUCIA', 1]])
+    expect(search('Mèstre Centro')).toEqual([['MESTRE CENTRO', 3]])
+    expect(search('mestre')[0]).toEqual(['VENEZIA MESTRE', 1])
+    expect(search('entro')).toEqual([])
+    expect(search('!')).toEqual([])
   })
 })

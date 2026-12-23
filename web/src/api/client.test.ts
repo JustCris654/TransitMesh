@@ -5,7 +5,7 @@ import { createApiClient, isAbortError } from './client.ts'
 import { parseBooleanFlag, readApiConfig } from './config.ts'
 import type { Bbox } from './contract.ts'
 import { createApiError, describeError, isApiError } from './errors.ts'
-import { Mode } from './gen/transitmesh/v1/common_pb.ts'
+import { Mode, RealtimeState } from './gen/transitmesh/v1/common_pb.ts'
 import { MobilityService, type ListStopsInBboxRequest } from './gen/transitmesh/v1/mobility_pb.ts'
 import {
   GraphTiming_Role,
@@ -14,6 +14,8 @@ import {
   PlanWarning_Code,
   type PlanRequest as PlanRequestMessage,
 } from './gen/transitmesh/v1/planner_pb.ts'
+import { Alert_Effect, RealtimeService } from './gen/transitmesh/v1/realtime_pb.ts'
+import { SharingService } from './gen/transitmesh/v1/sharing_pb.ts'
 
 const config = { baseUrl: 'http://core.test', isMockEnabled: false, mockLatencyMs: 0 }
 const request = { from: { lat: 45.4915, lon: 12.243 }, to: { lat: 45.4365, lon: 12.317 } }
@@ -140,9 +142,24 @@ describe('fetchPlan', () => {
                     distanceM: 28428,
                     route: { routeId: 'r', agencyName: 'TRENITALIA', shortName: '0083_RV', color: '#112233' },
                     tripId: 't',
-                    intermediateStops: [{ ...times, stopId: '830002583', name: 'DOLO', lat: 45.45, lon: 12.08 }],
+                    realtimeState: RealtimeState.UPDATED,
+                    scheduledDeparture: '2026-12-01T08:19:00+01:00',
+                    scheduledArrival: '2026-12-01T08:34:00+01:00',
+                    alerts: [
+                      { feedId: 'trenitalia-veneto', alertId: 'a1', header: 'Lavori', effect: Alert_Effect.DETOUR, endsAt: '2026-12-02T00:00:00+01:00' },
+                    ],
+                    intermediateStops: [{ ...times, stopId: '830002583', name: 'DOLO', lat: 45.45, lon: 12.08, realtimeState: RealtimeState.CANCELED }],
                     // The example of the format's own documentation.
                     geometry: { points: '_p~iF~ps|U_ulLnnqC_mqNvxq`@' },
+                  },
+                  {
+                    ...times,
+                    mode: Mode.BICYCLE,
+                    from: { name: 'Stazione', lat: 45.417, lon: 11.88, stationId: '21' },
+                    to: { name: 'Destination', lat: 45.41, lon: 11.87 },
+                    distanceM: 1200,
+                    geometry: { points: '' },
+                    rental: { systemId: 'bici', systemName: 'Bici in Comune', mode: Mode.BICYCLE, webUrl: 'https://example.org/bici' },
                   },
                 ],
               },
@@ -162,12 +179,20 @@ describe('fetchPlan', () => {
     })
 
     const plan = await client.fetchPlan({
-      request: { ...request, departure: '2026-12-01T08:00:00', max_itineraries: 5, search_window_s: 21600, max_access_m: 500 },
+      request: {
+        ...request,
+        departure: '2026-12-01T08:00:00',
+        arrive_by: true,
+        max_itineraries: 5,
+        search_window_s: 21600,
+        max_access_m: 500,
+        sharing_modes: ['bicycle', 'moped'],
+      },
     })
-    expect(received[0]).toMatchObject({ ...request, departure: '2026-12-01T08:00:00', maxItineraries: 5, searchWindowS: 21600, maxAccessM: 500 })
+    expect(received[0]).toMatchObject({ ...request, departure: '2026-12-01T08:00:00', arriveBy: true, maxItineraries: 5, searchWindowS: 21600, maxAccessM: 500, sharingModes: [Mode.BICYCLE, Mode.MOPED] })
 
     const legTimes = { departure: times.departure, arrival: times.arrival, duration_s: 900 }
-    const from = { name: 'VENEZIA MESTRE', lat: 45.482031, lon: 12.23208, stop_id: '830002589', feed_id: 'trenitalia-veneto' }
+    const from = { name: 'VENEZIA MESTRE', lat: 45.482031, lon: 12.23208, stop_id: '830002589', feed_id: 'trenitalia-veneto', station_id: null }
     expect(plan).toEqual({
       itineraries: [
         {
@@ -179,7 +204,7 @@ describe('fetchPlan', () => {
               ...legTimes,
               mode: 'walk',
               feed_id: null,
-              from: { name: 'Origin', lat: 45.48, lon: 12.23, stop_id: null, feed_id: null },
+              from: { name: 'Origin', lat: 45.48, lon: 12.23, stop_id: null, feed_id: null, station_id: null },
               to: from,
               distance_m: 81,
               route: null,
@@ -187,19 +212,70 @@ describe('fetchPlan', () => {
               headsign: null,
               intermediate_stops: [],
               geometry: { type: 'LineString', coordinates: [] },
+              realtime_state: null,
+              scheduled_departure: null,
+              scheduled_arrival: null,
+              alerts: [],
+              rental: null,
             },
             {
               ...legTimes,
               mode: 'rail',
               feed_id: 'trenitalia-veneto',
               from,
-              to: { name: 'PADOVA', lat: 45.417791, lon: 11.880803, stop_id: '830002581', feed_id: 'trenitalia-veneto' },
+              to: { name: 'PADOVA', lat: 45.417791, lon: 11.880803, stop_id: '830002581', feed_id: 'trenitalia-veneto', station_id: null },
               distance_m: 28428,
               route: { route_id: 'r', agency_name: 'TRENITALIA', short_name: '0083_RV', long_name: null, color: '#112233', text_color: null },
               trip_id: 't',
               headsign: null,
-              intermediate_stops: [{ stop_id: '830002583', name: 'DOLO', lat: 45.45, lon: 12.08, departure: times.departure, arrival: times.arrival }],
+              intermediate_stops: [{ stop_id: '830002583', name: 'DOLO', lat: 45.45, lon: 12.08, departure: times.departure, arrival: times.arrival, is_skipped: true }],
               geometry: { type: 'LineString', coordinates: [[-120.2, 38.5], [-120.95, 40.7], [-126.453, 43.252]] },
+              realtime_state: 'updated',
+              scheduled_departure: '2026-12-01T08:19:00+01:00',
+              scheduled_arrival: '2026-12-01T08:34:00+01:00',
+              alerts: [
+                {
+                  feed_id: 'trenitalia-veneto',
+                  alert_id: 'a1',
+                  header: 'Lavori',
+                  description: '',
+                  url: null,
+                  effect: 'detour',
+                  starts_at: null,
+                  ends_at: '2026-12-02T00:00:00+01:00',
+                },
+              ],
+              rental: null,
+            },
+            {
+              ...legTimes,
+              mode: 'bicycle',
+              feed_id: null,
+              from: { name: 'Stazione', lat: 45.417, lon: 11.88, stop_id: null, feed_id: null, station_id: '21' },
+              to: { name: 'Destination', lat: 45.41, lon: 11.87, stop_id: null, feed_id: null, station_id: null },
+              distance_m: 1200,
+              route: null,
+              trip_id: null,
+              headsign: null,
+              intermediate_stops: [],
+              geometry: { type: 'LineString', coordinates: [] },
+              realtime_state: null,
+              scheduled_departure: null,
+              scheduled_arrival: null,
+              alerts: [],
+              rental: {
+                system_id: 'bici',
+                system_name: 'Bici in Comune',
+                mode: 'bicycle',
+                vehicle_id: null,
+                type_name: null,
+                motorized: false,
+                range_m: null,
+                android_url: null,
+                ios_url: null,
+                web_url: 'https://example.org/bici',
+                price: null,
+              },
             },
           ],
         },
@@ -217,7 +293,7 @@ describe('fetchPlan', () => {
 
     // Options left out stay unset: the core applies its defaults.
     await client.fetchPlan({ request })
-    expect(received[1]).toMatchObject({ departure: '' })
+    expect(received[1]).toMatchObject({ departure: '', arriveBy: false, sharingModes: [] })
     expect(received[1].maxItineraries).toBeUndefined()
   })
 
@@ -339,6 +415,115 @@ describe('fetchStops', () => {
     const error = await client.fetchStops({ bbox, signal: controller.signal }).catch((reason: unknown) => reason)
     expect(isAbortError(error)).toBe(true)
     expect(calls).toBe(2)
+  })
+})
+
+describe('fetchSharingSystems', () => {
+  it('converts what every system rents', async () => {
+    const client = createTestClient(({ service }) => {
+      service(SharingService, {
+        listSharingSystems: () => ({ systems: [{ systemId: 'saetta', name: 'Saetta', modes: [Mode.SCOOTER, Mode.MOPED] }] }),
+      })
+    })
+    expect(await client.fetchSharingSystems()).toEqual([
+      { system_id: 'saetta', name: 'Saetta', modes: ['scooter', 'moped'], licence: null, updated_at: null },
+    ])
+  })
+
+  it('answers not_found on a core without the service', async () => {
+    await expect(createTestClient(() => {}).fetchSharingSystems()).rejects.toMatchObject({ code: 'not_found' })
+  })
+})
+
+describe('searchStops', () => {
+  it('sends the text and the point, and converts the places', async () => {
+    const stop = { stopId: '830002589', name: 'VENEZIA MESTRE', lat: 45.482, lon: 12.232, feedId: 'trenitalia-veneto' }
+    const client = createTestClient(({ service }) => {
+      service(MobilityService, {
+        searchStops: ({ query, near, limit }) => ({
+          places: [{ name: `${query} ${near?.lat} ${limit}`, position: { lat: stop.lat, lon: stop.lon }, modes: [Mode.RAIL, Mode.BUS], stops: [stop] }],
+        }),
+      })
+    })
+    expect(await client.searchStops({ query: 'mestre', near: { lat: 45.5, lon: 12.2 }, limit: 8 })).toEqual([
+      {
+        name: 'mestre 45.5 8', lat: 45.482, lon: 12.232, modes: ['rail', 'bus'],
+        stops: [{ stop_id: '830002589', name: 'VENEZIA MESTRE', lat: 45.482, lon: 12.232, feed_id: 'trenitalia-veneto' }],
+      },
+    ])
+    await expect(createTestClient(() => {}).searchStops({ query: 'mestre', near: null, limit: 8 })).rejects.toMatchObject({ code: 'not_found' })
+  })
+})
+
+describe('fetchStopTimetable', () => {
+  it('joins each departure with its route', async () => {
+    const client = createTestClient(({ service }) => {
+      service(MobilityService, {
+        getStop: ({ feedId, date }) => ({
+          routes: [{ feedId, routeId: 'T1', shortName: 'T1', mode: Mode.TRAM }],
+          departures: [
+            { tripId: 'a', routeId: 'T1', headsign: 'Venezia', departure: `${date}T08:04:00+01:00`, scheduledDeparture: `${date}T08:00:00+01:00`, realtimeState: RealtimeState.UPDATED },
+            { tripId: 'b', routeId: 'T1', departure: `${date}T08:10:00+01:00`, scheduledDeparture: `${date}T08:10:00+01:00` },
+          ],
+          alerts: [{ feedId, alertId: '1', header: 'Fermata spostata', effect: Alert_Effect.STOP_MOVED }],
+        }),
+      })
+    })
+    const { departures, alerts } = await client.fetchStopTimetable({ feedId: 'actv-aut', stopId: '6061', date: '2026-12-09' })
+    expect(departures).toMatchObject([
+      { trip_id: 'a', feed_id: 'actv-aut', route: { short_name: 'T1', mode: 'tram' }, departure: '2026-12-09T08:04:00+01:00', realtime_state: 'updated' },
+      { trip_id: 'b', headsign: null, realtime_state: null },
+    ])
+    expect(alerts).toMatchObject([{ alert_id: '1', effect: 'stop_moved' }])
+  })
+})
+
+describe('live layers of the map', () => {
+  const bbox: Bbox = [12.2, 45.4, 12.3, 45.5]
+
+  it('converts the shared vehicles and the stations of a box', async () => {
+    const client = createTestClient(({ service }) => {
+      service(SharingService, {
+        listSharingVehicles: ({ pageToken }) =>
+          pageToken === ''
+            ? { vehicles: [{ lat: 45.49, lon: 12.24, rental: { systemId: 'saetta', systemName: 'Saetta', mode: Mode.SCOOTER, vehicleId: 'a', motorized: true, rangeM: 9000 } }], nextPageToken: 'more' }
+            : { vehicles: [{ lat: 45.48, lon: 12.23, rental: { systemId: 'saetta', systemName: 'Saetta', mode: Mode.BICYCLE, vehicleId: 'b' } }] },
+        listSharingStations: () => ({
+          stations: [{ systemId: 'bici', stationId: '1', name: 'Piazza Ferretto', lat: 45.491, lon: 12.242, vehicles: [{ mode: Mode.BICYCLE, count: 3 }], isRenting: true, isReturning: false }],
+        }),
+      })
+    })
+    const { vehicles, stations } = await client.fetchSharingArea({ bbox })
+    expect(vehicles.map(({ rental }) => [rental.vehicle_id, rental.mode, rental.range_m])).toEqual([['a', 'scooter', 9000], ['b', 'bicycle', null]])
+    expect(stations).toEqual([
+      {
+        system_id: 'bici', station_id: '1', name: 'Piazza Ferretto', lat: 45.491, lon: 12.242,
+        vehicles: [{ mode: 'bicycle', count: 3 }], free_docks: null, is_renting: true, is_returning: false,
+      },
+    ])
+  })
+
+  it('converts the live positions and the routes they name', async () => {
+    const client = createTestClient(({ service }) => {
+      service(RealtimeService, {
+        listVehiclePositions: ({ bbox: box }) => ({
+          vehicles: [{ feedId: 'actv-aut', vehicleId: '7', lat: box?.minLat, lon: box?.minLon, bearing: 0, routeId: '2', measuredAt: '2026-12-09T08:00:00+01:00' }],
+        }),
+      })
+      service(MobilityService, {
+        listRoutes: ({ feedId }) => ({ routes: [{ feedId, routeId: '2', shortName: '2', mode: Mode.BUS, agencyName: 'ACTV' }] }),
+      })
+    })
+    expect(await client.fetchVehiclePositions({ bbox })).toEqual([
+      { feed_id: 'actv-aut', vehicle_id: '7', label: null, lat: 45.4, lon: 12.2, bearing: 0, route_id: '2', measured_at: '2026-12-09T08:00:00+01:00' },
+    ])
+    expect(await client.fetchRoutes({ feedId: 'actv-aut' })).toMatchObject([{ feed_id: 'actv-aut', route_id: '2', short_name: '2', mode: 'bus' }])
+  })
+
+  it('answers not_found on a core without the services, so the layers stop asking', async () => {
+    const client = createTestClient(() => {})
+    await expect(client.fetchSharingArea({ bbox })).rejects.toMatchObject({ code: 'not_found' })
+    await expect(client.fetchVehiclePositions({ bbox })).rejects.toMatchObject({ code: 'not_found' })
   })
 })
 
