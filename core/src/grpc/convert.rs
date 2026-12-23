@@ -7,14 +7,12 @@ use tm_contract::realtime::{Alert, Effect, RealtimeState, Vehicle};
 use tm_contract::{Bbox, Geometry, LatLon, Mode};
 use tm_proto::v1;
 
+use super::sharing::rental_mode;
 use crate::{ApiError, Planner};
 
 /// Only what the proto types cannot express is checked here: the rest is
 /// validated by [`Planner::plan`], as for `POST /plan`.
 pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
-    if !r.sharing_modes.is_empty() {
-        return Err(ApiError::invalid_request("sharing_modes is not supported yet"));
-    }
     let point = |p: Option<v1::LatLon>, field| {
         p.map(|p| LatLon {
             lat: p.lat,
@@ -34,6 +32,8 @@ pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
             })
         })
         .transpose()?;
+    let shared = |&m: &i32| Ok(rental_mode(m, "sharing_modes")?.into());
+    let sharing_modes = r.sharing_modes.iter().map(shared).collect::<Result<_, ApiError>>()?;
     Ok(plan::PlanRequest {
         from: point(r.from, "from")?,
         to: point(r.to, "to")?,
@@ -42,6 +42,7 @@ pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
         max_itineraries,
         search_window_s: r.search_window_s,
         max_access_m: r.max_access_m,
+        sharing_modes,
     })
 }
 
@@ -112,6 +113,10 @@ pub fn mode(m: Mode) -> v1::Mode {
         Mode::Tram => v1::Mode::Tram,
         Mode::Rail => v1::Mode::Rail,
         Mode::Ferry => v1::Mode::Ferry,
+        Mode::Bicycle => v1::Mode::Bicycle,
+        Mode::Scooter => v1::Mode::Scooter,
+        Mode::Moped => v1::Mode::Moped,
+        Mode::Car => v1::Mode::Car,
     }
 }
 
@@ -268,7 +273,24 @@ fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
         alerts: graph.map_or(Vec::new(), |g| {
             l.alerts.into_iter().map(|a| alert(&g.id, g.tz, a)).collect()
         }),
+        rental: l.rental.map(rental),
         ..Default::default()
+    }
+}
+
+pub fn rental(r: plan::RentalVehicle) -> v1::RentalVehicle {
+    v1::RentalVehicle {
+        system_id: r.system_id,
+        system_name: r.system_name,
+        mode: mode(r.mode) as i32,
+        vehicle_id: r.vehicle_id,
+        type_name: r.type_name,
+        motorized: r.motorized,
+        range_m: r.range_m,
+        android_url: r.android_url,
+        ios_url: r.ios_url,
+        web_url: r.web_url,
+        price: r.price,
     }
 }
 
@@ -279,7 +301,7 @@ fn place(p: plan::Place) -> v1::Place {
         lon: p.lon,
         feed_id: p.feed_id,
         stop_id: p.stop_id,
-        ..Default::default()
+        station_id: p.station_id,
     }
 }
 

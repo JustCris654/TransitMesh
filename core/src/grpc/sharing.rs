@@ -10,7 +10,7 @@ use tonic::{Request, Response, Status};
 
 use super::convert;
 use super::mobility::{page, page_size, PageToken};
-use crate::sharing::{Area, Links, Modes, RentalMode, Snapshot, Station, System, Vehicle};
+use crate::sharing::{Area, Modes, RentalMode, Snapshot, Station, System};
 use crate::{ApiError, AppState};
 
 const MAX_PER_PAGE: usize = 5000;
@@ -42,9 +42,9 @@ impl SharingService for SharedVehicles {
         let listed = systems.into_iter().flat_map(|(system, after)| {
             let first = after.map_or(0, |id| system.vehicles.partition_point(|v| v.id.as_str() <= id));
             let listed = in_order(system.vehicles_in(area, modes), first);
-            listed.into_iter().map(move |v| (system, &system.vehicles[v]))
+            listed.into_iter().map(move |v| (system, v))
         });
-        let token = |(s, v): &(&System, &Vehicle)| PageToken::encode(&s.id, &v.id);
+        let token = |&(s, v): &(&System, usize)| PageToken::encode(&s.id, &s.vehicles[v].id);
         let (vehicles, next_page_token) = page(listed, size, token);
         Ok(Response::new(v1::ListSharingVehiclesResponse {
             vehicles: vehicles.into_iter().map(|(s, v)| vehicle(s, v)).collect(),
@@ -99,14 +99,16 @@ fn modes(requested: &[i32]) -> Result<Modes, ApiError> {
     if requested.is_empty() {
         return Ok(Modes::ALL);
     }
-    let known = |&m: &i32| {
-        let known = RentalMode::ALL.into_iter().find(|&r| mode(r) as i32 == m);
-        known.ok_or_else(|| {
-            let name = v1::Mode::try_from(m).map_or("an unknown mode", |m| m.as_str_name());
-            ApiError::invalid_request(format!("modes must be of shared vehicles, got {name}"))
-        })
-    };
-    requested.iter().map(known).collect()
+    requested.iter().map(|&m| rental_mode(m, "modes")).collect()
+}
+
+/// A mode in the request field `field`.
+pub fn rental_mode(requested: i32, field: &str) -> Result<RentalMode, ApiError> {
+    let known = RentalMode::ALL.into_iter().find(|&r| mode(r) as i32 == requested);
+    known.ok_or_else(|| {
+        let name = v1::Mode::try_from(requested).map_or("an unknown mode", |m| m.as_str_name());
+        ApiError::invalid_request(format!("{field} must be of shared vehicles, got {name}"))
+    })
 }
 
 /// The systems a page can take items from: all of them, or the one of
@@ -138,12 +140,7 @@ fn systems_from<'a>(
 }
 
 fn mode(mode: RentalMode) -> v1::Mode {
-    match mode {
-        RentalMode::Bicycle => v1::Mode::Bicycle,
-        RentalMode::Scooter => v1::Mode::Scooter,
-        RentalMode::Moped => v1::Mode::Moped,
-        RentalMode::Car => v1::Mode::Car,
-    }
+    convert::mode(mode.into())
 }
 
 fn system(s: &System) -> v1::SharingSystem {
@@ -164,31 +161,10 @@ fn system(s: &System) -> v1::SharingSystem {
     }
 }
 
-fn vehicle(s: &System, v: &Vehicle) -> v1::SharedVehicle {
-    let mut rental = rental(s, v.type_idx, &v.links);
-    rental.vehicle_id = Some(v.id.clone());
-    rental.range_m = v.range_m;
-    if let Some(price) = &v.price {
-        rental.price = Some(price.to_string());
-    }
-    v1::SharedVehicle { lat: v.lat, lon: v.lon, rental: Some(rental) }
-}
-
-/// What a vehicle has in common with the others of its type.
-fn rental(s: &System, type_idx: usize, links: &Links) -> v1::RentalVehicle {
-    let kind = &s.types[type_idx];
-    v1::RentalVehicle {
-        system_id: s.id.clone(),
-        system_name: s.name.clone(),
-        mode: mode(kind.mode) as i32,
-        type_name: kind.name.clone(),
-        motorized: kind.motorized,
-        android_url: links.android.clone(),
-        ios_url: links.ios.clone(),
-        web_url: links.web.clone(),
-        price: kind.price.as_deref().map(str::to_string),
-        ..Default::default()
-    }
+fn vehicle(s: &System, v: usize) -> v1::SharedVehicle {
+    let rental = Some(convert::rental(s.rental_of_vehicle(v)));
+    let v = &s.vehicles[v];
+    v1::SharedVehicle { lat: v.lat, lon: v.lon, rental }
 }
 
 fn station(s: &System, station: &Station) -> v1::SharingStation {

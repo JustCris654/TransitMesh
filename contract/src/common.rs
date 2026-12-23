@@ -43,11 +43,17 @@ pub enum Mode {
     Tram,
     Rail,
     Ferry,
+    // Shared vehicles, only in the core API: a graph never sends them, so they
+    // do not change `RKYV_SCHEMA`.
+    Bicycle,
+    Scooter,
+    Moped,
+    Car,
 }
 
 impl Mode {
     /// Maps a GTFS `route_type` (basic or extended) to a transit mode.
-    /// Never returns [`Mode::Walk`]; unknown types fall back to [`Mode::Bus`].
+    /// Never returns [`Mode::Walk`] or a shared vehicle; unknown types fall back to [`Mode::Bus`].
     pub fn from_gtfs_route_type(route_type: i32) -> Mode {
         match route_type {
             0 | 5 | 900..=999 => Mode::Tram,

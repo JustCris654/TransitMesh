@@ -43,7 +43,8 @@ stops by default, or the stops of a `GET /v1/stops`-shaped JSON file given in
 | `street` | Street graph, "Street network" below: junctions, edges with their shape and `Access`, CSR adjacency, components, grid index, snapping to the nearest edge on foot or for a vehicle (prefers large components). |
 | `walk` | Bounded Dijkstra (one-to-many) and A* with geometry. |
 | `ride` | Searches by time on foot, on a vehicle, or on a vehicle that is left to walk on: `Router` (from several places at once, forward or backward, A* with geometry), `Places` to be found, `VertexSet` for zones. |
-| `rental` | Journeys on shared vehicles, "Shared vehicles" below: `Fleet` with `trip`, `access` and `egress`. |
+| `rental` | Journeys on shared vehicles, "Journeys on shared vehicles" below: `Fleet` with `trip`, `access` and `egress`. |
+| `fleets` | The vehicles of every sharing system linked to the streets, kept up to date by one task, and the trips on them that `/plan` offers. |
 | `config` | Env parsing: `GraphSpec` list (`TM_GRAPH_URL`, `TM_GRAPHS`, `TM_GRAPHS_FILE`), `TM_REGISTER_TOKEN`, `TM_SHARING_FILE` and `Params`. |
 | `stops` | Global `StopIdx` over `(graph, stop_id)`, stop linking, transfers (1 km same graph, 1 km across graphs), access/egress walks (request `max_access_m`, default 1 km). |
 | `graphs` | `RegionalGraph` (client, feed, routes, tz, calendar cache), graph adjacency, per-plan graph selection. |
@@ -194,12 +195,32 @@ let stops = Places::new(&graph, linked.snaps.clone()); // once per generation
 let bicycles = Fleet {
     paces: Paces::new(Profile::Bicycle, 1.3),
     pick_ups: Spots::new(&graph, Profile::Bicycle, &positions),
+    ranges_m, // by index in pick_ups, u32::MAX when not known
     returns: Returns::Anywhere { except: no_parking }, // or At(Spots::new(..))
     no_ride,
 };
 let to_stops = bicycles.access(&graph, &origin, &stops, &limits); // (stop, ms)
 let direct = bicycles.trip(&graph, &origin, &destination, &limits);
 ```
+
+`fleets` makes these from the `Snapshot`. One task waits for a change of the
+shared vehicles, links again the systems that changed and swaps `Arc<Fleets>` in
+`AppState`, apart from the planner generations; a request takes that `Arc` once.
+The vehicles of a system are split by mode, by the rules of the zones for their
+type and by the way they are given back. One that can be left anywhere or at a
+station is in both groups, because a zone may close the streets around a station.
+Which vertices the zones close is the slow part, so it is kept until the
+`Arc<Zones>` or the area of the system changes. The area is the box around its
+vehicles and stations, 1 km larger: when no zone says where the operator works, a
+ride cannot end outside it. What can be taken now and what can be expected later
+(only stations, whatever they have now) are separate groups.
+
+`Fleets::direct` looks for the fastest trip with each mode. The time of the walk
+minus 5 minutes, then of the best trip so far, bounds the search, and a group is
+skipped when an end of the trip is out of its reach. A vehicle needs a range of
+1.2 times the ride: the first search assumes the distance as the crow flies, and
+when the vehicle it finds cannot do the real one, a new search leaves out those
+with less range than that. The limits of each mode are in `fleets::usage`.
 
 ### Size and speed
 
@@ -350,6 +371,8 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    (geometry, real-time state and alerts),
    A* for the walk legs (timed with the search's walk durations, so legs
    stay contiguous).
+7. With `sharing_modes`, the fastest trip on a shared vehicle of each mode
+   ("Journeys on shared vehicles" above) is added to these.
 
 So `graph_calls` = rounds that met new stops + 1, plus 1 every time the window
 of the timetable grows and 1 for the first plan of a date (per graph, with
@@ -458,7 +481,9 @@ mobility lists over three real graph services with small feeds;
 `tests/grpc_realtime.rs` plans before and after a delay.
 `tests/rental_trips.rs` checks the searches for shared vehicles in hand-made
 towns (oneways, cycleways, steps, zones, stations) and against an exhaustive
-search in random ones. The A* vs Dijkstra checks on the real extract, on foot
+search in random ones. `tests/plan_sharing.rs` runs `Plan` with shared vehicles
+from the GBFS documents of two operators to the legs, over the streets of
+`town.osm.pbf`. The A* vs Dijkstra checks on the real extract, on foot
 and with every vehicle, are opt-in:
 `cargo test --release -p tm-core --test real_extract -- --ignored --nocapture`
 (`TM_OSM_PATH` names another extract), and so is the interregional end-to-end

@@ -17,7 +17,9 @@ pub struct RideRules {
     pub through: bool,
 }
 
-const UNRESTRICTED: RideRules = RideRules { start: true, end: true, through: true };
+impl RideRules {
+    pub const UNRESTRICTED: RideRules = RideRules { start: true, end: true, through: true };
+}
 
 /// The zones that apply when they are read.
 #[derive(Debug, PartialEq)]
@@ -77,7 +79,7 @@ impl Zones {
     /// operators draw it only to show the area they serve, also when their
     /// global rules allow everything.
     pub fn rules_elsewhere(&self, type_id: &str) -> RideRules {
-        let mut ride = rule_for(&self.elsewhere, type_id).map_or(UNRESTRICTED, |r| r.ride);
+        let mut ride = rule_for(&self.elsewhere, type_id).map_or(RideRules::UNRESTRICTED, |r| r.ride);
         let mut in_zones = self.zones.iter().filter_map(|z| z.rule(type_id));
         if in_zones.any(|r| r.is_service_area) {
             ride.end = false;
@@ -185,7 +187,7 @@ impl From<RuleData> for Rule {
             through: r.ride_through_allowed.unwrap_or(true),
         };
         // A zone with a speed limit restricts, it does not say where to stay.
-        let is_service_area = ride == UNRESTRICTED && r.maximum_speed_kph.is_none();
+        let is_service_area = ride == RideRules::UNRESTRICTED && r.maximum_speed_kph.is_none();
         ride.end &= r.station_parking != Some(true);
         Rule {
             type_ids: r.vehicle_type_ids.or(r.vehicle_type_id).unwrap_or_default(),

@@ -44,6 +44,10 @@ pub struct PlanRequest {
     /// first stop and from the last stop to the destination (each).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_access_m: Option<u32>,
+    /// Shared vehicles the journey may use: `bicycle`, `scooter`, `moped`,
+    /// `car`. Empty: none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sharing_modes: Vec<Mode>,
 }
 
 impl PlanRequest {
@@ -140,12 +144,12 @@ pub struct Itinerary {
     pub legs: Vec<Leg>,
 }
 
-/// One leg. For `mode == walk`, `route`, `trip_id` and `headsign` are `null`
-/// and `intermediate_stops` is empty.
+/// One leg. For `mode == walk` and for a shared vehicle, `route`, `trip_id`
+/// and `headsign` are `null` and `intermediate_stops` is empty.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Leg {
     pub mode: Mode,
-    /// Graph (= GTFS feed) of a transit leg; `null` for walk legs.
+    /// Graph (= GTFS feed) of a transit leg; `null` for the others.
     #[serde(default)]
     pub feed_id: Option<String>,
     pub from: Place,
@@ -175,6 +179,31 @@ pub struct Leg {
     /// In force during the ride; ids are those of `feed_id`.
     #[serde(default)]
     pub alerts: Vec<Alert>,
+    /// Set for a ride on a shared vehicle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rental: Option<RentalVehicle>,
+}
+
+/// A vehicle, or a kind of vehicle at a station, that can be rented.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RentalVehicle {
+    pub system_id: String,
+    pub system_name: String,
+    pub mode: Mode,
+    /// `null` for a vehicle taken at a station. Operators change it after
+    /// every ride.
+    pub vehicle_id: Option<String>,
+    pub type_name: Option<String>,
+    /// Has a motor: electric, assisted or fuel.
+    pub motorized: bool,
+    /// Distance it can still go.
+    pub range_m: Option<u32>,
+    /// Links that open the rental in the app or on the site of the operator.
+    pub android_url: Option<String>,
+    pub ios_url: Option<String>,
+    pub web_url: Option<String>,
+    /// As the operator describes it.
+    pub price: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -202,6 +231,9 @@ pub struct Place {
     /// `null` for the request points.
     #[serde(default)]
     pub feed_id: Option<String>,
+    /// Set when the place is a station of the sharing system of the ride.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub station_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -348,6 +380,7 @@ mod tests {
             max_itineraries: max,
             search_window_s: None,
             max_access_m: None,
+            sharing_modes: Vec::new(),
         }
     }
 

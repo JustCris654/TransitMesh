@@ -2,6 +2,7 @@
 //! a pedestrian square, a motorway; compared with an exhaustive search too.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use tm_core::access::Profile;
 use tm_core::geo::{haversine_m, line_length_m};
@@ -54,6 +55,7 @@ fn limits(max_min: u32) -> Limits {
         max_walk_ms: max_min * 60_000,
         pick_up_ms: 60_000,
         return_ms: 30_000,
+        min_range_m: 0,
     }
 }
 
@@ -61,14 +63,15 @@ fn fleet(graph: &StreetGraph, profile: Profile, vehicles: &[[f64; 2]], returns: 
     Fleet {
         paces: Paces::new(profile, WALK_MPS),
         pick_ups: Spots::new(graph, profile, vehicles),
+        ranges_m: vec![u32::MAX; vehicles.len()],
         returns,
-        no_ride: VertexSet::EMPTY,
+        no_ride: Arc::default(),
     }
 }
 
 fn anywhere() -> Returns {
     Returns::Anywhere {
-        except: VertexSet::EMPTY,
+        except: Arc::default(),
     }
 }
 
@@ -179,7 +182,7 @@ fn zones_and_stations_say_where_a_ride_ends() {
         Profile::Bicycle,
         &[west],
         Returns::Anywhere {
-            except: vertices(&|p| p[0] > at(500, 0)[0]),
+            except: Arc::new(vertices(&|p| p[0] > at(500, 0)[0])),
         },
     );
     let parts = describe(&g, &bicycle, west, at(1000, 0));
@@ -192,13 +195,13 @@ fn zones_and_stations_say_where_a_ride_ends() {
         describe(&g, &bicycle, at(0, 200), at(800, 200)),
         [(Ride, m(800.0))]
     );
-    bicycle.no_ride = vertices(&|p| p == at(800, 200));
+    bicycle.no_ride = Arc::new(vertices(&|p| p == at(800, 200)));
     assert_eq!(
         describe(&g, &bicycle, at(0, 200), at(800, 200)),
         [(Ride, (800.0 * EAST_M + 400.0 * NORTH_M).round() as i32)]
     );
     // On a street with both ends in the zone nobody rides at all.
-    bicycle.no_ride = vertices(&|p| p[1] == at(0, 0)[1]);
+    bicycle.no_ride = Arc::new(vertices(&|p| p[1] == at(0, 0)[1]));
     bicycle.pick_ups = Spots::new(&g, Profile::Bicycle, &[at(200, 0)]);
     let [from, to] = [at(200, 0), at(600, 0)].map(|p| g.snap(p, 100.0).unwrap());
     assert_eq!(bicycle.trip(&g, &from, &to, &limits(30)), None);
@@ -511,11 +514,11 @@ fn searches_find_the_fastest_trip_in_random_towns() {
                 Returns::At(Spots::new(&g, profile, &returns))
             } else {
                 Returns::Anywhere {
-                    except: no_return.clone(),
+                    except: Arc::new(no_return.clone()),
                 }
             },
         );
-        fleet.no_ride = every_seventh(3);
+        fleet.no_ride = Arc::new(every_seventh(3));
         let snap_both = |p: &[f64; 2]| {
             let walk = g.snap(*p, 100.0)?;
             Some((g.snap_ride(*p, profile, 100.0)?, walk))
