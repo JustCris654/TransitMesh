@@ -333,7 +333,8 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    reached in time. The pair of searches then runs again from 2 minutes after
    the departure of the fastest option, for one later option each time, until
    `max_itineraries` are found; these ask the graphs only for stops not seen
-   before. An option has to save 2 minutes, by later departure plus earlier
+   before, which are few because the first search goes on 20 minutes past its
+   best arrival. An option has to save 2 minutes, by later departure plus earlier
    arrival, for every transfer it has more than another one, and arrives at
    most 30 minutes per transfer it spares after the fastest. All leave within
    `search_window_s` (request field, 30 min to 12 h, default 3 h); if none does

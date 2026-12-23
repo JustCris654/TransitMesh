@@ -241,7 +241,8 @@ graph, joined before the next step):
    scanned. A graph in another timezone gets a clock offset so all times
    share the plan clock (all three real feeds are Europe/Rome, offset 0).
 3. The searches for later departures go on with the same store: they call a
-   graph only for stops that no search marked before. When the store has to
+   graph only for stops that no search marked before; the first search goes on
+   20 minutes past its best arrival to ask for most of these. When the store has to
    cover more hours, each graph gets one call for all its stops so far.
 4. One `POST /v1/trip-segments` per graph that has rides in the chosen
    itineraries.
