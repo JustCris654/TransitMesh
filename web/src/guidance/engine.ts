@@ -560,6 +560,11 @@ function getTripKey(s: GuidanceState, index: number) {
   return `${index} ${s.itinerary.legs[index].trip_id}`
 }
 
+/** What was said about the stop to get off at is said again for another one of the same ride. */
+function getStopKey(s: GuidanceState) {
+  return `${getTripKey(s, s.legIndex)} ${getLeg(s).to.stop_id}`
+}
+
 /** What was said about a ride is said again when its time has changed. */
 function getTimeKey(s: GuidanceState, index: number) {
   return `${getTripKey(s, index)} ${s.toldDepartureMs}`
@@ -717,7 +722,7 @@ function stayOn(s: GuidanceState, say: Say, isPast = false) {
 
 function tellOff(s: GuidanceState, id: 'next_off' | 'last_stop', say: Say) {
   const isSure = isOnLine(s)
-  say(id, `${getTripKey(s, s.legIndex)} ${isSure}`, TEXTS.next_off({ stop: getLeg(s).to.name, stopsLeft: countStopsLeft(s), isSure }))
+  say(id, `${getStopKey(s)} ${isSure}`, TEXTS.next_off({ stop: getLeg(s).to.name, stopsLeft: countStopsLeft(s), isSure }))
 }
 
 /** The one safety net: away from the line of the ride, or back along it, at the speed of a vehicle. */
@@ -781,7 +786,7 @@ function advanceOff(s: GuidanceState, say: Say) {
   if (distanceM <= set.OFF_HERE_M || (isOnLine(s) && (s.alongM ?? 0) >= alightM - set.OFF_HERE_M)) {
     s.since.at_alight ??= s.nowMs
     // After a stretch without a signal the stop can be well behind.
-    if (distanceM <= set.HERE_MAX_M) say('off_here', getTripKey(s, s.legIndex), TEXTS.off_here({ stop: to.name, turns: describeFirstTurns(s) }))
+    if (distanceM <= set.HERE_MAX_M) say('off_here', getStopKey(s), TEXTS.off_here({ stop: to.name, turns: describeFirstTurns(s) }))
   }
   // Beside the line after the time of the arrival: got off while there was no signal.
   if (!isOnLine(s) && !isFast(s) && s.nowMs >= getAlightMs(s, s.legIndex)) s.since.at_alight ??= s.nowMs
