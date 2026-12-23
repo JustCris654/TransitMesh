@@ -174,6 +174,8 @@ message GetStopResponse {
 message StopDeparture {
   string trip_id = 1;
   string route_id = 2;
+  // Where the trip goes: the text of the feed, or the name of the last stop when
+  // the feed has none.
   optional string headsign = 3;
   // Best known time: predicted when there is real-time data, else from the
   // timetable. RFC 3339 with the offset of the feed timezone, as every time of
@@ -258,6 +260,7 @@ message Trip {
   string feed_id = 1;
   string trip_id = 2;
   string route_id = 3;
+  // As in `StopDeparture`.
   optional string headsign = 4;
   // Public number of the trip, such as a train number (`trip_short_name`).
   optional string short_name = 5;

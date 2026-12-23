@@ -193,7 +193,7 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
   ids; `netex/tables.rs` resolves them once all files are read.
 - `src/feed.rs`: loads the tables (shapes on a second thread), names a trip
   without `trip_headsign` after its `stop_headsign` when that is the same along
-  the whole trip, resolves each
+  the whole trip, else after its last stop, resolves each
   trip's stop times (sorted by `stop_sequence`, missing times interpolated,
   times that go back by up to 5 minutes clamped, trips that go back further
   dropped), groups trips by `(route_id, stop sequence, boarding and alighting
