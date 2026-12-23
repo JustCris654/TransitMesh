@@ -78,10 +78,10 @@ function describeStep({ maneuver, direction, name, is_alongside: isAlongside, cr
   const verb = turn === 'dritto' ? 'vai' : 'gira'
   // A slight turn on the way into a crossing or a staircase is no turn.
   const side = /^(sharp_)?(left|right)$/.test(direction ?? '') ? ` ${turn}` : ''
-  const into = name === null || isShort ? '' : ` ${isAlongside ? 'lungo' : 'in'} ${name}`
+  const into = name === null || isShort ? '' : ` ${isAlongside ? 'lungo' : name.startsWith('Ponte ') ? 'sul' : 'in'} ${name}`
   switch (maneuver) {
     case 'cross':
-      return `${side && `gira${side} e `}attraversa${isShort ? '' : ` ${street ?? 'la strada'}`}${hasLights ? ' al semaforo' : ''}`
+      return `${side && `gira${side} e `}attraversa ${(!isShort && street) || 'la strada'}${hasLights ? ' al semaforo' : ''}`
     case 'roundabout':
       return `alla rotonda ${verb} ${turn}${into}`
     case 'stairs':
