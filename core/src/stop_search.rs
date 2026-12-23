@@ -284,19 +284,20 @@ impl StopSearch {
     /// The best `limit` places with, for every word of `query`, a word that
     /// starts with it, in the name or in the town. In order:
     ///
-    /// 1. some word of the query is in the name;
-    /// 2. every word of the query is a whole word of the place;
-    /// 3. the fewest words of the query that are only in the town, none when the
+    /// 1. the fewest words of the query that are only in the town, none when the
     ///    query is the whole name with the town;
-    /// 4. rail;
-    /// 5. the fewest words of the query that are not in the own name of the
+    /// 2. every word of the query is a whole word of the place. A last word of
+    ///    one or two letters is half typed, and always counts as one: for
+    ///    `roma t` Roma Termini comes before a `Via Roma T.`;
+    /// 3. rail;
+    /// 4. the fewest words of the query that are not in the own name of the
     ///    place, but only in that of a stop merged into it: `venezia` is not
     ///    first of all Vicenza, for its stop `Vicenza FS Viale Venezia`;
-    /// 6. the query is the whole name;
-    /// 7. the number of routes, in steps (1 to 3, 4 to 15, 16 to 63, ...), so
+    /// 5. the query is the whole name;
+    /// 6. the number of routes, in steps (1 to 3, 4 to 15, 16 to 63, ...), so
     ///    that one route more does not hide a place much closer to `near`;
-    /// 8. the distance to `near` (`[lon, lat]`);
-    /// 9. the number of routes.
+    /// 7. the distance to `near` (`[lon, lat]`);
+    /// 8. the number of routes.
     pub fn search(&self, query: &str, near: Option<[f64; 2]>, limit: usize) -> Vec<&Place> {
         let split = split_words(query);
         let mut wanted: Vec<&str> = split.iter().map(String::as_str).collect();
@@ -335,6 +336,7 @@ impl StopSearch {
             candidates = distinct([&candidates, in_town].concat());
         }
 
+        let half = split.last().filter(|w| w.len() < 3);
         let is_word = |w: &str| word_id(&self.words, w).is_some();
         let name = split
             .iter()
@@ -357,12 +359,16 @@ impl StopSearch {
                         let first = words.get(words.partition_point(|&w| w < from));
                         first.copied().filter(|&w| w < to)
                     };
+                    let is_typed = |first: u32| {
+                        half.is_some_and(|half| half == wanted)
+                            || first == from && *self.words[from as usize] == **wanted
+                    };
                     let Some(first) = first_of(words) else {
-                        is_whole &= first_of(town)? == from && *self.words[from as usize] == **wanted;
+                        is_whole &= is_typed(first_of(town)?);
                         by_town += 1;
                         continue;
                     };
-                    is_whole &= first == from && *self.words[from as usize] == **wanted;
+                    is_whole &= is_typed(first);
                     // Station marks and forms of "Saint" are not names.
                     let is_name =
                         !SAINTS.contains(wanted) && !is_station_mark(&self.words[first as usize]);
@@ -374,9 +380,8 @@ impl StopSearch {
                 let distance_m = near.map_or(0, |n| haversine_m(n, place.point) as u32);
                 Some((
                     (
-                        by_town == wanted.len(),
-                        Reverse(is_whole),
                         if is_exact { 0 } else { by_town },
+                        Reverse(is_whole),
                         Reverse(place.has_rail()),
                         foreign,
                         Reverse(is_exact),

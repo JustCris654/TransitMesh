@@ -176,13 +176,13 @@ export const SearchStopsRequestSchema: GenMessage<SearchStopsRequest> = /*@__PUR
  */
 export type SearchStopsResponse = Message<"transitmesh.v1.SearchStopsResponse"> & {
   /**
-   * Places with a word of the query in their name come before those that only
-   * have the town. Of both, those where every word of the query is a whole word
-   * come first, then those with the fewest words that are only in the town
-   * (none, when the query is their whole name with the town), then those served
-   * by rail, then those with the words in their own name and not only in that of
-   * a stop merged into them, then those whose whole name is the query, then
-   * those with more routes.
+   * First come the places with the fewest words of the query that are only in
+   * the town (none, when the query is their whole name with the town), then
+   * those where every word of the query is a whole word (a last word of one or
+   * two letters is half typed, and always counts as one), then those served by
+   * rail, then those with the words in their own name and not only in that of a
+   * stop merged into them, then those whose whole name is the query, then those
+   * with more routes.
    *
    * @generated from field: repeated transitmesh.v1.StopPlace places = 1;
    */
