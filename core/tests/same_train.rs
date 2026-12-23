@@ -184,12 +184,12 @@ async fn plans_have_a_train_once() {
 }
 
 /// The rides of every itinerary between two points, by trip.
-async fn plan(channel: &Channel, from: [f64; 2], to: [f64; 2]) -> Vec<Vec<String>> {
+async fn plan(channel: &Channel, time: &str, from: [f64; 2], to: [f64; 2]) -> Vec<Vec<String>> {
     let point = |[lon, lat]: [f64; 2]| Some(LatLon { lat, lon });
     let request = PlanRequest {
         from: point(from),
         to: point(to),
-        departure: format!("{DAY}T08:45:00"),
+        departure: format!("{DAY}T{time}:00"),
         ..Default::default()
     };
     let plan = PlannerServiceClient::new(channel.clone()).plan(request).await.unwrap();
@@ -203,7 +203,10 @@ async fn the_nearer_copy_stays() {
     let (channel, ..) = stack().await;
     // The destination is next to B of `local-rail`: its train 107 is there first.
     let [lon, lat] = town(0, 3);
-    assert_eq!(plan(&channel, town(2, 0), [lon + 0.0005, lat]).await, [["N7"]]);
+    assert_eq!(plan(&channel, "08:45", town(2, 0), [lon + 0.0005, lat]).await, [["N7"]]);
+    // The same the other way round, in the last place of the list. The walk has one too.
+    let trips = plan(&channel, "08:30", town(1, 0), [lon, lat]).await;
+    assert_eq!(trips, [vec!["N5-bis"], vec![], vec!["L7"]]);
 }
 
 /// `local-rail` has the nearer point of E, but its train 107 ends at B.
@@ -211,5 +214,5 @@ async fn the_nearer_copy_stays() {
 async fn nobody_changes_from_a_train_to_itself() {
     let (channel, ..) = stack().await;
     // The place in the list goes to the train after it.
-    assert_eq!(plan(&channel, town(1, 0), town(0, 6)).await, [["N7"], ["N9"], ["N11"]]);
+    assert_eq!(plan(&channel, "08:45", town(1, 0), town(0, 6)).await, [["N7"], ["N9"], ["N11"]]);
 }

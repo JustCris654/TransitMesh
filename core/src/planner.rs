@@ -1277,8 +1277,14 @@ impl Planner {
         let mut include_walk = direct.is_some();
         let (mut departure, mut slots, mut is_first) = (start, cap, true);
         let mut searches = 0;
-        while walks && departure <= window_end && journeys.len() < slots && searches < 4 * cap {
-            searches += 1;
+        // One more when a train is the last one: the next one can be a better copy of it.
+        let mut spare = 0;
+        while walks
+            && departure <= window_end
+            && journeys.len() < slots + spare
+            && searches < 4 * cap
+        {
+            (searches, spare) = (searches + 1, 0);
             // A trip shorter than the step to the next departure ends before it.
             store.from_time = departure.min(store.to_time());
             let mut options = self
@@ -1307,10 +1313,9 @@ impl Planner {
                     next = ends(&journey).0;
                     // One of the two may go when the timetable of both is known.
                     let numbers = train_numbers(&store, &journey);
-                    if numbers.iter().any(Option::is_some)
-                        && journeys.iter().any(|j| train_numbers(&store, j) == numbers)
-                    {
-                        slots += 1;
+                    spare = numbers.iter().any(Option::is_some) as usize;
+                    if journeys.iter().any(|j| train_numbers(&store, j) == numbers) {
+                        slots += spare;
                     }
                     journeys.push(journey);
                 }
@@ -1330,6 +1335,7 @@ impl Planner {
                 }
             }
         }
+        journeys.truncate(slots);
         // The next departure is an answer only when nothing else is one.
         let is_answered = direct.is_some() || !journeys.is_empty() || !p.rentals.is_empty();
         fed.retain(|(j, _)| !is_answered || ends(j).0 <= window_end);
