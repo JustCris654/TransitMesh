@@ -215,6 +215,7 @@ pub fn street_leg(
         alerts: Vec::new(),
         rental: None,
         alternatives: Vec::new(),
+        tight_change: false,
     }
 }
 
@@ -289,6 +290,7 @@ pub fn transit_leg(
         alerts: alerts.unwrap_or_default(),
         rental: None,
         alternatives: Vec::new(),
+        tight_change: false,
     })
 }
 

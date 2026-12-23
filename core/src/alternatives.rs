@@ -12,6 +12,13 @@ use crate::stops::{LinkedStops, StopIdx, StopWalk};
 /// Alternatives of a ride that keep the connections, at most.
 const MAX_FITTING: usize = 3;
 
+/// A change is tight when it leaves less time, after the walk, than this part of
+/// the time on vehicles, between these limits, and when missing it costs more
+/// than [`MIN_LOSS_S`].
+const TIGHT_PART: ServiceTime = 15;
+const TIGHT_S: [ServiceTime; 2] = [120, 300];
+const MIN_LOSS_S: ServiceTime = 1800;
+
 /// What the alternatives of one plan depend on.
 pub struct Alternatives<'a> {
     pub linked: &'a LinkedStops,
@@ -38,7 +45,7 @@ impl Alternatives<'_> {
         };
         let following = self.first_ride(journey.legs[i + 1..].iter());
         let limit = following.map_or(self.bounds[1], |next| next.departure);
-        let rides = self.rides(journey, i, &shown);
+        let rides = self.rides(journey, i, &shown, ServiceTime::MIN);
         // Without those that leave no later than another one and are not there
         // earlier.
         let mut earliest = ServiceTime::MAX;
@@ -76,15 +83,48 @@ impl Alternatives<'_> {
         out
     }
 
+    /// Whether the change to the ride that is the `i`-th leg of `journey` is a
+    /// risk: it can fail for a small delay, and the next departure is far.
+    pub fn is_tight(&self, journey: &Journey, i: usize) -> bool {
+        let last = self.first_ride(journey.legs[..i].iter().rev());
+        let (Some(last), Some(shown)) = (last, self.store.ride(&journey.legs[i])) else {
+            return false;
+        };
+        let walk_s = match journey.legs[i - 1] {
+            JourneyLeg::Transfer { duration_s, .. } => duration_s as ServiceTime,
+            _ => 0,
+        };
+        let rides = journey.legs.iter().filter_map(|l| self.store.ride(l));
+        let on_board_s: ServiceTime = rides.map(|r| r.arrival - r.departure).sum();
+        let [least, most] = TIGHT_S;
+        let spare_s = shown.departure - last.arrival - walk_s;
+        if spare_s >= (on_board_s / TIGHT_PART).clamp(least, most) {
+            return false;
+        }
+        let stop = self.stop(&shown, shown.alight_pos);
+        let Some(onward_s) = self.onward_s(journey, i, stop) else {
+            return false;
+        };
+        let later = self.rides(journey, i, &shown, shown.departure + 1);
+        let next = later.iter().map(|&(_, there)| there).min();
+        // What the store does not hold leaves later still.
+        let known_until = self.store.known_until().min(self.bounds[1]);
+        let next = next.map_or(known_until, |there| there.min(known_until));
+        next - (shown.arrival + onward_s) > MIN_LOSS_S
+    }
+
     /// The rides that can take the place of `shown`, the `i`-th leg of
-    /// `journey`, and itself: last departure first, each with the time when the
-    /// traveller is ready for what comes after it.
-    fn rides(&self, journey: &Journey, i: usize, shown: &Ride) -> Vec<(Ride, ServiceTime)> {
-        let (before, after) = (&journey.legs[..i], &journey.legs[i + 1..]);
-        let (last, next) = (
-            self.first_ride(before.iter().rev()),
-            self.first_ride(after.iter()),
-        );
+    /// `journey`, and itself, from `earliest` on: last departure first, each
+    /// with the time when the traveller is ready for what comes after it.
+    fn rides(
+        &self,
+        journey: &Journey,
+        i: usize,
+        shown: &Ride,
+        earliest: ServiceTime,
+    ) -> Vec<(Ride, ServiceTime)> {
+        let before = &journey.legs[..i];
+        let last = self.first_ride(before.iter().rev());
         let ready = |stop: StopIdx| match last {
             Some(last) => {
                 let walk_s = self.transfer_s(self.stop(&last, last.alight_pos), stop)?;
@@ -92,26 +132,37 @@ impl Alternatives<'_> {
             }
             None => Some(self.bounds[0] + self.end_s(before.first()?, self.access, stop)?),
         };
-        let onward_s = |stop: StopIdx| match next {
-            Some(next) => {
-                let walk_s = self.transfer_s(stop, self.stop(&next, next.board_pos))?;
-                Some(walk_s + self.change_s)
-            }
-            None => self.end_s(after.last()?, self.egress, stop),
-        };
         let [from, to] = [shown.board_pos, shown.alight_pos].map(|pos| self.stop(shown, pos));
         let to = self.station(to);
         let mut rides: Vec<(Ride, ServiceTime)> = Vec::new();
         for from in self.station(from) {
             if let Some(ready) = ready(from) {
-                rides.extend(self.store.rides(from, &to, ready).filter_map(|ride| {
-                    let there = ride.arrival + onward_s(self.stop(&ride, ride.alight_pos))?;
-                    Some((ride, there))
-                }));
+                rides.extend(
+                    self.store
+                        .rides(from, &to, ready.max(earliest))
+                        .filter_map(|ride| {
+                            let stop = self.stop(&ride, ride.alight_pos);
+                            let there = ride.arrival + self.onward_s(journey, i, stop)?;
+                            Some((ride, there))
+                        }),
+                );
             }
         }
         rides.sort_by_key(|(r, there)| (Reverse(r.departure), *there));
         rides
+    }
+
+    /// From getting off at `stop` instead of at the end of the `i`-th leg of
+    /// `journey` to being ready for the next ride, or at the destination.
+    fn onward_s(&self, journey: &Journey, i: usize, stop: StopIdx) -> Option<ServiceTime> {
+        let after = &journey.legs[i + 1..];
+        match self.first_ride(after.iter()) {
+            Some(next) => {
+                let walk_s = self.transfer_s(stop, self.stop(&next, next.board_pos))?;
+                Some(walk_s + self.change_s)
+            }
+            None => self.end_s(after.last()?, self.egress, stop),
+        }
     }
 
     /// The same trip.

@@ -1018,6 +1018,10 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
   itinerary: it tells what a missed connection costs. All of them are trips that
   the search has looked at, at their best known times and without canceled ones,
   so a leg near the end of these can have no later departure.
+- `tight_change: true`, left out when false, marks a transit leg after a change
+  that is a risk: after the walk there is less time than a fifteenth of the time
+  on vehicles (at least 2 minutes, at most 5), and as far as the search knows the
+  next departure arrives more than 30 minutes later.
 - Shared vehicles: a ride has the `mode` of the vehicle, the fields of a walk leg
   and `rental`, which walk and transit legs do not have. `rental` tells what to
   take: `system_id`, `system_name`, `mode`, `vehicle_id` (`null` when it is taken

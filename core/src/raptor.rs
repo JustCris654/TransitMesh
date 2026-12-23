@@ -228,6 +228,16 @@ impl PatternStore {
         self.to_time
     }
 
+    /// Trips that leave after this can be missing. A backward store has those
+    /// until the requested arrival.
+    pub fn known_until(&self) -> ServiceTime {
+        if self.backward {
+            ServiceTime::MAX
+        } else {
+            self.to_time
+        }
+    }
+
     /// Moves the end of the window to `to_time`. The trips of the added time
     /// are missing until the stops returned here, sorted, are asked for again
     /// with `added` (see [`PatternStore::request`]) set to the old end.

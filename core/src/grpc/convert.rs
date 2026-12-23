@@ -303,6 +303,7 @@ fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
         }),
         rental: l.rental.map(rental),
         alternatives: l.alternatives.into_iter().map(alternative).collect(),
+        tight_change: l.tight_change,
     }
 }
 

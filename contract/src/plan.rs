@@ -217,6 +217,10 @@ pub struct Leg {
     /// stops or their stations, by departure.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alternatives: Vec<LegAlternative>,
+    /// A transit leg after a change with little time to spare, where the next
+    /// departure arrives more than 30 minutes later.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tight_change: bool,
 }
 
 /// Another vehicle for a transit leg.
