@@ -1819,5 +1819,11 @@ rides start.
 ## 6. Out of scope for the MVP
 
 The ACTV ferry feed (`actv_nav.zip`), the traveller's own bicycle or car, fares,
-accessibility, GTFS `transfers.txt`, exact DST handling on change days, auth and
-deployment.
+accessibility, GTFS `transfers.txt`, auth and deployment.
+
+When the clocks change, `/plan` is an hour wrong about the trips of the service
+day before or after the one it plans on: a graph takes every service day as
+86 400 s long (2.6). On the night of 2026-10-25 the trips after midnight of the
+day before are an hour late in a plan, and in spring an hour early, so they may be
+missing. The rides of `RefreshItinerary`, but not their `alternatives`, and the
+times of 2.9 and 2.10 are right.
