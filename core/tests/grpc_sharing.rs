@@ -97,7 +97,7 @@ fn bikes_2_3(documents: &mut HashMap<String, Value>, base: &str) {
     add("station_information", 0, json!({"stations": [
         {"station_id": "s2", "name": "Piazza Bra", "lat": 45.05, "lon": 11.05, "capacity": 20},
         {"station_id": "s1", "name": "Stazione", "lat": 45.06, "lon": 11.06, "capacity": 9},
-        {"station_id": "s3", "name": "Chiusa", "lat": 45.07, "lon": 11.07},
+        {"station_id": "s3", "name": "Chiusa", "lat": 45.07, "lon": 11.07, "is_virtual_station": true},
     ]}));
     add("station_status", 0, json!({"stations": [
         {"station_id": "s1", "num_bikes_available": 5, "num_vehicles_available": 5, "num_docks_available": 4,
@@ -108,7 +108,7 @@ fn bikes_2_3(documents: &mut HashMap<String, Value>, base: &str) {
          "vehicle_docks_available": [{"vehicle_type_ids": ["bike", "ebike"], "count": 6}],
          "vehicle_types_available": [{"vehicle_type_id": "bike", "count": 0}],
          "is_installed": true, "is_renting": true, "is_returning": true, "last_reported": 1797983100},
-        {"station_id": "s3", "num_bikes_available": 7, "num_docks_available": 1,
+        {"station_id": "s3", "num_bikes_available": 7, "num_docks_available": 1000,
          "is_installed": true, "is_renting": false, "is_returning": false, "last_reported": 1797983100},
         {"station_id": "s4", "num_bikes_available": 7, "is_installed": true, "is_renting": true, "is_returning": true},
     ]}));
@@ -358,6 +358,7 @@ async fn reads_every_version_of_gbfs() {
     assert_eq!((stations[1].vehicles.len(), stations[1].free_docks), (0, Some(6)));
     assert_eq!((stations[2].vehicles.len(), stations[2].is_renting), (0, false));
     assert_eq!((&stations[3].vehicles, stations[3].is_returning), (&bicycles(2), false));
+    assert_eq!(stations[2].free_docks, None, "a virtual station has no docks");
     assert_eq!(stations[3].free_docks, None, "0 where no docks are declared");
 
     let reads = stack.operators.lock().unwrap().reads.clone();
