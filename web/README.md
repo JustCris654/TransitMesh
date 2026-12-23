@@ -4,7 +4,7 @@ React + TypeScript (Vite) planner for the Venezia / Padova / Treviso area: a
 full-screen MapLibre map on OSM raster tiles. It calls the core with gRPC-web
 (binary format, `proto/transitmesh/v1/`): `PlannerService.GetInfo`,
 `PlannerService.Plan`, `MobilityService.ListStopsInBbox`, `SearchStops`,
-`GetStop` and `ListRoutes`, all
+`GetStop`, `GetTrip` and `ListRoutes`, all
 of `SharingService`, and `RealtimeService.ListVehiclePositions`. The sharing
 and real-time services are optional: without them (`UNIMPLEMENTED`, or no
 data) the app says nothing about shared vehicles and live positions.
@@ -139,6 +139,51 @@ Errors are shown in Italian with a hint and, where a retry can help, a
 `outside_coverage` says which end is off the street network. While `GetInfo`
 does not answer (core still starting) the app retries it every 5 s.
 
+## Live guidance
+
+"Avvia" in the steps of an itinerary guides the traveller through it: on foot to
+the stop, while waiting, on board, at the stop to get off at and to the
+destination. It works while the page is open and the screen is on, and the page
+keeps the screen on. The position needs HTTPS or `localhost`. Journeys with a
+shared vehicle, or that start in more than 12 hours, have no "Avvia".
+
+- One instruction at a time, large, over a map that follows the traveller: close
+  and turned to the walking direction on foot, else north up with what is to
+  come. A move by hand stops it, "Centra su di me" brings it back. The way
+  already covered is grey, and so is the mark when there is no signal.
+- The chosen itinerary is the truth about the ride: whoever moves along the line
+  of the planned ride is on it. The position of the phone says where the
+  traveller is, the best known times say when the vehicles come. A trip without
+  real-time data has the timetable, and only the live mark is missing.
+- The alert to get off follows the position on the line, not the clock. Sound and
+  vibration come with few messages (`src/guidance/messages.ts`).
+- A ride that is missed, canceled or still not there 5 minutes after its time
+  gives way to the next departure of the same line. The app proposes other
+  journeys when nothing else leaves, when one arrives 5 minutes earlier, when
+  the stop was missed or when the traveller asks.
+- "Sono alla fermata", "Sono a bordo" and "Sono sceso" correct the app, and work
+  alone when the position is refused.
+- The journey is kept in `localStorage` until it ends (12 hours at most), so a
+  page loaded again goes on with it and finds out where the traveller is.
+
+The engine (`src/guidance/engine.ts`) is a pure function: a state and an event
+give the next state and the messages. All its thresholds are starting values and
+are in `src/guidance/settings.ts`. `src/guidance/session.ts` connects it to the
+phone (`src/device/`) and to the core: `GetTrip` of the rides to come and
+`ListVehiclePositions` of the next one every 20 to 60 s, nothing while the page is
+hidden.
+
+"Registra il percorso per i test", before leaving, keeps every event with its
+positions in the IndexedDB of the browser. Nothing is sent: only the traveller
+can export the track as a file or delete it, at the end of a journey or before
+the next one. `replay` (`src/guidance/replay.ts`) plays such a file again:
+
+```ts
+replay(JSON.parse(readFileSync('traccia.json', 'utf8'))) // where the phase changed or something was said
+```
+
+A track shows where somebody was: do not commit a real one.
+
 ## API client
 
 `src/api/client.ts` is the only module that knows the wire format. It converts
@@ -202,5 +247,7 @@ separate chunk that is never fetched when `VITE_TM_MOCK` is off.
 | --- | --- |
 | `src/api/` | App types, config, gRPC-web client (errors → `ApiError`), generated messages, Italian error texts, mock. |
 | `src/lib/` | Pure helpers: time zones, formatting, legs/colours/network changes, shared vehicles, real-time delays and alerts, networks (operators, coverage, credits), geometry, map features, the poller of the live layers, endpoints, search options, feed validity. |
-| `src/hooks/` | `useInfo` (retried until the core answers, refetched on unknown `feed_id`), `usePlan` (abortable request state), `useSharingSystems`, `useStopSearch`. |
-| `src/components/` | Map and its layers, popups, coverage legend, planner form, stop search field, itinerary list/detail, leg chips. |
+| `src/guidance/` | Live guidance: engine, lines and progress on them, messages, what the screen says, session, recorder and replay, simulated travellers for the tests. |
+| `src/device/` | Position, screen kept on, sound and vibration. |
+| `src/hooks/` | `useInfo` (retried until the core answers, refetched on unknown `feed_id`), `usePlan` (abortable request state), `useSharingSystems`, `useStopSearch`, `useGuidedJourney`, `useGuidance`, `useGuidanceMap`. |
+| `src/components/` | Map and its layers, popups, coverage legend, planner form, stop search field, itinerary list/detail, leg chips; the screen of the guidance in `guidance/`, a chunk of its own. |

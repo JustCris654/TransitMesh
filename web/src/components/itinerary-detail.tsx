@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import type { Itinerary, Leg, LegAlternative, Place } from '../api/contract.ts'
 import type { Endpoint } from '../lib/endpoints.ts'
+import { canGuide } from '../lib/guided-journey.ts'
 import { formatClock, formatDistance, formatDuration, formatNetworkChangeWalk, formatStopCount, getDayOffset } from '../lib/format.ts'
 import {
   describeTransitLeg,
@@ -33,12 +35,15 @@ export interface ItineraryDetailProps {
   /** Service date the search started from, see `ItinerarySummary`. */
   referenceDate: string | null
   onBack: () => void
+  /** Start the guidance. */
+  onStart: (itinerary: Itinerary) => void
 }
 
 /** Step-by-step list of the selected itinerary. */
-export function ItineraryDetail({ itinerary, origin, destination, referenceDate, onBack }: ItineraryDetailProps) {
+export function ItineraryDetail({ itinerary, origin, destination, referenceDate, onBack, onStart }: ItineraryDetailProps) {
   const placeName = (place: Place) => getPlaceName({ place, origin, destination })
   const lastLeg = itinerary.legs[itinerary.legs.length - 1]
+  const [openedMs] = useState(Date.now)
 
   return (
     <section className="detail" aria-label="Dettaglio itinerario">
@@ -48,6 +53,11 @@ export function ItineraryDetail({ itinerary, origin, destination, referenceDate,
       <div className="detail__header">
         <ItinerarySummary itinerary={itinerary} referenceDate={referenceDate} />
         <LegChips legs={itinerary.legs} />
+        {canGuide(itinerary, openedMs) && (
+          <button type="button" className="button button--primary detail__start" onClick={() => onStart(itinerary)}>
+            Avvia
+          </button>
+        )}
       </div>
       <ol className="steps">
         {itinerary.legs.map((leg, index) => {

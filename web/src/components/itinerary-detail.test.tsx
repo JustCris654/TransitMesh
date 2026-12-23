@@ -18,7 +18,7 @@ function plan(request: Partial<PlanRequest>) {
 /** The text of the detail, tags left out. */
 function renderText(itinerary: Itinerary) {
   const html = renderToStaticMarkup(
-    <ItineraryDetail itinerary={itinerary} origin={null} destination={null} referenceDate={null} onBack={() => {}} />,
+    <ItineraryDetail itinerary={itinerary} origin={null} destination={null} referenceDate={null} onBack={() => {}} onStart={() => {}} />,
   )
   return { html, text: html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ') }
 }

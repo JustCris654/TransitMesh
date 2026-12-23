@@ -27,6 +27,8 @@ export interface ResultsPanelProps {
   onOpen: (key: string) => void
   onBack: () => void
   onRetry: () => void
+  /** Start the guidance of an itinerary. */
+  onStart: (itinerary: Itinerary) => void
   /** Look for itineraries before or after those in the list. */
   onMore: (direction: Direction) => void
 }
@@ -44,6 +46,7 @@ export function ResultsPanel({
   onOpen,
   onBack,
   onRetry,
+  onStart,
   onMore,
 }: ResultsPanelProps) {
   if (planState.status === 'idle')
@@ -93,6 +96,7 @@ export function ResultsPanel({
           destination={destination}
           referenceDate={referenceDate}
           onBack={onBack}
+          onStart={onStart}
         />
         <Warnings warnings={warnings} />
         <TimingNote timing={timing} isMock={isMock} />
