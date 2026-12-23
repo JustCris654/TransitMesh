@@ -100,7 +100,8 @@ export interface GuidanceState {
   toldDepartureMs: number | null
   refreshedMs: number
 
-  lost: { reason: LostReason; nextStop: string | null } | null
+  /** `nextM`: where on the line `nextStop` is. */
+  lost: { reason: LostReason; nextStop: string | null; nextM: number } | null
   search: { kind: 'journey' | 'walk'; request: PlanRequest; mustArriveBeforeMs: number } | null
   proposals: Itinerary[] | null
   lastRerouteMs: number
@@ -110,6 +111,8 @@ export interface GuidanceState {
   placingMs: number | null
   /** Asked after that. Not clear: the first of `options` is only a little more likely than another. */
   question: { atMs: number; options: Placement[]; isClear: boolean } | null
+  /** Where the traveller was before the clock alone placed them: the first position looks again from there. */
+  guessedFrom: Pick<GuidanceState, 'phase' | 'legIndex' | 'alongM' | 'alongMs' | 'furthestM' | 'lagMs'> | null
   /** Messages already given. */
   said: string[]
 }

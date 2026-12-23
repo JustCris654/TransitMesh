@@ -1860,6 +1860,11 @@ select {
     max-height: 55vh;
   }
 
+  /* Also with a large text, the name of the stop stays above the button. */
+  .guidance--alert {
+    max-height: 85vh;
+  }
+
   .guidance__follow {
     top: 12px;
     right: auto;

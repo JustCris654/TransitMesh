@@ -19,8 +19,8 @@ export interface SessionView {
   state: GuidanceState
   /** The last message, and when it came. */
   message: (Message & { atMs: number }) | null
-  /** The traveller or the browser refuses the position. */
-  isPositionDenied: boolean
+  /** `false`: the traveller or the browser refuses the position; `null` until they are asked. */
+  isPositionAllowed: boolean | null
   /** The browser keeps the screen on. */
   isScreenKept: boolean
   /** The core did not answer the last search: it is sent again. */
@@ -49,7 +49,7 @@ export function startSession({ journey, onChange }: { journey: GuidedJourney; on
   deleteJourney()
   const toStart = (itinerary: Itinerary, isResumed: boolean) => ({ type: 'start' as const, atMs: Date.now(), itinerary, request: journey.request, timeZone: journey.timeZone, isResumed })
   const start = toStart(journey.itinerary, journey.isResumed)
-  let view: SessionView = { state: step(null, start).state, message: null, isPositionDenied: false, isScreenKept: true, isSearchFailed: false }
+  let view: SessionView = { state: step(null, start).state, message: null, isPositionAllowed: null, isScreenKept: true, isSearchFailed: false }
   record(start)
 
   function record(event: GuidanceEvent) {
@@ -138,11 +138,8 @@ export function startSession({ journey, onChange }: { journey: GuidedJourney; on
   function followPosition() {
     stopPosition?.()
     stopPosition = watchPosition({
-      onPosition: (position) => {
-        send({ type: 'position', ...position })
-        if (view.isPositionDenied) update({ isPositionDenied: false })
-      },
-      onDenied: () => update({ isPositionDenied: true }),
+      onPosition: (position) => send({ type: 'position', ...position }),
+      onAccess: (isAllowed) => isAllowed !== view.isPositionAllowed && update({ isPositionAllowed: isAllowed }),
     })
   }
 

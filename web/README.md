@@ -158,14 +158,20 @@ hours, have no "Avvia".
 - The alert to get off follows the position on the line, not the clock: it comes
   when the vehicle leaves the stop before, or one stop earlier when the last hop
   is short. Sound and vibration come with few messages
-  (`src/guidance/messages.ts`).
+  (`src/guidance/messages.ts`). On an iPhone only the tones of an alert ignore
+  the silent switch, because what ignores it stops the music.
+- For a train the whole platform is the station, 300 m from its point. Where a
+  feed only sketches a railway with a few points, the line goes straight from
+  stop to stop, and nobody can leave it.
 - A ride that is missed, canceled or still not there 5 minutes after its time
   gives way to the next departure of the same line. The app proposes other
   journeys when nothing else leaves, when one arrives 5 minutes earlier, when
-  the stop was missed or when the traveller asks.
+  the stop was missed or when the traveller asks. After a missed stop it names
+  the next one where there is still time to press the button.
 - Without a signal the clock goes on: the alert says "dovrebbe essere", and comes
   again, sure, once the position is back. No ride is given up then, nor in the
   first seconds after a pause: the traveller can be on board, so the app asks.
+  Where the clock alone placed the traveller, the first position looks again.
 - The boats of the Grand Canal are little faster than a walker: "Sei a bordo"
   comes after a minute on the way, and before their time only at a speed that
   nobody walks.
