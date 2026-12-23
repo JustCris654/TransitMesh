@@ -420,7 +420,7 @@ pub fn load_street_graph(path: &Path) -> Result<StreetGraph, String> {
 pub async fn fetch_graph_snapshot(client: &GraphClient) -> Result<GraphSnapshot, GraphError> {
     let mut stats = CallStats::default();
     let feed = client.feed(&mut stats).await?;
-    let StopsResponse { stops, stop_routes } = client.stops(None, &mut stats).await?;
+    let StopsResponse { stops, stop_routes, .. } = client.stops(None, &mut stats).await?;
     let routes = client.routes(&mut stats).await?.routes;
     tracing::info!(
         url = %client.base_url(),

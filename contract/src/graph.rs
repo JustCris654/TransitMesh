@@ -79,6 +79,18 @@ pub struct StopsResponse {
     /// ascending positions in `GET /v1/routes`. Older graphs may omit it.
     #[serde(default)]
     pub stop_routes: Vec<Vec<u32>>,
+    /// Only the stops in another timezone than that of the feed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stop_timezones: Vec<StopsInTimezone>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Archive, rkyv::Serialize, rkyv::Deserialize)]
+pub struct StopsInTimezone {
+    /// IANA name.
+    pub timezone: String,
+    /// Ascending positions in `stops` of the same answer.
+    pub stops: Vec<u32>,
 }
 
 /// A boarding location (GTFS `location_type` 0 or empty). Stations,

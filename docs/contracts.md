@@ -267,7 +267,8 @@ Sorted by `stop_id`. Invalid bbox: 400.
       "parent_station": null
     }
   ],
-  "stop_routes": [[0, 1], [0]]
+  "stop_routes": [[0, 1], [0]],
+  "stop_timezones": [{ "timezone": "Europe/Vienna", "stops": [1] }]
 }
 ```
 
@@ -275,6 +276,13 @@ Sorted by `stop_id`. Invalid bbox: 400.
 least one trip at the stop on any day, as ascending positions in the list of
 `GET /v1/routes` (2.4). Older graphs may omit it; the core then cannot find
 their stops by name (3.6).
+
+`stop_timezones` names the stops in another timezone than that of the feed (2.2),
+as ascending positions in `stops`; the one above is made up. It is left out when
+there are none, as in most feeds. The timezone is the `stop_timezone` of the
+stop, else the one of its station; a name that is no IANA timezone counts as
+none. All times of this API stay on the clock of the feed: the core needs it for
+the offsets of its own answers (1).
 
 ### 2.4 `GET /v1/routes`
 
