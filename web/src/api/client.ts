@@ -24,6 +24,7 @@ import type {
   SharingArea,
   SharingMode,
   SharingSystem,
+  StopTimetable,
   StopsResponse,
   TransitRoute,
   VehiclePosition,
@@ -45,6 +46,8 @@ export interface ApiClient {
   fetchPlan: (options: { request: PlanRequest; signal?: AbortSignal }) => Promise<PlanResponse>
   /** Every stop of the loaded graphs inside `bbox`: all pages of `MobilityService.ListStopsInBbox`. */
   fetchStops: (options: { bbox: Bbox; signal?: AbortSignal }) => Promise<StopsResponse>
+  /** `MobilityService.GetStop`: the departures of one service day (`YYYY-MM-DD`). */
+  fetchStopTimetable: (options: { feedId: string; stopId: string; date: string; signal?: AbortSignal }) => Promise<StopTimetable>
   /** `SharingService.ListSharingSystems`; `not_found` when the core has no such service. */
   fetchSharingSystems: (options?: { signal?: AbortSignal }) => Promise<SharingSystem[]>
   /** All pages of `SharingService.ListSharingVehicles` and `ListSharingStations`. */
@@ -117,6 +120,28 @@ export function createApiClient({
       return { items: page.stops, nextPageToken: page.nextPageToken }
     })
     return { stops: stops.map(({ stopId, name, lat, lon, feedId }): MapStop => ({ stop_id: stopId, name, lat, lon, feed_id: feedId })) }
+  }
+
+  async function fetchStopTimetable({ feedId, stopId, date, signal }: { feedId: string; stopId: string; date: string; signal?: AbortSignal }) {
+    if (config.isMockEnabled) {
+      const mock = await import('./mock/mock-core.ts')
+      await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
+      return mock.buildMockStopTimetable({ feedId, stopId, date, nowMs: Date.now() })
+    }
+    const answer = await call({ request: mobilityClient.getStop({ feedId, stopId, date }, { signal }), signal })
+    const routes = new Map(answer.routes.map((route) => [route.routeId, toTransitRoute(route)]))
+    return {
+      departures: answer.departures.map((departure) => ({
+        trip_id: departure.tripId,
+        feed_id: feedId,
+        route: routes.get(departure.routeId) ?? null,
+        headsign: departure.headsign ?? null,
+        departure: departure.departure,
+        scheduled_departure: departure.scheduledDeparture ?? null,
+        realtime_state: REALTIME_STATES[departure.realtimeState] ?? null,
+      })),
+      alerts: answer.alerts.map(toAlert),
+    }
   }
 
   async function fetchSharingArea({ bbox, signal }: { bbox: Bbox; signal?: AbortSignal }) {
@@ -203,7 +228,7 @@ export function createApiClient({
     )
   }
 
-  return { config, fetchInfo, fetchPlan, fetchStops, fetchSharingSystems, fetchSharingArea, fetchVehiclePositions, fetchRoutes }
+  return { config, fetchInfo, fetchPlan, fetchStops, fetchStopTimetable, fetchSharingSystems, fetchSharingArea, fetchVehiclePositions, fetchRoutes }
 }
 
 export const apiClient = createApiClient({ config: readApiConfig(import.meta.env) })

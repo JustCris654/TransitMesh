@@ -1,4 +1,4 @@
-import type { Alert, Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingArea, SharingMode, SharingSystem, StopsResponse, TransitRoute, VehiclePosition } from '../contract.ts'
+import type { Alert, Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingArea, SharingMode, SharingSystem, StopDeparture, StopsResponse, StopTimetable, TransitRoute, VehiclePosition } from '../contract.ts'
 import { createApiError } from '../errors.ts'
 import { haversineMetres, isInsideBbox, lineLengthMetres, toLonLat } from '../../lib/geo.ts'
 import {
@@ -129,6 +129,40 @@ export function buildMockStops({ bbox }: { bbox: Bbox }): StopsResponse {
   }
   const stops = [...byKey.values()].sort((a, b) => compareText(a.feed_id, b.feed_id) || compareText(a.stop_id, b.stop_id))
   return { stops }
+}
+
+/** `GetStop`: every trip of the day through the stop, both ways, but for those that end there. */
+export function buildMockStopTimetable({ feedId, stopId, date, nowMs }: { feedId: string; stopId: string; date: string; nowMs: number }): StopTimetable {
+  const nowS = Math.floor(nowMs / 1000)
+  const dayStartS = (parseDeparture({ value: `${date}T00:00`, timeZone: MOCK_TIME_ZONE }) ?? nowMs) / 1000
+  const patterns = Object.values(MOCK_PATTERNS).filter((pattern) => pattern.feed_id === feedId)
+  const departures = patterns
+    .flatMap((pattern) => [0, 1].flatMap((direction) => listDepartures({ pattern, direction, stopId, fromS: dayStartS, untilS: dayStartS + 86_400, nowS })))
+    .sort((a, b) => Date.parse(a.departure) - Date.parse(b.departure))
+  return { departures, alerts: findMockAlerts({ feedId, routeId: null, stopIds: [stopId], nowS }) }
+}
+
+function listDepartures({ pattern, direction, stopId, fromS, untilS, nowS }: { pattern: MockPattern; direction: number; stopId: string; fromS: number; untilS: number; nowS: number }): StopDeparture[] {
+  const stops = direction === 0 ? pattern.stops : [...pattern.stops].reverse()
+  const hops = direction === 0 ? pattern.hops_s : [...pattern.hops_s].reverse()
+  const index = stops.findIndex((stop) => stop.stop_id === stopId)
+  if (index < 0 || index === stops.length - 1) return []
+  const offsetS = hops.slice(0, index).reduce((sum, hop) => sum + hop, 0)
+  const departures: StopDeparture[] = []
+  for (let startS = nextAlignedTime({ pattern, notBeforeS: fromS }); startS < untilS; startS += pattern.headway_s) {
+    const trip = getMockRealtime({ pattern, tripStartS: startS, nowS })
+    const live = trip && stopId === MOCK_CLOSED_STOP_ID ? { state: 'canceled' as const, delayS: 0 } : trip
+    departures.push({
+      trip_id: `MOCK_${pattern.route.route_id}_${direction}_${startS}`,
+      feed_id: pattern.feed_id,
+      route: { ...pattern.route, mode: pattern.mode, feed_id: pattern.feed_id },
+      headsign: pattern.headsigns[direction],
+      departure: formatTime(startS + offsetS + (live?.delayS ?? 0)),
+      scheduled_departure: live?.state === 'added' ? null : formatTime(startS + offsetS),
+      realtime_state: live?.state ?? null,
+    })
+  }
+  return departures
 }
 
 function compareText(a: string, b: string) {

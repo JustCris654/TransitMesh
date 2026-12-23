@@ -435,6 +435,29 @@ describe('fetchSharingSystems', () => {
   })
 })
 
+describe('fetchStopTimetable', () => {
+  it('joins each departure with its route', async () => {
+    const client = createTestClient(({ service }) => {
+      service(MobilityService, {
+        getStop: ({ feedId, date }) => ({
+          routes: [{ feedId, routeId: 'T1', shortName: 'T1', mode: Mode.TRAM }],
+          departures: [
+            { tripId: 'a', routeId: 'T1', headsign: 'Venezia', departure: `${date}T08:04:00+01:00`, scheduledDeparture: `${date}T08:00:00+01:00`, realtimeState: RealtimeState.UPDATED },
+            { tripId: 'b', routeId: 'T1', departure: `${date}T08:10:00+01:00`, scheduledDeparture: `${date}T08:10:00+01:00` },
+          ],
+          alerts: [{ feedId, alertId: '1', header: 'Fermata spostata', effect: Alert_Effect.STOP_MOVED }],
+        }),
+      })
+    })
+    const { departures, alerts } = await client.fetchStopTimetable({ feedId: 'actv-aut', stopId: '6061', date: '2026-12-09' })
+    expect(departures).toMatchObject([
+      { trip_id: 'a', feed_id: 'actv-aut', route: { short_name: 'T1', mode: 'tram' }, departure: '2026-12-09T08:04:00+01:00', realtime_state: 'updated' },
+      { trip_id: 'b', headsign: null, realtime_state: null },
+    ])
+    expect(alerts).toMatchObject([{ alert_id: '1', effect: 'stop_moved' }])
+  })
+})
+
 describe('live layers of the map', () => {
   const bbox: Bbox = [12.2, 45.4, 12.3, 45.5]
 

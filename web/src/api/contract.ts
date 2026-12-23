@@ -215,6 +215,26 @@ export interface MapStop {
   feed_id: string
 }
 
+/** What `GetStop` says about one service day of a stop. */
+export interface StopTimetable {
+  /** In time order; canceled ones included, with their timetable times. */
+  departures: StopDeparture[]
+  /** In force for the stop. */
+  alerts: Alert[]
+}
+
+export interface StopDeparture {
+  trip_id: string
+  feed_id: string
+  route: TransitRoute | null
+  headsign: string | null
+  /** Best known time: predicted with real-time data, else the timetable's. */
+  departure: DateTimeString
+  /** Time of the timetable; `null` for an added trip. */
+  scheduled_departure: DateTimeString | null
+  realtime_state: RealtimeState | null
+}
+
 export interface StopsResponse {
   /** Sorted by `feed_id`, then `stop_id`. */
   stops: MapStop[]

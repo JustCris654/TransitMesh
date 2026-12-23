@@ -214,6 +214,7 @@ export function App() {
         origin={endpoints.origin}
         destination={endpoints.destination}
         itinerary={selectedItinerary}
+        timeZone={timeZone}
         dataCredits={formatDataCredits(feeds, sharingSystems)}
         isCompactAttribution={isCompactAttribution}
         coverage={coverage}
