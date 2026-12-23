@@ -34,6 +34,8 @@ function makeLeg(overrides: Partial<Leg>): Leg {
     scheduled_arrival: null,
     alerts: [],
     rental: null,
+    alternatives: [],
+    tight_change: false,
     ...overrides,
   }
 }

@@ -10,8 +10,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use tm_contract::plan::{DEFAULT_ACCESS_M, DEFAULT_SEARCH_WINDOW_S};
 use serde::Deserialize;
+use tm_contract::plan::{DEFAULT_ACCESS_M, DEFAULT_SEARCH_WINDOW_S, DEFAULT_WALK_SPEED_MPS};
 
 use crate::sharing::{self, Polling, SystemSpec};
 
@@ -313,7 +313,7 @@ pub struct Params {
 impl Default for Params {
     fn default() -> Self {
         Params {
-            walk_speed_mps: 1.3,
+            walk_speed_mps: DEFAULT_WALK_SPEED_MPS,
             max_access_m: DEFAULT_ACCESS_M as f64,
             max_transfer_m: 1000.0,
             max_cross_transfer_m: 1000.0,

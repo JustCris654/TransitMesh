@@ -1,22 +1,24 @@
-import type { Itinerary, Leg, Place } from '../api/contract.ts'
+import type { Itinerary, Leg, LegAlternative, Place } from '../api/contract.ts'
 import type { Endpoint } from '../lib/endpoints.ts'
-import { formatClock, formatDistance, formatDuration, formatNetworkChangeWalk, formatStopCount } from '../lib/format.ts'
+import { formatClock, formatDistance, formatDuration, formatNetworkChangeWalk, formatStopCount, getDayOffset } from '../lib/format.ts'
 import {
   describeTransitLeg,
   getLegOperator,
+  getLineLabel,
   getNetworkChange,
   getWaitSeconds,
   getWalkDescription,
   isSharedLeg,
   MODE_LABELS,
   resolveLegColors,
+  resolveLineColors,
   type NetworkChange,
 } from '../lib/legs.ts'
 import { getArrivalTime, getDepartureTime, getLiveStatus } from '../lib/realtime.ts'
 import { describeRental } from '../lib/sharing.ts'
 import { AlertList } from './alert-list.tsx'
 import { ItinerarySummary } from './itinerary-list.tsx'
-import { LegChip, LegChips } from './leg-chips.tsx'
+import { LegChip, LegChips, LineChip } from './leg-chips.tsx'
 import { LiveBadge } from './live-badge.tsx'
 import { LiveClock } from './live-clock.tsx'
 import { ModeIcon } from './mode-icon.tsx'
@@ -131,6 +133,7 @@ function LegSteps({ leg, change, fromName, toName }: { leg: Leg; change: Network
             {leg.mode === 'rail' && leg.route?.long_name ? ` · ${leg.route.long_name}` : ''}
           </span>
         )}
+        {leg.tight_change && <span className="step__tight-change">{describeTightChange(leg)}</span>}
         <span className="step__stop">
           Sali a <strong>{fromName}</strong>
         </span>
@@ -162,6 +165,7 @@ function LegSteps({ leg, change, fromName, toName }: { leg: Leg; change: Network
         <span className="step__stop">
           Scendi a <strong>{toName}</strong> {arrival?.text !== departure?.text && <LiveBadge status={arrival} />}
         </span>
+        <Alternatives leg={leg} />
         <AlertList alerts={leg.alerts} />
       </span>
     </div>
@@ -180,6 +184,53 @@ function LegSteps({ leg, change, fromName, toName }: { leg: Leg; change: Network
       {transit}
     </>
   )
+}
+
+/** The other departures between the two stops of a ride: `Altre partenze: 08:12, 08:41`, each with its line when open. */
+function Alternatives({ leg }: { leg: Leg }) {
+  if (leg.alternatives.length === 0) return null
+  const clock = (time: string) => formatClockFrom({ from: leg.departure, time })
+  return (
+    <details className="step__intermediate step__alternatives">
+      <summary>Altre partenze: {leg.alternatives.map(({ departure }) => clock(departure)).join(', ')}</summary>
+      <ul>
+        {leg.alternatives.map((other) => {
+          const line = { feedId: other.feed_id, mode: other.mode, route: other.route }
+          return (
+            <li key={`${other.trip_id}-${other.departure}`}>
+              <span className="step__intermediate-time">
+                {clock(other.departure)} → {clock(other.arrival)}
+              </span>
+              <LineChip mode={other.mode} label={getLineLabel(line)} colors={resolveLineColors(line)} />
+              {other.headsign && <span>direzione {other.headsign}</span>}
+              {/* Another stop of the same station. */}
+              {other.from.name !== leg.from.name && <span>da {other.from.name}</span>}
+              {other.to.name !== leg.to.name && <span>fino a {other.to.name}</span>}
+              {!other.keeps_connections && <em>non arriva in tempo per il resto del viaggio</em>}
+            </li>
+          )
+        })}
+      </ul>
+    </details>
+  )
+}
+
+/** What a missed connection costs, as far as the core knows. */
+function describeTightChange(leg: Leg) {
+  const next = getNextDeparture(leg)
+  return `Cambio stretto: se lo perdi, ${next ? `la prossima corsa tra queste fermate parte alle ${formatClockFrom({ from: leg.departure, time: next.departure })}` : 'non risultano altre corse tra queste fermate'}.`
+}
+
+/** Of the later departures, the one that arrives first. */
+function getNextDeparture({ departure, alternatives }: Leg): LegAlternative | undefined {
+  const later = alternatives.filter((other) => Date.parse(other.departure) > Date.parse(departure))
+  return later.sort((a, b) => Date.parse(a.arrival) - Date.parse(b.arrival))[0]
+}
+
+/** `08:41`, or `08:41 (+1)` on the day after `from` and `23:41 (−1)` on the one before. */
+function formatClockFrom({ from, time }: { from: string; time: string }) {
+  const days = getDayOffset({ from, to: time })
+  return days === 0 ? formatClock(time) : `${formatClock(time)} (${days > 0 ? '+' : '−'}${Math.abs(days)})`
 }
 
 /** Ride on a shared vehicle: what it is, where to take and leave it, range, price and the operator's link. */

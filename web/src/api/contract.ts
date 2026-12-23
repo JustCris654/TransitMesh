@@ -16,7 +16,9 @@ export type Bbox = [number, number, number, number]
 /** `scooter` is a kick scooter (monopattino), `moped` a sit-on one. */
 export type SharingMode = 'bicycle' | 'scooter' | 'moped' | 'car'
 
-export type Mode = 'walk' | 'bus' | 'tram' | 'rail' | 'ferry' | SharingMode
+export type TransitMode = 'bus' | 'tram' | 'rail' | 'ferry'
+
+export type Mode = 'walk' | TransitMode | SharingMode
 
 export interface LatLon {
   lat: number
@@ -44,6 +46,14 @@ export interface PlanRequest {
   max_access_m?: number
   /** Shared vehicles the journey may use. Omit or leave empty for none. */
   sharing_modes?: SharingMode[]
+  /** The most changes between rides, 0 for direct rides only. Omit for the core's own limit. */
+  max_transfers?: number
+  /** Transit modes the journey must not use. */
+  avoid_modes?: TransitMode[]
+  /** 0.5 to 2 m/s, default 1.3. */
+  walk_speed_mps?: number
+  /** Fill `alternatives` of every transit leg. */
+  leg_alternatives?: boolean
 }
 
 export interface PlanResponse {
@@ -96,6 +106,24 @@ export interface Leg {
   alerts: Alert[]
   /** Set for the ride on a shared vehicle. */
   rental: RentalVehicle | null
+  /** Other departures between the same two stops or stations, by departure; `[]` unless asked for. */
+  alternatives: LegAlternative[]
+  /** The change before this ride leaves little time, and the next departure is far. */
+  tight_change: boolean
+}
+
+export interface LegAlternative {
+  mode: TransitMode
+  feed_id: string
+  from: Place
+  to: Place
+  departure: DateTimeString
+  arrival: DateTimeString
+  route: LegRoute
+  trip_id: string
+  headsign: string | null
+  /** `false`: it arrives too late for the rest of the itinerary, and says what missing the ride costs. */
+  keeps_connections: boolean
 }
 
 /** `updated`: predicted or measured; `added`: a trip that is not in the timetable. */

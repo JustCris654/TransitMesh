@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { apiClient } from './api/client.ts'
-import type { LatLon, MapStop, PlanRequest, PlanResponse, SharingMode, StopPlace } from './api/contract.ts'
+import type { LatLon, MapStop, PlanRequest, PlanResponse, SharingMode, StopPlace, TransitMode } from './api/contract.ts'
 import { CoverageLegend } from './components/coverage-legend.tsx'
 import { MapView } from './components/map-view.tsx'
 import { PlannerForm } from './components/planner-form.tsx'
@@ -33,7 +33,7 @@ import {
   OSM_CREDIT,
 } from './lib/networks.ts'
 import { getAvailableTrips, type SampleTrip } from './lib/sample-trips.ts'
-import { DEFAULT_MAX_ACCESS_M, DEFAULT_SEARCH_WINDOW_S } from './lib/search-options.ts'
+import { ANY_TRANSFERS, DEFAULT_MAX_ACCESS_M, DEFAULT_SEARCH_WINDOW_S, DEFAULT_WALK_SPEED_MPS, TRANSIT_MODES } from './lib/search-options.ts'
 import { getAvailableSharingModes, loadSharingModes, saveSharingModes } from './lib/sharing.ts'
 import { toDatePart, toDateTimeInputValue, toDepartureParam } from './lib/time.ts'
 
@@ -71,6 +71,9 @@ export function App() {
   const [isArrivalProposed, setIsArrivalProposed] = useState(false)
   const [searchWindowS, setSearchWindowS] = useState(DEFAULT_SEARCH_WINDOW_S)
   const [maxAccessM, setMaxAccessM] = useState(DEFAULT_MAX_ACCESS_M)
+  const [maxTransfers, setMaxTransfers] = useState(ANY_TRANSFERS)
+  const [walkSpeedMps, setWalkSpeedMps] = useState(DEFAULT_WALK_SPEED_MPS)
+  const [avoidModes, setAvoidModes] = useState<TransitMode[]>([])
   const sharingSystems = useSharingSystems()
   const [sharingModes, setSharingModes] = useState(loadSharingModes)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
@@ -92,6 +95,7 @@ export function App() {
   const regionBbox = useMemo(() => getRegionBbox(feeds), [feeds])
   const dataCredits = useMemo(() => getDataCredits(feeds, sharingSystems), [feeds, sharingSystems])
   const isCompactAttribution = isCompactCredits(feeds, sharingSystems)
+  const availableTransitModes = useMemo(() => TRANSIT_MODES.filter((mode) => feeds.some((feed) => feed.modes.includes(mode))), [feeds])
   const availableSharingModes = useMemo(() => getAvailableSharingModes(sharingSystems), [sharingSystems])
   const sampleTrips = useMemo(() => getAvailableTrips(info?.bbox), [info])
   const unavailableGraphs = info?.unavailable_graphs ?? NO_GRAPHS
@@ -153,13 +157,15 @@ export function App() {
     [],
   )
 
-  /** A sample trip sets the whole form: both endpoints, departure, search window and walk. */
+  /** A sample trip sets the form: both endpoints, departure, search window and walk, and no limit that could hide it. */
   function handlePickTrip(trip: SampleTrip) {
     updateEndpoints(() => ({ origin: toSampleEndpoint(trip.origin), destination: toSampleEndpoint(trip.destination) }))
     handleDepartureChange(trip.departure)
     setIsArriveBy(false)
     setSearchWindowS(trip.searchWindowS)
     setMaxAccessM(trip.maxAccessM)
+    setMaxTransfers(ANY_TRANSFERS)
+    setAvoidModes([])
   }
 
   function handleClear(role: EndpointRole | 'all') {
@@ -219,6 +225,11 @@ export function App() {
       search_window_s: searchWindowS,
       max_access_m: maxAccessM,
       sharing_modes: sharingModes.filter((mode) => availableSharingModes.includes(mode)),
+      max_transfers: maxTransfers === ANY_TRANSFERS ? undefined : maxTransfers,
+      avoid_modes: avoidModes,
+      // The normal pace is the core's own.
+      walk_speed_mps: walkSpeedMps === DEFAULT_WALK_SPEED_MPS ? undefined : walkSpeedMps,
+      leg_alternatives: true,
     })
   }
 
@@ -285,6 +296,10 @@ export function App() {
           isArriveBy={isArriveBy}
           searchWindowS={searchWindowS}
           maxAccessM={maxAccessM}
+          maxTransfers={maxTransfers}
+          walkSpeedMps={walkSpeedMps}
+          availableTransitModes={availableTransitModes}
+          avoidModes={avoidModes}
           availableSharingModes={availableSharingModes}
           sharingModes={sharingModes}
           isSearching={planState.status === 'loading'}
@@ -303,6 +318,9 @@ export function App() {
           onArriveByChange={handleArriveByChange}
           onSearchWindowChange={setSearchWindowS}
           onMaxAccessChange={setMaxAccessM}
+          onMaxTransfersChange={setMaxTransfers}
+          onWalkSpeedChange={setWalkSpeedMps}
+          onAvoidModesChange={setAvoidModes}
           onSharingModesChange={handleSharingModesChange}
           onSubmit={handleSubmit}
         />

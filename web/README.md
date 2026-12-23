@@ -54,7 +54,10 @@ VITE_TM_MOCK=true npm run dev   # offline: no Rust services, see "Mock"
    12 hours, default 3 h) and "A piedi da e verso le fermate" sets
    `max_access_m` (500 m to 5 km, default 1 km). "Cerca" sends `Plan`
    with `max_itineraries: 5` (the contract's maximum) and both values, so 3 to
-   5 itineraries come back when they exist. "Mezzi condivisi" lets the journey
+   5 itineraries come back when they exist. "Cambi" limits the changes
+   (`max_transfers`), "Passo" sets the walking speed (`walk_speed_mps`, left out
+   for the normal one), and a mode switched off under "Mezzi pubblici" goes into
+   `avoid_modes`; the row lists what the feeds run. "Mezzi condivisi" lets the journey
    use bicycles, kick scooters, mopeds or cars (`sharing_modes`): only what a
    sharing system of the core rents is offered, nothing is chosen at first, and
    the browser remembers the choice.
@@ -79,6 +82,10 @@ VITE_TM_MOCK=true npm run dev   # offline: no Rust services, see "Mock"
    marker at each network change) and lists the steps: boarding and alighting
    stops, operator, intermediate stops, waits, changes of stop and the
    "Cambio rete A → B" box with the transfer's walking distance and time.
+   "Altre partenze" lists the other departures between the two stops of a ride
+   (`leg_alternatives`), and which of them arrives too late for the rest of the
+   journey. "Cambio stretto" warns of a change that a small delay can break
+   (`tight_change`) and names the next departure between the same stops.
    A ride on a shared vehicle is a magenta dotted line that starts at a round
    marker. Its step names the operator, the vehicle and the stations of pick-up
    and return, the range left and the price when the operator gives them, and
@@ -178,7 +185,8 @@ walk, rides on the invented shared vehicles of `mock-sharing.ts`,
 delays, a canceled, an added trip and alerts for the lines near the current
 time (press "Adesso"; MOM has no real-time data), the search by name and the
 departures of every stop, live positions of the trips
-under way (in service hours), `transfers`, `feed_id` / `agency_name`, per-graph
+under way (in service hours), the limits on changes and modes, the walking
+speed, the other departures of a ride, `transfers`, `feed_id` / `agency_name`, per-graph
 `timing`, a walk-only
 option up to 2 km, a `graph_out_of_range` warning, and the
 `outside_coverage`, `date_out_of_range` and `invalid_request` errors.

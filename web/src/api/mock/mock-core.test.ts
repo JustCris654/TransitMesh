@@ -154,6 +154,7 @@ describe('buildMockPlan', () => {
 describe('buildMockPlan, interregional', () => {
   const DAY = '2026-12-01T08:00:00+01:00'
   const day = (request: Partial<PlanRequest>) => plan({ departure: DAY, ...request })
+  const rides = ({ itineraries }: ReturnType<typeof plan>) => itineraries.flatMap(({ legs }) => legs.filter((leg) => leg.route !== null))
   const chain = (itinerary: Itinerary) =>
     itinerary.legs.filter((leg) => leg.mode !== 'walk').map((leg) => `${leg.mode}:${leg.feed_id}`).join(' > ')
 
@@ -179,6 +180,42 @@ describe('buildMockPlan, interregional', () => {
     // The connections of the default plan leave more than 30 minutes after the departure.
     expect(Math.max(...boardings({}))).toBeGreaterThan(1800)
     expect(Math.max(0, ...boardings({ search_window_s: 1800 }))).toBeLessThanOrEqual(1800)
+  })
+
+  it('limits the changes, avoids modes and walks at the speed asked for', () => {
+    const search = { from: centro.point, to: treviso.point }
+    expect(Math.max(...day(search).itineraries.map(({ transfers }) => transfers))).toBe(2)
+    expect(Math.max(...day({ ...search, max_transfers: 1, max_access_m: 2000 }).itineraries.map(({ transfers }) => transfers))).toBe(1)
+    expect(rides(day(search)).map(({ mode }) => mode)).toContain('tram')
+    const withoutTram = rides(day({ ...search, avoid_modes: ['tram'] })).map(({ mode }) => mode)
+    expect(new Set(withoutTram)).toEqual(new Set(['bus', 'rail']))
+    const [walk] = day({ ...search, walk_speed_mps: 0.65 }).itineraries[0].legs
+    expect(walk.duration_s).toBe(Math.round(walk.distance_m / 0.65))
+    expect(() => day({ ...search, walk_speed_mps: 3 })).toThrow('walk_speed_mps')
+  })
+
+  it('lists other departures of a ride only when asked, and says which keep the connection', () => {
+    const search = { from: centro.point, to: treviso.point }
+    expect(rides(day(search)).every(({ alternatives }) => alternatives.length === 0)).toBe(true)
+    const { itineraries } = day({ ...search, leg_alternatives: true })
+    for (const itinerary of itineraries) {
+      const ridden = itinerary.legs.filter((leg) => leg.route !== null)
+      for (const [index, leg] of ridden.entries()) {
+        const [previous, next] = [ridden[index - 1], ridden[index + 1]]
+        expect(leg.alternatives.length).toBeGreaterThan(0)
+        expect(leg.alternatives.length).toBeLessThanOrEqual(4)
+        // One of them leaves later: it says what a missed ride costs.
+        expect(leg.alternatives.some((other) => Date.parse(other.departure) > Date.parse(leg.departure))).toBe(true)
+        for (const other of leg.alternatives) {
+          expect(other.trip_id).not.toBe(leg.trip_id)
+          expect([other.from, other.to]).toEqual([leg.from, leg.to])
+          if (previous) expect(Date.parse(other.departure)).toBeGreaterThanOrEqual(Date.parse(previous.arrival))
+          if (next && Date.parse(other.arrival) > Date.parse(next.departure)) expect(other.keeps_connections).toBe(false)
+        }
+      }
+      expect(ridden[ridden.length - 1].alternatives.every((other) => other.keeps_connections)).toBe(true)
+    }
+    expect(itineraries.flatMap(({ legs }) => legs).some((leg) => leg.alternatives.some((other) => !other.keeps_connections))).toBe(true)
   })
 
   it('plans Mestre centro → Treviso centro as bus ACTV, train, bus MOM with two network changes', () => {

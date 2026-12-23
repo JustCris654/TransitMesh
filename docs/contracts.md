@@ -923,6 +923,10 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
 | `search_window_s` | int | Optional, `1800..=43200` (30 min to 12 h), default 10800 (3 h), else 400 `invalid_request`. Itineraries leave in `[departure, departure + search_window_s]` and may arrive after it. With `arrive_by` they arrive in `[departure - search_window_s, departure]`. |
 | `max_access_m` | int | Optional, `100..=5000`, default 1000, else 400 `invalid_request`. Longest walk, along the streets, from the origin to the first stop and from the last stop to the destination (each, not the sum). |
 | `sharing_modes` | array | Optional, default `[]`. Shared vehicles the journey may use: `bicycle`, `scooter` (kick scooter), `moped`, `car`, else 400 `invalid_request`. |
+| `max_transfers` | int | Optional. Most changes of vehicle, 0 for direct journeys only. The limit of the core (default 5) holds next to it. |
+| `avoid_modes` | array | Optional, default `[]`. Public transport not to use: `bus`, `tram`, `rail`, `ferry`, else 400 `invalid_request`. |
+| `walk_speed_mps` | number | Optional, `0.5..=2.0`, default 1.3, else 400 `invalid_request`. Every walk takes longer or shorter; the limits of a walk are distances and stay the same. The walks to and from a shared vehicle keep the default. |
+| `leg_alternatives` | bool | Optional, default false. True: every transit leg lists its `alternatives`. |
 
 <!-- example: core.plan.request -->
 ```json
@@ -932,7 +936,10 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
   "departure": "2026-11-30T06:15:00+01:00",
   "max_itineraries": 3,
   "search_window_s": 10800,
-  "max_access_m": 1000
+  "max_access_m": 1000,
+  "max_transfers": 2,
+  "avoid_modes": ["ferry"],
+  "walk_speed_mps": 1.0
 }
 ```
 
@@ -999,6 +1006,22 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
   intermediate stop has its own `realtime_state`: `canceled` when the trip passes
   without stopping. `alerts` are those of 2.7, with the ids of the leg's
   `feed_id`.
+- With `leg_alternatives` a transit leg has `alternatives`, left out when there
+  are none: other departures of any line between its two stops, or other stops
+  of the same stations (`parent_station`), by `departure`. Those with
+  `keeps_connections: true` fit between the legs around it, changes included;
+  before the first leg the limit is the requested time, after the last one it is
+  the requested arrival with `arrive_by`. At most 3 of them are listed, the
+  nearest to the leg's own departure; for the last transit leg, only those that no
+  other one beats at both ends. The best departure after the leg's own is always
+  there, with `keeps_connections: false` when it is too late for the rest of the
+  itinerary: it tells what a missed connection costs. All of them are trips that
+  the search has looked at, at their best known times and without canceled ones,
+  so a leg near the end of these can have no later departure.
+- `tight_change: true`, left out when false, marks a transit leg after a change
+  that is a risk: after the walk there is less time than a fifteenth of the time
+  on vehicles (at least 2 minutes, at most 5), and as far as the search knows the
+  next departure arrives more than 30 minutes later.
 - Shared vehicles: a ride has the `mode` of the vehicle, the fields of a walk leg
   and `rental`, which walk and transit legs do not have. `rental` tells what to
   take: `system_id`, `system_name`, `mode`, `vehicle_id` (`null` when it is taken
@@ -1129,6 +1152,28 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
               "targets": [
                 { "agency_name": null, "route_id": "T1_UM", "trip_id": null, "stop_id": null }
               ]
+            }
+          ],
+          "alternatives": [
+            {
+              "mode": "tram",
+              "feed_id": "actv-aut",
+              "from": { "name": "MESTRE CENTRO A1", "lat": 45.49316, "lon": 12.245396, "stop_id": "6027", "feed_id": "actv-aut" },
+              "to": { "name": "VENEZIA CORSIA C", "lat": 45.437992, "lon": 12.31911, "stop_id": "6084", "feed_id": "actv-aut" },
+              "departure": "2026-11-30T06:33:00+01:00",
+              "arrival": "2026-11-30T06:53:00+01:00",
+              "route": {
+                "route_id": "T1_UM",
+                "agency_name": "ACTVs.p.a",
+                "short_name": "T1",
+                "long_name": "Monte Celo Favaro - VENEZIA CORSIA C",
+                "color": "#E31E24",
+                "text_color": "#FFFFFF"
+              },
+              "trip_id": "AUT_ACTV_798_2604",
+              "service_date": "2026-11-30",
+              "headsign": "VENEZIA CORSIA C",
+              "keeps_connections": true
             }
           ]
         },
@@ -1512,11 +1557,11 @@ hits must not be counted in `timing`.
 
 | Setting | Default |
 | --- | --- |
-| Walking speed | 1.3 m/s, durations rounded up to a whole second |
+| Walking speed | 1.3 m/s, per request: `walk_speed_mps` (0.5 to 2 m/s), durations rounded up to a whole second |
 | Max access / egress walk | 1 000 m each, per request: `max_access_m` (100 to 5 000 m) |
 | Max walking transfer | 1 000 m within a graph and between graphs (the latter: `TM_CROSS_TRANSFER_M`) |
 | Time to change vehicles | 60 s, plus the walk when the next one leaves from another stop |
-| Max transfers | 5 (6 RAPTOR rounds), `TM_MAX_TRANSFERS` |
+| Max transfers | 5 (6 RAPTOR rounds), `TM_MAX_TRANSFERS`, fewer per request: `max_transfers` |
 | Time an itinerary saves for each transfer it has more than another | 2 min |
 | Optional graph wait at startup | 30 s |
 | Graph selection corridor | `d(o,s) + d(s,d) <= 1.5 d(o,d) + 2 km` |

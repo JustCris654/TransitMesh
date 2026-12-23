@@ -19,13 +19,15 @@
 //! looks only at stops which that one reached in time, so it needs no pattern
 //! that is not in the store.
 
+use std::collections::HashSet;
+
 use chrono::NaiveDate;
 use tm_contract::graph::{
     ArchivedPattern, PatternsByStopsRequest, PatternsByStopsResponse, Route,
     MAX_STOP_IDS_PER_REQUEST,
 };
 use tm_contract::wire::{decode, ValidatedArchive};
-use tm_contract::ServiceTime;
+use tm_contract::{Mode, ServiceTime};
 
 use crate::stops::{GraphIdx, LinkedStops, StopIdx, StopWalk};
 
@@ -175,6 +177,8 @@ pub struct PatternStore {
     offsets: Vec<ServiceTime>,
     /// Graphs taking part in the search.
     active: Vec<bool>,
+    /// Patterns of routes of these modes are not taken.
+    pub avoid_modes: Vec<Mode>,
 }
 
 impl PatternStore {
@@ -202,6 +206,7 @@ impl PatternStore {
             realtime_versions: vec![None; graphs],
             offsets: vec![0; graphs],
             active: vec![true; graphs],
+            avoid_modes: Vec::new(),
         }
     }
 
@@ -221,6 +226,16 @@ impl PatternStore {
 
     pub fn to_time(&self) -> ServiceTime {
         self.to_time
+    }
+
+    /// Trips that leave after this can be missing. A backward store has those
+    /// until the requested arrival.
+    pub fn known_until(&self) -> ServiceTime {
+        if self.backward {
+            ServiceTime::MAX
+        } else {
+            self.to_time
+        }
     }
 
     /// Moves the end of the window to `to_time`. The trips of the added time
@@ -324,7 +339,22 @@ impl PatternStore {
         let offset = self.offsets[g as usize];
         let mut held = request.exclude_pattern_ids;
         held.append(&mut self.held[g as usize]);
+        let mut avoided: HashSet<String> = HashSet::new();
+        if !self.avoid_modes.is_empty() {
+            let routes = response
+                .routes
+                .iter()
+                .filter_map(|r| decode::<Route>(r).ok());
+            avoided = routes
+                .filter(|r| self.avoid_modes.contains(&r.mode))
+                .map(|r| r.route_id)
+                .collect();
+        }
         for (index, pattern) in response.patterns.iter().enumerate() {
+            if avoided.contains(pattern.route_id.as_str()) {
+                held.push(pattern.pattern_id.to_string());
+                continue;
+            }
             let (Some(first), Some(last)) = (pattern.trips.first(), pattern.trips.last()) else {
                 continue;
             };
@@ -380,6 +410,71 @@ impl PatternStore {
     pub fn pattern_count(&self) -> usize {
         self.patterns.len()
     }
+
+    /// The ride of `leg`, `None` for a walk.
+    pub fn ride(&self, leg: &JourneyLeg) -> Option<Ride> {
+        let JourneyLeg::Ride {
+            pattern,
+            trip,
+            board_pos,
+            alight_pos,
+        } = *leg
+        else {
+            return None;
+        };
+        Some(self.ride_between(pattern, trip, board_pos, alight_pos))
+    }
+
+    fn ride_between(&self, pattern: u32, trip: u32, board_pos: u32, alight_pos: u32) -> Ride {
+        let p = self.pattern(pattern);
+        Ride {
+            pattern,
+            trip,
+            board_pos,
+            alight_pos,
+            departure: p.departure(trip as usize, board_pos as usize),
+            arrival: p.arrival(trip as usize, alight_pos as usize),
+        }
+    }
+
+    /// The rides on the trips held that leave `from` at `earliest` or later, to
+    /// the first of the stops `to` on their way.
+    pub fn rides<'a>(
+        &'a self,
+        from: StopIdx,
+        to: &'a [StopIdx],
+        earliest: ServiceTime,
+    ) -> impl Iterator<Item = Ride> + 'a {
+        let mut at = self.visit_of[from as usize];
+        let visits = std::iter::from_fn(move || {
+            let Visit { pattern, next } = *self.visits.get(at as usize)?;
+            let pos = at - self.patterns[pattern as usize].from;
+            at = next;
+            Some((pattern, pos as usize))
+        });
+        let ways = visits.filter_map(move |(pattern, board)| {
+            let p = self.pattern(pattern);
+            let alight = (board + 1..p.stops.len())
+                .find(|&i| to.contains(&p.stops[i]) && !p.no_drop_off(i))?;
+            let first = p.first_trip_from(board, earliest)?;
+            let trips = first as u32..p.trip_count() as u32;
+            (!p.no_pickup(board)).then_some((pattern, board as u32, alight as u32, trips))
+        });
+        ways.flat_map(move |(pattern, board, alight, trips)| {
+            trips.map(move |trip| self.ride_between(pattern, trip, board, alight))
+        })
+    }
+}
+
+/// A trip of a [`PatternStore`] between two stops of its pattern.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ride {
+    pub pattern: u32,
+    pub trip: u32,
+    pub board_pos: u32,
+    pub alight_pos: u32,
+    pub departure: ServiceTime,
+    pub arrival: ServiceTime,
 }
 
 /// The search indexes trips by stop position and looks them up by departure,
@@ -662,6 +757,9 @@ pub struct Search<'a> {
     linked: &'a LinkedStops,
     /// Time to change vehicles, on top of the walk.
     change_s: ServiceTime,
+    /// Walking speed between two stops, `None` for the one of
+    /// [`LinkedStops::transfers`].
+    pub walk_mps: Option<f64>,
     backward: bool,
     /// Walks between stops and the point where the search starts: the access
     /// stops, or the egress stops of a backward search.
@@ -712,6 +810,7 @@ impl<'a> Search<'a> {
         Search {
             linked,
             change_s,
+            walk_mps: None,
             backward,
             start,
             end,
@@ -915,7 +1014,7 @@ impl<'a> Search<'a> {
                 self.set_ready(s, ready, state.ride_label);
             }
             for (i, w) in linked.transfers[s as usize].iter().enumerate() {
-                let ready = ready + w.duration_s as ServiceTime;
+                let ready = ready + w.at_speed(self.walk_mps).duration_s as ServiceTime;
                 if ready > self.limit {
                     break; // nearest first
                 }
@@ -965,7 +1064,7 @@ impl<'a> Search<'a> {
     /// The `i`-th transfer from the stop of `label`.
     fn transfer(&self, label: u32, i: u32) -> StopWalk {
         let stop = self.labels[label as usize].stop;
-        self.linked.transfers[stop as usize][i as usize]
+        self.linked.transfers[stop as usize][i as usize].at_speed(self.walk_mps)
     }
 
     /// The journey of `found`.
