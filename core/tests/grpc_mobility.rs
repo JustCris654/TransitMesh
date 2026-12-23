@@ -14,6 +14,7 @@ use common::{fixture_path, load_feed, serve};
 use tm_core::{Config, GraphSpec, Planner};
 use tm_proto::v1::mobility_service_client::MobilityServiceClient;
 use tm_proto::v1::*;
+use tonic::codec::CompressionEncoding;
 use tonic::transport::{Channel, Endpoint};
 use tonic::{Code, Status};
 
@@ -379,6 +380,12 @@ async fn bad_requests_and_graph_failures_are_errors() {
         };
         assert_eq!(code(client.get_stop(request).await), *expected);
     }
+
+    // Two bytes each, and a few hundred in all once compressed.
+    let mut zipped = client.clone().send_compressed(CompressionEncoding::Gzip);
+    let huge = GetPlacesRequest { stops: vec![StopRef::default(); 500_000] };
+    let refused = zipped.get_places(huge).await.unwrap_err();
+    assert_eq!(refused.code(), Code::ResourceExhausted);
 
     stack.rail_is_down.store(true, Ordering::SeqCst);
     let page = client.list_trips(list("", "", 8, "")).await.unwrap().into_inner();

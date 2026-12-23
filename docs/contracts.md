@@ -1803,6 +1803,9 @@ HTTP/1.1. An HTTP/2 client that answers PINGs but does not read keeps its
 connection, and at most 16 answers in the memory of the core. Both limits hold
 for the JSON API too.
 
+A request message has at most 64 KiB, counted after decompression. A larger one
+answers `OUT_OF_RANGE`, or `RESOURCE_EXHAUSTED` when it is compressed.
+
 A call that is not finished within its `grpc-timeout` is stopped and answers
 `DEADLINE_EXCEEDED`.
 
@@ -1818,8 +1821,8 @@ Errors carry the `message` of the JSON API, and its `code` (1.1) in the
 | `UNAVAILABLE` | `not_ready`, `graph_unavailable` |
 | `INTERNAL` | `internal` |
 
-An error of the gRPC layer itself, such as `UNIMPLEMENTED` or a message that
-cannot be decoded, has no `tm-error-code`.
+An error of the gRPC layer itself, such as `UNIMPLEMENTED` or a message that is too
+large or cannot be decoded, has no `tm-error-code`.
 
 ## 4. How the core uses the graph (non-normative)
 
