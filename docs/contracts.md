@@ -685,8 +685,9 @@ of a station or entrance: 404.
 - `departures`: the trips of service date `date` (no other service date) that
   take passengers at the stop, so not those that end there, also when real time
   cuts them short. Times are graph times of `date`, sorted by `departure`, then
-  `trip_id`. A trip that passes twice is listed twice. Empty on a date without
-  service.
+  `trip_id`. A trip that passes twice is listed twice, but one that has the stop
+  several times in a row stands there and is listed once, when it leaves. Empty on
+  a date without service.
 - `trip_short_name`: the number of the train (`route_type` 2 or 100 to 199),
   without the line that some feeds write before it (`RE_80 - 25528`).
   `null` for any other vehicle, metro included, where the feeds have codes of the

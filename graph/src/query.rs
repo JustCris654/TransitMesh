@@ -14,7 +14,7 @@ use tm_contract::{
 };
 
 use crate::{
-    feed::{Feed, PatternRec, TripRec, DAY},
+    feed::{can_board, Feed, PatternRec, TripRec, DAY},
     geometry::segment_geometry,
     realtime::{
         alerts::Subject,
@@ -416,7 +416,7 @@ impl<'a> Ride<'a> {
         let is_canceled = |i| self.state(i) == RealtimeState::Canceled;
         let is_boarding = match self.timetable {
             Some((pattern, _)) => pattern.can_board(position),
-            None => position + 1 < self.stops.len(),
+            None => can_board(self.stops, &[], position),
         };
         is_boarding
             && (is_canceled(position)
