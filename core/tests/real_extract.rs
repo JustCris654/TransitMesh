@@ -49,24 +49,25 @@ fn astar_matches_dijkstra_on_real_extract() {
         astar_total += t.elapsed();
 
         let targets = snap_endpoints(&g, to);
-        let mut best = same_edge_distance(&g, from, to).unwrap_or(f64::INFINITY);
-        bounded_dijkstra(&g, &snap_endpoints(&g, from), 50_000.0, |node, cost| {
+        let mut best = same_edge_distance(from, to).unwrap_or(u32::MAX);
+        bounded_dijkstra(&g, from, 50_000_000, |node, cost| {
             for &(target, extra) in &targets {
                 if target == node {
                     best = best.min(cost + extra);
                 }
             }
         });
+        let best = f64::from(best) / 1000.0;
         match astar {
             Some(path) => {
                 assert!(
-                    (path.distance_m - best).abs() < 1.0 + best * 0.002,
+                    (path.distance_m - best).abs() < 0.1 + best * 0.000_01,
                     "A* {} vs Dijkstra {best}",
                     path.distance_m
                 );
                 compared += 1;
             }
-            None => assert!(best.is_infinite(), "A* found nothing, Dijkstra {best}"),
+            None => assert!(best > 50_000.0, "A* found nothing, Dijkstra {best}"),
         }
     }
     eprintln!(

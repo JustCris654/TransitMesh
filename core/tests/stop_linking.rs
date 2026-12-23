@@ -3,6 +3,7 @@ mod common;
 use common::{fixture_graph, grid};
 use tm_core::mock_graph;
 use tm_core::stops::{LinkParams, LinkedStops};
+use tm_core::walk::shortest_path;
 
 const PARAMS: LinkParams = LinkParams {
     stop_snap_radius_m: 500.0,
@@ -69,7 +70,7 @@ fn computes_symmetric_transfers_within_radius() {
         t.windows(2).all(|w| w[0].distance_m <= w[1].distance_m),
         "nearest first"
     );
-    assert_eq!(t[0].duration_s, (t[0].distance_m / 1.3).round() as u32);
+    assert_eq!(t[0].duration_s, (t[0].distance_m / 1.3).ceil() as u32);
 }
 
 #[test]
@@ -104,6 +105,26 @@ fn access_on_the_stop_edge_walks_along_it() {
         "{}",
         walks[0].distance_m
     );
+}
+
+/// Two stops in the middle of a block, each nearest to the street on its own
+/// side: like a platform between the tracks.
+#[test]
+fn stops_closer_to_each_other_than_to_a_street_are_joined_straight() {
+    let g = fixture_graph();
+    let mut stops = mock_graph::fixture().stops;
+    stops.truncate(2);
+    (stops[0].lon, stops[0].lat) = (12.24065, 45.4905);
+    (stops[1].lon, stops[1].lat) = (12.24075, 45.4905);
+    let stops = LinkedStops::link(&g, stops, PARAMS);
+    let [a, b] = [stops.snaps[0].unwrap(), stops.snaps[1].unwrap()];
+    assert_ne!(a.edge, b.edge);
+    assert!(a.distance_m > 45.0 && b.distance_m > 45.0);
+    let (there, back) = (stops.transfers[0][0], stops.transfers[1][0]);
+    assert!((there.distance_m - 7.8).abs() < 0.1, "{there:?}");
+    assert_eq!(there.distance_m, back.distance_m);
+    let path = shortest_path(&g, &a, &b, 1_000.0).unwrap();
+    assert_eq!(path.geometry, [a.query, b.query]);
 }
 
 /// Cross-graph transfers use their own limit; stop ids are per graph.

@@ -23,8 +23,9 @@ docker compose -f docker-compose.italy.yml up --build   # 44 graphs :8081-:8156,
   Italy extract, the polygon, the feeds, the walk network and its own
   `.fetch-state.json`, so it never mixes with or deletes the nord-est files in
   `data/`. The compose file mounts `./data/italy` as `/app/data`.
-- Memory: about 20 GB, ~17.5 GB of it the core and ~2.7 GB across the 44 open
-  graphs (see [Measured](#measured-2026-12-02)). Disk: ~4 GB in `data/italy/`
+- Memory: ~2.7 GB across the 44 open graphs (see [Measured](#measured-2026-12-02)),
+  plus the core: 3.4 GB with the walk network alone, not measured with the
+  graphs linked ([core/README.md](../core/README.md#walk-network)). Disk: ~4 GB in `data/italy/`
   (2.6 GB extract, 0.8 GB walk network, open feeds including the raw Swiss
   feed).
 - Geofabrik (the catalog's `extract.url`) was slow on the check day (about
@@ -168,8 +169,8 @@ timestamp 2026-12-01T02:38Z).
   Toscane (5 s, about 900 MB RSS), STA (4 s, 531 MB) and Roma (3 s, 308 MB).
   The 44 open feeds total 102 244 boarding stops and ~2.7 GB RSS across their
   `tm-graph` processes.
-- Core: street graph 40.5 s (65.8 M walk nodes, 68.4 M edges, largest
-  component 57.0 M nodes), ready ~44 s after start, ~17.5 GB RSS idle.
+- Core, measured on 2026-12-23 on an Apple M4 Max with the walk network alone
+  (an extract of 651 MB, 67.6 M nodes): street graph 3.0 s, 3.4 GB RSS.
 - Tests: `python3 -m unittest discover -s scripts/tests` (both catalogs,
   compose files up to date, `docker compose config` of both files),
   `cd web && npm test`, `npm run lint`, `tsc -b`. The streaming change in
@@ -234,16 +235,6 @@ between graphs) and the request fields `search_window_s` and `max_access_m`.
 - `max_access_m` 5000 with the 3 h window: 71 to 497 ms on the same pairs.
   Milano Duomo to Roma Colosseo is then found with the default window (08:01
   to 11:50, 1 change, walking to a farther station).
-- Memory while planning: every thread that runs a walk search keeps a search
-  space sized for the whole street graph (two 4-byte arrays per node, 526 MB
-  here) until the thread ends. The first plans after 100 s without requests
-  ran with 10 more threads (45 to 55) and the data segment went from 19.1 GB
-  to 24.3 GB, back to 19.1 GB 15 s later (probably the blocking threads
-  started to reopen the graph connections, not verified). The benchmark right
-  after the restart peaked at 28.1 GB RSS. The mechanism is older than these
-  changes (`core/src/walk.rs` is untouched; the old build peaked at 18.3 GB
-  after an hour of lighter use): budget about 28 GB for the core, not
-  17.5 GB.
 
 ## Limits
 
@@ -269,8 +260,8 @@ between graphs) and the request fields `search_window_s` and `max_access_m`.
   2026-12-13 timetable change set `swiss-crossborder` to
   `https://data.opentransportdata.swiss/en/dataset/timetable-2027-gtfs2020/permalink`
   (already published).
-- The core holds ~17.5 GB for the whole-Italy walk network and 102 244 stops
-  across the 44 open feeds, compared with 2.33 GB for the nord-est. A smaller
+- The core takes 3.4 GB for the whole-Italy walk network alone, compared with
+  0.9 GB for the nord-est with its ten graphs. A smaller
   machine can use `REGION_WALK=cells` (walk network only around the stops, see
   [northeast-feeds.md](northeast-feeds.md#street-network)); it was not
   measured for Italy.
