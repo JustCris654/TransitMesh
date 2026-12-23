@@ -137,16 +137,16 @@ async fn single_ride() {
         .iter()
         .any(|i| i.legs[1].trip_id.as_deref() == Some("T03")));
 
-    // calendar + two rounds (S3 is too far to be an access stop) + segments.
-    assert_eq!(plan1.timing.graph_calls, 4);
-    assert_eq!(mock.call_count() - before, 4);
+    // calendar + one round (no second ride can be faster) + segments.
+    assert_eq!(plan1.timing.graph_calls, 3);
+    assert_eq!(mock.call_count() - before, 3);
 
     // The calendar answer is cached across requests and not counted.
     let before = mock.call_count();
     let plan2 = plan(&router, &body(NEAR_S1, NEAR_S3, dep, 5)).await;
     check_invariants(&plan2, dep, 5);
-    assert_eq!(plan2.timing.graph_calls, 3);
-    assert_eq!(mock.call_count() - before, 3);
+    assert_eq!(plan2.timing.graph_calls, 2);
+    assert_eq!(mock.call_count() - before, 2);
     assert_eq!(plan2.itineraries.len(), 5);
 }
 

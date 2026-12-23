@@ -761,12 +761,15 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
 
 - `itineraries`: at most `max_itineraries`, departing at or after the
   requested time, sorted by `arrival` then `transfers`. The core returns the
-  Pareto set over (arrival, transfers) of a RAPTOR search from the requested
-  departure and may fill remaining slots with later departures. A walk-only
+  Pareto set over (arrival, transfers) of the journeys from the requested
+  departure, each with the latest departure that still makes its arrival, and
+  may fill remaining slots with later departures. No transit itinerary
+  is dominated by another one (departure no earlier, arrival no later, no more
+  transfers), and one with more transfers than another saves at least 2
+  minutes for each of them (later departure plus earlier arrival). A walk-only
   itinerary (one `walk` leg, `transfers: 0`) is included when the direct walk
   is at most 2 km or arrives first; it counts toward the limit.
-- Itinerary `departure` = first leg's departure (the core may delay the first
-  walk to cut waiting at the stop), `arrival` = last leg's arrival,
+- Itinerary `departure` = first leg's departure, `arrival` = last leg's arrival,
   `duration_s = arrival - departure`, `transfers` = transit legs - 1 (min 0),
   `walk_distance_m` = sum of walk legs' `distance_m`.
 - Legs are contiguous: leg `i + 1`'s `from` equals leg `i`'s `to`, and its
@@ -1220,7 +1223,7 @@ Per `POST /plan` (departure resolved to local service date `D` and time `t`):
 3. Round k > 1: one more `POST /v1/patterns-by-stops` with the stops marked in
    round k-1 whose patterns are not yet known in this search, passing the
    known ones as `exclude_pattern_ids`. Stop when nothing is marked or after
-   the transfer limit.
+   the transfer limit. The searches for later departures do the same.
 4. One `POST /v1/trip-segments` for all transit legs of the chosen
    itineraries.
 
@@ -1237,6 +1240,7 @@ hits must not be counted in `timing`.
 | Max walking transfer | 1 000 m within a graph and between graphs (the latter: `TM_CROSS_TRANSFER_M`) |
 | Time to change vehicles | 60 s, plus the walk when the next one leaves from another stop |
 | Max transfers | 5 (6 RAPTOR rounds), `TM_MAX_TRANSFERS` |
+| Time an itinerary saves for each transfer it has more than another | 2 min |
 | Optional graph wait at startup | 30 s |
 | Graph selection corridor | `d(o,s) + d(s,d) <= 1.5 d(o,d) + 2 km` |
 | Search window | 3 h after departure, per request: `search_window_s` (30 min to 12 h) |

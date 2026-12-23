@@ -325,16 +325,19 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    makes no call. Then routes are scanned and walking transfers (precomputed
    at startup, 1 km) relaxed. A change takes 60 s plus the walk. Walk arrivals
    never prune rides, since the destination is only reached after a ride.
-5. The Pareto set (arrival x transfers) of that search, then reruns from
-   just after the last option found over the patterns already fetched (no
-   more graph calls) give later departures, skipping trip sets already
-   found. Up to `max_itineraries` are kept: fastest, fewest transfers, the
-   rest of the Pareto set, the direct walk (when at most 2 km or first to
-   arrive), later departures. Journeys walking at least as far as the
-   direct walk are dropped.
+5. For each option of that search (Pareto set of arrival x transfers) a
+   backward RAPTOR from its arrival gives its latest departure, over the
+   patterns already held and only through stops that the forward search
+   reached in time. The pair of searches then runs again from 2 minutes after
+   the departure of the fastest option, for one later option each time, until
+   `max_itineraries` are found; these ask the graphs only for stops not seen
+   before. An option has to save 2 minutes, by later departure plus earlier
+   arrival, for every transfer it has more than another one. The direct walk
+   takes a place when it is at most 2 km or first to arrive. Journeys walking
+   at least as far as the direct walk are dropped.
 6. One `POST /v1/trip-segments` for the rides of the kept itineraries,
    A* for the walk legs (timed with the search's walk durations, so legs
-   stay contiguous). The first walk is delayed to avoid waiting at the stop.
+   stay contiguous).
 
 So `graph_calls` = rounds that met new stops + 1, plus 1 for the first
 plan of a date (per graph, with several graphs). Each plan logs one info line:
@@ -432,9 +435,10 @@ unit tests on hand-made patterns; `tests/plan_transit.rs` covers `/plan`
 with transit (single ride, transfer with a walk, no service day,
 after-midnight trip, per-request `search_window_s` and `max_access_m`,
 origin = destination, 502 on graph failures). `tests/plan_oracle.rs` compares
-`/plan` with a brute-force reference search on random networks: the earliest
-arrivals are there and every itinerary is feasible. Its ignored tests are the
-known gaps of the search (`-- --ignored` shows them). `tests/grpc_api.rs` calls the gRPC
+`/plan` with a brute-force reference search on random networks: every
+itinerary can be travelled, the earliest arrivals are there with their latest
+departure, no journey beats a returned one, and every change is worth it.
+`tests/grpc_api.rs` calls the gRPC
 API on a real socket, natively and as gRPC-web; `tests/grpc_mobility.rs` walks the
 mobility lists over three real graph services with small feeds.
 `tests/rental_trips.rs` checks the searches for shared vehicles in hand-made
