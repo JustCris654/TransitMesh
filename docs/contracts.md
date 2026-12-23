@@ -1776,6 +1776,9 @@ other places with that name, and only then the rest of the town. A whole name wi
 the town counts as a whole name, so `duomo milano` gives the `Duomo` of Milan
 first.
 
+`SearchStops` and `ListPlacesInBbox` also have the `unavailable_feeds` of `GetInfo`
+(`unavailable_graphs` in 3.2): a place that is missing can be in one of them.
+
 A place has no id, because its stops can change with the feeds. The first of its
 `stops` is the main one, which gives the position; `GetPlaces` finds the place of
 any of them again. `ListPlacesInBbox` does not go by `feed_id`: places served by
