@@ -6,7 +6,7 @@
 use std::fmt::Debug;
 
 use tm_contract::wire::{encode, AlignedVec, ValidatedArchive, WireType, RKYV_SCHEMA};
-use tm_contract::{admin, graph, mobility, plan, ErrorBody, Health, Mode};
+use tm_contract::{admin, graph, mobility, plan, realtime, ErrorBody, Health, Mode};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 
@@ -26,6 +26,8 @@ const EXPECTED_EXAMPLES: &[&str] = &[
     "graph.trips.response",
     "graph.trip.response",
     "graph.stop.response",
+    "graph.alerts.response",
+    "graph.vehicles.response",
     "core.info.response",
     "core.stops.response",
     "core.plan.request",
@@ -157,6 +159,12 @@ fn doc_examples_match_types() {
             }
             "graph.stop.response" => {
                 assert_wire_round_trip::<mobility::StopDetail>(name, json, &mut layout)
+            }
+            "graph.alerts.response" => {
+                assert_wire_round_trip::<realtime::AlertsResponse>(name, json, &mut layout)
+            }
+            "graph.vehicles.response" => {
+                assert_wire_round_trip::<realtime::VehiclesResponse>(name, json, &mut layout)
             }
             "core.info.response" => assert_round_trip::<plan::InfoResponse>(name, json),
             "core.stops.response" => assert_round_trip::<plan::StopsResponse>(name, json),

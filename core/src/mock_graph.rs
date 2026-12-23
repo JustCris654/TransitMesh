@@ -28,6 +28,7 @@ use tm_contract::graph::{
     MAX_CALENDAR_DAYS, MAX_SEGMENTS_PER_REQUEST, MAX_STOP_IDS_PER_REQUEST, MAX_WINDOW_SECONDS,
 };
 use tm_contract::http::{WireBody, WireFormat, WireResponse, SCHEMA_HEADER};
+use tm_contract::realtime::RealtimeState;
 use tm_contract::{parse_bbox, ErrorBody, ErrorCode, Geometry, Health, HealthStatus, Mode};
 
 /// What the fake graph serves.
@@ -379,6 +380,7 @@ async fn patterns_by_stops(
         patterns,
         routes,
         unknown_stop_ids,
+        realtime_version: None,
     };
     WireResponse(format, found).into_response()
 }
@@ -431,6 +433,11 @@ async fn trip_segments(
             stop_ids,
             geometry: Geometry::LineString { coordinates },
             from_shape: false,
+            realtime_state: RealtimeState::Scheduled,
+            scheduled_departure: None,
+            scheduled_arrival: None,
+            stop_states: Vec::new(),
+            alerts: Vec::new(),
         });
     }
     WireResponse(format, TripSegmentsResponse { segments: out }).into_response()

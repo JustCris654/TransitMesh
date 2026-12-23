@@ -56,6 +56,7 @@ async fn round_and_segment_calls() {
         to_time: 8 * 3600,
         exclude_pattern_ids: vec![],
         alighting: false,
+        realtime_version: None,
     };
     let round = client
         .patterns_by_stops(&request, &mut stats)
@@ -73,6 +74,7 @@ async fn round_and_segment_calls() {
     let excluded = PatternsByStopsRequest {
         exclude_pattern_ids: vec!["R1:0".into()],
         alighting: false,
+        realtime_version: None,
         ..request
     };
     assert!(client
@@ -85,9 +87,11 @@ async fn round_and_segment_calls() {
     let segments = TripSegmentsRequest {
         segments: vec![TripSegmentRef {
             trip_id: "T03".into(),
+            service_date: None,
             from_index: 0,
             to_index: 2,
         }],
+        realtime_version: None,
     };
     let seg = client.trip_segments(&segments, &mut stats).await.unwrap();
     assert_eq!(seg.segments[0].stop_ids, ["S1", "S2", "S3"]);
@@ -101,9 +105,11 @@ async fn reports_errors_as_graph_errors() {
     let unknown = TripSegmentsRequest {
         segments: vec![TripSegmentRef {
             trip_id: "missing".into(),
+            service_date: None,
             from_index: 0,
             to_index: 1,
         }],
+        realtime_version: None,
     };
     let err = client
         .trip_segments(&unknown, &mut stats)
@@ -121,6 +127,7 @@ async fn reports_errors_as_graph_errors() {
         to_time: 5,
         exclude_pattern_ids: vec![],
         alighting: false,
+        realtime_version: None,
     };
     let err = client
         .patterns_by_stops(&bad_window, &mut stats)

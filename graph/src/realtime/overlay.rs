@@ -1,0 +1,646 @@
+//! The [`Snapshot`]s of all sources laid over the timetable.
+//!
+//! Built once per change, off the request path, and never changed again. The
+//! runs it knows are left out of the patterns of the [`Feed`] on their service
+//! date; those that still run come back in patterns of their own.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Utc};
+use chrono_tz::Tz;
+use tm_contract::realtime::{self as wire, RealtimeState};
+use tm_contract::ServiceTime;
+
+use super::alerts::Alerts;
+use super::{CallUpdate, Prediction, Snapshot, TripChange, TripRef, TripUpdate, Vehicle};
+use crate::feed::{Feed, TripRec, DAY};
+
+/// A prediction farther than this from the timetable is a mistake of its
+/// source (`time: 0`, another day), and so is an update without a date for a
+/// trip that does not run this close to now.
+const MAX_OFFSET_S: i64 = 12 * 3600;
+
+/// How close to now a run has to be to count as the one that a source gives the
+/// date of the next day.
+const NEAR_S: i64 = 3600;
+
+/// One run of a trip as the real-time data has it, on the clock of its
+/// service date. Every list has one entry per stop.
+#[derive(Debug)]
+pub struct Run {
+    pub trip_id: String,
+    pub date: NaiveDate,
+    /// The trip of the timetable; `None` for an added one.
+    pub trip: Option<u32>,
+    pub state: RealtimeState,
+    pub route: u32,
+    pub direction_id: Option<u8>,
+    pub headsign: Option<String>,
+    pub stops: Vec<u32>,
+    pub arrivals: Vec<ServiceTime>,
+    pub departures: Vec<ServiceTime>,
+    /// `Canceled` where the run does not stop.
+    pub stop_states: Vec<RealtimeState>,
+    /// As in [`crate::feed::PatternRec`], with the stops the run skips.
+    pub no_pickup: Vec<u32>,
+    pub no_drop_off: Vec<u32>,
+}
+
+/// Runs with one stop sequence and the same restrictions, in an order in which
+/// none overtakes another.
+#[derive(Debug)]
+pub struct RunPattern {
+    pub pattern_id: String,
+    /// Indices of [`Overlay::runs`].
+    pub runs: Vec<u32>,
+}
+
+#[derive(Debug)]
+pub struct Overlay {
+    pub version: u32,
+    tz: Tz,
+    /// Sorted by service date, then `trip_id`.
+    pub runs: Vec<Run>,
+    pub patterns: Vec<RunPattern>,
+    /// Indices of `patterns` per `pattern_id`.
+    pub pattern_by_id: HashMap<String, u32>,
+    /// Indices of `patterns` per stop, as in [`Feed`].
+    boarding_patterns: HashMap<u32, Vec<u32>>,
+    alighting_patterns: HashMap<u32, Vec<u32>>,
+    /// Indices of `runs` per `trip_id`.
+    by_trip: HashMap<String, Vec<u32>>,
+    /// Per service date, one flag per trip of the feed: its run is not the one
+    /// of the timetable.
+    replaced: HashMap<NaiveDate, Vec<bool>>,
+    pub vehicles: Vec<wire::Vehicle>,
+    pub alerts: Alerts,
+}
+
+impl Overlay {
+    pub fn build(
+        feed: &Feed,
+        snapshots: &[Arc<Snapshot>],
+        version: u32,
+        now: DateTime<Utc>,
+    ) -> Overlay {
+        let clock = Clock {
+            tz: feed.info.timezone.parse().unwrap_or(Tz::UTC),
+            now,
+        };
+        // The last update of a run counts, and one with an id of the feed more
+        // than one that is matched by route and start.
+        let is_known = |u: &&TripUpdate| {
+            let id = u.trip.trip_id.as_ref();
+            id.is_some_and(|id| feed.trip_by_id.contains_key(id))
+        };
+        let updates = snapshots.iter().flat_map(|s| &s.trips);
+        let (known, others): (Vec<_>, Vec<_>) = updates.partition(is_known);
+        let mut found: BTreeMap<(NaiveDate, String), Run> = BTreeMap::new();
+        let mut unmatched = 0;
+        for update in others.into_iter().chain(known) {
+            match read_run(feed, &clock, update) {
+                Some(run) => {
+                    found.insert((run.date, run.trip_id.clone()), run);
+                }
+                None => unmatched += 1,
+            }
+        }
+        let runs: Vec<Run> = found.into_values().collect();
+
+        let mut by_trip: HashMap<String, Vec<u32>> = HashMap::new();
+        let mut replaced: HashMap<NaiveDate, Vec<bool>> = HashMap::new();
+        let mut moved = Vec::new();
+        for (index, run) in runs.iter().enumerate() {
+            by_trip
+                .entry(run.trip_id.clone())
+                .or_default()
+                .push(index as u32);
+            if is_on_time(feed, run) {
+                continue;
+            }
+            // An added run can stand in for one of the timetable.
+            if let Some(&trip) = feed.trip_by_id.get(&run.trip_id) {
+                replaced
+                    .entry(run.date)
+                    .or_insert_with(|| vec![false; feed.trips.len()])[trip as usize] = true;
+            }
+            if run.state != RealtimeState::Canceled {
+                moved.push(index as u32);
+            }
+        }
+        let patterns = group_runs(feed, &runs, moved, version);
+        let mut boarding_patterns: HashMap<u32, Vec<u32>> = HashMap::new();
+        let mut alighting_patterns = boarding_patterns.clone();
+        for (index, pattern) in (0..).zip(&patterns) {
+            let run = &runs[pattern.runs[0] as usize];
+            let last = run.stops.len() as u32 - 1;
+            for (position, &stop) in (0..).zip(&run.stops) {
+                let can_board = position < last && !run.no_pickup.contains(&position);
+                let can_leave = position > 0 && !run.no_drop_off.contains(&position);
+                for (map, is_possible) in [
+                    (&mut boarding_patterns, can_board),
+                    (&mut alighting_patterns, can_leave),
+                ] {
+                    if is_possible {
+                        let list: &mut Vec<u32> = map.entry(stop).or_default();
+                        if list.last() != Some(&index) {
+                            list.push(index);
+                        }
+                    }
+                }
+            }
+        }
+        let mut vehicles: BTreeMap<&str, &Vehicle> = BTreeMap::new();
+        for vehicle in snapshots.iter().flat_map(|s| &s.vehicles) {
+            let known = vehicles.entry(&vehicle.vehicle_id).or_insert(vehicle);
+            if known.measured_at < vehicle.measured_at {
+                *known = vehicle;
+            }
+        }
+        let vehicles: Vec<wire::Vehicle> = vehicles
+            .into_values()
+            .map(|v| wire_vehicle(feed, &clock, &by_trip, &runs, v))
+            .collect();
+        let alerts = Alerts::new(feed, snapshots.iter().flat_map(|s| &s.alerts));
+        tracing::debug!(
+            version,
+            runs = runs.len(),
+            unmatched,
+            patterns = patterns.len(),
+            vehicles = vehicles.len(),
+            vehicles_on_a_trip = vehicles.iter().filter(|v| v.trip_id.is_some()).count(),
+            alerts = alerts.len(),
+            "real-time state"
+        );
+        Overlay {
+            version,
+            tz: clock.tz,
+            runs,
+            pattern_by_id: patterns
+                .iter()
+                .zip(0..)
+                .map(|(p, index)| (p.pattern_id.clone(), index))
+                .collect(),
+            patterns,
+            boarding_patterns,
+            alighting_patterns,
+            by_trip,
+            replaced,
+            vehicles,
+            alerts,
+        }
+    }
+
+    /// Unix time of the start of a service day.
+    pub fn start_of(&self, date: NaiveDate) -> i64 {
+        day_start(date, self.tz)
+    }
+
+    /// The run of a trip on one service date, if the real-time data has it.
+    pub fn run(&self, trip_id: &str, date: NaiveDate) -> Option<&Run> {
+        let runs = self.by_trip.get(trip_id)?;
+        runs.iter()
+            .map(|&r| &self.runs[r as usize])
+            .find(|r| r.date == date)
+    }
+
+    /// Every run of one service date, by `trip_id`.
+    pub fn runs_on(&self, date: NaiveDate) -> &[Run] {
+        let start = self.runs.partition_point(|r| r.date < date);
+        let count = self.runs[start..].partition_point(|r| r.date == date);
+        &self.runs[start..start + count]
+    }
+
+    /// The trips of the feed whose timetable does not hold on `date`.
+    pub fn replaced_on(&self, date: NaiveDate) -> Option<&[bool]> {
+        self.replaced.get(&date).map(Vec::as_slice)
+    }
+
+    /// Indices of the [`Overlay::patterns`] that can be boarded at `stop`, or
+    /// left there with `alighting`.
+    pub fn patterns_at(&self, stop: u32, alighting: bool) -> &[u32] {
+        let patterns = if alighting {
+            &self.alighting_patterns
+        } else {
+            &self.boarding_patterns
+        };
+        patterns.get(&stop).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// Service days and unix times in the timezone of the feed.
+struct Clock {
+    tz: Tz,
+    now: DateTime<Utc>,
+}
+
+impl Clock {
+    fn start_of(&self, date: NaiveDate) -> i64 {
+        day_start(date, self.tz)
+    }
+
+    fn date_of(&self, at: i64) -> Option<NaiveDate> {
+        let at = self.tz.timestamp_opt(at, 0).single()?;
+        Some(at.date_naive())
+    }
+}
+
+/// Noon minus 12 hours.
+fn day_start(date: NaiveDate, tz: Tz) -> i64 {
+    let noon = date.and_hms_opt(12, 0, 0).expect("noon exists");
+    let noon = tz
+        .from_local_datetime(&noon)
+        .earliest()
+        .unwrap_or_else(|| tz.from_utc_datetime(&noon));
+    (noon - Duration::hours(12)).timestamp()
+}
+
+fn read_run(feed: &Feed, clock: &Clock, update: &TripUpdate) -> Option<Run> {
+    if update.change == TripChange::Added {
+        return added_run(feed, clock, update);
+    }
+    let (trip, date) = find_run(feed, clock, &update.trip)?;
+    let mut run = timetable_run(feed, trip, date);
+    // Nobody predicts times that early: the source means the run of another day.
+    // That a stop will be skipped can be known long before.
+    let starts_in = clock.start_of(date) + i64::from(run.departures[0]) - clock.now.timestamp();
+    let is_prediction =
+        update.change == TripChange::Updated && !update.calls.iter().any(|c| c.skipped);
+    if is_prediction && starts_in > MAX_OFFSET_S {
+        return None;
+    }
+    match update.change {
+        TripChange::Canceled => cancel(&mut run),
+        _ => apply_calls(feed, clock, &mut run, &update.calls),
+    }
+    Some(run)
+}
+
+/// The trip (its index) and the service date an update is about. An id that the
+/// feed does not have can be the one of another version of it.
+fn find_run(feed: &Feed, clock: &Clock, r: &TripRef) -> Option<(u32, NaiveDate)> {
+    let trip = |t: u32| &feed.trips[t as usize];
+    let runs_on = |t: u32, date| feed.calendar.runs_on(trip(t).service, date);
+    let times = |t: u32| {
+        let (pattern, row) = (&feed.patterns[trip(t).pattern as usize], trip(t).row as usize);
+        (pattern.first_departure(row), pattern.last_arrival(row))
+    };
+    // Seconds from now to the run: 0 when it is under way.
+    let distance = |(t, date): (u32, NaiveDate)| {
+        let (first, last) = times(t);
+        let since_start = clock.now.timestamp() - clock.start_of(date);
+        (i64::from(first) - since_start)
+            .max(since_start - i64::from(last))
+            .max(0)
+    };
+    let known = r.trip_id.as_ref().and_then(|id| feed.trip_by_id.get(id));
+    let on = |date| {
+        if let Some(&trip) = known {
+            return runs_on(trip, date).then_some((trip, date));
+        }
+        // Without a known id the rest must name one trip.
+        let start = r.start_time?;
+        let route = route_index(feed, r.route_id.as_deref()?)?;
+        let trips = &feed.route_trips[route as usize];
+        let is_direction =
+            |t: u32| r.direction_id.is_none() || trip(t).direction_id == r.direction_id;
+        let first = trips.partition_point(|&t| times(t).0 < start);
+        let mut found = trips[first..]
+            .iter()
+            .copied()
+            .take_while(|&t| times(t).0 == start)
+            .filter(|&t| is_direction(t) && runs_on(t, date));
+        let trip = found.next()?;
+        found.next().is_none().then_some((trip, date))
+    };
+    if let Some(date) = r.start_date {
+        // Some sources give a run that starts after 24:00 the date of the
+        // calendar, a day after its service date.
+        let before = date.pred_opt().and_then(on);
+        let is_meant = |run: &(u32, NaiveDate)| times(run.0).0 >= DAY && distance(*run) <= NEAR_S;
+        return before.filter(is_meant).or_else(|| on(date));
+    }
+    known?;
+    let today = clock.now.with_timezone(&clock.tz).date_naive();
+    [Some(today), today.pred_opt(), today.succ_opt()]
+        .into_iter()
+        .flatten()
+        .filter_map(on)
+        .filter(|&run| distance(run) <= MAX_OFFSET_S)
+        .min_by_key(|&run| distance(run))
+}
+
+/// A vehicle with the ids that the feed or an added run has.
+fn wire_vehicle(
+    feed: &Feed,
+    clock: &Clock,
+    by_trip: &HashMap<String, Vec<u32>>,
+    runs: &[Run],
+    v: &Vehicle,
+) -> wire::Vehicle {
+    let found = v.trip.as_ref().and_then(|r| {
+        let named = r.trip_id.as_ref().and_then(|id| by_trip.get(id));
+        let mut named = named.into_iter().flatten().map(|&r| &runs[r as usize]);
+        let is_added = |run: &&Run| {
+            run.trip.is_none() && r.start_date.is_none_or(|date| date == run.date)
+        };
+        if let Some(run) = named.find(is_added) {
+            return Some((&run.trip_id, run.route, Some(run.date)));
+        }
+        if let Some((t, date)) = find_run(feed, clock, r) {
+            let trip = &feed.trips[t as usize];
+            return Some((&trip.trip_id, trip.route, Some(date)));
+        }
+        let id = r.trip_id.as_ref()?;
+        let &trip = feed.trip_by_id.get(id)?;
+        Some((id, feed.trips[trip as usize].route, None))
+    });
+    let route = found.map(|(_, route, _)| route);
+    let stated = || route_index(feed, v.trip.as_ref()?.route_id.as_deref()?);
+    wire::Vehicle {
+        vehicle_id: v.vehicle_id.clone(),
+        label: v.label.clone(),
+        lat: v.lat,
+        lon: v.lon,
+        bearing: v.bearing,
+        route_id: route
+            .or_else(stated)
+            .map(|r| feed.routes[r as usize].route_id.clone()),
+        trip_id: found.map(|(id, ..)| id.clone()),
+        service_date: found.and_then(|(.., date)| date),
+        stop_id: v.stop_id.clone().filter(|id| feed.stop_by_id.contains_key(id)),
+        measured_at: v.measured_at,
+    }
+}
+
+fn route_index(feed: &Feed, route_id: &str) -> Option<u32> {
+    let found = feed
+        .routes
+        .binary_search_by(|r| r.route_id.as_str().cmp(route_id));
+    found.ok().map(|r| r as u32)
+}
+
+fn timetable_run(feed: &Feed, index: u32, date: NaiveDate) -> Run {
+    let trip = &feed.trips[index as usize];
+    let (pattern, row) = (&feed.patterns[trip.pattern as usize], trip.row as usize);
+    Run {
+        trip_id: trip.trip_id.clone(),
+        date,
+        trip: Some(index),
+        state: RealtimeState::Scheduled,
+        route: trip.route,
+        direction_id: trip.direction_id,
+        headsign: trip.headsign.clone(),
+        stops: pattern.stops.clone(),
+        arrivals: pattern.arrivals(row).to_vec(),
+        departures: pattern.departures(row).to_vec(),
+        stop_states: vec![RealtimeState::Scheduled; pattern.stops.len()],
+        no_pickup: pattern.no_pickup.clone(),
+        no_drop_off: pattern.no_drop_off.clone(),
+    }
+}
+
+fn cancel(run: &mut Run) {
+    run.state = RealtimeState::Canceled;
+    run.stop_states.fill(RealtimeState::Canceled);
+}
+
+/// Whether the timetable still tells when and where the run stops.
+fn is_on_time(feed: &Feed, run: &Run) -> bool {
+    let Some(trip) = run.trip.map(|t| &feed.trips[t as usize]) else {
+        return false;
+    };
+    let (pattern, row) = (&feed.patterns[trip.pattern as usize], trip.row as usize);
+    !run.stop_states.contains(&RealtimeState::Canceled)
+        && run.stops == pattern.stops
+        && run.arrivals == pattern.arrivals(row)
+        && run.departures == pattern.departures(row)
+}
+
+/// Predicted times for a run of the timetable: a stop without an update has
+/// the delay of the last one before it, and the stops before the first update
+/// keep their timetable. Times never go back along the run.
+fn apply_calls(feed: &Feed, clock: &Clock, run: &mut Run, calls: &[CallUpdate]) {
+    let day_start = clock.start_of(run.date);
+    let predict = |prediction: Option<Prediction>, scheduled: ServiceTime| {
+        let delay = match prediction? {
+            Prediction::At(at) => at - day_start - i64::from(scheduled),
+            Prediction::Delay(delay) => i64::from(delay),
+        };
+        (delay.abs() <= MAX_OFFSET_S).then_some(delay as ServiceTime)
+    };
+    let count = run.stops.len();
+    let mut updates: Vec<Option<&CallUpdate>> = vec![None; count];
+    let mut next = 0;
+    for call in calls {
+        if let Some(position) = position_of(feed, run, call, next) {
+            updates[position] = Some(call);
+            next = position + usize::from(call.stop_sequence.is_some() || call.stop_id.is_some());
+        }
+    }
+
+    // Arrival and departure of every stop in one list.
+    let mut times = Vec::with_capacity(2 * count);
+    let mut is_predicted = Vec::with_capacity(2 * count);
+    let mut delay: Option<ServiceTime> = None;
+    for (i, update) in updates.iter().enumerate() {
+        let scheduled = [run.arrivals[i], run.departures[i]];
+        let predictions = match update {
+            None => [None, None],
+            Some(call) if call.skipped => {
+                run.stop_states[i] = RealtimeState::Canceled;
+                [None, None]
+            }
+            Some(call) => {
+                let known = [
+                    predict(call.arrival, scheduled[0]),
+                    predict(call.departure, scheduled[1]),
+                ];
+                if known == [None, None] {
+                    delay = None;
+                }
+                if let Some(stop) = other_platform(feed, run.stops[i], call) {
+                    run.stops[i] = stop;
+                    run.stop_states[i] = RealtimeState::Updated;
+                }
+                known
+            }
+        };
+        for (scheduled, prediction) in scheduled.into_iter().zip(predictions) {
+            delay = prediction.or(delay);
+            if delay.is_some() && run.stop_states[i] == RealtimeState::Scheduled {
+                run.stop_states[i] = RealtimeState::Updated;
+            }
+            times.push(scheduled + delay.unwrap_or(0));
+            is_predicted.push(prediction.is_some());
+        }
+    }
+    // A time that is only derived gives way to the prediction after it.
+    for i in (0..times.len() - 1).rev().filter(|&i| !is_predicted[i]) {
+        times[i] = times[i].min(times[i + 1]);
+    }
+    for i in 1..times.len() {
+        times[i] = times[i].max(times[i - 1]);
+    }
+    for (i, pair) in times.chunks_exact(2).enumerate() {
+        let is_moved = [run.arrivals[i], run.departures[i]] != *pair;
+        if is_moved && run.stop_states[i] == RealtimeState::Scheduled {
+            run.stop_states[i] = RealtimeState::Updated;
+        }
+        (run.arrivals[i], run.departures[i]) = (pair[0], pair[1]);
+    }
+
+    let is_skipped = |i: &u32| run.stop_states[*i as usize] == RealtimeState::Canceled;
+    let skipped: Vec<u32> = (0..count as u32).filter(is_skipped).collect();
+    if skipped.len() + 2 > count {
+        return cancel(run);
+    }
+    let last = count as u32 - 1;
+    restrict(&mut run.no_pickup, skipped.iter().filter(|&&i| i != last));
+    restrict(&mut run.no_drop_off, skipped.iter().filter(|&&i| i != 0));
+    if run.stop_states.iter().any(|s| *s != RealtimeState::Scheduled) {
+        run.state = RealtimeState::Updated;
+    }
+}
+
+fn restrict<'a>(positions: &mut Vec<u32>, more: impl Iterator<Item = &'a u32>) {
+    positions.extend(more);
+    positions.sort_unstable();
+    positions.dedup();
+}
+
+/// The stop an update is about, at `next` or after it. When the sequence
+/// number and the stop disagree the stop counts, if the run still calls there.
+/// If not, the number counts only for a stop that is unknown or another
+/// platform: any other one is of another version of the trip.
+fn position_of(feed: &Feed, run: &Run, call: &CallUpdate, next: usize) -> Option<usize> {
+    let trip: &TripRec = &feed.trips[run.trip? as usize];
+    let is_stop = |i: usize, id: &str| feed.stop_id(run.stops[i]) == id;
+    let by_sequence = call
+        .stop_sequence
+        .and_then(|s| trip.position_of(s))
+        .filter(|i| (next..run.stops.len()).contains(i));
+    match (&call.stop_id, by_sequence) {
+        (Some(id), Some(i)) if is_stop(i, id) => Some(i),
+        (Some(id), _) => (next..run.stops.len())
+            .find(|&i| is_stop(i, id))
+            .or(by_sequence.filter(|&i| {
+                !feed.stop_by_id.contains_key(id)
+                    || other_platform(feed, run.stops[i], call).is_some()
+            })),
+        (None, _) if call.stop_sequence.is_some() => by_sequence,
+        (None, _) => (next == 0).then_some(0),
+    }
+}
+
+/// The stop of `call` when it is another platform of the station of `planned`.
+fn other_platform(feed: &Feed, planned: u32, call: &CallUpdate) -> Option<u32> {
+    let &stop = feed.stop_by_id.get(call.stop_id.as_deref()?)?;
+    let station = |s: u32| feed.stops[s as usize].stop.parent_station.as_deref();
+    let is_platform = feed.stops[stop as usize].is_boarding && station(stop).is_some();
+    (stop != planned && is_platform && station(stop) == station(planned)).then_some(stop)
+}
+
+/// A run that the timetable does not have: at least two known stops with
+/// absolute times, on a known route.
+fn added_run(feed: &Feed, clock: &Clock, update: &TripUpdate) -> Option<Run> {
+    let trip_id = update.trip.trip_id.clone()?;
+    let planned = feed.trip_by_id.get(&trip_id);
+    let planned = planned.map(|&t| &feed.trips[t as usize]);
+    let route = match &update.trip.route_id {
+        Some(id) => route_index(feed, id)?,
+        None => planned?.route,
+    };
+    let at = |prediction| match prediction {
+        Some(Prediction::At(at)) if at > 0 => Some(at),
+        _ => None,
+    };
+    let mut stops = Vec::new();
+    let mut times: Vec<i64> = Vec::new();
+    for call in update.calls.iter().filter(|c| !c.skipped) {
+        let stop = call.stop_id.as_ref().and_then(|id| feed.stop_by_id.get(id));
+        let stop = stop.filter(|&&s| feed.stops[s as usize].is_boarding);
+        let (arrival, departure) = (at(call.arrival), at(call.departure));
+        if let (Some(&stop), Some(first)) = (stop, arrival.or(departure)) {
+            stops.push(stop);
+            times.extend([first, departure.unwrap_or(first)]);
+        }
+    }
+    if stops.len() < 2 {
+        return None;
+    }
+    for i in 1..times.len() {
+        times[i] = times[i].max(times[i - 1]);
+    }
+    // It can stand in for a run of the timetable, which has its date.
+    let date = find_run(feed, clock, &update.trip)
+        .map(|(_, date)| date)
+        .or(update.trip.start_date)
+        .or_else(|| clock.date_of(times[0]))?;
+    let start = clock.start_of(date);
+    let times: Vec<ServiceTime> = times
+        .into_iter()
+        .map(|t| i32::try_from(t - start).ok().filter(|t| t.abs() <= 3 * DAY))
+        .collect::<Option<_>>()?;
+    let last_stop = &feed.stops[stops[stops.len() - 1] as usize].stop;
+    Some(Run {
+        trip_id,
+        date,
+        trip: None,
+        state: RealtimeState::Added,
+        route,
+        direction_id: update
+            .trip
+            .direction_id
+            .or_else(|| planned?.direction_id),
+        headsign: planned
+            .and_then(|t| t.headsign.clone())
+            .or_else(|| Some(last_stop.name.clone())),
+        arrivals: times.iter().step_by(2).copied().collect(),
+        departures: times.iter().skip(1).step_by(2).copied().collect(),
+        stop_states: vec![RealtimeState::Added; stops.len()],
+        stops,
+        no_pickup: Vec::new(),
+        no_drop_off: Vec::new(),
+    })
+}
+
+/// Groups the runs `moved` into patterns in which no run overtakes another,
+/// whatever their service dates.
+fn group_runs(feed: &Feed, runs: &[Run], mut moved: Vec<u32>, version: u32) -> Vec<RunPattern> {
+    let run = |r: u32| &runs[r as usize];
+    // Seconds on one clock for all dates, the one on which the core compares
+    // them: a service day is 86,400 s after the one before (contract 2.6).
+    let shift = |r: u32| i64::from(run(r).date.num_days_from_ce()) * i64::from(DAY);
+    moved.sort_by_key(|&r| (shift(r) + i64::from(run(r).departures[0]), &run(r).trip_id));
+    let precedes = |a: u32, b: u32| {
+        let (a, b, shift) = (run(a), run(b), shift(b) - shift(a));
+        let ordered = |a: &[i32], b: &[i32]| {
+            let mut pairs = a.iter().zip(b);
+            pairs.all(|(&a, &b)| i64::from(a) <= i64::from(b) + shift)
+        };
+        ordered(&a.departures, &b.departures) && ordered(&a.arrivals, &b.arrivals)
+    };
+    type Key<'a> = (u32, Option<u8>, [&'a [u32]; 3]);
+    let mut groups: BTreeMap<Key, Vec<Vec<u32>>> = BTreeMap::new();
+    for r in moved {
+        let lists = [&run(r).stops, &run(r).no_pickup, &run(r).no_drop_off];
+        let key = (run(r).route, run(r).direction_id, lists.map(Vec::as_slice));
+        let lanes = groups.entry(key).or_default();
+        // The runs come by first departure: only the last one of a lane counts.
+        match lanes.iter_mut().find(|l| precedes(l[l.len() - 1], r)) {
+            Some(lane) => lane.push(r),
+            None => lanes.push(vec![r]),
+        }
+    }
+    groups
+        .into_iter()
+        .flat_map(|((route, ..), lanes)| lanes.into_iter().map(move |runs| (route, runs)))
+        .enumerate()
+        .map(|(n, (route, runs))| RunPattern {
+            pattern_id: format!("{}:rt{version}.{n}", feed.routes[route as usize].route_id),
+            runs,
+        })
+        .collect()
+}

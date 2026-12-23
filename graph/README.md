@@ -141,7 +141,7 @@ reachable from the core. See [graph registration](../docs/graph-registration.md)
 `GET /health`, `GET /v1/feed`, `GET /v1/stops[?bbox=]`, `GET /v1/routes`,
 `GET /v1/calendar?from=[&to=]`, `POST /v1/patterns-by-stops`,
 `POST /v1/trip-segments`, `GET /v1/trips?limit=`, `GET /v1/trips/{trip_id}`,
-`GET /v1/stops/{stop_id}?date=`. Every error, including unknown paths and wrong
+`GET /v1/stops/{stop_id}?date=`, `GET /v1/alerts`, `GET /v1/vehicles`. Every error, including unknown paths and wrong
 methods (404 `not_found`), has the contract's JSON error body.
 
 Bodies are JSON by default. A client with the same rkyv schema can ask for
@@ -189,6 +189,18 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
   lines and `from_shape: false`.
 - `pattern_id` is `{route_id}:{n}`, numbered per route in a deterministic
   order (direction, first departure, `trip_id`).
+- `src/realtime/`: the feed in memory never changes. What the real-time sources
+  say (`Snapshot`) is laid over it as an `Overlay`, built once per change, off
+  the request path, and swapped as an `Arc`:
+  - Each update is matched with one run, a trip on one service date. Without a
+    date it is the run nearest to now, at most 12 h away.
+  - Runs with other times or stops than the timetable are flagged per service
+    date, and `patterns-by-stops` leaves them out of their pattern. They come
+    back grouped in patterns of their own, `{route_id}:rt{version}.{n}`, in
+    which again no run overtakes another. Canceled ones do not come back.
+  - A run on time stays in its pattern; only its state is kept.
+  - `AppState` holds the last two overlays. A request reads the `Arc` once; the
+    calls of one search name the version of the first answer.
 
 ## Tests
 

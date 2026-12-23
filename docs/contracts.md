@@ -15,7 +15,8 @@ web (React + MapLibre) ---gRPC-web---> core (Rust/Axum) -----HTTP----> graph (Ru
 
 - The graph has no street data and never searches.
 - The core never reads GTFS; everything transit comes from the graphs.
-- MVP: one graph (ACTV bus + tram, `actv_aut.zip`), walking only, no realtime.
+- MVP: one graph (ACTV bus + tram, `actv_aut.zip`), walking only.
+- A graph can lay real-time data over its timetable (2.11).
 - M4a: the core can plan over N graphs, one GTFS feed each (e.g. ACTV, MOM
   Treviso, Trenitalia Veneto). The graph API is unchanged apart from
   `Route.agency_name`; core API changes are additive (marked "M4a" below).
@@ -35,6 +36,7 @@ web (React + MapLibre) ---gRPC-web---> core (Rust/Axum) -----HTTP----> graph (Ru
 | Graph times | Integer seconds since "noon minus 12 h" of a reference service date (the GTFS service-day clock; equals local midnight except on DST change days). Values may be `>= 86400` (after-midnight service, ACTV goes up to 29:xx) and may be negative (see 2.6). |
 | Core times | RFC 3339 strings with the feed timezone offset, e.g. `2026-11-30T06:23:00+01:00`. Durations are integer seconds (`*_s`), distances integer metres (`*_m`). |
 | Mode | One of `walk`, `bus`, `tram`, `rail`, `ferry`. The graph maps GTFS `route_type` (`Mode::from_gtfs_route_type`): `0, 5, 900-999` tram; `1, 2, 7, 12, 100-199, 400-499, 1400-1499` rail; `4, 1000-1299` ferry; everything else bus. |
+| Unix times | Where real-time data has a moment that belongs to no service day (alerts, vehicle positions), the graph API has integer seconds since 1970-01-01 UTC. |
 | Colours | `"#RRGGBB"` upper-case, or `null`. |
 | Health | Both services expose `GET /health` (2.1 / 3.1). |
 
@@ -156,6 +158,8 @@ are shown as JSON; 1.3 has the binary form.
 | GET | `/v1/trips?limit=..` | One page of trips, all or of one route, day or direction. |
 | GET | `/v1/trips/{trip_id}` | One trip: route, stop times, geometry. |
 | GET | `/v1/stops/{stop_id}?date=..` | One stop: the routes that serve it, its departures on one day. |
+| GET | `/v1/alerts` | The alerts in force now. |
+| GET | `/v1/vehicles` | The last known positions of the vehicles. |
 
 ### 2.1 `GET /health`
 
@@ -338,6 +342,7 @@ a RAPTOR "route". `pattern_id` is opaque.
 | `from_time`, `to_time` | int | Inclusive window on the reference date. `to_time >= from_time` and `to_time - from_time <= 129600` (36 h), else 400. |
 | `exclude_pattern_ids` | string[] | Optional. Patterns the caller already holds; they are omitted from the response. |
 | `alighting` | bool | Optional, default false. For a search back in time: selects the patterns that can be left at one or more of `stop_ids` instead of those that can be boarded there. |
+| `realtime_version` | int | Optional. `realtime_version` of an earlier response, to go on with the same real-time state (2.11). |
 
 **Semantics.** The response contains every pattern that can be boarded at one
 or more of `stop_ids`, except excluded ones: a pattern that only ends there, or
@@ -367,6 +372,10 @@ position none can be left (`drop_off_type` 1). Stops on request (types 2 and 3)
 are ordinary stops. The last position is never in `no_pickup` and the first is
 never in `no_drop_off`, because there the restriction means nothing.
 
+**Real time.** Times are the best known ones (2.11), and the window applies to
+them. `realtime_version` names the state the answer was made with; `null` when
+the graph has none and answers from the timetable.
+
 <!-- example: graph.patterns_by_stops.request -->
 ```json
 {
@@ -374,7 +383,8 @@ never in `no_drop_off`, because there the restriction means nothing.
   "date": "2026-11-30",
   "from_time": 22500,
   "to_time": 33300,
-  "exclude_pattern_ids": ["T2_UM:0"]
+  "exclude_pattern_ids": ["T2_UM:0"],
+  "realtime_version": 412
 }
 ```
 
@@ -424,11 +434,12 @@ Response (one pattern and two of its trips shown):
       "text_color": "#FFFFFF"
     }
   ],
-  "unknown_stop_ids": []
+  "unknown_stop_ids": [],
+  "realtime_version": 412
 }
 ```
 
-### 2.7 `POST /v1/trip-segments` (leg geometry)
+### 2.7 `POST /v1/trip-segments` (legs of the answer)
 
 Called once per `/plan`, after the search, for all transit legs of all
 returned itineraries. At most 200 segments (more: 413).
@@ -442,13 +453,25 @@ returned itineraries. At most 200 segments (more: 413).
   `shape_dist_traveled` when present, else by projecting the stops onto the
   shape), starting and ending at the stop coordinates. If the trip has no
   shape, straight lines through the stops and `from_shape: false`.
+- `service_date` (optional): the one of the ride in the pattern (2.6). With it
+  the answer has the real-time state of that run, taken from the state that the
+  optional `realtime_version` names (2.11); without it the timetable.
+- `realtime_state`: `scheduled`, `updated`, `canceled` (the run does not serve
+  one of the two stops) or `added`.
+- `scheduled_departure` (at `from_index`), `scheduled_arrival` (at `to_index`):
+  the timetable on the clock of `service_date`, only when `updated`.
+- `stop_states`: one per entry of `stop_ids`; `canceled` where the run does not
+  stop.
+- `alerts` (2.12): those about the trip, its route, its agency, one of the two
+  stops, their stations or the whole feed that are in force during the ride.
 
 <!-- example: graph.trip_segments.request -->
 ```json
 {
   "segments": [
-    { "trip_id": "AUT_ACTV_798_2534", "from_index": 13, "to_index": 22 }
-  ]
+    { "trip_id": "AUT_ACTV_798_2534", "service_date": "2026-11-30", "from_index": 13, "to_index": 22 }
+  ],
+  "realtime_version": 412
 }
 ```
 
@@ -465,7 +488,25 @@ returned itineraries. At most 200 segments (more: 413).
         "type": "LineString",
         "coordinates": [[12.245396, 45.49316], [12.24823, 45.492332], [12.257099, 45.485058], [12.265535, 45.478283], [12.268441, 45.473347], [12.31911, 45.437992]]
       },
-      "from_shape": true
+      "from_shape": true,
+      "realtime_state": "updated",
+      "scheduled_departure": 22980,
+      "scheduled_arrival": 24180,
+      "stop_states": ["scheduled", "updated", "canceled", "updated", "updated", "updated", "updated", "updated", "updated", "updated"],
+      "alerts": [
+        {
+          "alert_id": "alert-17",
+          "header": "Fermata San Marco Centro sospesa",
+          "description": "I tram non fermano fino alla fine dei lavori.",
+          "url": null,
+          "effect": "modified_service",
+          "starts_at": 1795993200,
+          "ends_at": null,
+          "targets": [
+            { "agency_name": null, "route_id": "T1_UM", "trip_id": null, "stop_id": null }
+          ]
+        }
+      ]
     }
   ]
 }
@@ -527,8 +568,21 @@ last stop, times that go back by more than 5 minutes) are not listed.
 
 One trip with its route, all its stop times and its geometry from the first to
 the last stop (built as in 2.7). Ids in a path are percent-encoded. Optional
-query `date=YYYY-MM-DD`: 404 when the trip does not run on that date. Unknown
-`trip_id`: 404.
+query `date=YYYY-MM-DD`: 404 when the trip does not run on that date; a
+canceled trip is found. Unknown `trip_id`: 404.
+
+With a `date` the answer has the real-time state of that run (2.11):
+
+- `realtime_state`: of the trip, and of each stop (`canceled`: the trip does not
+  stop there).
+- `arrival`, `departure`: always the timetable. `realtime_arrival`,
+  `realtime_departure`: the best known times at the stops that are `updated` or
+  `added`, else `null`.
+- A trip that only the real-time data has is found with its date. Its
+  `service_id` is empty, and its `arrival` and `departure` are the predicted
+  ones.
+- `alerts` (2.12): those about the trip, its route (also at one stop only), its
+  agency or the whole feed, in force during the run, or now without a `date`.
 
 `GET /v1/trips/AUT_ACTV_799_33759?date=2026-12-16` (two of its stops shown)
 
@@ -567,7 +621,10 @@ query `date=YYYY-MM-DD`: 404 when the trip does not run on that date. Unknown
         "parent_station": null
       },
       "arrival": 21660,
-      "departure": 21660
+      "departure": 21660,
+      "realtime_arrival": null,
+      "realtime_departure": null,
+      "realtime_state": "scheduled"
     },
     {
       "stop": {
@@ -579,13 +636,18 @@ query `date=YYYY-MM-DD`: 404 when the trip does not run on that date. Unknown
         "parent_station": null
       },
       "arrival": 21780,
-      "departure": 21800
+      "departure": 21800,
+      "realtime_arrival": 21900,
+      "realtime_departure": 21920,
+      "realtime_state": "updated"
     }
   ],
   "geometry": {
     "type": "LineString",
     "coordinates": [[12.290858, 45.505959], [12.28606, 45.505257]]
-  }
+  },
+  "realtime_state": "updated",
+  "alerts": []
 }
 ```
 
@@ -601,6 +663,13 @@ of a station or entrance: 404.
   take passengers at the stop, so not those that end there. Times are graph
   times of `date`, sorted by `departure`, then `trip_id`. A trip that passes
   twice is listed twice. Empty on a date without service.
+- Real time (2.11): `arrival` and `departure` are the best known times,
+  `scheduled_arrival` and `scheduled_departure` the timetable (`null` for an
+  added trip). A trip that is canceled, or skips the stop, is listed with its
+  timetable times and `realtime_state` `canceled`.
+- `alerts` (2.12): those about the stop (also for one route only), its station,
+  an agency of its routes or the whole feed that are in force at some moment of
+  `date`.
 
 `GET /v1/stops/6027?date=2026-12-16` (two departures shown)
 
@@ -633,15 +702,116 @@ of a station or entrance: 404.
       "trip_id": "AUT_ACTV_799_33759",
       "route_id": "T1_UM",
       "headsign": "MESTRE CENTRO A2",
-      "arrival": 22800,
-      "departure": 22800
+      "arrival": 22890,
+      "departure": 22890,
+      "scheduled_arrival": 22800,
+      "scheduled_departure": 22800,
+      "realtime_state": "updated"
     },
     {
       "trip_id": "AUT_ACTV_799_33147",
       "route_id": "T1_UM",
       "headsign": "VENEZIA CORSIA C",
       "arrival": 22920,
-      "departure": 22980
+      "departure": 22980,
+      "scheduled_arrival": 22920,
+      "scheduled_departure": 22980,
+      "realtime_state": "scheduled"
+    }
+  ],
+  "alerts": []
+}
+```
+
+### 2.11 Real-time data
+
+A graph can lay what real-time sources say over its timetable. The timetable
+itself never changes, and without a source every endpoint answers from it alone.
+
+- **Runs.** Real-time data is about one run: a trip on one service date. A run
+  whose times or stops differ from the timetable is left out of its pattern and
+  listed in another one (2.6), with its new times. It keeps its whole stop
+  sequence, so positions stay the same: a skipped stop is in both `no_pickup`
+  and `no_drop_off`. A canceled run is in no pattern. An added one has a pattern
+  of its own.
+- **Matching.** A source names a run by its `trip_id` and service date; without
+  a date it is the run nearest to now. When the feed does not have the
+  `trip_id`, or the source gives none, the route, the direction, the date and
+  the time of the first departure count, if they name one trip only; an update
+  with a known `trip_id` for the same run wins. Some sources give a run that
+  starts after 24:00 the date of the next day: when the run of the day before is
+  less than an hour from now, it is that one. Predictions for a run that starts
+  more than 12 h from now are ignored.
+- **Patterns** of real-time runs keep every rule of 2.6. Their ids are never
+  used again for other runs.
+- **Predictions.** A stop without a prediction has the delay of the last one
+  before it, and gives way to the next prediction when that is earlier. The
+  stops before the first prediction keep the timetable. Times never go back
+  along a run: a stop is never earlier than the one before it. A prediction more
+  than 12 h away from the timetable is ignored.
+- **Versions.** Each new state has a `realtime_version`. The graph keeps the
+  last two, so that all calls of one search see the same state: the core sends
+  back the version of its first answer. The graph answers with the current state
+  when it does not know the version, or gets none.
+
+### 2.12 `GET /v1/alerts`
+
+The alerts in force now, sorted by `alert_id`. No parameters.
+
+- `header`, `description`: Italian or English first, when the source has more
+  languages.
+- `effect`: `no_service`, `reduced_service`, `significant_delays`, `detour`,
+  `additional_service`, `modified_service`, `stop_moved` or `other`.
+- `starts_at`, `ends_at`: unix times of the current period; `null`: no known
+  limit.
+- `targets`: what the alert is about, any of these. Everything that is set in a
+  target must match: a route and a stop mean that route at that stop.
+  `agency_name` is the one of the routes. Empty: the whole feed.
+
+<!-- example: graph.alerts.response -->
+```json
+{
+  "alerts": [
+    {
+      "alert_id": "alert-17",
+      "header": "Fermata San Marco Centro sospesa",
+      "description": "I tram non fermano fino alla fine dei lavori.",
+      "url": "https://example.org/avvisi/17",
+      "effect": "modified_service",
+      "starts_at": 1795993200,
+      "ends_at": 1796079600,
+      "targets": [
+        { "agency_name": null, "route_id": "T1_UM", "trip_id": null, "stop_id": "6057" }
+      ]
+    }
+  ]
+}
+```
+
+### 2.13 `GET /v1/vehicles`
+
+The last known position of every vehicle, sorted by `vehicle_id`. No parameters.
+`route_id`, `trip_id` and `stop_id` are ids of this graph, or `null` when the
+source names none that the graph knows. `service_date` is the one of the run of
+`trip_id`, `null` when no run is near now. `stop_id` is the next stop, or the one
+where the vehicle stands. `bearing` is in degrees clockwise from north,
+`measured_at` a unix time.
+
+<!-- example: graph.vehicles.response -->
+```json
+{
+  "vehicles": [
+    {
+      "vehicle_id": "1204",
+      "label": "1204",
+      "lat": 45.485058,
+      "lon": 12.257099,
+      "bearing": 135.0,
+      "route_id": "T1_UM",
+      "trip_id": "AUT_ACTV_798_2534",
+      "service_date": "2026-11-30",
+      "stop_id": "6059",
+      "measured_at": 1796018700
     }
   ]
 }

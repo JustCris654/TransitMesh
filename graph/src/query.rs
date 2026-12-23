@@ -9,12 +9,17 @@ use tm_contract::{
         ServiceDay, Stop, StopsResponse, TripSegment, TripSegmentsRequest, TripSegmentsResponse,
         MAX_CALENDAR_DAYS, MAX_SEGMENTS_PER_REQUEST, MAX_STOP_IDS_PER_REQUEST, MAX_WINDOW_SECONDS,
     },
+    realtime::RealtimeState,
     Bbox, ErrorCode, Geometry,
 };
 
 use crate::{
-    feed::{Feed, PatternRec, DAY},
+    feed::{Feed, PatternRec, TripRec, DAY},
     geometry::segment_geometry,
+    realtime::{
+        alerts::Subject,
+        overlay::{Overlay, Run},
+    },
 };
 
 /// A request the graph refuses; maps 1:1 onto the contract's error body.
@@ -113,6 +118,7 @@ pub fn calendar_days(
 /// `POST /v1/patterns-by-stops`: the RAPTOR round call (contract 2.6).
 pub fn patterns_by_stops(
     feed: &Feed,
+    overlay: Option<&Overlay>,
     request: &PatternsByStopsRequest,
 ) -> Result<PatternsByStopsResponse, QueryError> {
     if request.stop_ids.is_empty() {
@@ -141,11 +147,15 @@ pub fn patterns_by_stops(
     } else {
         &feed.boarding_patterns
     };
+    let mut is_wanted_run = vec![false; overlay.map_or(0, |o| o.patterns.len())];
     for stop_id in &request.stop_ids {
         match feed.stop_by_id.get(stop_id) {
             Some(&stop) => {
                 for &pattern in &patterns_at[stop as usize] {
                     is_wanted[pattern as usize] = true;
+                }
+                for &pattern in overlay.map_or(&[][..], |o| o.patterns_at(stop, request.alighting)) {
+                    is_wanted_run[pattern as usize] = true;
                 }
             }
             None if seen_unknown.insert(stop_id.as_str()) => unknown_stop_ids.push(stop_id.clone()),
@@ -155,15 +165,18 @@ pub fn patterns_by_stops(
     for pattern_id in &request.exclude_pattern_ids {
         if let Some(&pattern) = feed.pattern_by_id.get(pattern_id) {
             is_wanted[pattern as usize] = false;
+        } else if let Some(&pattern) = overlay.and_then(|o| o.pattern_by_id.get(pattern_id)) {
+            is_wanted_run[pattern as usize] = false;
         }
     }
 
     // Trips of service date `date + offset` run `offset` days later on the reference clock.
-    let service_days: Vec<(i32, Vec<bool>)> = [-1i32, 0, 1]
+    let service_days: Vec<(i32, Vec<bool>, Option<&[bool]>)> = [-1i32, 0, 1]
         .into_iter()
         .filter_map(|offset| {
             let date = shift_date(request.date, offset)?;
-            Some((offset, feed.calendar.active_services(date)))
+            let replaced = overlay.and_then(|o| o.replaced_on(date));
+            Some((offset, feed.calendar.active_services(date), replaced))
         })
         .collect();
     let (from_time, to_time) = (i64::from(request.from_time), i64::from(request.to_time));
@@ -174,7 +187,7 @@ pub fn patterns_by_stops(
     let mut selected: Vec<(i32, u32, usize, i32)> = Vec::new();
     for (pattern, _) in feed.patterns.iter().zip(is_wanted).filter(|(_, w)| *w) {
         selected.clear();
-        for (offset, active) in &service_days {
+        for (offset, active, replaced) in &service_days {
             let shift = offset * DAY;
             let (from, to) = (from_time - i64::from(shift), to_time - i64::from(shift));
             let end = rows_departing_by(pattern, to);
@@ -183,8 +196,12 @@ pub fn patterns_by_stops(
                 .partition_point(|&t| i64::from(t) < from)
                 .min(end);
             for row in start..end {
-                let trip = &feed.trips[pattern.trips[row] as usize];
-                if i64::from(pattern.last_arrival(row)) < from || !active[trip.service as usize] {
+                let index = pattern.trips[row] as usize;
+                let trip = &feed.trips[index];
+                if i64::from(pattern.last_arrival(row)) < from
+                    || !active[trip.service as usize]
+                    || replaced.is_some_and(|r| r[index])
+                {
                     continue;
                 }
                 selected.push((
@@ -229,6 +246,44 @@ pub fn patterns_by_stops(
             trips,
         });
     }
+
+    let realtime = overlay.into_iter().flat_map(|o| o.patterns.iter().map(move |p| (o, p)));
+    for ((overlay, pattern), _) in realtime.zip(is_wanted_run).filter(|(_, w)| *w) {
+        let trips: Vec<PatternTrip> = pattern
+            .runs
+            .iter()
+            .filter_map(|&r| {
+                let run = &overlay.runs[r as usize];
+                let days = (run.date - request.date).num_days();
+                let shift = (days.abs() <= 1).then_some(days as i32 * DAY)?;
+                let arrivals: Vec<i32> = run.arrivals.iter().map(|t| t + shift).collect();
+                let departures: Vec<i32> = run.departures.iter().map(|t| t + shift).collect();
+                let (first, last) = (departures[0], arrivals[arrivals.len() - 1]);
+                let is_inside = first <= request.to_time && last >= request.from_time;
+                is_inside.then(|| PatternTrip {
+                    trip_id: run.trip_id.clone(),
+                    service_date: run.date,
+                    headsign: run.headsign.clone(),
+                    arrivals,
+                    departures,
+                })
+            })
+            .collect();
+        if trips.is_empty() {
+            continue;
+        }
+        let run = &overlay.runs[pattern.runs[0] as usize];
+        route_indices.push(run.route);
+        patterns.push(Pattern {
+            pattern_id: pattern.pattern_id.clone(),
+            route_id: feed.routes[run.route as usize].route_id.clone(),
+            direction_id: run.direction_id,
+            stop_ids: run.stops.iter().map(|&s| feed.stop_id(s).to_string()).collect(),
+            no_pickup: run.no_pickup.clone(),
+            no_drop_off: run.no_drop_off.clone(),
+            trips,
+        });
+    }
     route_indices.sort_unstable();
     route_indices.dedup();
 
@@ -241,6 +296,7 @@ pub fn patterns_by_stops(
             .map(|r| feed.routes[r as usize].clone())
             .collect(),
         unknown_stop_ids,
+        realtime_version: overlay.map(|o| o.version),
     })
 }
 
@@ -267,9 +323,97 @@ fn shift_date(date: NaiveDate, offset: i32) -> Option<NaiveDate> {
     }
 }
 
+/// A trip on one service date as the real-time data has it, else as the
+/// timetable has it.
+pub(crate) struct Ride<'a> {
+    pub trip_id: &'a str,
+    pub headsign: Option<&'a String>,
+    pub route: u32,
+    pub stops: &'a [u32],
+    pub run: Option<&'a Run>,
+    /// `None` when the timetable does not have the trip.
+    pub trip: Option<&'a TripRec>,
+    timetable: Option<(&'a PatternRec, usize)>,
+}
+
+impl<'a> Ride<'a> {
+    pub fn find(
+        feed: &'a Feed,
+        overlay: Option<&'a Overlay>,
+        trip_id: &str,
+        date: Option<NaiveDate>,
+    ) -> Result<Ride<'a>, QueryError> {
+        if let Some(run) = overlay.zip(date).and_then(|(o, date)| o.run(trip_id, date)) {
+            return Ok(Ride::of_run(feed, run));
+        }
+        let &trip = feed.trip_by_id.get(trip_id).ok_or_else(|| {
+            query_error(ErrorCode::NotFound, format!("unknown trip_id {trip_id:?}"))
+        })?;
+        Ok(Ride::of_trip(feed, &feed.trips[trip as usize]))
+    }
+
+    pub fn of_trip(feed: &'a Feed, trip: &'a TripRec) -> Ride<'a> {
+        let pattern = &feed.patterns[trip.pattern as usize];
+        Ride {
+            trip_id: &trip.trip_id,
+            headsign: trip.headsign.as_ref(),
+            route: trip.route,
+            stops: &pattern.stops,
+            run: None,
+            trip: Some(trip),
+            timetable: Some((pattern, trip.row as usize)),
+        }
+    }
+
+    pub fn of_run(feed: &'a Feed, run: &'a Run) -> Ride<'a> {
+        let trip = run.trip.map(|t| &feed.trips[t as usize]);
+        Ride {
+            trip_id: &run.trip_id,
+            headsign: run.headsign.as_ref(),
+            route: run.route,
+            stops: &run.stops,
+            run: Some(run),
+            trip,
+            timetable: trip.map(|t| (&feed.patterns[t.pattern as usize], t.row as usize)),
+        }
+    }
+
+    pub fn state(&self, stop: usize) -> RealtimeState {
+        self.run.map_or(RealtimeState::Scheduled, |r| r.stop_states[stop])
+    }
+
+    /// Arrival and departure of the timetable at a stop position.
+    pub fn planned(&self, stop: usize) -> Option<(i32, i32)> {
+        let (pattern, row) = self.timetable?;
+        Some((pattern.arrivals(row)[stop], pattern.departures(row)[stop]))
+    }
+
+    /// Best known arrival and departure at a stop position; those of the
+    /// timetable where the run does not stop.
+    pub fn expected(&self, stop: usize) -> (i32, i32) {
+        let run = self.run.filter(|_| self.state(stop) != RealtimeState::Canceled);
+        run.map(|r| (r.arrivals[stop], r.departures[stop]))
+            .or(self.planned(stop))
+            .expect("a ride is in the timetable or added")
+    }
+
+    /// Positions where the timetable, or an added run, takes passengers at
+    /// `stop`: not where the trip ends.
+    pub fn boarding_positions(&self, stop: u32) -> Vec<usize> {
+        let can_board = |i: usize| match self.timetable {
+            Some((pattern, _)) => pattern.can_board(i),
+            None => i + 1 < self.stops.len(),
+        };
+        (0..self.stops.len())
+            .filter(|&i| self.stops[i] == stop && can_board(i))
+            .collect()
+    }
+}
+
 /// `POST /v1/trip-segments` (contract 2.7).
 pub fn trip_segments(
     feed: &Feed,
+    overlay: Option<&Overlay>,
     request: &TripSegmentsRequest,
 ) -> Result<TripSegmentsResponse, QueryError> {
     if request.segments.len() > MAX_SEGMENTS_PER_REQUEST {
@@ -282,23 +426,49 @@ pub fn trip_segments(
         .segments
         .iter()
         .map(|segment| {
-            let &trip_index = feed.trip_by_id.get(&segment.trip_id).ok_or_else(|| {
-                query_error(
-                    ErrorCode::NotFound,
-                    format!("unknown trip_id {:?}", segment.trip_id),
-                )
-            })?;
-            let trip = &feed.trips[trip_index as usize];
-            let stops = &feed.patterns[trip.pattern as usize].stops;
+            let ride = Ride::find(feed, overlay, &segment.trip_id, segment.service_date)?;
+            let stops = ride.stops;
             let (from, to) = (segment.from_index as usize, segment.to_index as usize);
             if from >= to || to >= stops.len() {
                 return Err(invalid_request(format!(
-                    "trip {:?}: need from_index < to_index <= {}, got {from} and {to}",
+                    "segment {from}..{to} is outside trip {:?}, whose last index is {}",
                     segment.trip_id,
                     stops.len() - 1
                 )));
             }
-            let (coordinates, from_shape) = segment_geometry(feed, trip, from, to);
+            let (coordinates, from_shape) = segment_geometry(feed, ride.trip, stops, from, to);
+            let ends = [ride.state(from), ride.state(to)];
+            let realtime_state = [
+                RealtimeState::Canceled,
+                RealtimeState::Added,
+                RealtimeState::Updated,
+            ]
+            .into_iter()
+            .find(|state| ends.contains(state))
+            .unwrap_or_default();
+            let (scheduled_departure, scheduled_arrival) = ride
+                .planned(from)
+                .zip(ride.planned(to))
+                .filter(|_| realtime_state == RealtimeState::Updated)
+                .map(|(from, to)| (from.1, to.0))
+                .unzip();
+            let alerts = match overlay.zip(segment.service_date) {
+                Some((overlay, date)) => {
+                    let start = overlay.start_of(date);
+                    let (departure, arrival) = (ride.expected(from).1, ride.expected(to).0);
+                    let route = &feed.routes[ride.route as usize];
+                    let ends = [stops[from], stops[to]].into_iter();
+                    let subject = Subject {
+                        trip_id: Some(&segment.trip_id),
+                        route_id: Some(&route.route_id),
+                        stop_ids: Some(ends.flat_map(|s| stop_and_station(feed, s)).collect()),
+                        agency_names: route.agency_name.as_deref().into_iter().collect(),
+                    };
+                    let during = (start + i64::from(departure), start + i64::from(arrival));
+                    overlay.alerts.about(&subject, during)
+                }
+                None => Vec::new(),
+            };
             Ok(TripSegment {
                 trip_id: segment.trip_id.clone(),
                 from_index: segment.from_index,
@@ -309,8 +479,22 @@ pub fn trip_segments(
                     .collect(),
                 geometry: Geometry::LineString { coordinates },
                 from_shape,
+                realtime_state,
+                scheduled_departure,
+                scheduled_arrival,
+                stop_states: (from..=to).map(|i| ride.state(i)).collect(),
+                alerts,
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(TripSegmentsResponse { segments })
+}
+
+/// The ids under which an alert can be about `stop`: its own and that of its
+/// station.
+pub(crate) fn stop_and_station(feed: &Feed, stop: u32) -> impl Iterator<Item = &str> {
+    let stop = &feed.stops[stop as usize].stop;
+    [Some(stop.stop_id.as_str()), stop.parent_station.as_deref()]
+        .into_iter()
+        .flatten()
 }

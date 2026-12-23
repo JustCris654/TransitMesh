@@ -283,6 +283,7 @@ impl PatternStore {
             to_time: to_time - offset,
             exclude_pattern_ids: exclude,
             alighting: self.backward,
+            realtime_version: None,
         }
     }
 
@@ -1273,6 +1274,7 @@ mod tests {
             patterns,
             routes: vec![],
             unknown_stop_ids: vec![],
+            realtime_version: None,
         })
         .unwrap()
     }

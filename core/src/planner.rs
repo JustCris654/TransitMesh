@@ -1173,6 +1173,7 @@ impl Planner {
                 let p = store.pattern(pattern);
                 let r = TripSegmentRef {
                     trip_id: p.trip_id(trip as usize).to_string(),
+                    service_date: None,
                     from_index: board_pos,
                     to_index: alight_pos,
                 };
@@ -1194,6 +1195,7 @@ impl Planner {
                 for chunk in list.chunks(MAX_SEGMENTS_PER_REQUEST) {
                     let request = TripSegmentsRequest {
                         segments: chunk.to_vec(),
+                        realtime_version: None,
                     };
                     match client.trip_segments(&request, &mut s).await {
                         Ok(r) => out.extend(r.segments),

@@ -10,16 +10,17 @@ const PASS_TOLERANCE_M: f64 = 50.0;
 const METRES_PER_DEGREE_LAT: f64 = 110_540.0;
 const METRES_PER_DEGREE_LON_AT_EQUATOR: f64 = 111_320.0;
 
-/// Coordinates (`[lon, lat]`) from stop `from` to stop `to` of `trip`, and
-/// whether they follow the GTFS shape (`false`: straight lines between stops).
+/// Coordinates (`[lon, lat]`) between the positions `from` and `to` of `stops`,
+/// and whether they follow the shape of `trip`, the one that calls there
+/// (`false`: straight lines between stops).
 pub fn segment_geometry(
     feed: &Feed,
-    trip: &TripRec,
+    trip: Option<&TripRec>,
+    stops: &[u32],
     from: usize,
     to: usize,
 ) -> (Vec<[f64; 2]>, bool) {
-    let stops: Vec<[f64; 2]> = feed.patterns[trip.pattern as usize]
-        .stops
+    let stops: Vec<[f64; 2]> = stops[..=to]
         .iter()
         .map(|&s| {
             let stop = &feed.stops[s as usize].stop;
@@ -27,7 +28,8 @@ pub fn segment_geometry(
         })
         .collect();
     let straight = || (stops[from..=to].to_vec(), false);
-    let Some(shape) = trip.shape.map(|s| &feed.shapes[s as usize]) else {
+    let shape_of = |trip: &TripRec| trip.shape.map(|s| &feed.shapes[s as usize]);
+    let Some((trip, shape)) = trip.and_then(|t| Some((t, shape_of(t)?))) else {
         return straight();
     };
     let points = shape.points();
