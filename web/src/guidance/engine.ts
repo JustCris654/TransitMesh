@@ -53,8 +53,8 @@ export function step(previous: GuidanceState | null, event: GuidanceEvent): { st
   // A copy: below, its fields are replaced, and what they hold is never changed.
   const s = { ...previous, nowMs: Math.max(previous.nowMs, event.atMs), since: { ...previous.since } }
   const say: Say = (id, key, text) => {
-    if (s.said.includes(`${id} ${key}`)) return
-    s.said = [...s.said, `${id} ${key}`]
+    if (key !== null && s.said.includes(`${id} ${key}`)) return
+    if (key !== null) s.said = [...s.said, `${id} ${key}`]
     messages.push({ id, text })
   }
   if (event.type === 'position') keepPosition(s, event)
@@ -71,8 +71,11 @@ export function step(previous: GuidanceState | null, event: GuidanceEvent): { st
   return { state: s, messages }
 }
 
-/** Gives a message, unless it was given before with the same key. */
-type Say = (id: MessageId, key: string, text: string) => void
+/**
+ * Gives a message, unless it was given before with the same key: for what stays
+ * true for a while. With `null` always, for what happens once each time.
+ */
+type Say = (id: MessageId, key: string | null, text: string) => void
 
 const ADVANCE: Record<Exclude<Phase, 'done'>, (s: GuidanceState, say: Say) => void> = {
   ready: advanceReady,
@@ -240,7 +243,7 @@ function advanceReady(s: GuidanceState, say: Say) {
   if (holds(s, 'started', getLeg(s).mode === 'walk' && (hasMoved || hasProgress), set.STARTED_S)) return enter(s, 'walk')
   if (checkMissed(s, index, say)) return
   if (s.nowMs >= getLeaveMs(s))
-    say('leave_now', '', TEXTS.leave_now({ vehicle: nameVehicle(s, index), time: toClock(s, getDepartureMs(s, index)) }))
+    say('leave_now', getTimeKey(s, index), TEXTS.leave_now({ vehicle: nameVehicle(s, index), time: toClock(s, getDepartureMs(s, index)) }))
 }
 
 function advanceWalk(s: GuidanceState, say: Say) {
@@ -254,7 +257,7 @@ function advanceWalk(s: GuidanceState, say: Say) {
   if (checkNotLeft(s)) return
   if (holds(s, 'late', hasSignal(s) && getMarginS(s) < set.LATE_RISK_S, set.LATE_RISK_FOR_S)) {
     const wait = formatDuration((getDepartureMs(s, index) - s.nowMs) / 1000)
-    say('late_risk', getTripKey(s, index), TEXTS.late_risk({ vehicle: nameVehicle(s, index), wait, distance: formatDistance(getWalkLeft(s)) }))
+    say('late_risk', getTimeKey(s, index), TEXTS.late_risk({ vehicle: nameVehicle(s, index), wait, distance: formatDistance(getWalkLeft(s)) }))
   }
   checkPath(s)
 }
@@ -281,7 +284,7 @@ function walkToDestination(s: GuidanceState, say: Say) {
 function finish(s: GuidanceState, say: Say) {
   enter(s, 'done')
   Object.assign(s, NOT_LOST)
-  say('arrived', '', TEXTS.arrived())
+  say('arrived', null, TEXTS.arrived())
 }
 
 /** Left the path of a walk: a new one to the same place. */
@@ -329,7 +332,7 @@ function advanceWait(s: GuidanceState, say: Say) {
   const isSeenNear = s.vehicle !== null && s.vehicle.alongM >= stops[Math.max(0, board - 1)].alongM - set.PASSED_STOP_M
   const isDue = s.nowMs >= departureMs - set.ARRIVING_S * 1000
   if (isDue && (s.vehicle ? isSeenNear : s.nowMs < departureMs + set.ARRIVING_S * 1000))
-    say('arriving', getTripKey(s, index), TEXTS.arriving({ vehicle: nameVehicle(s, index) }))
+    say('arriving', getTimeKey(s, index), TEXTS.arriving({ vehicle: nameVehicle(s, index) }))
   const isLeftBehind = hasVehiclePassed(s, index) && fix !== null && fix.atMs > (s.vehicle?.measuredMs ?? 0) && awayM <= set.NEAR_STOP_M
   const isStillComing = s.vehicle !== null && s.vehicle.alongM < stops[board].alongM
   // Never while the traveller is on the move: that is probably the ride itself.
@@ -348,9 +351,8 @@ function followRide(s: GuidanceState, index: number, say: Say) {
   // Back to the timetable is no news of the vehicle.
   if (s.toldDepartureMs === null || s.itinerary.legs[index].realtime_state === null) s.toldDepartureMs = departureMs
   if (Math.abs(departureMs - s.toldDepartureMs) < set.DELAY_S * 1000) return
-  const text = TEXTS.delay({ vehicle: nameVehicle(s, index), time: toClock(s, departureMs), isLate: departureMs > s.toldDepartureMs })
   s.toldDepartureMs = departureMs
-  say('delay', `${getTripKey(s, index)} ${departureMs}`, text)
+  say('delay', null, TEXTS.delay({ vehicle: nameVehicle(s, index), time: toClock(s, departureMs) }))
 }
 
 /** On foot: too far to be at the stop in time, or the vehicle has gone. */
@@ -402,6 +404,11 @@ function setLeg(s: GuidanceState, index: number, leg: Leg, track = toTrack(leg))
 /** Tells the rides of a journey apart, also when another departure takes the place of one. */
 function getTripKey(s: GuidanceState, index: number) {
   return `${index} ${s.itinerary.legs[index].trip_id}`
+}
+
+/** What was said about a ride is said again when its time has changed. */
+function getTimeKey(s: GuidanceState, index: number) {
+  return `${getTripKey(s, index)} ${s.toldDepartureMs}`
 }
 
 // Boarding.
@@ -474,7 +481,7 @@ function checkOffRoute(s: GuidanceState, say: Say) {
   if ((s.lost?.reason === 'off_route' || s.lost?.reason === 'early') && !isOff && isFast(s)) Object.assign(s, NOT_LOST)
   if (!holds(s, 'off_route', isOff && isFast(s), set.OFF_ROUTE_S) || !hasPositionsSince(s, s.since.off_route)) return false
   if (s.lost || s.nowMs - s.phaseMs < set.OFF_ROUTE_AFTER_S * 1000) return false
-  say('off_route', getTripKey(s, s.legIndex), TEXTS.off_route())
+  say('off_route', null, TEXTS.off_route())
   lose(s, 'off_route', null)
   return true
 }
@@ -562,7 +569,7 @@ function checkPassed(s: GuidanceState, say: Say) {
   if (!holds(s, 'passed', isPast && !isBefore && isFast(s) && haversineMetres(fix, leg.to) >= set.PASSED_M, set.PASSED_S)) return false
   const next = stops.slice(alight + 1).find((stop) => !stop.isSkipped && stop.alongM > alongM) ?? null
   if (s.phase === 'walk') enter(s, 'off', index)
-  say('passed', getTripKey(s, index), TEXTS.passed({ next: next?.name ?? null }))
+  say('passed', null, TEXTS.passed({ next: next?.name ?? null }))
   lose(s, 'passed', next && { name: next.name, lat: next.lat, lon: next.lon, atMs: Math.max(s.nowMs, next.arrivalMs + s.lagMs) })
   return true
 }
@@ -598,7 +605,7 @@ function readPlan(s: GuidanceState, itineraries: Itinerary[], say: Say) {
   Object.assign(s, NEW_LEG)
   const fix = getFix(s)
   if (fix) follow(s, fix)
-  say('rerouted', String(s.nowMs), TEXTS.rerouted())
+  say('rerouted', null, TEXTS.rerouted())
 }
 
 /** One of the proposals takes the place of the whole journey. */
