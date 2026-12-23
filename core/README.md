@@ -43,9 +43,9 @@ stops by default, or the stops of a `GET /v1/stops`-shaped JSON file given in
 | `config` | Env parsing: `GraphSpec` list (`TM_GRAPH_URL`, `TM_GRAPHS`, `TM_GRAPHS_FILE`), `TM_REGISTER_TOKEN` and `Params`. |
 | `stops` | Global `StopIdx` over `(graph, stop_id)`, stop linking, transfers (1 km same graph, 1 km across graphs), access/egress walks (request `max_access_m`, default 1 km). |
 | `graphs` | `RegionalGraph` (client, feed, routes, tz, calendar cache), graph adjacency, per-plan graph selection. |
-| `graph_client` | Graph API client labelled with its graph id; each call adds to a `CallStats` (per graph and total, mergeable across parallel tasks). |
-| `raptor` | `PatternStore` (patterns fetched for one search, from all graphs, partitioned per graph per round) and the round-driven RAPTOR `Search`. |
-| `mock_graph` | Fake graph server over in-memory data, for tests and `tm-mock-graph`. |
+| `graph_client` | Graph API client labelled with its graph id; each call adds to a `CallStats` (per graph and total, mergeable across parallel tasks). Asks for rkyv and falls back to JSON (contract 1.3); `get` and `post` work for any endpoint whose types implement `WireType`. |
+| `raptor` | `PatternStore` (patterns fetched for one search, from all graphs, partitioned per graph per round) and the round-driven RAPTOR `Search`. The store keeps the graphs' rkyv answers and reads trips in place through `StoredPattern`; only stop ids are resolved when an answer is added. |
+| `mock_graph` | Fake graph server over in-memory data, for tests and `tm-mock-graph`. `set_wire` makes it play a graph of another version. |
 | `plan`, `planner` | Departure parsing, service clock, journey selection, itinerary assembly, the `/plan` flow, graph snapshots, `Planner::build` over the shared street network. |
 | `registry` | Graph registry keyed by `feed_id` (static and registered entries, states, stored snapshots, `graphs_version`) and the single rebuild worker that builds and swaps every planner generation. |
 | `admin` | `/admin/graphs` handlers: bearer token check (constant-time), the synchronous checks of `POST`, `GET`, `DELETE`. |
@@ -217,6 +217,20 @@ Every response was checked for the contract 3.3 invariants (contiguous
 legs, summary fields, routes and shape geometry on transit legs). After
 midnight (2026-12-01 00:30, pair 2) the first option is the N1 night bus at
 00:36 from the previous service day.
+
+## Reading graph answers
+
+`cargo run --release -p tm-core --example ingest` times what the core does
+with one `patterns-by-stops` answer: read it (validate rkyv, or parse JSON and
+archive it), add it to the `PatternStore`, search over it. Median ms of 200
+runs on an Apple M4 Max that was also running other builds, ACTV
+`feed_version` e51d7f890eb9, 3 h window, stops spread over the feed:
+
+| Stops | Patterns | Trips | rkyv: read | add | search | JSON: read | add | search |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 20 | 37 | 165 | 0.007 | 0.022 | 0.022 | 0.217 | 0.023 | 0.023 |
+| 100 | 150 | 664 | 0.026 | 0.091 | 0.095 | 0.816 | 0.092 | 0.097 |
+| 2 255 | 208 | 902 | 0.034 | 0.113 | 0.102 | 1.063 | 0.118 | 0.107 |
 
 ## Tests
 

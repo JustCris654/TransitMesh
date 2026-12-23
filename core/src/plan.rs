@@ -7,13 +7,13 @@ use chrono::{
     DateTime, Duration, FixedOffset, LocalResult, NaiveDate, NaiveDateTime, TimeZone, Timelike, Utc,
 };
 use chrono_tz::Tz;
-use tm_contract::graph::{FeedInfo, PatternTrip, Route, Stop};
+use tm_contract::graph::{FeedInfo, Route, Stop};
 use tm_contract::plan::{Itinerary, Leg, LegRoute, Place, StopCall};
 use tm_contract::{ErrorCode, Geometry, LatLon, Mode, ServiceTime};
 
 use crate::error::ApiError;
 use crate::geo::line_length_m;
-use crate::raptor::{Journey, PatternStore};
+use crate::raptor::{Journey, PatternStore, StoredPattern};
 use crate::walk::{walk_duration_s, WalkPath};
 
 const LOCAL_FORMATS: &[&str] = &["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M"];
@@ -208,24 +208,24 @@ pub fn timed_walk_leg(
     }
 }
 
-/// A transit leg of graph `feed_id` riding `trip` from stop position
-/// `board` to `alight`. `stops` resolves every position of the pattern
-/// (`None`: unknown stop, left out of `intermediate_stops`).
+/// A transit leg of graph `feed_id` riding `trip` of `pattern` from stop
+/// position `board` to `alight`. `stops` resolves every position of the
+/// pattern (`None`: unknown stop, left out of `intermediate_stops`).
 #[allow(clippy::too_many_arguments)]
 pub fn transit_leg(
     feed_id: &str,
     clock: &ServiceClock,
-    route: Option<&Route>,
-    route_id: &str,
-    trip: &PatternTrip,
+    route: Option<Route>,
+    pattern: StoredPattern,
+    trip: usize,
     stops: &[Option<&Stop>],
     board: usize,
     alight: usize,
     geometry: Option<Geometry>,
 ) -> Option<Leg> {
     let (from, to) = (stops.get(board).copied()??, stops.get(alight).copied()??);
-    let departure = clock.at(trip.departures[board]);
-    let arrival = clock.at(trip.arrivals[alight]);
+    let departure = clock.at(pattern.departure(trip, board));
+    let arrival = clock.at(pattern.arrival(trip, alight));
     let intermediate_stops = (board + 1..alight)
         .filter_map(|i| {
             let stop = stops[i]?;
@@ -234,8 +234,8 @@ pub fn transit_leg(
                 name: stop.name.clone(),
                 lat: stop.lat,
                 lon: stop.lon,
-                arrival: clock.at(trip.arrivals[i]),
-                departure: clock.at(trip.departures[i]),
+                arrival: clock.at(pattern.arrival(trip, i)),
+                departure: clock.at(pattern.departure(trip, i)),
             })
         })
         .collect();
@@ -248,7 +248,7 @@ pub fn transit_leg(
     });
     let Geometry::LineString { coordinates } = &geometry;
     Some(Leg {
-        mode: route.map_or(Mode::Bus, |r| r.mode),
+        mode: route.as_ref().map_or(Mode::Bus, |r| r.mode),
         feed_id: Some(feed_id.to_string()),
         from: stop_place(from, feed_id),
         to: stop_place(to, feed_id),
@@ -257,15 +257,15 @@ pub fn transit_leg(
         duration_s: (arrival - departure).num_seconds().max(0) as u32,
         distance_m: line_length_m(coordinates).round() as u32,
         route: Some(LegRoute {
-            route_id: route_id.to_string(),
-            agency_name: route.and_then(|r| r.agency_name.clone()),
-            short_name: route.and_then(|r| r.short_name.clone()),
-            long_name: route.and_then(|r| r.long_name.clone()),
-            color: route.and_then(|r| r.color.clone()),
-            text_color: route.and_then(|r| r.text_color.clone()),
+            route_id: pattern.route_id().to_string(),
+            agency_name: route.as_ref().and_then(|r| r.agency_name.clone()),
+            short_name: route.as_ref().and_then(|r| r.short_name.clone()),
+            long_name: route.as_ref().and_then(|r| r.long_name.clone()),
+            color: route.as_ref().and_then(|r| r.color.clone()),
+            text_color: route.and_then(|r| r.text_color),
         }),
-        trip_id: Some(trip.trip_id.clone()),
-        headsign: trip.headsign.clone(),
+        trip_id: Some(pattern.trip_id(trip).to_string()),
+        headsign: pattern.headsign(trip).map(str::to_string),
         intermediate_stops,
         geometry,
     })

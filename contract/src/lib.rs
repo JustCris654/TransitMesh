@@ -7,6 +7,8 @@
 pub mod admin;
 pub mod common;
 pub mod graph;
+pub mod http;
 pub mod plan;
+pub mod wire;
 
 pub use common::*;

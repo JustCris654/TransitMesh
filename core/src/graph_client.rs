@@ -1,23 +1,29 @@
 //! HTTP client for the graph service API (`docs/contracts.md`, section 2).
-//! Every call records its wall time in a caller-owned [`CallStats`] so `/plan`
-//! can report `timing.graph_ms` / `timing.graph_calls`.
+//! Bodies are rkyv with a graph of the same schema, JSON with any other
+//! (contract 1.3). Every call records its wall time in a caller-owned
+//! [`CallStats`] so `/plan` can report `timing.graph_ms` / `timing.graph_calls`.
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use http_body_util::{BodyExt, Full};
-use hyper::body::Bytes;
-use hyper::{Method, Request, StatusCode};
+use hyper::body::{Body, Bytes};
+use hyper::{header, Method, Request, StatusCode};
 use hyper_util::client::legacy::{connect::HttpConnector, Client};
 use hyper_util::rt::TokioExecutor;
 use tm_contract::graph::{
     CalendarResponse, FeedInfo, PatternsByStopsRequest, PatternsByStopsResponse, RoutesResponse,
     StopsResponse, TripSegmentsRequest, TripSegmentsResponse,
 };
+use tm_contract::http::{WireFormat, RKYV_MEDIA_TYPE, SCHEMA_HEADER};
+use tm_contract::wire::{encode, AlignedVec, ValidatedArchive, WireType, RKYV_SCHEMA};
 use tm_contract::{Bbox, ErrorBody, Health};
-use serde::de::DeserializeOwned;
-use serde::Serialize;
+
+/// Largest response body read from a graph.
+const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
 
 /// Wall time and count of graph calls made on behalf of one request, with
 /// a per-call breakdown for logging. Calls to several graphs may run in
@@ -121,6 +127,38 @@ pub struct GraphClient {
     base_url: String,
     timeout: Duration,
     http: Client<HttpConnector, Full<Bytes>>,
+    /// The graph has answered in rkyv, so request bodies are sent in rkyv too.
+    speaks_rkyv: Arc<AtomicBool>,
+}
+
+/// A 200 answer, not decoded yet.
+struct Reply {
+    format: WireFormat,
+    body: AlignedVec,
+}
+
+impl Reply {
+    fn into_value<T: WireType>(self) -> Result<T, String> {
+        match self.format {
+            WireFormat::Json => serde_json::from_slice(&self.body).map_err(|e| e.to_string()),
+            WireFormat::Rkyv => ValidatedArchive::<T>::new(self.body)
+                .and_then(|archive| archive.to_value())
+                .map_err(|e| e.to_string()),
+        }
+    }
+
+    /// For answers that are read in place; a JSON one is archived here, so
+    /// that the caller has a single form to read.
+    fn into_archive<T: WireType>(self) -> Result<ValidatedArchive<T>, String> {
+        match self.format {
+            WireFormat::Json => {
+                let value: T = serde_json::from_slice(&self.body).map_err(|e| e.to_string())?;
+                ValidatedArchive::from_value(&value)
+            }
+            WireFormat::Rkyv => ValidatedArchive::new(self.body),
+        }
+        .map_err(|e| e.to_string())
+    }
 }
 
 impl fmt::Debug for GraphClient {
@@ -141,6 +179,7 @@ impl GraphClient {
             base_url: base_url.trim_end_matches('/').to_string(),
             timeout,
             http: Client::builder(TokioExecutor::new()).build_http(),
+            speaks_rkyv: Arc::default(),
         }
     }
 
@@ -159,13 +198,13 @@ impl GraphClient {
     }
 
     pub async fn health(&self, stats: &mut CallStats) -> Result<Health, GraphError> {
-        self.call(Method::GET, "/health".into(), None::<&()>, stats)
-            .await
+        let path = "/health";
+        let reply = self.send(Method::GET, path, None::<&()>, stats).await?;
+        serde_json::from_slice(&reply.body).map_err(|e| self.bad_body(path, e))
     }
 
     pub async fn feed(&self, stats: &mut CallStats) -> Result<FeedInfo, GraphError> {
-        self.call(Method::GET, "/v1/feed".into(), None::<&()>, stats)
-            .await
+        self.get("/v1/feed", stats).await
     }
 
     pub async fn stops(
@@ -177,12 +216,11 @@ impl GraphClient {
             Some([a, b, c, d]) => format!("/v1/stops?bbox={a},{b},{c},{d}"),
             None => "/v1/stops".into(),
         };
-        self.call(Method::GET, path, None::<&()>, stats).await
+        self.get(&path, stats).await
     }
 
     pub async fn routes(&self, stats: &mut CallStats) -> Result<RoutesResponse, GraphError> {
-        self.call(Method::GET, "/v1/routes".into(), None::<&()>, stats)
-            .await
+        self.get("/v1/routes", stats).await
     }
 
     pub async fn calendar(
@@ -195,21 +233,17 @@ impl GraphClient {
             Some(to) => format!("/v1/calendar?from={from}&to={to}"),
             None => format!("/v1/calendar?from={from}"),
         };
-        self.call(Method::GET, path, None::<&()>, stats).await
+        self.get(&path, stats).await
     }
 
     pub async fn patterns_by_stops(
         &self,
         request: &PatternsByStopsRequest,
         stats: &mut CallStats,
-    ) -> Result<PatternsByStopsResponse, GraphError> {
-        self.call(
-            Method::POST,
-            "/v1/patterns-by-stops".into(),
-            Some(request),
-            stats,
-        )
-        .await
+    ) -> Result<ValidatedArchive<PatternsByStopsResponse>, GraphError> {
+        let path = "/v1/patterns-by-stops";
+        let reply = self.send(Method::POST, path, Some(request), stats).await?;
+        reply.into_archive().map_err(|e| self.bad_body(path, e))
     }
 
     pub async fn trip_segments(
@@ -217,69 +251,127 @@ impl GraphClient {
         request: &TripSegmentsRequest,
         stats: &mut CallStats,
     ) -> Result<TripSegmentsResponse, GraphError> {
-        self.call(
-            Method::POST,
-            "/v1/trip-segments".into(),
-            Some(request),
-            stats,
-        )
-        .await
+        self.post("/v1/trip-segments", request, stats).await
     }
 
-    async fn call<B: Serialize, T: DeserializeOwned>(
+    /// `GET path` (with its query) of any graph API endpoint.
+    pub async fn get<T: WireType>(
         &self,
-        method: Method,
-        path: String,
-        body: Option<&B>,
+        path: &str,
         stats: &mut CallStats,
     ) -> Result<T, GraphError> {
-        let fail = |message: String| GraphError {
+        let reply = self.send(Method::GET, path, None::<&()>, stats).await?;
+        reply.into_value().map_err(|e| self.bad_body(path, e))
+    }
+
+    /// `POST path` of any graph API endpoint.
+    pub async fn post<B: WireType, T: WireType>(
+        &self,
+        path: &str,
+        body: &B,
+        stats: &mut CallStats,
+    ) -> Result<T, GraphError> {
+        let reply = self.send(Method::POST, path, Some(body), stats).await?;
+        reply.into_value().map_err(|e| self.bad_body(path, e))
+    }
+
+    fn error(&self, path: &str, message: String) -> GraphError {
+        GraphError {
             graph: self.label.clone(),
-            path: path.clone(),
+            path: path.to_string(),
             message,
-        };
-        let body = match body {
-            Some(b) => Bytes::from(serde_json::to_vec(b).map_err(|e| fail(e.to_string()))?),
-            None => Bytes::new(),
-        };
-        let request = Request::builder()
-            .method(method)
-            .uri(format!("{}{}", self.base_url, path))
-            .header("content-type", "application/json")
-            .header("accept", "application/json")
-            .body(Full::new(body))
-            .map_err(|e| fail(e.to_string()))?;
-
-        let started = Instant::now();
-        let outcome = tokio::time::timeout(self.timeout, async {
-            let response = self
-                .http
-                .request(request)
-                .await
-                .map_err(|e| e.to_string())?;
-            let status = response.status();
-            let bytes = response
-                .into_body()
-                .collect()
-                .await
-                .map_err(|e| e.to_string())?
-                .to_bytes();
-            Ok::<_, String>((status, bytes))
-        })
-        .await;
-        stats.record(&self.label, &path, started.elapsed());
-
-        let (status, bytes) = match outcome {
-            Err(_) => return Err(fail(format!("timed out after {:?}", self.timeout))),
-            Ok(Err(e)) => return Err(fail(e)),
-            Ok(Ok(ok)) => ok,
-        };
-        if status != StatusCode::OK {
-            let detail = serde_json::from_slice::<ErrorBody>(&bytes)
-                .map(|b| format!("{:?}: {}", b.error.code, b.error.message))
-                .unwrap_or_else(|_| String::from_utf8_lossy(&bytes).chars().take(200).collect());
-            return Err(fail(format!("HTTP {status}: {detail}")));
         }
-        serde_json::from_slice(&bytes).map_err(|e| fail(format!("invalid response body: {e}")))
+    }
+
+    /// The error for a 200 answer to `path` that breaks the contract.
+    pub fn bad_body(&self, path: &str, error: impl fmt::Display) -> GraphError {
+        self.error(path, format!("invalid response body: {error}"))
+    }
+
+    /// One call: the 200 reply, or an error for anything else. A graph that
+    /// no longer reads our rkyv (restarted in another version) refuses the
+    /// body with 400; it gets the same request again in JSON.
+    async fn send<B: WireType>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&B>,
+        stats: &mut CallStats,
+    ) -> Result<Reply, GraphError> {
+        let fail = |message: String| self.error(path, message);
+        let mut binary = body.is_some() && self.speaks_rkyv.load(Ordering::Relaxed);
+        loop {
+            let bytes = match body {
+                None => Bytes::new(),
+                Some(b) if binary => Bytes::from_owner(encode(b).map_err(|e| fail(e.to_string()))?),
+                Some(b) => Bytes::from(serde_json::to_vec(b).map_err(|e| fail(e.to_string()))?),
+            };
+            let content_type = if binary {
+                RKYV_MEDIA_TYPE
+            } else {
+                "application/json"
+            };
+            let request = Request::builder()
+                .method(&method)
+                .uri(format!("{}{}", self.base_url, path))
+                .header(header::CONTENT_TYPE, content_type)
+                .header(header::ACCEPT, "application/x-rkyv, application/json;q=0.9")
+                .header(SCHEMA_HEADER, RKYV_SCHEMA)
+                .body(Full::new(bytes))
+                .map_err(|e| fail(e.to_string()))?;
+
+            let started = Instant::now();
+            let outcome = tokio::time::timeout(self.timeout, self.exchange(request)).await;
+            stats.record(&self.label, path, started.elapsed());
+
+            let (status, reply) = match outcome {
+                Err(_) => return Err(fail(format!("timed out after {:?}", self.timeout))),
+                Ok(result) => result.map_err(fail)?,
+            };
+            if status == StatusCode::BAD_REQUEST && binary {
+                self.speaks_rkyv.store(false, Ordering::Relaxed);
+                binary = false;
+                continue;
+            }
+            if status != StatusCode::OK {
+                let detail = serde_json::from_slice::<ErrorBody>(&reply.body)
+                    .map(|b| format!("{:?}: {}", b.error.code, b.error.message))
+                    .unwrap_or_else(|_| {
+                        String::from_utf8_lossy(&reply.body)
+                            .chars()
+                            .take(200)
+                            .collect()
+                    });
+                return Err(fail(format!("HTTP {status}: {detail}")));
+            }
+            if reply.format == WireFormat::Rkyv {
+                self.speaks_rkyv.store(true, Ordering::Relaxed);
+            }
+            return Ok(reply);
+        }
+    }
+
+    /// Sends `request` and reads the whole answer into one aligned buffer, so
+    /// that an archive can be used where it arrived.
+    async fn exchange(&self, request: Request<Full<Bytes>>) -> Result<(StatusCode, Reply), String> {
+        let response = self
+            .http
+            .request(request)
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = response.status();
+        let format = WireFormat::of_body(response.headers());
+        let mut incoming = response.into_body();
+        let announced = incoming.size_hint().lower().min(MAX_RESPONSE_BYTES as u64);
+        let mut body = AlignedVec::with_capacity(announced as usize);
+        while let Some(frame) = incoming.frame().await {
+            if let Ok(data) = frame.map_err(|e| e.to_string())?.into_data() {
+                if body.len() + data.len() > MAX_RESPONSE_BYTES {
+                    return Err(format!("response larger than {MAX_RESPONSE_BYTES} bytes"));
+                }
+                body.extend_from_slice(&data);
+            }
+        }
+        Ok((status, Reply { format, body }))
     }
 }

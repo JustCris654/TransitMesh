@@ -28,12 +28,14 @@ pub struct LatLon {
 
 /// GeoJSON geometry. Coordinates are `[lon, lat]`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 #[serde(tag = "type")]
 pub enum Geometry {
     LineString { coordinates: Vec<[f64; 2]> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
     Walk,
