@@ -22,7 +22,7 @@ use tm_contract::{Bbox, ErrorCode, Mode, ServiceTime};
 
 use crate::config::{Config, GraphSpec, Params};
 use crate::error::ApiError;
-use crate::fleets::{Fleets, Rental, When};
+use crate::fleets::{saves_time, Fed, Feeder, Feeders, Fleets, Rental, When};
 use crate::geo::haversine_m;
 use crate::graph_client::{CallStats, GraphClient, GraphError};
 use crate::graphs::{adjacency, graphs_in_corridor, select_graphs, CalendarCache, RegionalGraph};
@@ -33,6 +33,7 @@ use crate::plan::{
     ServiceClock, MIN_GAIN_PER_CHANGE_S,
 };
 use crate::raptor::{Journey, JourneyLeg, PatternStore, Search, StoredPattern};
+use crate::ride::Places;
 use crate::sharing::{Modes, RentalMode};
 use crate::stops::{GraphIdx, LinkParams, LinkedStops, StopIdx, StopWalk};
 use crate::stop_search::StopSearch;
@@ -72,6 +73,8 @@ pub struct Planner {
     pub street: Arc<StreetGraph>,
     /// Stops of every graph, in one global index space.
     pub stops: LinkedStops,
+    /// The same stops, for the searches with a shared vehicle.
+    pub stop_places: Places,
     /// Finds stops by name.
     pub search: StopSearch,
     /// In registry order (static graphs in configuration order, then
@@ -98,7 +101,44 @@ struct Prepared {
     sharing: Option<Sharing>,
     /// The trips on shared vehicles from door to door.
     rentals: Vec<Rental>,
+    /// The stops where a shared vehicle is better than walking, from the origin
+    /// and to the destination.
+    feeders: [Feeders; 2],
 }
+
+impl Prepared {
+    /// The stops at each end that can be walked to or that a vehicle feeds: one
+    /// that is there now, or later, as `soon` says for the end.
+    fn fed_stops(&self, soon: [bool; 2]) -> [Vec<StopWalk>; 2] {
+        let with = |walks: &[StopWalk], feeders: Vec<StopWalk>| [walks, &feeders].concat();
+        let [access, egress] = &self.feeders;
+        [with(&self.access, access.walks(soon[0])), with(&self.egress, egress.walks(soon[1]))]
+    }
+
+    /// The vehicles at the ends of a journey between `fed_stops(soon)`, and when
+    /// the way at each end starts.
+    fn feeders_of(
+        &self,
+        journey: &Journey,
+        soon: [bool; 2],
+    ) -> ([Option<Feeder>; 2], [ServiceTime; 2]) {
+        let [access, egress] = &self.feeders;
+        let first = match journey.legs.first() {
+            Some(&JourneyLeg::Access { to, duration_s, .. }) => access.get(soon[0], to, duration_s),
+            _ => None,
+        };
+        let (last, last_s) = match journey.legs.last() {
+            Some(&JourneyLeg::Egress { from, duration_s, .. }) => {
+                (egress.get(soon[1], from, duration_s), duration_s as ServiceTime)
+            }
+            _ => (None, 0),
+        };
+        ([first, last], [journey.departure, journey.arrival - last_s])
+    }
+}
+
+/// A journey with the vehicles that the search took at its ends.
+type FedOption = (Journey, [Option<Feeder>; 2]);
 
 /// The shared vehicles of a plan.
 #[derive(Clone)]
@@ -128,6 +168,9 @@ struct Times {
 struct TransitResult {
     store: PatternStore,
     selection: Selection,
+    /// The journeys that take a shared vehicle to the first stop or from the
+    /// last one.
+    fed: Vec<Fed>,
     /// Rounds of the searches that may call graphs.
     rounds: usize,
 }
@@ -494,9 +537,11 @@ impl Planner {
             .map(|g| stops.coverage_bbox(g))
             .collect();
         let tz = regional[0].tz;
+        let stop_places = Places::new(&street, stops.snaps.clone());
         Ok(Planner {
             street,
             stops,
+            stop_places,
             search,
             graphs: regional,
             unavailable,
@@ -674,7 +719,7 @@ impl Planner {
 
         let mut pg = PlanGraphs::new(self.graphs.len());
         let mut transit = None;
-        if self.transit_worth_searching(&prepared) {
+        if self.transit_worth_searching(&prepared) || self.feeders_worth_searching(&prepared) {
             self.select(&prepared, from, to, clock.date, &mut pg);
             let start = if arrive_by { -requested } else { requested };
             let window_end = start + window_s as ServiceTime;
@@ -714,16 +759,18 @@ impl Planner {
                 include_walk: direct.is_some(),
             },
         };
+        let fed = transit.as_mut().map_or(Vec::new(), |t| std::mem::take(&mut t.fed));
+        let journeys: Vec<&Journey> =
+            selection.journeys.iter().chain(fed.iter().map(|f| &f.journey)).collect();
         let segments = match &transit {
             Some(t) => {
-                self.trip_segments(&t.store, &selection.journeys, &mut pg, &mut stats)
+                self.trip_segments(&t.store, &journeys, &mut pg, &mut stats)
                     .await?
             }
             None => HashMap::new(),
         };
         let multi_graph = transit.as_ref().map_or(0, |t| {
-            selection
-                .journeys
+            journeys
                 .iter()
                 .filter(|j| j.graphs(&t.store).len() > 1)
                 .count()
@@ -738,6 +785,7 @@ impl Planner {
                 prepared,
                 transit.as_ref().map(|t| &t.store),
                 &selection,
+                &fed,
                 &segments,
             )
         })
@@ -819,13 +867,32 @@ impl Planner {
             access.retain(|a| a.distance_m < w.distance_m);
             egress.retain(|e| e.distance_m < w.distance_m);
         }
-        let rentals = sharing.as_ref().map_or(Vec::new(), |s| {
-            let walk_ms = walk
-                .as_ref()
-                .map(|w| 1000 * walk_duration_s(w.distance_m, self.params.walk_speed_mps));
-            let ends = [&origin, &destination];
-            s.fleets.direct(&self.street, ends, s.modes, &s.when, walk_ms)
-        });
+        let (rentals, feeders) = match &sharing {
+            None => Default::default(),
+            Some(Sharing { fleets, modes, when }) => {
+                let walk_mps = self.params.walk_speed_mps;
+                let walk_ms = walk
+                    .as_ref()
+                    .map(|w| 1000 * walk_duration_s(w.distance_m, walk_mps));
+                let ends = [&origin, &destination];
+                let started = Instant::now();
+                let (rentals, feeders) = rayon::join(
+                    || fleets.direct(&self.street, ends, *modes, when, walk_ms),
+                    || {
+                        let (stops, walks) = (&self.stop_places, [&access[..], &egress[..]]);
+                        fleets.feeders(&self.street, stops, ends, walks, walk_mps, *modes, when)
+                    },
+                );
+                tracing::debug!(
+                    us = started.elapsed().as_micros(),
+                    trips = rentals.len(),
+                    access = feeders[0].stops().count(),
+                    egress = feeders[1].stops().count(),
+                    "shared vehicles"
+                );
+                (rentals, feeders)
+            }
+        };
         Ok(Prepared {
             origin,
             destination,
@@ -834,6 +901,7 @@ impl Planner {
             walk,
             sharing,
             rentals,
+            feeders,
         })
     }
 
@@ -849,6 +917,12 @@ impl Planner {
             .is_none_or(|w| a.distance_m + e.distance_m < w.distance_m)
     }
 
+    /// Whether a shared vehicle at one end or both can lead to a journey.
+    fn feeders_worth_searching(&self, p: &Prepared) -> bool {
+        let [access, egress] = p.feeders.each_ref().map(|f| f.stops().next().is_some());
+        (access || egress) && (access || !p.access.is_empty()) && (egress || !p.egress.is_empty())
+    }
+
     /// Chooses the graphs of this plan (`crate::graphs`). Selected graphs
     /// whose validity does not include `date` get `OutOfRange` and a warning.
     fn select(
@@ -859,11 +933,10 @@ impl Planner {
         date: NaiveDate,
         pg: &mut PlanGraphs,
     ) {
-        let endpoint: Vec<GraphIdx> = p
-            .access
-            .iter()
-            .chain(&p.egress)
-            .map(|w| self.stops.graph(w.stop))
+        let walks = p.access.iter().chain(&p.egress).map(|w| w.stop);
+        let endpoint: Vec<GraphIdx> = walks
+            .chain(p.feeders.iter().flat_map(Feeders::stops))
+            .map(|stop| self.stops.graph(stop))
             .collect();
         let corridor = graphs_in_corridor(
             &self.stops,
@@ -998,10 +1071,8 @@ impl Planner {
             start,
             window_end,
             known,
-            end,
+            ..
         } = times;
-        let max_rides = self.params.max_transfers as usize + 1;
-        let change_s = self.params.min_transfer_s as ServiceTime;
         let mut store = PatternStore::new(&self.stops, clock.date, arrive_by, start, known);
         for g in &self.graphs {
             if !active.contains(&g.idx) {
@@ -1011,65 +1082,40 @@ impl Planner {
                 store.set_offset(g.idx, clock.offset_of(&graph_clock));
             }
         }
-        let search = |backward| Search::new(&self.stops, change_s, backward, &p.access, &p.egress);
-        let (mut there, mut back) = (search(arrive_by), search(!arrive_by));
         // Departure and arrival on the clock of the searches.
         let ends = |j: &Journey| match arrive_by {
             false => (j.departure, j.arrival),
             true => (-j.arrival, -j.departure),
         };
+        let mut rounds = 0;
+        // Shared vehicles go first: the store then has every trip from `start`.
+        let mut fed: Vec<FedOption> = Vec::new();
+        if let (Some(sharing), true) = (&p.sharing, self.feeders_worth_searching(p)) {
+            fed = self
+                .fed_options(&sharing.when, clock, times, p, &mut store, &mut rounds, pg, stats)
+                .await?;
+        }
+        let walks = self.transit_worth_searching(p);
+        let mut searching = self.searches(arrive_by, &p.access, &p.egress);
         let mut journeys: Vec<Journey> = Vec::new();
         let mut include_walk = direct.is_some();
         let (mut departure, mut slots, mut is_first) = (start, cap, true);
-        let (mut searches, mut rounds) = (0, 0);
-        while departure <= window_end && journeys.len() < slots && searches < 4 * cap {
+        let mut searches = 0;
+        while walks && departure <= window_end && journeys.len() < slots && searches < 4 * cap {
+            searches += 1;
             // A trip shorter than the step to the next departure ends before it.
             store.from_time = departure.min(store.to_time());
-            let slack = if is_first { NEXT_STOPS_S } else { 0 };
-            there.begin(departure, max_rides, ServiceTime::MAX, slack, None);
-            self.fetch_and_scan(&mut there, &mut store, pg, stats)
+            let mut options = self
+                .options(
+                    &mut searching,
+                    &mut store,
+                    times,
+                    departure,
+                    &mut rounds,
+                    pg,
+                    stats,
+                )
                 .await?;
-            searches += 1;
-            rounds += there.rounds();
-            let found = there.found();
-            // An option may arrive after the fastest one if it has fewer
-            // changes. Later searches add one option each, so there it has to
-            // be about as early.
-            let per_change = if is_first {
-                MAX_DELAY_PER_CHANGE_S
-            } else {
-                MIN_GAIN_PER_CHANGE_S
-            };
-            let known = store.to_time();
-            let needed = found.last().map_or(2 * known - start, |fastest| {
-                fastest.time + (fastest.rides - 1) as ServiceTime * per_change
-            });
-            if known < needed.min(end) {
-                let stops = store.extend(&self.stops, needed.min(end));
-                self.fetch(&stops, Some(known), &mut store, pg, stats)
-                    .await?;
-                continue;
-            }
-
-            let mut options: Vec<Journey> = Vec::new();
-            for option in found {
-                let fastest = found[found.len() - 1];
-                let changes = (fastest.rides - option.rides) as ServiceTime;
-                if option.time - fastest.time > changes * per_change
-                    || !is_first && !options.is_empty()
-                {
-                    continue;
-                }
-                back.begin(-option.time, option.rides, -departure, 0, Some(&there));
-                while !back.marked().is_empty() {
-                    back.scan_round(&store, Some(&there));
-                }
-                let latest = back.found().last();
-                match latest.and_then(|f| back.journey(&store, f)) {
-                    Some(journey) => options.push(journey),
-                    None => tracing::warn!(?option, "no way back from an option"),
-                }
-            }
             let Some(mut next) = options.last().map(|j| ends(j).0) else {
                 break;
             };
@@ -1100,12 +1146,19 @@ impl Planner {
                 }
             }
         }
+        // The next departure is an answer only when nothing else is one.
+        let is_answered = direct.is_some() || !journeys.is_empty() || !p.rentals.is_empty();
+        fed.retain(|(j, _)| !is_answered || ends(j).0 <= window_end);
+        // Those of several searches as if they were of one.
+        fed.sort_by_key(|(j, _)| (j.rides(), ends(j).1));
+        let fed = self.with_vehicles(fed, &journeys, direct, p);
         tracing::debug!(
             searches,
             rounds,
             patterns = store.pattern_count(),
             hours = (store.to_time() - start) as f64 / 3600.0,
             journeys = journeys.len(),
+            fed = fed.len(),
             "transit search"
         );
         Ok(TransitResult {
@@ -1114,8 +1167,191 @@ impl Planner {
                 journeys,
                 include_walk,
             },
+            fed,
             rounds,
         })
+    }
+
+    /// The search between the stops of `access` and `egress`, and the one the
+    /// other way round.
+    fn searches<'a>(
+        &'a self,
+        arrive_by: bool,
+        access: &'a [StopWalk],
+        egress: &'a [StopWalk],
+    ) -> [Search<'a>; 2] {
+        let change_s = self.params.min_transfer_s as ServiceTime;
+        [arrive_by, !arrive_by]
+            .map(|backward| Search::new(&self.stops, change_s, backward, access, egress))
+    }
+
+    /// The options from the start of `times` that take a shared vehicle to the
+    /// first stop, from the last one, or both.
+    ///
+    /// What can be taken at a stop depends on when the journey is there. So a
+    /// search takes for each end what is there now or what can be expected
+    /// later, first as `when` guesses. Journeys that are there at another time
+    /// do not count, and lead to a search with what is there then. If nothing
+    /// is found the other combinations have their turn.
+    #[allow(clippy::too_many_arguments)]
+    async fn fed_options(
+        &self,
+        when: &When,
+        clock: &ServiceClock,
+        times: Times,
+        p: &Prepared,
+        store: &mut PatternStore,
+        rounds: &mut usize,
+        pg: &mut PlanGraphs,
+        stats: &mut CallStats,
+    ) -> Result<Vec<FedOption>, ApiError> {
+        let mut fed: Vec<FedOption> = Vec::new();
+        let mut tried: Vec<[bool; 2]> = Vec::new();
+        let mut next = vec![when.guess_soon(haversine_m(p.origin.query, p.destination.query))];
+        while let Some(soon) = next.pop() {
+            if tried.contains(&soon) {
+                continue;
+            }
+            tried.push(soon);
+            let [access, egress] = p.fed_stops(soon);
+            let mut found: Vec<Journey> = Vec::new();
+            // The first search also tells when the journeys are at the stops.
+            let has_vehicle = (0..2).any(|end| !p.feeders[end].is_empty(soon[end]));
+            if (has_vehicle || tried.len() == 1) && !access.is_empty() && !egress.is_empty() {
+                let mut searches = self.searches(times.arrive_by, &access, &egress);
+                // What is there later is not there before.
+                let wait_s = if soon[0] || times.arrive_by { 0 } else { when.soon_s() };
+                let times = Times { start: times.start + wait_s, ..times };
+                found = self
+                    .options(&mut searches, store, times, times.start, rounds, pg, stats)
+                    .await?;
+            }
+            if found.is_empty() {
+                let all = [[true, true], [true, false], [false, false]];
+                next.extend(all.into_iter().find(|soon| !tried.contains(soon)));
+            }
+            for journey in found {
+                let (feeders, starts) = p.feeders_of(&journey, soon);
+                let is_soon = starts.map(|time| when.is_soon(clock.at(time)));
+                let is_there = |end: usize| feeders[end].is_none() || is_soon[end] == soon[end];
+                // The same again where another search has no vehicles either.
+                let suits = |end: usize| match feeders[end] {
+                    None if p.feeders[end].is_empty(is_soon[end]) => soon[end],
+                    _ => is_soon[end],
+                };
+                next.push([suits(0), suits(1)]);
+                if feeders.iter().any(Option::is_some) && is_there(0) && is_there(1) {
+                    fed.push((journey, feeders));
+                }
+            }
+        }
+        Ok(fed)
+    }
+
+    /// The options from `departure` on, fewest rides first, each earlier than
+    /// the one before: found by the first of `searches`, and by the second,
+    /// which goes back, with the latest departure for their arrival. After the
+    /// first departure of `times` it is one option at most.
+    #[allow(clippy::too_many_arguments)]
+    async fn options(
+        &self,
+        [there, back]: &mut [Search<'_>; 2],
+        store: &mut PatternStore,
+        Times { start, end, .. }: Times,
+        departure: ServiceTime,
+        rounds: &mut usize,
+        pg: &mut PlanGraphs,
+        stats: &mut CallStats,
+    ) -> Result<Vec<Journey>, ApiError> {
+        let max_rides = self.params.max_transfers as usize + 1;
+        let is_first = departure == start;
+        // An option may arrive after the fastest one if it has fewer changes.
+        // Later searches add one option each, so there it has to be about as
+        // early.
+        let per_change = if is_first {
+            MAX_DELAY_PER_CHANGE_S
+        } else {
+            MIN_GAIN_PER_CHANGE_S
+        };
+        let slack = if is_first { NEXT_STOPS_S } else { 0 };
+        loop {
+            there.begin(departure, max_rides, ServiceTime::MAX, slack, None);
+            self.fetch_and_scan(there, store, pg, stats).await?;
+            *rounds += there.rounds();
+            let known = store.to_time();
+            let needed = there.found().last().map_or(2 * known - start, |fastest| {
+                fastest.time + (fastest.rides - 1) as ServiceTime * per_change
+            });
+            if known >= needed.min(end) {
+                break;
+            }
+            let stops = store.extend(&self.stops, needed.min(end));
+            self.fetch(&stops, Some(known), store, pg, stats).await?;
+        }
+        let found = there.found();
+        let mut options: Vec<Journey> = Vec::new();
+        for option in found {
+            let fastest = found[found.len() - 1];
+            let changes = (fastest.rides - option.rides) as ServiceTime;
+            if option.time - fastest.time > changes * per_change
+                || !is_first && !options.is_empty()
+            {
+                continue;
+            }
+            back.begin(-option.time, option.rides, -departure, 0, Some(there));
+            while !back.marked().is_empty() {
+                back.scan_round(store, Some(there));
+            }
+            let latest = back.found().last();
+            match latest.and_then(|f| back.journey(store, f)) {
+                Some(journey) => options.push(journey),
+                None => tracing::warn!(?option, "no way back from an option"),
+            }
+        }
+        Ok(options)
+    }
+
+    /// Those of `options` that are worth taking a shared vehicle for, next to
+    /// the journeys that walk instead and to the trips from door to door.
+    fn with_vehicles(
+        &self,
+        options: Vec<FedOption>,
+        walked: &[Journey],
+        walk: Option<DirectWalk>,
+        p: &Prepared,
+    ) -> Vec<Fed> {
+        let Some(Sharing { fleets, .. }) = &p.sharing else {
+            return Vec::new();
+        };
+        let mut fed: Vec<Fed> = Vec::new();
+        for (journey, feeders) in options {
+            let others: Vec<Journey> = fed.iter().map(|f| f.journey.clone()).collect();
+            if saves_time(&journey, walked, walk) && is_worth_offering(&journey, &others, None) {
+                fed.extend(self.with_vehicle(journey, feeders, fleets, p));
+            }
+        }
+        fed.retain(|f| f.spares_effort(&p.rentals));
+        fed
+    }
+
+    /// `journey` with the ways of the vehicles at its ends.
+    fn with_vehicle(
+        &self,
+        journey: Journey,
+        [access, egress]: [Option<Feeder>; 2],
+        fleets: &Fleets,
+        p: &Prepared,
+    ) -> Option<Fed> {
+        let snap = |stop: StopIdx| self.stops.snaps[stop as usize].as_ref();
+        let (first, last) = (journey.legs.first(), journey.legs.last());
+        let mut ends = [None, None];
+        if let (Some(feeder), Some(&JourneyLeg::Access { to, .. })) = (access, first) {
+            ends[0] = Some(fleets.feeder_trip(&self.street, feeder, &p.origin, snap(to)?)?);
+        }
+        if let (Some(feeder), Some(&JourneyLeg::Egress { from, .. })) = (egress, last) {
+            ends[1] = Some(fleets.feeder_trip(&self.street, feeder, snap(from)?, &p.destination)?);
+        }
+        Some(Fed { journey, ends })
     }
 
     /// Runs `search` to its end. Each round first gets the patterns of the
@@ -1196,7 +1432,7 @@ impl Planner {
     async fn trip_segments(
         &self,
         store: &PatternStore,
-        journeys: &[Journey],
+        journeys: &[&Journey],
         pg: &mut PlanGraphs,
         stats: &mut CallStats,
     ) -> Result<HashMap<(GraphIdx, TripSegmentRef), TripSegment>, ApiError> {
@@ -1269,6 +1505,7 @@ impl Planner {
         prepared: Prepared,
         store: Option<&PatternStore>,
         selection: &Selection,
+        fed: &[Fed],
         segments: &HashMap<(GraphIdx, TripSegmentRef), TripSegment>,
     ) -> Vec<Itinerary> {
         let origin = origin_place(request.from);
@@ -1293,9 +1530,11 @@ impl Planner {
             }
         }
         if let Some(store) = store {
-            for journey in &selection.journeys {
+            let walked = selection.journeys.iter().map(|j| (j, &[None, None]));
+            for (journey, ends) in walked.chain(fed.iter().map(|f| (&f.journey, &f.ends))) {
                 let legs = self.journey_legs(
                     journey,
+                    ends,
                     store,
                     clock,
                     &prepared,
@@ -1327,6 +1566,7 @@ impl Planner {
     fn journey_legs(
         &self,
         journey: &Journey,
+        [access, egress]: &[Option<Rental>; 2],
         store: &PatternStore,
         clock: &ServiceClock,
         prepared: &Prepared,
@@ -1338,6 +1578,17 @@ impl Planner {
         let mut time = clock.at(journey.departure);
         for leg in &journey.legs {
             let built = match *leg {
+                JourneyLeg::Access { to, .. } if access.is_some() => {
+                    let rental = access.as_ref()?;
+                    legs.extend(rental.legs(origin.clone(), self.stop_place(to), time));
+                    time = legs.last()?.arrival;
+                    continue;
+                }
+                JourneyLeg::Egress { from, .. } if egress.is_some() => {
+                    let rental = egress.as_ref()?;
+                    legs.extend(rental.legs(self.stop_place(from), destination.clone(), time));
+                    continue;
+                }
                 JourneyLeg::Access { to, duration_s, .. } => {
                     let snap = self.stops.snaps[to as usize].as_ref()?;
                     let path = self.walk_path(&prepared.origin, snap, origin, &self.stop_place(to));

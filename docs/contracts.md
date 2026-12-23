@@ -1013,12 +1013,23 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
   length. It leaves at the requested time, or arrives then with `arrive_by`. A
   mode has none when the trip does not save at least 5 minutes next to the walk,
   is longer than people ride such a vehicle, or is mostly on foot (limits in 5).
+- The answer also has the journeys by public transport that take such a trip to
+  the first stop, from the last one, or both, instead of the walk;
+  `max_access_m` does not limit it, and the ride may be short. They are the
+  options from the requested time only, with the fastest vehicle among the
+  modes. One is there when it saves at least 5 minutes, by later departure plus
+  earlier arrival, next to every itinerary that walks instead (2 more for each
+  transfer it has more), and is 5 minutes shorter than the direct walk. Next to
+  the trip from door to door with the same mode, what it spares in travel time
+  and in time on the vehicle is at least 10 minutes together.
 - A vehicle is given back where its operator takes it: at a station with a free
   dock, or anywhere outside the zones where a ride cannot end. No ride passes a
   zone closed to it, or is longer than the range of the vehicle allows.
-- Vehicles in the street and free docks are those of now. They count for a
-  departure within 30 minutes; for another one a trip goes from station to
-  station, whatever these have now.
+- Vehicles in the street, and the vehicles and free docks of the stations, are
+  those of now. They count for a trip from door to door, or a way to or from a
+  stop, that starts within 30 minutes; one that starts later goes from station to
+  station, whatever these have now. A journey starts as late as its first
+  departure allows, so with an hour to wait it takes a vehicle later.
 - `timing.total_ms`: wall time of the whole request; `graph_ms`: summed wall
   time of graph calls made for this request; `graph_calls`: their count (cache
   hits are not counted).
@@ -1515,8 +1526,9 @@ hits must not be counted in `timing`.
 | Longest direct walk | 5 km |
 | Time to take and to return a shared vehicle | bicycle and kick scooter 60 s and 30 s, moped 90 s and 60 s, car 120 s and 240 s |
 | Longest trip on a shared vehicle, walks included | bicycle and moped 45 min, kick scooter 30 min, car 60 min |
-| Shortest ride on one | bicycle and kick scooter 4 min, moped 5 min, car 8 min |
+| Shortest ride on one from door to door | bicycle and kick scooter 4 min, moped 5 min, car 8 min |
 | Longest walk to one, and from its station | 10 min, car 15 min |
+| Longest way to the first stop or from the last one with one, everything included | 15 min |
 | Graph call timeout | 5 s |
 | Snap radius for origin/destination | 500 m |
 

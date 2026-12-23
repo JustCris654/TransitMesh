@@ -222,6 +222,15 @@ skipped when an end of the trip is out of its reach. A vehicle needs a range of
 when the vehicle it finds cannot do the real one, a new search leaves out those
 with less range than that. The limits of each mode are in `fleets::usage`.
 
+`Fleets::feeders` looks for the stops that a vehicle brings closer: within 15
+minutes of the origin, or of the destination, with everything included. It keeps
+the fastest vehicle for each stop, once of what is there now and once of what
+can be expected later, and only where it takes 5 minutes less than the walk; a
+stop too far to be walked to only has to be reached before one could walk there.
+For the search over the timetable these are more access and egress stops
+("`/plan`" below). `Fleets::feeder_trip` then finds the way of the few that are
+used.
+
 ### Size and speed
 
 North-east Italy (160 MB PBF, 15.7 M nodes, 26 125 linked stops), Apple M4 Max
@@ -371,8 +380,20 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    (geometry, real-time state and alerts),
    A* for the walk legs (timed with the search's walk durations, so legs
    stay contiguous).
-7. With `sharing_modes`, the fastest trip on a shared vehicle of each mode
-   ("Journeys on shared vehicles" above) is added to these.
+
+With `sharing_modes`, step 1 also finds the fastest trip from door to door on a
+shared vehicle of each mode, and the stops that one feeds ("Journeys on shared
+vehicles" above). Their graphs count in the selection. The search from `t` runs
+once more, before the others, with these stops next to those in walking
+distance; all searches share the patterns fetched. It first guesses for each end
+whether the journey is there within 30 minutes from now, and so what can be
+taken. When it finds a journey that is there at another time, another search
+takes what is there then, and when it finds nothing the other combinations have
+their turn (`Planner::fed_options`, four searches at most); one for later starts
+when the 30 minutes are over. The options that take a vehicle are offered on top of
+`max_itineraries` when they save enough time (`fleets::saves_time`,
+`Fed::spares_effort`). The searches on foot, and so their answers, are those of
+a request without `sharing_modes`.
 
 So `graph_calls` = rounds that met new stops + 1, plus 1 every time the window
 of the timetable grows and 1 for the first plan of a date (per graph, with
@@ -483,8 +504,9 @@ mobility lists over three real graph services with small feeds;
 towns (oneways, cycleways, steps, zones, stations) and against an exhaustive
 search in random ones. `tests/plan_sharing.rs` runs `Plan` with shared vehicles
 from the GBFS documents of two operators to the legs, over the streets of
-`town.osm.pbf`. The A* vs Dijkstra checks on the real extract, on foot
-and with every vehicle, are opt-in:
+`town.osm.pbf`: from door to door, to and from a coach, now, later and with
+`arrive_by`, and that what a journey takes is there when it comes. The A* vs
+Dijkstra checks on the real extract, on foot and with every vehicle, are opt-in:
 `cargo test --release -p tm-core --test real_extract -- --ignored --nocapture`
 (`TM_OSM_PATH` names another extract), and so is the interregional end-to-end
 test above. `examples/street_bench.rs` times the street network alone, in
