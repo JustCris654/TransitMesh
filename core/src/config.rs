@@ -320,7 +320,7 @@ impl Default for Params {
             snap_radius_m: 500.0,
             stop_snap_radius_m: 500.0,
             max_direct_walk_m: 5_000.0,
-            max_transfers: 5,
+            max_transfers: 10,
             min_transfer_s: 60,
             search_window_s: DEFAULT_SEARCH_WINDOW_S,
             walk_itinerary_max_m: 2000.0,

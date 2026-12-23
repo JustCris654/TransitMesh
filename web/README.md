@@ -76,10 +76,11 @@ VITE_TM_MOCK=true npm run dev   # offline: no Rust services, see "Mock"
    departure one second after the last one (`src/lib/more-itineraries.ts`).
    A journey that leaves before that last departure and did not fit in the
    five itineraries stays out of the list.
-4. Clicking a card fits the map to the whole itinerary, draws its legs (walks
-   dashed, rail in purple with white sleepers, other lines in their GTFS
-   colour or the operator's, stops as circles with names on hover, a "⇄"
-   marker at each network change) and lists the steps: boarding and alighting
+4. The first itinerary is selected as soon as it arrives. The map fits the
+   whole selected itinerary and draws its legs (walks dashed, rail in purple
+   with white sleepers, other lines in their GTFS colour or the operator's,
+   stops as circles with names on hover, a "⇄" marker at each network change).
+   Clicking a card selects it and lists its steps: boarding and alighting
    stops, operator, intermediate stops, waits, changes of stop and the
    "Cambio rete A → B" box with the transfer's walking distance and time.
    "Altre partenze" lists the other departures between the two stops of a ride
@@ -94,8 +95,7 @@ VITE_TM_MOCK=true npm run dev   # offline: no Rust services, see "Mock"
    a line open on their full text, period and link.
 5. Under the results: the core's `timing` (total ms, graph ms, graph calls)
    and, with several graphs, calls and ms per graph. The plan's `warnings` (a
-   network without a timetable on that date, or not answering) show above
-   the results.
+   network without a timetable on that date, or not answering) show above it.
 
 Networks on the map: the coverage of each graph (`feeds[].bbox` of `GetInfo`)
 is a light dashed rectangle in the operator colour; the legend (top right,

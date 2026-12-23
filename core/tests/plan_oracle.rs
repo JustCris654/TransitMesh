@@ -120,7 +120,7 @@ struct Options {
 
 /// Those of a request without any.
 const DEFAULTS: Options = Options {
-    max_transfers: 5,
+    max_transfers: 10,
     avoid: None,
     walk_mps: 1.3,
 };
@@ -128,7 +128,7 @@ const DEFAULTS: Options = Options {
 impl Options {
     fn random(rng: &mut Rng) -> Options {
         Options {
-            max_transfers: [5, 5, 5, 5, 1, 0][rng.below(6)],
+            max_transfers: [10, 10, 10, 5, 1, 0][rng.below(6)],
             avoid: [None, None, None, Some(Mode::Bus), Some(Mode::Tram)][rng.below(5)],
             walk_mps: [1.3, 1.3, 0.7, 2.0][rng.below(4)],
         }
