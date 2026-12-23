@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
 use chrono_tz::Tz;
 use tm_contract::graph::{
-    FeedInfo, Pattern, PatternTrip, Route, Stop, StopsResponse, TripSegment, TripSegmentRef,
-    TripSegmentsRequest, MAX_SEGMENTS_PER_REQUEST,
+    FeedInfo, Pattern, PatternTrip, Route, Stop, StopsInTimezone, StopsResponse, TripSegment,
+    TripSegmentRef, TripSegmentsRequest, MAX_SEGMENTS_PER_REQUEST,
 };
 use tm_contract::mobility::{TripDetail, TripStopTime};
 use tm_contract::plan::{
@@ -33,8 +33,8 @@ use crate::locality::Localities;
 use crate::osm::read_pbf;
 use crate::plan::{
     check_feed_date, check_point, destination_place, is_worth_offering, itinerary, leg_route,
-    origin_place, resolve_departure, stop_place, timed_walk_leg, transit_leg, DirectWalk,
-    Selection, ServiceClock, MIN_GAIN_PER_CHANGE_S,
+    origin_place, resolve_departure, stop_place, street_leg, transit_leg, DirectWalk, Selection,
+    ServiceClock, MIN_GAIN_PER_CHANGE_S,
 };
 use crate::raptor::{
     GoingOn, Journey, JourneyLeg, PatternStore, Ride, RunOnBoard, Search, StoredPattern,
@@ -47,6 +47,7 @@ use crate::stops::{GraphIdx, LinkParams, LinkedStops, StopIdx, StopWalk};
 use crate::stop_search::StopSearch;
 use crate::street::{Snap, StreetGraph};
 use crate::walk::{shortest_path, walk_duration_s, WalkPath};
+use crate::zones::zone_of_place;
 
 /// A later departure leaves at least this much after the one before. What is
 /// closer is hardly another choice, often the same vehicle in two feeds.
@@ -100,6 +101,8 @@ pub struct Planner {
     pub adjacency: Vec<BTreeSet<GraphIdx>>,
     /// Plan timezone: the first graph's.
     pub tz: Tz,
+    /// Per stop: the timezone of the place (`crate::zones`).
+    stop_zones: Vec<Tz>,
     pub params: Params,
 }
 
@@ -325,6 +328,7 @@ pub struct GraphSnapshot {
     pub stops: Vec<Stop>,
     /// For each of `stops`, positions in `routes`.
     pub stop_routes: Vec<Vec<u32>>,
+    pub stop_timezones: Vec<StopsInTimezone>,
     pub routes: Vec<Route>,
 }
 
@@ -420,7 +424,8 @@ pub fn load_street_graph(path: &Path) -> Result<StreetGraph, String> {
 pub async fn fetch_graph_snapshot(client: &GraphClient) -> Result<GraphSnapshot, GraphError> {
     let mut stats = CallStats::default();
     let feed = client.feed(&mut stats).await?;
-    let StopsResponse { stops, stop_routes } = client.stops(None, &mut stats).await?;
+    let StopsResponse { stops, stop_routes, stop_timezones } =
+        client.stops(None, &mut stats).await?;
     let routes = client.routes(&mut stats).await?.routes;
     tracing::info!(
         url = %client.base_url(),
@@ -435,6 +440,7 @@ pub async fn fetch_graph_snapshot(client: &GraphClient) -> Result<GraphSnapshot,
         feed,
         stops,
         stop_routes,
+        stop_timezones,
         routes,
     })
 }
@@ -542,6 +548,7 @@ impl Planner {
         let mut regional: Vec<RegionalGraph> = Vec::with_capacity(graphs.len());
         let mut per_graph_stops = Vec::with_capacity(graphs.len());
         let mut routes_of = Vec::new();
+        let mut stop_zones: Vec<Tz> = Vec::new();
         for (i, input) in graphs.into_iter().enumerate() {
             let GraphInput {
                 client,
@@ -554,6 +561,18 @@ impl Planner {
             }
             let tz = Tz::from_str(&feed.timezone)
                 .map_err(|e| format!("feed {} timezone {:?}: {e}", feed.feed_id, feed.timezone))?;
+            let mesh = regional.first().map_or(tz, |first| first.tz);
+            let zone = zone_of_place(&[Some(tz)], mesh);
+            let first = stop_zones.len();
+            stop_zones.resize(first + snapshot.stops.len(), zone);
+            for StopsInTimezone { timezone, stops } in &snapshot.stop_timezones {
+                let zone = zone_of_place(&[timezone.parse().ok(), Some(tz)], mesh);
+                for &stop in stops {
+                    if let Some(of_stop) = stop_zones.get_mut(first + stop as usize) {
+                        *of_stop = zone;
+                    }
+                }
+            }
             per_graph_stops.push(snapshot.stops.clone());
             routes_of.extend(snapshot.modes_by_stop());
             regional.push(RegionalGraph {
@@ -567,6 +586,7 @@ impl Planner {
                     .collect(),
                 feed,
                 tz,
+                zone,
                 calendar,
             });
         }
@@ -629,6 +649,7 @@ impl Planner {
             coverage,
             adjacency,
             tz,
+            stop_zones,
             params,
         })
     }
@@ -669,6 +690,16 @@ impl Planner {
     /// Index of the graph with this id.
     pub fn graph_idx(&self, id: &str) -> Option<GraphIdx> {
         self.graphs.iter().find(|g| g.id == id).map(|g| g.idx)
+    }
+
+    /// The timezone of the place where a stop is.
+    pub fn zone(&self, stop: StopIdx) -> Tz {
+        self.stop_zones[stop as usize]
+    }
+
+    /// The same for a stop as `graph` names it.
+    pub fn zone_of(&self, graph: &RegionalGraph, stop_id: &str) -> Tz {
+        self.stops.idx(graph.idx, stop_id).map_or(graph.zone, |stop| self.zone(stop))
     }
 
     /// `GET /stops`: loaded stops inside `bbox` (inclusive, linked or not),
@@ -785,7 +816,7 @@ impl Planner {
         check_feed_date(&departure, self.graphs.iter().map(|g| &g.feed))?;
         let (clock, requested) = ServiceClock::of(&departure);
         let arrive_by = request.arrive_by;
-        let when = When { now, requested: clock.at(requested), arrive_by };
+        let when = When { now, requested: departure.fixed_offset(), arrive_by };
         let sharing = (!modes.is_empty()).then_some(Sharing { fleets, modes, when });
         let on_board = match &request.on_board {
             Some(asked) => Some(self.on_board(asked, &mut stats).await?),
@@ -1556,7 +1587,7 @@ impl Planner {
             }
             for journey in found {
                 let (feeders, starts) = p.feeders_of(&journey, soon);
-                let is_soon = starts.map(|time| when.is_soon(clock.at(time)));
+                let is_soon = starts.map(|time| when.is_soon(clock.at(time, self.tz)));
                 let is_there = |end: usize| feeders[end].is_none() || is_soon[end] == soon[end];
                 // The same again where another search has no vehicles either.
                 let suits = |end: usize| match feeders[end] {
@@ -1849,8 +1880,7 @@ impl Planner {
                     origin.clone(),
                     destination.clone(),
                     path,
-                    clock.at(departure),
-                    duration_s,
+                    [departure, departure + duration_s as ServiceTime].map(|t| clock.at(t, self.tz)),
                 );
                 itineraries.extend(itinerary(vec![leg]));
             }
@@ -1904,7 +1934,8 @@ impl Planner {
             let street = request.walk_steps.then_some(&*self.street);
             itineraries.extend(prepared.rentals.iter().filter_map(|rental| {
                 let start = when.start(rental.ms());
-                itinerary(rental.legs(origin.clone(), destination.clone(), start, street))
+                let (from, to) = (origin.clone(), destination.clone());
+                itinerary(rental.legs(from, to, start, self.tz, street))
             }));
         }
         if request.arrive_by {
@@ -1932,28 +1963,39 @@ impl Planner {
     ) -> Option<Vec<Leg>> {
         let street = lists_steps.then_some(&*self.street);
         let mut legs: Vec<Leg> = Vec::with_capacity(journey.legs.len());
-        let mut time = clock.at(journey.departure);
+        let mut time = journey.departure;
+        // A walk has at each end the timezone of the stop there, and at the origin
+        // and the destination that of its other end.
+        let walk_times = |time, duration_s, [from, to]: [StopIdx; 2]| {
+            let arrival = time + duration_s as ServiceTime;
+            [clock.at(time, self.zone(from)), clock.at(arrival, self.zone(to))]
+        };
         for (i, leg) in journey.legs.iter().enumerate() {
             let built = match *leg {
                 JourneyLeg::Access { to, .. } if to == self.stops.vehicle() => continue,
                 JourneyLeg::Access { to, .. } if access.is_some() => {
                     let rental = access.as_ref()?;
-                    legs.extend(rental.legs(origin.clone(), self.stop_place(to), time, street));
-                    time = legs.last()?.arrival;
+                    let zone = self.zone(to);
+                    let (from, to) = (origin.clone(), self.stop_place(to));
+                    legs.extend(rental.legs(from, to, clock.at(time, zone), zone, street));
+                    time += rental.duration_s() as ServiceTime;
                     continue;
                 }
                 JourneyLeg::Egress { from, .. } if egress.is_some() => {
                     let rental = egress.as_ref()?;
+                    let zone = self.zone(from);
                     let (from, to) = (self.stop_place(from), destination.clone());
-                    legs.extend(rental.legs(from, to, time, street));
+                    legs.extend(rental.legs(from, to, clock.at(time, zone), zone, street));
                     continue;
                 }
                 JourneyLeg::Access { to, duration_s, .. } => {
                     let snap = self.stops.snaps[to as usize].as_ref()?;
                     let start = prepared.origin.as_ref()?;
                     let path = self.walk_path(start, snap, origin, &self.stop_place(to));
+                    let times = walk_times(time, duration_s, [to, to]);
+                    time += duration_s as ServiceTime;
                     let (from, to) = (origin.clone(), self.stop_place(to));
-                    self.walk_leg(lists_steps, from, to, path, time, duration_s)
+                    self.walk_leg(lists_steps, from, to, path, times)
                 }
                 JourneyLeg::Transfer {
                     from,
@@ -1967,7 +2009,9 @@ impl Planner {
                     );
                     let (pa, pb) = (self.stop_place(from), self.stop_place(to));
                     let path = self.walk_path(a, b, &pa, &pb);
-                    self.walk_leg(lists_steps, pa, pb, path, time, duration_s)
+                    let times = walk_times(time, duration_s, [from, to]);
+                    time += duration_s as ServiceTime;
+                    self.walk_leg(lists_steps, pa, pb, path, times)
                 }
                 JourneyLeg::Egress {
                     from, duration_s, ..
@@ -1975,7 +2019,8 @@ impl Planner {
                     let snap = self.stops.snaps[from as usize].as_ref()?;
                     let place = self.stop_place(from);
                     let path = self.walk_path(snap, &prepared.destination, &place, destination);
-                    self.walk_leg(lists_steps, place, destination.clone(), path, time, duration_s)
+                    let times = walk_times(time, duration_s, [from, from]);
+                    self.walk_leg(lists_steps, place, destination.clone(), path, times)
                 }
                 JourneyLeg::Ride {
                     pattern,
@@ -1985,16 +2030,16 @@ impl Planner {
                 } => {
                     let p = store.pattern(pattern);
                     let trip = trip as usize;
-                    let mut stops: Vec<Option<&Stop>> = p
-                        .stops
-                        .iter()
-                        .map(|&s| self.stops.stops.get(s as usize))
-                        .collect();
+                    let known = |s: StopIdx| {
+                        Some((self.stops.stops.get(s as usize)?, self.zone(s)))
+                    };
+                    let mut stops: Vec<_> = p.stops.iter().map(|&s| known(s)).collect();
                     let is_on_board = p.stops[board_pos as usize] == self.stops.vehicle();
                     if is_on_board {
                         let stop = self.stops.idx(p.graph, p.stop_id(board_pos as usize));
-                        stops[board_pos as usize] = stop.map(|s| self.stops.stop(s));
+                        stops[board_pos as usize] = stop.and_then(known);
                     }
+                    time = p.arrival(trip, alight_pos as usize);
                     let r = segment_ref(&p, trip, board_pos, alight_pos);
                     let segment = segments.get(&(p.graph, r)).cloned();
                     let mut leg = transit_leg(
@@ -2018,7 +2063,6 @@ impl Planner {
                     leg
                 }
             };
-            time = built.arrival;
             legs.push(built);
         }
         Some(legs)
@@ -2030,11 +2074,10 @@ impl Planner {
         from: Place,
         to: Place,
         path: WalkPath,
-        departure: DateTime<FixedOffset>,
-        duration_s: u32,
+        [departure, arrival]: [DateTime<FixedOffset>; 2],
     ) -> Leg {
         let steps = if lists_steps { walk_steps(&self.street, &path) } else { Vec::new() };
-        Leg { steps, ..timed_walk_leg(from, to, path, departure, duration_s) }
+        Leg { steps, ..street_leg(Mode::Walk, from, to, path, departure, arrival) }
     }
 
     pub(crate) fn leg_alternative(
@@ -2046,13 +2089,14 @@ impl Planner {
         let Other { ride, keeps_connections, onward_s } = other;
         let (p, trip) = (store.pattern(ride.pattern), ride.trip as usize);
         let route = store.route(ride.pattern);
+        let [from, to] = [ride.board_pos, ride.alight_pos].map(|pos| p.stops[pos as usize]);
         LegAlternative {
             mode: route.as_ref().map_or(Mode::Bus, |r| r.mode),
             feed_id: self.graph_id(p.graph).to_string(),
-            from: self.stop_place(p.stops[ride.board_pos as usize]),
-            to: self.stop_place(p.stops[ride.alight_pos as usize]),
-            departure: clock.at(ride.departure),
-            arrival: clock.at(ride.arrival),
+            from: self.stop_place(from),
+            to: self.stop_place(to),
+            departure: clock.at(ride.departure, self.zone(from)),
+            arrival: clock.at(ride.arrival, self.zone(to)),
             route: leg_route(&p, route),
             trip_id: p.trip_id(trip).to_string(),
             service_date: p.service_date(trip),

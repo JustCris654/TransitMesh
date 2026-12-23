@@ -111,6 +111,18 @@ pub type Trips<'a> = &'a [(&'a str, &'a [(&'a str, &'a str)])];
 /// services `ALL` (every day) and `NEVER`. Buses, or trains when `id` ends with
 /// `rail`.
 pub fn load_feed(id: &str, stops: &[(&str, f64, f64)], routes: &[&str], trips: Trips) -> tm_graph::Feed {
+    load_feed_in("Europe/Rome", &[], id, stops, routes, trips)
+}
+
+/// [`load_feed`] in a timezone, with the `stop_timezone` of the first stops.
+pub fn load_feed_in(
+    timezone: &str,
+    stop_timezones: &[&str],
+    id: &str,
+    stops: &[(&str, f64, f64)],
+    routes: &[&str],
+    trips: Trips,
+) -> tm_graph::Feed {
     static LOADED: AtomicU32 = AtomicU32::new(0);
     let n = LOADED.fetch_add(1, Ordering::SeqCst);
     let dir = std::env::temp_dir().join(format!("tm-core-feed-{}-{n}", std::process::id()));
@@ -121,7 +133,7 @@ pub fn load_feed(id: &str, stops: &[(&str, f64, f64)], routes: &[&str], trips: T
     write(
         "agency.txt",
         "agency_id,agency_name,agency_url,agency_timezone",
-        vec![format!("1,{id} S.p.A.,https://example.org,Europe/Rome")],
+        vec![format!("1,{id} S.p.A.,https://example.org,{timezone}")],
     );
     write(
         "calendar.txt",
@@ -133,8 +145,12 @@ pub fn load_feed(id: &str, stops: &[(&str, f64, f64)], routes: &[&str], trips: T
     );
     write(
         "stops.txt",
-        "stop_id,stop_name,stop_lat,stop_lon",
-        stops.iter().map(|(s, lat, lon)| format!("{s},Stop {s},{lat},{lon}")).collect(),
+        "stop_id,stop_name,stop_lat,stop_lon,stop_timezone",
+        stops
+            .iter()
+            .zip(stop_timezones.iter().chain(std::iter::repeat(&"")))
+            .map(|((s, lat, lon), tz)| format!("{s},Stop {s},{lat},{lon},{tz}"))
+            .collect(),
     );
     let route_type = if id.ends_with("rail") { 2 } else { 3 };
     write(

@@ -1,5 +1,6 @@
 import type { Itinerary, LatLon, PlanRequest, RefreshRequest, RideUpdate, TripDetail, VehiclePosition } from '../api/contract.ts'
 import { isTransitLeg } from '../lib/legs.ts'
+import { formatAtStop } from '../lib/time.ts'
 import { step } from './engine.ts'
 import { getLength, getPointAt, toPath, type Path } from './path.ts'
 import { getNeeds, type GuidanceEvent, type GuidanceState, type Phase } from './state.ts'
@@ -218,7 +219,7 @@ function refresh({ request: { rides, ready_at, alternatives: hasOthers }, trips,
 
 /** A trip with predictions, as many seconds late (negative: early). */
 export function predict(trip: TripDetail, lateS: number): TripDetail {
-  const shift = (time: string) => new Date(Date.parse(time) + lateS * 1000).toISOString()
+  const shift = (stopTime: string) => formatAtStop({ epochMs: Date.parse(stopTime) + lateS * 1000, stopTime })
   return {
     ...trip,
     realtime_state: 'updated',

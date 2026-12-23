@@ -662,6 +662,8 @@ them is down; `tests/stop_search.rs` finds places by name, town, area and stop;
 `tests/grpc_realtime.rs` plans before and after a delay;
 `tests/grpc_live_journey.rs` follows a journey through delays, canceled trips,
 skipped stops and a graph that is down, and plans from on board.
+`tests/times_of_places.rs` has a coach whose feed is in UTC and whose stops are in
+three timezones: every answer has the offset at the stop.
 `tests/same_train.rs` has a train in two feeds and in two versions, with and
 without real time and from on board, and one that only shares its number.
 `tests/walk_steps.rs` checks the steps of walks through a small quarter made by
@@ -672,9 +674,10 @@ along the same street, a square and a roundabout.
 towns (oneways, cycleways, steps, zones, stations) and against an exhaustive
 search in random ones. `tests/plan_sharing.rs` runs `Plan` with shared vehicles
 from the GBFS documents of two operators to the legs, over the streets of
-`town.osm.pbf`: from door to door, to and from a coach, now, later and with
-`arrive_by`, and that what a journey takes is there when it comes. The A* vs
-Dijkstra checks on the real extract, on foot and with every vehicle, are opt-in:
+`town.osm.pbf`: from door to door, to and from a coach, now, later, with
+`arrive_by` and while the clocks change, and that what a journey takes is there
+when it comes. The A* vs Dijkstra checks on the real extract, on foot and with
+every vehicle, are opt-in:
 `cargo test --release -p tm-core --test real_extract -- --ignored --nocapture`
 (`TM_OSM_PATH` names another extract), and so is the interregional end-to-end
 test above. `examples/street_bench.rs` times the street network alone, in

@@ -274,7 +274,8 @@ async fn stops(
             routes.filter(|(_, r)| calls_at(r, stop)).map(|(i, _)| i).collect()
         })
         .collect();
-    WireResponse(format, StopsResponse { stops, stop_routes }).into_response()
+    let stop_timezones = Vec::new();
+    WireResponse(format, StopsResponse { stops, stop_routes, stop_timezones }).into_response()
 }
 
 async fn routes(State(s): State<MockState>, format: WireFormat) -> WireResponse<RoutesResponse> {

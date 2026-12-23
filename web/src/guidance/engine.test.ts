@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { Direction, Itinerary, LatLon, Leg, PlanRequest, TripDetail, VehiclePosition } from '../api/contract.ts'
 import { haversineMetres, toLatLon, toLonLat } from '../lib/geo.ts'
 import { getDepartureTime, getLiveStatus } from '../lib/realtime.ts'
-import { formatRfc3339 } from '../lib/time.ts'
+import { formatAtStop, formatRfc3339 } from '../lib/time.ts'
 import { step } from './engine.ts'
 import changeFixture from './fixtures/mestre-rialto-4l-boat.json'
 import busFixture from './fixtures/mestre-venezia-4l.json'
@@ -105,6 +105,20 @@ describe('a whole journey', () => {
     expect(show('16:56:00')).toBe('Fermata Corso del Popolo Mestrina | Aspetta | tra 2 min | Passa alle 16:58 | Dopo: 17:08, 17:18, 17:28')
     expect(show('17:02:00')).toBe('A bordo del bus 4L | Scendi a VENEZIA | tra 5 fermate | Arrivo alla fermata alle 17:11')
     expect(show('17:12:00')).toBe('A bordo del bus 4L | Scendi alla prossima | VENEZIA | Poi cammina 106 m. | Appena sceso gira a sinistra e attraversa la strada al semaforo.')
+  })
+
+  it('shows each time on the clock of its stop', () => {
+    // As if the bus ended in London.
+    const there = (time: string) => formatAtStop({ epochMs: Date.parse(time), stopTime: 'Z' })
+    const [first, ride, last] = bus.itinerary.legs
+    const legs = [first, { ...ride, arrival: there(ride.arrival) }, { ...last, departure: there(last.departure), arrival: there(last.arrival) }]
+    const itinerary = { ...bus.itinerary, arrival: there(bus.itinerary.arrival), legs }
+    const ready = step(null, { type: 'start', atMs: at('16:49:00'), itinerary, request: bus.request, timeZone: 'Europe/Rome', isResumed: false }).state
+    expect(describeScreen(ready)).toMatchObject({ context: 'Arrivo alle 16:12', details: [expect.stringContaining('passa alle 16:58')] })
+    const aboard = step(ready, { type: 'tap', atMs: at('17:00:00'), tap: 'boarded' }).state
+    expect(describeScreen(aboard).details).toEqual(['Arrivo alla fermata alle 16:11'])
+    const times = listRideStops(aboard).stops.map(({ time }) => time)
+    expect([times[0], times.at(-1)]).toEqual(['17:00', '16:11'])
   })
 
   it('changes from the bus to a boat, which is little faster than a walker', () => {
@@ -321,6 +335,28 @@ describe('a train that goes on as another trip', () => {
     const played = search(second.leg)
     expect(ids(played)).toEqual(TOLD)
     expect(played.state.itinerary.legs.map(({ trip_id: id, to }) => [id, to.name])).toEqual([['north', stops[2].name], ['south', stops[3].name], [null, walkOn.to.name]])
+  })
+
+  it('shows each stop on its own clock, and compares moments', () => {
+    // As if the other trip were in the zone of London.
+    const there = <T extends { arrival: string; departure: string }>(call: T): T => ({ ...call, arrival: formatAtStop({ epochMs: Date.parse(call.arrival), stopTime: 'Z' }), departure: formatAtStop({ epochMs: Date.parse(call.departure), stopTime: 'Z' }) })
+    const [leg, south] = [there(second.leg), { ...second.trip, stops: second.trip.stops.map(there) }]
+    const abroad = { ...journey, itinerary: { ...journey.itinerary, legs: [walkThere, first.leg, leg, walkOn] }, trips: [first.trip, south] }
+    const played = play({ ...options, journey: abroad })
+    expect(ids(played)).toEqual(TOLD)
+    const show = (state: GuidanceState) => [describeScreen(state).details[0], ...listRideStops(state).stops.map(({ time }) => time)]
+    const planned = play({ ...options, journey: abroad, untilMs: find(played, 'boarded').atMs })
+    expect(show(planned.state)).toEqual(['Arrivo alla fermata alle 08:52', '09:35', '09:46', '08:52'])
+    // The same after a search that found it from on board.
+    const { state } = play({
+      ...options,
+      journey: { ...abroad, itinerary: { ...journey.itinerary, legs: [walkThere, first.leg, walkOn] } },
+      untilMs: on24('09:41:05'),
+      events: [{ type: 'tap', tap: 'search', atMs: on24('09:41:00') }, { type: 'choose', index: 0, atMs: on24('09:41:05') }],
+      plan: () => [{ ...train.itinerary, legs: [{ ...leg, departure: '2026-12-24T08:41:00Z' }, walkOn] }],
+    })
+    expect(state.itinerary.legs.slice(0, 2).map(({ departure, arrival }) => [departure.slice(11), arrival.slice(11)])).toEqual([['09:37:00+01:00', '09:46:00+01:00'], ['08:47:00Z', '08:52:00Z']])
+    expect(show(state)).toEqual(['Arrivo alla fermata alle 08:52', '09:35', '09:46', '08:52'])
   })
 })
 
