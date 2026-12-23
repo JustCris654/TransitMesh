@@ -23,6 +23,7 @@ pub mod ride;
 pub mod serve;
 pub mod sharing;
 mod sidewalks;
+pub mod steps;
 pub mod stop_search;
 pub mod stops;
 pub mod street;
