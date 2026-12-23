@@ -326,7 +326,7 @@ export interface TripDetail {
   trip_id: string
   service_date: DateString
   headsign: string | null
-  /** Public number, such as that of a train. */
+  /** Number of a train; `null` for any other vehicle. */
   short_name: string | null
   realtime_state: RealtimeState | null
   stops: TripStop[]

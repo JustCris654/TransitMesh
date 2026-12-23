@@ -112,7 +112,7 @@ async fn trips_are_listed_in_pages_with_filters() {
     assert_eq!(
         body["trips"],
         json!([{
-            "trip_id": ODD_TRIP, "route_id": "X9", "headsign": "Loop", "short_name": "9001",
+            "trip_id": ODD_TRIP, "route_id": "X9", "headsign": "Loop", "short_name": null,
             "direction_id": null, "service_id": "WK", "start_time": hm(7, 1), "end_time": hm(7, 20)
         }])
     );

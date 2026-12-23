@@ -551,9 +551,9 @@ get the next page, send the last `trip_id` as `after` with the other parameters
 unchanged. With `route_id`, `after` must be a trip of that route, else 400.
 `start_time` (departure from the first stop) and `end_time` (arrival at the
 last stop) are graph times of the trip's own service day. `short_name` is the
-GTFS `trip_short_name`, such as a train number. Trips the graph cannot use
-(fewer than two stop times, a repeated `stop_sequence`, no time at the first or
-last stop, times that go back by more than 5 minutes) are not listed.
+number of the train, by the rule of `trip_short_name` in 2.10. Trips the graph
+cannot use (fewer than two stop times, a repeated `stop_sequence`, no time at the
+first or last stop, times that go back by more than 5 minutes) are not listed.
 
 `GET /v1/trips?date=2026-12-16&limit=2`
 
@@ -691,8 +691,7 @@ of a station or entrance: 404.
 - `trip_short_name`: the number of the train (`route_type` 2 or 100 to 199),
   without the line that some feeds write before it (`RE_80 - 25528`).
   `null` for any other vehicle, metro included, where the feeds have codes of the
-  operator (2.8 and 2.9 return these as they are), and for an added trip. A
-  changed run keeps the number of its trip.
+  operator, and for an added trip. A changed run keeps the number of its trip.
 - Real time (2.11): `arrival` and `departure` are the best known times,
   `scheduled_arrival` and `scheduled_departure` the timetable (`null` for an
   added trip). A trip that is canceled, or skips the stop, is listed with its
