@@ -23,8 +23,8 @@ const FEEDS: [(&str, &str); 3] = [
     ("mom-treviso", "mom_treviso.zip"),
     ("trenitalia-veneto", "trenitalia_veneto.zip"),
 ];
-/// Tuesday, inside every feed's validity.
-const DEPARTURE: &str = "2026-12-01T08:00:00+01:00";
+/// Wednesday, inside every feed's validity (the date of `bench/`).
+const DEPARTURE: &str = "2026-12-16T08:00:00+01:00";
 
 const PIAZZALE_ROMA: [f64; 2] = [12.3197, 45.4381];
 /// Corso Garibaldi, ~600 m from Padova station. Piazza dei Signori is

@@ -42,7 +42,6 @@ w(f"| Graphs ready (3 services) | {rng([r['graphs_ready_s'] for r in tm_life])} 
 w(f"| Core ready (after graphs) | {rng([r['core_ready_after_graphs_s'] for r in tm_life])} s |")
 w(f"| Peak RSS during startup | {rng(tm_total_peak, 0)} MB total (core {rng(tm_core_peak, 0)}, actv {rng([r['peak_rss_mb']['actv'] for r in tm_life], 0)}, mom {rng([r['peak_rss_mb']['mom'] for r in tm_life], 0)}, tren {rng([r['peak_rss_mb']['tren'] for r in tm_life], 0)}) |")
 w(f"| Idle RSS after start | {rng(tm_idle, 0)} MB total (core {rng([r['rss_mb']['core'] for r in tm_life], 0)}, actv {rng([r['rss_mb']['actv'] for r in tm_life], 0)}, mom {rng([r['rss_mb']['mom'] for r in tm_life], 0)}, tren {rng([r['rss_mb']['tren'] for r in tm_life], 0)}) |")
-w("| On-disk graph artifacts | none (in-memory only; inputs 23.0 + 4.7 + 0.8 MB GTFS, 37.5 MB OSM) |")
 w("")
 
 # ---- latency ----
@@ -108,21 +107,23 @@ except ImportError:
     print("matplotlib missing: no chart (pip install matplotlib)")
     sys.exit(0)
 
-labels = [p["name"].replace(" → ", "\n→ ").replace(" (", "\n(") for p in pairs]
-x = np.arange(len(pairs))
-bw = 0.34
+labels = [p["name"] for p in pairs]
+y = np.arange(len(pairs))
+bw = 0.38
 p50 = [L[p["id"]]["p50"] for p in pairs]
 p95 = [L[p["id"]]["p95"] for p in pairs]
 
-fig, ax = plt.subplots(figsize=(14, 6))
-ax.bar(x - bw / 2, p50, bw, label="p50", color="#2a9d8f")
-ax.bar(x + bw / 2, p95, bw, label="p95", color="#2a9d8f", alpha=0.45, hatch="//")
-ax.set_xticks(x)
-ax.set_xticklabels(labels, fontsize=8)
-ax.set_ylabel("Latency, ms (client-side, single client)")
-ax.set_title(f"TransitMesh plan latency per OD pair ({meta['runs']} runs each after warm-up, departure {meta['departure']}, {meta['itineraries']} itineraries)")
+fig, ax = plt.subplots(figsize=(11, 1.5 + 0.32 * len(pairs)))
+ax.barh(y - bw / 2, p50, bw, label="p50", color="#2a9d8f")
+ax.barh(y + bw / 2, p95, bw, label="p95", color="#2a9d8f", alpha=0.45, hatch="//")
+ax.set_yticks(y)
+ax.set_yticklabels(labels, fontsize=8)
+ax.invert_yaxis()
+ax.margins(y=0.01)
+ax.set_xlabel("Latency, ms (client-side, single client)")
+ax.set_title(f"Plan latency per OD pair ({meta['runs']} runs each after warm-up, {meta['itineraries']} itineraries)", fontsize=11)
 ax.legend(fontsize=9)
-ax.grid(axis="y", alpha=0.3)
+ax.grid(axis="x", alpha=0.3)
 fig.tight_layout()
 fig.savefig(os.path.join(out_dir, "latency.png"), dpi=130)
 print("wrote", os.path.join(out_dir, "latency.png"))

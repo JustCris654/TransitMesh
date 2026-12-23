@@ -1,5 +1,9 @@
 # TransitMesh MVP: summary
 
+Record of the first milestone (November 2026). What the project does today is in
+the [README](../README.md), its current numbers in
+[`bench/results/results.md`](../bench/results/results.md).
+
 ## What was built
 
 - **M0**: the API contract ([`contracts.md`](contracts.md)), the `tm-contract`
@@ -43,9 +47,6 @@ builds on a 4-core VM.
 | Graph `patterns-by-stops`, 50 stops, 2 h | 0.92 ms median (0.85 ms over TCP) |
 | Graph `patterns-by-stops`, 500 stops, 4 h | 1.94 ms median, 463 kB response |
 | Graph `trip-segments`, 10 full trips | 1.13 ms (1.25 ms over TCP) |
-
-Source tables: "M2 timings" in `core/README.md` and "M2 real-data numbers" in
-`graph/README.md`.
 
 ## Stubbed or out of scope
 

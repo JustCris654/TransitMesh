@@ -173,9 +173,7 @@ timestamp 2026-12-01T02:38Z).
   (an extract of 651 MB, 67.6 M nodes): street graph 4.5 s, 4.0 GB RSS.
 - Tests: `python3 -m unittest discover -s scripts/tests` (both catalogs,
   compose files up to date, `docker compose config` of both files),
-  `cd web && npm test`, `npm run lint`, `tsc -b`. The streaming change in
-  `clip-gtfs.py` gives byte-identical output (Trenitalia and STA clipped with
-  the old and the new script).
+  `cd web && npm test`, `npm run lint`, `tsc -b`.
 
 Sample open-feed plans, departure Thursday 2026-12-03 08:00 (`max_itineraries`
 3, all HTTP 200, 0.1 to 1 s; first itinerary shown):
@@ -193,48 +191,12 @@ Sample open-feed plans, departure Thursday 2026-12-03 08:00 (`max_itineraries`
 | Domodossola | Santa Maria Maggiore | Vigezzina (swiss-crossborder, line 72) 08:26 to 09:11 |
 | Tirano | Sondrio | Trenord RE8 08:08 to 08:39 |
 | Como San Giovanni | Varese | Trenord S40 08:36 to 09:24 |
-| Milano Duomo | Roma Colosseo | none (searched trips of 3 h only, then) |
-| Bolzano | Trieste | none (searched trips of 3 h only, then) |
 
 The web app on the Italy stack shows `Italia: 44 reti`, all 44 open networks
 in the legend, and plans Mestre stazione to Padova stazione (Italo, Trenitalia
 RV and FR, STA EC) from the example buttons. Warnings seen on 2026-12-03:
 `actv-aut` is out of range because the ACTV file published that day starts on
 2026-12-04.
-
-### After the plan tunables (2026-12-02)
-
-Same box, same data, same day, core rebuilt with the new defaults (5
-transfers instead of 4, walking transfers 1 km instead of 500 m and 600 m
-between graphs) and the request fields `search_window_s` and `max_access_m`.
-
-- Core ready in ~39 s; RSS when ready ~17.6 GB, as before.
-- Plans, departure Thursday 2026-12-03 08:00, `max_itineraries` 3, median
-  `total_ms` of 3 runs after one warm-up, with `graph_calls` / `rounds`.
-  "old" is the previous build with its defaults (3 h window):
-
-| from | to | old | new, 3 h | new, 6 h | new, 12 h |
-| --- | --- | --- | --- | --- | --- |
-| Mestre stazione | Padova stazione | 424 ms (first request, 23 / 3) | 82 ms (23 / 3) | 130 ms | 107 ms |
-| Venezia Piazzale Roma | Bologna Piazza Maggiore | 192 ms (56 / 5) | 155 ms (55 / 5) | 308 ms | 531 ms |
-| Torino Porta Nuova | Genova Brignole | 205 ms (56 / 5) | 148 ms (57 / 6) | 269 ms | 340 ms |
-| Firenze Duomo | Siena Piazza del Campo | 184 ms (15 / 5) | 159 ms (18 / 6) | 285 ms | 350 ms |
-| Bari Centrale | Lecce Sant'Oronzo | 80 ms (38 / 5) | 63 ms (33 / 4) | 137 ms | 160 ms |
-| Milano Centrale | Roma Termini | 333 ms (151 / 5) | 371 ms (154 / 6) | 597 ms | 744 ms |
-| Milano Duomo | Roma Colosseo | 247 ms, none (151 / 5) | 243 ms, none (172 / 6) | 810 ms, 08:01 to 11:36, 2 changes | 1 222 ms |
-| Bolzano station | Trieste station | 145 ms (64 / 5) | 134 ms (62 / 6) | 421 ms | 517 ms |
-| Trento centre | Roma centre | 115 ms, none (117 / 5) | 137 ms, none (147 / 6) | 837 ms, 08:00 to 14:31, 5 changes | 1 199 ms |
-
-  The old build had part of its memory swapped out when measured, so its
-  column is slower than it should be (the first row most of all). With the
-  default window the new defaults cost nothing visible: the same first
-  itineraries, up to 26 % more graph calls on the longest pairs. A 6 h
-  window finds the two journeys the 3 h window misses and takes 0.1 to 0.8 s;
-  12 h takes up to 1.2 s. No graph call timed out (the only warning is
-  `actv-aut` out of range).
-- `max_access_m` 5000 with the 3 h window: 71 to 497 ms on the same pairs.
-  Milano Duomo to Roma Colosseo is then found with the default window (08:01
-  to 11:50, 1 change, walking to a farther station).
 
 ## Limits
 
