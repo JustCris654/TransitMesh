@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly VITE_TM_CORE_BASE_URL?: string
   /** Simulated latency of mocked calls in ms (default 450). */
   readonly VITE_TM_MOCK_LATENCY_MS?: string
+  /** Pelias geocoder, for example `/geocoder`; empty means no search of addresses. */
+  readonly VITE_TM_GEOCODER_URL?: string
   /** Raster tile URL template (default OSM standard tiles). */
   readonly VITE_TM_TILE_URL?: string
   /** Region name in the panel subtitle with more than three networks (default `Nord-est`). */

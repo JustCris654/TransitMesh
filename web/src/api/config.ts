@@ -5,12 +5,15 @@ export interface ApiConfig {
   isMockEnabled: boolean
   /** Simulated latency of mocked calls, ms. */
   mockLatencyMs: number
+  /** Pelias geocoder, without trailing slash; `''` means that there is none. */
+  geocoderUrl: string
 }
 
 export interface ApiEnv {
   VITE_TM_MOCK?: string
   VITE_TM_CORE_BASE_URL?: string
   VITE_TM_MOCK_LATENCY_MS?: string
+  VITE_TM_GEOCODER_URL?: string
 }
 
 const DEFAULT_MOCK_LATENCY_MS = 450
@@ -19,10 +22,15 @@ const DEFAULT_MOCK_LATENCY_MS = 450
 export function readApiConfig(env: ApiEnv): ApiConfig {
   const latency = Number(env.VITE_TM_MOCK_LATENCY_MS)
   return {
-    baseUrl: (env.VITE_TM_CORE_BASE_URL ?? '').trim().replace(/\/+$/, ''),
+    baseUrl: trimUrl(env.VITE_TM_CORE_BASE_URL),
     isMockEnabled: parseBooleanFlag(env.VITE_TM_MOCK),
     mockLatencyMs: Number.isFinite(latency) && latency >= 0 && env.VITE_TM_MOCK_LATENCY_MS?.trim() ? latency : DEFAULT_MOCK_LATENCY_MS,
+    geocoderUrl: trimUrl(env.VITE_TM_GEOCODER_URL),
   }
+}
+
+function trimUrl(url = '') {
+  return url.trim().replace(/\/+$/, '')
 }
 
 /** `1`, `true`, `yes`, `on` (any case) are true; everything else is false. */

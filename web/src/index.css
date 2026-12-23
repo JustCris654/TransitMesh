@@ -366,7 +366,7 @@ select {
   outline-offset: 1px;
 }
 
-/* What the search of a stop finds, under its field. */
+/* What a search finds, under its field. */
 .places {
   position: absolute;
   top: calc(100% + 4px);
@@ -431,6 +431,73 @@ select {
   max-width: 45%;
   font-size: 0.78rem;
   color: var(--ink-soft);
+}
+
+/* High enough to show that a second section follows. */
+.places:has(.places__group) {
+  max-height: min(480px, 60vh);
+}
+
+.places__group {
+  list-style: none;
+}
+
+.places__group + .places__group {
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.places__group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.places__title {
+  margin: 0;
+  padding: 8px 8px 2px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.places__note {
+  margin: 0;
+  padding: 4px 8px 8px;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+/* In a section the detail is on a second line, below the name. */
+.places__group .places__item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 8px;
+}
+
+.places__group .places__modes,
+.places__distance {
+  grid-row: 1 / span 2;
+}
+
+.places__group .places__detail {
+  grid-area: 2 / 2;
+  max-width: none;
+}
+
+.places__distance {
+  grid-column: 3;
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+
+/* Below the names, past the icons. */
+.places__more {
+  grid-column: 1 / -1;
+  padding-left: 24px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--accent);
 }
 
 .samples {
@@ -1888,6 +1955,11 @@ select {
 
   .search-options {
     grid-template-columns: 1fr;
+  }
+
+  /* As far as the sheet goes. */
+  .places:has(.places__group) {
+    max-height: 330px;
   }
 
   /* `.map` beats the stylesheet of MapLibre, which comes later. */
