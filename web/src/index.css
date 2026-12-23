@@ -411,7 +411,7 @@ select {
   overflow-wrap: anywhere;
 }
 
-.places__operators {
+.places__detail {
   flex: none;
   max-width: 45%;
   font-size: 0.78rem;

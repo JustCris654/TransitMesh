@@ -146,7 +146,7 @@ export function searchMockStops({ query, near, limit }: { query: string; near: L
       if (!words.every((word) => nameWords.some((nameWord) => nameWord.startsWith(word)))) continue
       // A platform code at the end does not make another place: `MESTRE CENTRO A1`.
       const name = stop.name.replace(/ [A-Z]\d$/, '')
-      const place = places.get(name) ?? { name, lat: stop.lat, lon: stop.lon, modes: [], stops: [] }
+      const place = places.get(name) ?? { name, locality: 'Venezia', lat: stop.lat, lon: stop.lon, modes: [], stops: [] }
       if (!place.modes.includes(pattern.mode)) place.modes.push(pattern.mode)
       if (!place.stops.some(({ stop_id }) => stop_id === stop.stop_id)) place.stops.push({ ...stop, feed_id: pattern.feed_id })
       places.set(name, place)

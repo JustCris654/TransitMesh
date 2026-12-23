@@ -1,7 +1,7 @@
 import { useId, useState, type KeyboardEvent } from 'react'
 import type { LatLon, StopPlace } from '../api/contract.ts'
 import { findPlaceToPick, useStopSearch, type StopSearchState } from '../hooks/use-stop-search.ts'
-import { formatPlaceOperators } from '../lib/endpoints.ts'
+import { formatPlaceDetail } from '../lib/endpoints.ts'
 import { MODE_LABELS } from '../lib/legs.ts'
 import { ModeIcon } from './mode-icon.tsx'
 
@@ -96,7 +96,7 @@ export function EndpointSearch({
               ))}
             </span>
             <span className="places__name">{place.name}</span>
-            <span className="places__operators">{formatPlaceOperators(place)}</span>
+            <span className="places__detail">{formatPlaceDetail(place)}</span>
           </li>
         ))}
       </ul>
