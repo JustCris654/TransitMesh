@@ -26,10 +26,11 @@ function isToDo({ step: { maneuver } }: Turn) {
 /**
  * The next thing to do, with those that follow it at once: they are told
  * together. A corner is over some metres after it, because positions run ahead,
- * and then stays over, because they go back and forth.
+ * but before the next one, and then stays over, because they go back and forth.
  */
 export function getNextTurns(s: GuidanceState): Turn[] {
-  const coming = listSteps(s).filter((turn) => isToDo(turn) && turn.alongM + set.TURN_PASSED_M >= s.furthestM)
+  const turns = listSteps(s).filter(isToDo)
+  const coming = turns.filter(({ alongM }, index) => alongM + Math.min(set.TURN_PASSED_M, ((turns[index + 1]?.alongM ?? Infinity) - alongM) / 2) >= s.furthestM)
   const gapAt = coming.findIndex((turn, index) => index > 0 && (turn.alongM - coming[index - 1].alongM > set.TURN_JOIN_M || turn.step.maneuver === 'arrive'))
   return coming.slice(0, Math.min(gapAt < 0 ? coming.length : gapAt, set.MAX_JOINED_TURNS))
 }

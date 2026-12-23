@@ -88,7 +88,7 @@ export const TURN_MIN_M = 20
 export const TURN_MAX_M = 60
 /** Nearer than this, no distance is said. */
 export const TURN_NOW_M = 15
-/** A turn stays on the screen until this far after it. */
+/** A turn stays on the screen until this far after it, but not beyond half of the way to the next one. */
 export const TURN_PASSED_M = 10
 /** Turns closer than this to each other are told together. */
 export const TURN_JOIN_M = 20
