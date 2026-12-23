@@ -73,6 +73,7 @@ const BUS: &[Row] = &[
     ("a2", "Autostrada A1", 15_020.0, 0.0, &["B1"]),
     ("in1", "Case I.N.A.", 14_000.0, 0.0, &["B1"]),
     ("in2", "Case I.N.A.", 14_020.0, 0.0, &["B1"]),
+    ("in3", "Bolzano Case I.N.A.", 19_000.0, 0.0, &["B1"]),
     ("vx", "Via Padova Incrocio Via Roma", 17_000.0, 0.0, &["B1", "B2"]),
     ("lg", "Padova L.go L. Romanin", 18_000.0, 0.0, &["B1"]),
 ];
@@ -252,7 +253,7 @@ async fn finds_places_by_name() {
         ),
         ("ca nova", &["Cà\u{a0}Nova: ca1 ca2"]),
         // Initials are no platform code.
-        ("case", &["Case I.N.A.: in1 in2"]),
+        ("case", &["Case I.N.A.: in1 in2", "Bolzano Case I.N.A.: in3"]),
         ("deposito", &[]),
         ("mestre roma", &[]),
         (" .", &[]),
@@ -327,7 +328,11 @@ async fn finds_places_by_town() {
         ("padova rom", &["Via Padova Incrocio Via Roma: vx ()", largo_romanin, via_roma]),
         // The town in the name counts more than a word that happens to be whole.
         ("padova roma", &["Via Padova Incrocio Via Roma: vx ()", largo_romanin, via_roma]),
-        ("Case Bolzano", &["Case I.N.A.: in1 in2 (Bolzano)"]),
+        // A name that has the town, before the same name in the town.
+        (
+            "Bolzano case I.N.A.",
+            &["Bolzano Case I.N.A.: in3 ()", "Case I.N.A.: in1 in2 (Bolzano)"],
+        ),
         ("roma bozen", &["Via Roma: vr3 (Bolzano)"]),
         (
             "bolzano centrale",

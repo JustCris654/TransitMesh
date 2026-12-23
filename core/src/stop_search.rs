@@ -296,7 +296,9 @@ impl StopSearch {
     ///    bus stop merged into it: `venezia` does not find Vicenza first, for
     ///    its stop `Vicenza FS Viale Venezia`;
     /// 4. rail;
-    /// 5. the query is the whole name;
+    /// 5. the query is the whole name, and first of all the name alone:
+    ///    `genova brignole` finds the station `Genova Brignole` before the metro
+    ///    stop `Brignole`, which has that name only with its town;
     /// 6. the number of routes, in steps (1 to 3, 4 to 15, 16 to 63, ...), so
     ///    that one route more does not hide a place much closer to `near`;
     /// 7. the distance to `near` (`[lon, lat]`);
@@ -389,6 +391,7 @@ impl StopSearch {
                         foreign,
                         Reverse(place.has_rail()),
                         Reverse(is_exact),
+                        by_town,
                         Reverse(place.routes.ilog(4)),
                         distance_m,
                         Reverse(place.routes),
