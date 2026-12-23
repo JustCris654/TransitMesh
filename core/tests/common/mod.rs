@@ -15,6 +15,9 @@
 //!
 //! `fixtures/boundaries.osm.pbf` holds municipalities along the road of
 //! `stop_search.rs`; `fixtures/boundaries.osm` says how it is generated.
+//!
+//! `fixtures/quarter.osm.pbf` is generated from `fixtures/quarter.osm` in the
+//! same way: the few streets that `walk_steps.rs` draws.
 
 #![allow(dead_code)]
 
