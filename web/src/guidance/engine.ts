@@ -86,6 +86,7 @@ export function step(previous: GuidanceState | null, event: GuidanceEvent): { st
   if (s.guessedFrom && hasSignal(s)) Object.assign(s, s.guessedFrom, { guessedFrom: null, placingMs: s.nowMs })
   if (s.placingMs !== null) place(s, s.placingMs)
   if (s.question && isAnswered(s, s.question)) s.question = null
+  if (s.placingMs === null && s.phase !== 'done') dropGone(s)
   if (s.placingMs === null && s.phase !== 'done') ADVANCE[s.phase](s, say)
   return { state: s, messages }
 }
@@ -913,7 +914,7 @@ function readPlan(s: GuidanceState, itineraries: Itinerary[], say: Say) {
   const { search } = s
   s.search = null
   if (search?.kind === 'journey') {
-    const found = itineraries.filter(({ arrival }) => Date.parse(arrival) <= search.mustArriveBeforeMs).slice(0, set.MAX_PROPOSALS)
+    const found = itineraries.filter((itinerary) => Date.parse(itinerary.arrival) <= search.mustArriveBeforeMs && canBeTaken(s, itinerary)).slice(0, set.MAX_PROPOSALS)
     s.proposals = found.length > 0 || search.mustArriveBeforeMs === Infinity ? found : null
   }
   if (search?.kind !== 'walk') return
@@ -935,6 +936,25 @@ function beginsBehind(s: GuidanceState) {
   const { path } = s.tracks[s.legIndex]
   const degrees = Math.abs(getBearing(stretch.first, stretch.last) - getBearing(toLatLon(path.points[0]), toLatLon(getPointAt({ path, alongM: set.TURN_BACK_M }))))
   return Math.min(degrees, 360 - degrees) > set.TURN_BACK_DEGREES
+}
+
+/** What was found is over once its first vehicle has left, or the one under way is at its stop. */
+function dropGone(s: GuidanceState) {
+  const left = s.proposals?.filter((itinerary) => canBeTaken(s, itinerary))
+  if (!left || left.length === s.proposals?.length) return
+  s.proposals = left.length > 0 ? left : null
+  if (!s.proposals && s.isWayNeeded) searchJourney(s, Infinity)
+}
+
+function canBeTaken(s: GuidanceState, itinerary: Itinerary) {
+  const ride = itinerary.legs.find(isTransitLeg)
+  if (!ride) return true
+  if (!beginsAboard(s, itinerary)) return Date.parse(ride.departure) >= s.nowMs
+  const { trip_id, from_index } = getLeg(s)
+  const { stops, isWhole } = s.tracks[s.legIndex]
+  const stop = ride.trip_id === trip_id && ride.to_index !== null ? stops[ride.to_index - (isWhole ? 0 : (from_index ?? 0))] : undefined
+  // On the other trip of a train there is only the time.
+  return stop ? stop.alongM > getRideAlong(s) + set.BUTTON_M : Date.parse(ride.arrival) > s.nowMs
 }
 
 /** One of the proposals takes the place of the whole journey. */

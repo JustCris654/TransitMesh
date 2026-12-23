@@ -44,6 +44,9 @@ const withLeg = (journey: Journey, index: number, change: Partial<Itinerary['leg
   itinerary: { ...journey.itinerary, legs: journey.itinerary.legs.with(index, { ...journey.itinerary.legs[index], ...change }) },
 })
 
+/** As the core finds it then: its first vehicle has not left. */
+const leavingAt = (time: string, { itinerary }: Journey): Itinerary => ({ ...itinerary, legs: itinerary.legs.with(1, { ...itinerary.legs[1], departure: new Date(at(time)).toISOString() }) })
+
 /** What a journey says. The last hop of the 4L is short: its alert comes a stop earlier, and again at the last one. */
 const LONG_HOP = ['leave_now', 'at_stop', 'arriving', 'boarded', 'next_off', 'off_here', 'arrived']
 const WHOLE = ['leave_now', 'at_stop', 'arriving', 'boarded', 'next_off', 'last_stop', 'off_here', 'arrived']
@@ -377,7 +380,7 @@ describe('a ride of one short stop', () => {
 
 describe('late or lost', () => {
   it('moves on to the next departure when the bus cannot be caught, and proposes only what is much earlier', () => {
-    const [better, same] = [at('17:12:00'), at('17:21:00')].map((arrivalMs) => ({ ...bus.itinerary, arrival: new Date(arrivalMs).toISOString() }))
+    const [better, same] = [at('17:12:00'), at('17:21:00')].map((arrivalMs) => ({ ...leavingAt('17:05:00', bus), arrival: new Date(arrivalMs).toISOString() }))
     const searches: PlanRequest[] = []
     const played = playBus({
       start: '16:54:00',
@@ -396,9 +399,10 @@ describe('late or lost', () => {
 
   it('looks for a new journey from here when nothing else leaves', () => {
     const journey = withLeg(bus, 1, { alternatives: [] })
-    const played = playBus({ journey, start: '16:56:30', lead: (traveller) => traveller.walk(0).stay(30), plan: () => [bus.itinerary] })
+    const found = leavingAt('17:08:00', bus)
+    const played = playBus({ journey, start: '16:56:30', lead: (traveller) => traveller.walk(0).stay(30), plan: () => [found] })
     expect(find(played, 'missed').text).toBe('Non prendi il bus 4L delle 16:58. Cerco un altro percorso')
-    expect(played.state).toMatchObject({ lost: { reason: 'missed' }, proposals: [bus.itinerary] })
+    expect(played.state).toMatchObject({ lost: { reason: 'missed' }, proposals: [found] })
     const chosen = step(played.state, { type: 'choose', index: 0, atMs: played.state.nowMs + 1000 }).state
     expect(chosen).toMatchObject({ lost: null, proposals: null, phase: 'wait' })
   })
@@ -424,11 +428,12 @@ describe('late or lost', () => {
 
   it('says to get off at the next stop after a missed one, and searches from there', () => {
     const searches: PlanRequest[] = []
+    const found = leavingAt('17:45:00', timetable)
     const played = playTimetable({
       lead: (traveller) => traveller.stay(80).walk(0).ride(1, { stopsMore: 2 }),
       plan: (request) => {
         searches.push(request)
-        return [timetable.itinerary]
+        return [found]
       },
     })
     const alight = timetable.trips[0].stops.findIndex(({ stop_id }) => stop_id === timetable.itinerary.legs[1].to.stop_id)
@@ -438,7 +443,7 @@ describe('late or lost', () => {
     expect(find(played, 'passed').text).toBe(`Hai passato la tua fermata. Scendi a ${next.name}`)
     // The core starts from the vehicle, one that cannot from the place of its next stop.
     expect(searches.at(-1)).toMatchObject({ from: { lat: next.lat, lon: next.lon }, on_board: { trip_id: timetable.trips[0].trip_id, next_index: alight + 2 } })
-    expect(played.state).toMatchObject({ lost: { reason: 'passed', nextStop: next.name }, proposals: [timetable.itinerary] })
+    expect(played.state).toMatchObject({ lost: { reason: 'passed', nextStop: next.name }, proposals: [found] })
   })
 
   it('names the stop after that one once the vehicle has passed it too, and searches from there', () => {
@@ -751,6 +756,11 @@ describe('the next change', () => {
     expect(played.state).toMatchObject({ phase: 'ride', lost: null, isWayNeeded: true, proposals: [other] })
     expect(describeScreen(played.state).details.slice(-2)).toEqual(['Perdi il battello 2 delle 17:22.', 'Scegli come proseguire:'])
 
+    // Who does nothing until that stop needs another way again.
+    const { state } = playBus({ journey, lead: lead(420), answer: late(420), plan: plan([other]), untilMs: Date.parse(stop.arrival) + 540_000 })
+    expect(state.proposals).toEqual([])
+    expect(searches).toHaveLength(3)
+
     const chosen = step(played.state, { type: 'choose', index: 0, atMs: played.state.nowMs + 1000 }).state
     // And nobody is asked where they are.
     expect(chosen).toMatchObject({ phase: 'ride', legIndex: 0, alongM: played.state.alongM, proposals: null, question: null })
@@ -759,7 +769,7 @@ describe('the next change', () => {
   })
 
   it('that is lost before boarding: a better way is looked for again on board, and after getting off', () => {
-    const better = { ...change.itinerary, arrival: '2026-12-23T17:30:00+01:00' }
+    const better = { ...leavingAt('17:40:00', change), arrival: '2026-12-23T17:45:00+01:00' }
     const played = playBus({ journey: change, lead: (traveller) => lead(900)(traveller).walk(2, { untilM: 100 }), answer: () => ({ trips: change.trips.map((trip, index) => (index === 0 ? predict(trip, 900) : trip)) }), plan: plan([better]) })
     expect(played.phases.at(-1)).toMatchObject({ phase: 'walk', legIndex: 2 })
     expect(searches.map(({ on_board }) => on_board !== undefined)).toEqual([false, true, false])
