@@ -12,6 +12,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tm_contract::graph::StopsResponse;
@@ -19,7 +20,7 @@ use tm_core::access::Profile;
 use tm_core::geo::haversine_m;
 use tm_core::planner::load_street_graph;
 use tm_core::rental::{Fleet, Limits, Returns, Spots};
-use tm_core::ride::{Paces, Places, VertexSet};
+use tm_core::ride::{Paces, Places};
 use tm_core::stops::{LinkParams, LinkedStops};
 use tm_core::street::StreetGraph;
 use tm_core::walk::shortest_path;
@@ -211,6 +212,7 @@ fn rentals(graph: &StreetGraph, linked: &LinkedStops) {
         max_walk_ms: 15 * 60_000,
         pick_up_ms: 60_000,
         return_ms: 30_000,
+        min_range_m: 0,
     };
     for profile in Profile::ALL {
         for has_stations in [false, true] {
@@ -228,14 +230,15 @@ fn rentals(graph: &StreetGraph, linked: &LinkedStops) {
                 fleets.push(Fleet {
                     paces: Paces::new(profile, 1.3),
                     pick_ups: spots(if has_stations { 100 } else { 1000 }),
+                    ranges_m: vec![u32::MAX; 1000],
                     returns: if has_stations {
                         Returns::At(spots(100))
                     } else {
                         Returns::Anywhere {
-                            except: VertexSet::EMPTY,
+                            except: Arc::default(),
                         }
                     },
-                    no_ride: VertexSet::EMPTY,
+                    no_ride: Arc::default(),
                 });
                 let snaps: Vec<_> = spread(*center, 77)
                     .into_iter()

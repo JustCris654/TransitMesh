@@ -128,10 +128,11 @@ async fn plan(planner: &Arc<Planner>, from: [f64; 2], to: [f64; 2], max: u8) -> 
         max_itineraries: Some(max),
         search_window_s: None,
         max_access_m: None,
+        sharing_modes: Vec::new(),
     };
     planner
         .clone()
-        .plan(request, chrono::Utc::now())
+        .plan(request, chrono::Utc::now(), Default::default())
         .await
         .expect("plan answers")
 }

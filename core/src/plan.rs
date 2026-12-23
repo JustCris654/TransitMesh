@@ -100,6 +100,7 @@ pub fn origin_place(p: LatLon) -> Place {
         lon: p.lon,
         stop_id: None,
         feed_id: None,
+        station_id: None,
     }
 }
 
@@ -110,6 +111,7 @@ pub fn destination_place(p: LatLon) -> Place {
         lon: p.lon,
         stop_id: None,
         feed_id: None,
+        station_id: None,
     }
 }
 
@@ -120,6 +122,7 @@ pub fn stop_place(stop: &Stop, feed_id: &str) -> Place {
         lon: stop.lon,
         stop_id: Some(stop.stop_id.clone()),
         feed_id: Some(feed_id.to_string()),
+        station_id: None,
     }
 }
 
@@ -176,14 +179,27 @@ pub fn timed_walk_leg(
     departure: DateTime<FixedOffset>,
     duration_s: u32,
 ) -> Leg {
+    let arrival = departure + Duration::seconds(duration_s.into());
+    street_leg(Mode::Walk, from, to, path, departure, arrival)
+}
+
+/// A leg over the streets, on foot or on a shared vehicle.
+pub fn street_leg(
+    mode: Mode,
+    from: Place,
+    to: Place,
+    path: WalkPath,
+    departure: DateTime<FixedOffset>,
+    arrival: DateTime<FixedOffset>,
+) -> Leg {
     Leg {
-        mode: Mode::Walk,
+        mode,
         feed_id: None,
         from,
         to,
         departure,
-        arrival: departure + Duration::seconds(duration_s.into()),
-        duration_s,
+        arrival,
+        duration_s: (arrival - departure).num_seconds() as u32,
         distance_m: path.distance_m.round() as u32,
         route: None,
         trip_id: None,
@@ -197,6 +213,7 @@ pub fn timed_walk_leg(
         scheduled_departure: None,
         scheduled_arrival: None,
         alerts: Vec::new(),
+        rental: None,
     }
 }
 
@@ -276,6 +293,7 @@ pub fn transit_leg(
         scheduled_departure,
         scheduled_arrival,
         alerts: alerts.unwrap_or_default(),
+        rental: None,
     })
 }
 
@@ -318,7 +336,7 @@ pub fn is_worth_offering(journey: &Journey, others: &[Journey], walk: Option<Dir
 pub fn itinerary(legs: Vec<Leg>) -> Option<Itinerary> {
     let (first, last) = (legs.first()?, legs.last()?);
     let (departure, arrival) = (first.departure, last.arrival);
-    let transit_legs = legs.iter().filter(|l| l.mode != Mode::Walk).count() as u32;
+    let transit_legs = legs.iter().filter(|l| l.feed_id.is_some()).count() as u32;
     Some(Itinerary {
         departure,
         arrival,

@@ -5,6 +5,7 @@ pub mod admin;
 pub mod config;
 mod docs;
 pub mod error;
+pub mod fleets;
 pub mod geo;
 pub mod graph_client;
 pub mod graphs;
@@ -45,6 +46,7 @@ pub use config::{
     Config, GraphSpec, Params, RegisterToken, DEFAULT_ADDR, DEFAULT_GRAPH_URL, DEFAULT_OSM_PATH,
 };
 pub use error::ApiError;
+pub use fleets::Fleets;
 pub use planner::Planner;
 pub use registry::Registry;
 pub use sharing::Sharing;
@@ -71,6 +73,8 @@ struct Shared {
     graph_timeout: Duration,
     /// Shared vehicles; without systems when `TM_SHARING_FILE` is not set.
     sharing: Sharing,
+    /// The same linked to the streets, kept by [`fleets::run_worker`].
+    fleets: RwLock<Arc<Fleets>>,
 }
 
 impl AppState {
@@ -88,6 +92,7 @@ impl AppState {
                 token,
                 graph_timeout,
                 sharing,
+                fleets: RwLock::default(),
             }),
         }
     }
@@ -125,6 +130,17 @@ impl AppState {
     /// The shared vehicles; they do not depend on the planner.
     pub fn sharing(&self) -> &Sharing {
         &self.inner.sharing
+    }
+
+    /// The shared vehicles for the planner. A request takes them once.
+    pub fn fleets(&self) -> Arc<Fleets> {
+        let fleets = self.inner.fleets.read();
+        fleets.unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub(crate) fn set_fleets(&self, fleets: Arc<Fleets>) {
+        let current = self.inner.fleets.write();
+        *current.unwrap_or_else(|e| e.into_inner()) = fleets;
     }
 
     /// Whether the `/admin/graphs` endpoints exist.
@@ -272,7 +288,8 @@ async fn plan(State(state): State<AppState>, body: Bytes) -> Result<Json<PlanRes
     let request: PlanRequest = serde_json::from_slice(&body)
         .map_err(|e| ApiError::invalid_request(format!("invalid plan request: {e}")))?;
     let planner = state.planner()?;
-    Ok(Json(planner.plan(request, chrono::Utc::now()).await?))
+    let plan = planner.plan(request, chrono::Utc::now(), state.fleets());
+    Ok(Json(plan.await?))
 }
 
 /// `Access-Control-Allow-Origin: *` on every response, and preflight answers.

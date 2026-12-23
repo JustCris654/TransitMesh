@@ -43,7 +43,8 @@ stops by default, or the stops of a `GET /v1/stops`-shaped JSON file given in
 | `street` | Street graph, "Street network" below: junctions, edges with their shape and `Access`, CSR adjacency, components, grid index, snapping to the nearest edge on foot or for a vehicle (prefers large components). |
 | `walk` | Bounded Dijkstra (one-to-many) and A* with geometry. |
 | `ride` | Searches by time on foot, on a vehicle, or on a vehicle that is left to walk on: `Router` (from several places at once, forward or backward, A* with geometry), `Places` to be found, `VertexSet` for zones. |
-| `rental` | Journeys on shared vehicles, "Shared vehicles" below: `Fleet` with `trip`, `access` and `egress`. |
+| `rental` | Journeys on shared vehicles, "Journeys on shared vehicles" below: `Fleet` with `trip`, `access` and `egress`. |
+| `fleets` | The vehicles of every sharing system linked to the streets, kept up to date by one task, and the trips on them that `/plan` offers. |
 | `config` | Env parsing: `GraphSpec` list (`TM_GRAPH_URL`, `TM_GRAPHS`, `TM_GRAPHS_FILE`), `TM_REGISTER_TOKEN`, `TM_SHARING_FILE` and `Params`. |
 | `stops` | Global `StopIdx` over `(graph, stop_id)`, stop linking, transfers (1 km same graph, 1 km across graphs), access/egress walks (request `max_access_m`, default 1 km). |
 | `graphs` | `RegionalGraph` (client, feed, routes, tz, calendar cache), graph adjacency, per-plan graph selection. |
@@ -194,12 +195,41 @@ let stops = Places::new(&graph, linked.snaps.clone()); // once per generation
 let bicycles = Fleet {
     paces: Paces::new(Profile::Bicycle, 1.3),
     pick_ups: Spots::new(&graph, Profile::Bicycle, &positions),
+    ranges_m, // by index in pick_ups, u32::MAX when not known
     returns: Returns::Anywhere { except: no_parking }, // or At(Spots::new(..))
     no_ride,
 };
 let to_stops = bicycles.access(&graph, &origin, &stops, &limits); // (stop, ms)
 let direct = bicycles.trip(&graph, &origin, &destination, &limits);
 ```
+
+`fleets` makes these from the `Snapshot`. One task waits for a change of the
+shared vehicles, links again the systems that changed and swaps `Arc<Fleets>` in
+`AppState`, apart from the planner generations; a request takes that `Arc` once.
+The vehicles of a system are split by mode, by the rules of the zones for their
+type and by the way they are given back. One that can be left anywhere or at a
+station is in both groups, because a zone may close the streets around a station.
+Which vertices the zones close is the slow part, so it is kept until the
+`Arc<Zones>` or the area of the system changes. The area is the box around its
+vehicles and stations, 1 km larger: when no zone says where the operator works, a
+ride cannot end outside it. What can be taken now and what can be expected later
+(only stations, whatever they have now) are separate groups.
+
+`Fleets::direct` looks for the fastest trip with each mode. The time of the walk
+minus 5 minutes, then of the best trip so far, bounds the search, and a group is
+skipped when an end of the trip is out of its reach. A vehicle needs a range of
+1.2 times the ride: the first search assumes the distance as the crow flies, and
+when the vehicle it finds cannot do the real one, a new search leaves out those
+with less range than that. The limits of each mode are in `fleets::usage`.
+
+`Fleets::feeders` looks for the stops that a vehicle brings closer: within 15
+minutes of the origin, or of the destination, with everything included. It keeps
+the fastest vehicle for each stop, once of what is there now and once of what
+can be expected later, and only where it takes 5 minutes less than the walk; a
+stop too far to be walked to only has to be reached before one could walk there.
+For the search over the timetable these are more access and egress stops
+("`/plan`" below). `Fleets::feeder_trip` then finds the way of the few that are
+used.
 
 ### Size and speed
 
@@ -230,6 +260,24 @@ within 15 minutes:
 | Egress, stations | 0.1 / 1.1 | 0.1 / 1.1 | 0.2 / 1.8 | 0.2 / 1.8 |
 
 Linking the vehicles of a fleet to the streets takes about 5 ms per 1000.
+For seven public systems a refresh took 0.4 to 14 ms per system, and the first
+one, which also lays the zones over the streets, 9 to 97 ms. Requests do not
+wait for it.
+
+Time of a `/plan` request without `sharing_modes`, with bicycles only and with
+all four modes: the 10th percentile of 30 to 40 interleaved runs of each plan,
+then the mean over the plans. The machine had a load average of 30 to 40:
+
+| Plans | None | Bicycle | All four |
+| --- | ---: | ---: | ---: |
+| 9 in north-east Italy, ten graphs | 3.2 ms | 4.3 ms | 4.4 ms |
+| Venezia to Lido, the slowest one there | 75.3 ms | 80.9 ms | 70.8 ms |
+| 8 in and between four cities with shared vehicles, five graphs, at 08:00 | 8.8 ms | 13.4 ms | 13.3 ms |
+| The same 8, leaving now (free vehicles too) | 8.0 ms | 12.6 ms | 13.7 ms |
+
+A single plan can take more than twice as long. The worst one went from 0.4 to
+5.2 ms: only a vehicle reaches a station there, so without one there is nothing
+to search. Leaving now inside Milan went from 3.1 to 8.5 ms.
 
 The whole of Italy (651 MB PBF, 67.6 M nodes) takes 9.58 M vertices and 956 MB,
 with 3.0 GB of heap at the peak of the load. The load took 3.7 to 10.7 s in four
@@ -351,6 +399,20 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    A* for the walk legs (timed with the search's walk durations, so legs
    stay contiguous).
 
+With `sharing_modes`, step 1 also finds the fastest trip from door to door on a
+shared vehicle of each mode, and the stops that one feeds ("Journeys on shared
+vehicles" above). Their graphs count in the selection. The search from `t` runs
+once more, before the others, with these stops next to those in walking
+distance; all searches share the patterns fetched. It first guesses for each end
+whether the journey is there within 30 minutes from now, and so what can be
+taken. When it finds a journey that is there at another time, another search
+takes what is there then, and when it finds nothing the other combinations have
+their turn (`Planner::fed_options`, four searches at most); one for later starts
+when the 30 minutes are over. The options that take a vehicle are offered on top of
+`max_itineraries` when they save enough time (`fleets::saves_time`,
+`Fed::spares_effort`). The searches on foot, and so their answers, are those of
+a request without `sharing_modes`.
+
 So `graph_calls` = rounds that met new stops + 1, plus 1 every time the window
 of the timetable grows and 1 for the first plan of a date (per graph, with
 several graphs). Each plan logs one info line:
@@ -458,8 +520,11 @@ mobility lists over three real graph services with small feeds;
 `tests/grpc_realtime.rs` plans before and after a delay.
 `tests/rental_trips.rs` checks the searches for shared vehicles in hand-made
 towns (oneways, cycleways, steps, zones, stations) and against an exhaustive
-search in random ones. The A* vs Dijkstra checks on the real extract, on foot
-and with every vehicle, are opt-in:
+search in random ones. `tests/plan_sharing.rs` runs `Plan` with shared vehicles
+from the GBFS documents of two operators to the legs, over the streets of
+`town.osm.pbf`: from door to door, to and from a coach, now, later and with
+`arrive_by`, and that what a journey takes is there when it comes. The A* vs
+Dijkstra checks on the real extract, on foot and with every vehicle, are opt-in:
 `cargo test --release -p tm-core --test real_extract -- --ignored --nocapture`
 (`TM_OSM_PATH` names another extract), and so is the interregional end-to-end
 test above. `examples/street_bench.rs` times the street network alone, in
