@@ -90,18 +90,24 @@ export function EndpointSearch({
         onBlur={() => setIsOpen(false)}
         onKeyDown={handleKeyDown}
       />
-      <ul id={`${id}-list`} className="places" role="listbox" aria-label={searches.addresses ? 'Fermate e indirizzi' : 'Stazioni e fermate'} hidden={!isListOpen}>
+      {/* A press in the list must not take the focus away: the list would close, and before the click on a row. */}
+      <ul
+        id={`${id}-list`}
+        className="places"
+        role="listbox"
+        aria-label={searches.addresses ? 'Fermate e indirizzi' : 'Stazioni e fermate'}
+        hidden={!isListOpen}
+        onMouseDown={(event) => event.preventDefault()}
+      >
         {sections.map(({ source, title, rows: sectionRows, note }) => (
           <PlaceGroup key={source} title={title} note={note}>
             {sectionRows.map((row) => (
-              // The pointer must not take the focus away before the click.
               <li
                 key={row.id}
                 id={`${id}-${row.id}`}
                 role="option"
                 aria-selected={row === rows[active]}
                 className="places__item"
-                onMouseDown={(event) => event.preventDefault()}
                 onPointerMove={() => setMarkedId(row.id)}
                 onClick={() => choose(row)}
               >
