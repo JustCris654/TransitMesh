@@ -342,7 +342,7 @@ graphs answer in parallel, so adding graphs adds little wall time.
 - The corridor heuristic can skip a graph that would only help through a
   long detour.
 - The clip script strips the converter's `0083_` prefix from Trenitalia route
-  names (`RV`, `REG`, `FR`); the train number is in `trip_short_name`, which the contract does not carry.
+  names (`RV`, `REG`, `FR`); the train number is in `trip_short_name`.
   The clipped feed also keeps a few Trenitalia replacement bus trips.
 - Interchange walks are plain walks: no station-specific minimum change
   times, no GTFS `transfers.txt`, no platform levels (`levels.txt` is

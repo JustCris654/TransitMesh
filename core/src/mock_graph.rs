@@ -581,6 +581,7 @@ fn trips(
                 trip_id: format!("{prefix}{i:02}"),
                 service_date: NaiveDate::from_ymd_opt(2026, 11, 30).expect("valid date"),
                 headsign: Some(headsign.into()),
+                trip_short_name: None,
                 arrivals: times.clone(),
                 departures: times,
             }

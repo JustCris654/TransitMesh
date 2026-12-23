@@ -202,6 +202,8 @@ impl OnBoard {
                 trip_id: trip.trip_id.clone(),
                 service_date: self.date,
                 headsign: trip.headsign.clone(),
+                // `trip` has it for buses too: only a pattern says what to show.
+                trip_short_name: None,
                 arrivals,
                 departures,
             }],
@@ -1972,6 +1974,7 @@ impl Planner {
             trip_id: p.trip_id(trip).to_string(),
             service_date: p.service_date(trip),
             headsign: p.headsign(trip).map(str::to_string),
+            trip_short_name: p.trip_short_name(trip).map(str::to_string),
             from_index: ride.board_pos,
             to_index: ride.alight_pos,
             walk_after_s: onward_s as u32,

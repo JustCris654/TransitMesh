@@ -390,6 +390,9 @@ position none can be left (`drop_off_type` 1). Stops on request (types 2 and 3)
 are ordinary stops. The last position is never in `no_pickup` and the first is
 never in `no_drop_off`, because there the restriction means nothing.
 
+**Trains.** `trip_short_name` of a trip is the number of the train, by the rules
+of 2.10. It is left out when there is none.
+
 **Real time.** Times are the best known ones (2.11), and the window applies to
 them. `realtime_version` names the state the answer was made with; `null` when
 the graph has none and answers from the timetable.
@@ -1128,6 +1131,8 @@ for.
   name one call where a trip stops twice at the same place.
   `geometry_follows_line: true`, left out when false, says that `geometry` is the
   line of the vehicle (`from_shape` in 2.7) and not straight from stop to stop.
+  `trip_short_name` is the number of the train (2.10), also in `alternatives`, and
+  left out when there is none.
 - Real time (2.11): the search uses the best known times, so a delayed trip is
   found at its new time and a canceled one is not. `realtime_state` of a
   transit leg is `scheduled`, `updated` or `added`; when `updated`,

@@ -37,6 +37,7 @@ struct Stack {
     router: axum::Router,
     /// The graph `city`, whose real-time state the test sets.
     city: tm_graph::AppState,
+    rail: tm_graph::AppState,
     /// While set, graph `rail` answers 503.
     rail_is_down: Arc<AtomicBool>,
     /// What the graph `city` hears after its next answers on these paths, one
@@ -66,10 +67,10 @@ async fn stack() -> Stack {
         ],
         &["bus", "ring"],
         &[
-            ("bus,ALL,B1,C,,", &[("A", "08:00:00"), ("B", "08:06:00"), ("C", "08:10:00")]),
+            ("bus,ALL,B1,C,18365364,", &[("A", "08:00:00"), ("B", "08:06:00"), ("C", "08:10:00")]),
             ("bus,ALL,B2,C,,", &[("A", "08:30:00"), ("B", "08:36:00"), ("C", "08:40:00")]),
             ("bus,ALL,N1,C,,", &[("A", "24:30:00"), ("B", "24:36:00"), ("C", "24:40:00")]),
-            ("ring,ALL,L1,,,", &ring),
+            ("ring,ALL,L1,,17,", &ring),
         ],
     );
     let rail = load_feed(
@@ -77,16 +78,16 @@ async fn stack() -> Stack {
         &[stop("R", [town(0, 6)[0] + 0.0005, town(0, 6)[1]]), stop("S", town(2, 10)), ("Z", 45.9, 12.9)],
         &["R"],
         &[
-            ("R,ALL,T1,S,,", &[("R", "08:20:00"), ("S", "08:50:00")]),
-            ("R,ALL,T2,S,,", &[("R", "09:20:00"), ("S", "09:50:00")]),
-            ("R,ALL,Z1,Z,,", &[("R", "08:14:30"), ("Z", "10:14:30")]),
-            ("R,ALL,Z2,Z,,", &[("R", "10:05:00"), ("Z", "12:05:00")]),
+            ("R,ALL,T1,S,2201,", &[("R", "08:20:00"), ("S", "08:50:00")]),
+            ("R,ALL,T2,S,RE_80 - 2203,", &[("R", "09:20:00"), ("S", "09:50:00")]),
+            ("R,ALL,Z1,Z,9201,", &[("R", "08:14:30"), ("Z", "10:14:30")]),
+            ("R,ALL,Z2,Z,9203,", &[("R", "10:05:00"), ("Z", "12:05:00")]),
         ],
     );
-    let city = tm_graph::AppState::ready(city);
+    let (city, rail) = (tm_graph::AppState::ready(city), tm_graph::AppState::ready(rail));
     let rail_is_down = Arc::new(AtomicBool::new(false));
     let down = rail_is_down.clone();
-    let rail_app = tm_graph::app(tm_graph::AppState::ready(rail)).layer(from_fn(
+    let rail_app = tm_graph::app(rail.clone()).layer(from_fn(
         move |request, next: Next| {
             let is_down = down.load(Ordering::SeqCst);
             async move {
@@ -125,7 +126,7 @@ async fn stack() -> Stack {
     let url = serve(router.clone()).await;
     let channel = Endpoint::from_shared(url).unwrap().connect().await.unwrap();
     let client = PlannerServiceClient::new(channel);
-    Stack { core, live, client, router, city, rail_is_down, news }
+    Stack { core, live, client, router, city, rail, rail_is_down, news }
 }
 
 fn set(graph: &tm_graph::AppState, snapshot: Snapshot) {
@@ -539,6 +540,33 @@ async fn a_plan_starts_on_board() {
     assert_eq!(bad(&|r| r.on_board = Some(on("B0", 1))).await, Code::NotFound);
     assert_eq!(bad(&|r| r.arrive_by = true).await, Code::InvalidArgument);
     assert_eq!(bad(&|r| r.on_board = None).await, Code::InvalidArgument);
+}
+
+/// Of a bus the same field of the feed is a code, which nobody should see.
+#[tokio::test]
+async fn only_trains_have_a_number() {
+    let stack = stack().await;
+    let request = PlanRequest {
+        departure: at("08:01"),
+        on_board: Some(on("B1", 1)),
+        to: point(town(2, 10)),
+        leg_alternatives: true,
+        ..Default::default()
+    };
+    for departure in ["08:20", "08:21"] {
+        let plan = stack.client.clone().plan(request.clone()).await.unwrap().into_inner();
+        let legs = plan.itineraries[0].legs.iter().filter(|l| l.trip_id.is_some());
+        let [bus, train] = &legs.collect::<Vec<_>>()[..] else { panic!("{plan:?}") };
+        assert_eq!((&bus.trip_short_name, train.trip_short_name()), (&None, "2201"));
+        assert_eq!(&train.departure[11..16], departure);
+        assert_eq!(train.alternatives[0].trip_short_name(), "2203");
+        let refreshed = stack.refresh("07:55", &journey()).await.rides;
+        assert_eq!(refreshed[0].alternatives[0].trip_short_name, None);
+        assert_eq!(refreshed[1].alternatives[0].trip_short_name(), "2203");
+        // Then the train is a run of the real-time data.
+        let trips = vec![late("T1", DAY, "R", 60)];
+        set(&stack.rail, Snapshot { trips, ..Snapshot::default() });
+    }
 }
 
 /// The real-time state changes twice while a plan is made. The plan goes on with

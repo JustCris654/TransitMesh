@@ -226,6 +226,7 @@ pub fn patterns_by_stops(
                     trip_id: trip.trip_id.clone(),
                     service_date: service_date(shift),
                     headsign: trip.headsign.clone(),
+                    trip_short_name: feed.train_number(trip).map(str::to_string),
                     arrivals: pattern.arrivals(row).iter().map(|t| t + shift).collect(),
                     departures: pattern.departures(row).iter().map(|t| t + shift).collect(),
                 }
@@ -264,6 +265,10 @@ pub fn patterns_by_stops(
                     trip_id: run.trip_id.clone(),
                     service_date: run.date,
                     headsign: run.headsign.clone(),
+                    trip_short_name: run
+                        .trip
+                        .and_then(|t| feed.train_number(&feed.trips[t as usize]))
+                        .map(str::to_string),
                     arrivals,
                     departures,
                 })

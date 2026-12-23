@@ -321,6 +321,7 @@ impl Network {
                 trip_id: trip.id.clone(),
                 service_date: "2026-11-30".parse().unwrap(),
                 headsign: None,
+                trip_short_name: None,
                 arrivals: times(&trip.arrivals),
                 departures: times(&trip.departures),
             });
