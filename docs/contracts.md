@@ -1669,7 +1669,8 @@ unknown feed or stop: a client can have saved it long ago. `ListDepartures` does
 not fail when a graph does not answer either: like `Plan`, it has a `warnings`
 entry for each feed that is missing, and for each feed whose timetable does not
 cover the day of `from`. Such a feed is still asked: the last night goes on into
-the next day.
+the next day. A stop that is repeated in its request has departures only at its
+first place.
 
 **A train is listed once** in `ListDepartures`, also when several feeds have it, or
 one feed has it in several versions. Two departures are one train when all of this

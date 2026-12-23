@@ -475,6 +475,11 @@ async fn next_departures_of_stops_of_any_feed() {
     };
     let found = client.list_departures(limited).await.unwrap().into_inner();
     assert_eq!(found.stops[0].departures.len(), 2, "T9 and T1, both to Two on R1");
+    // A stop that is repeated has them once. The answer keeps the places.
+    let twice = request(&[one[0], ("a-bus", ODD), one[0]], &format!("{DAY}T00:00:00"), 86_400);
+    let found = client.list_departures(twice).await.unwrap().into_inner();
+    assert_eq!(lines(&found).iter().map(Vec::len).collect::<Vec<_>>(), [4, 1, 0]);
+    assert_eq!(found.stops[2].stop, Some(stop_ref(one[0])));
     // From now on, for two hours: nothing to compare with, but it works.
     let now = ListDeparturesRequest {
         stops: one.map(stop_ref).into(),

@@ -209,10 +209,14 @@ impl MobilityService for Mobility {
         })?;
         let (date, from) = (from.date_naive(), from.timestamp());
 
-        // Positions in the request.
+        // Positions in the request. Only the first one of a stop that is repeated:
+        // the day of a large station 200 times over would be more than 20 MB.
         let mut by_feed: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+        let mut asked = HashSet::new();
         for (i, stop) in r.stops.iter().enumerate() {
-            by_feed.entry(&stop.feed_id).or_default().push(i);
+            if asked.insert((&stop.feed_id, &stop.stop_id)) {
+                by_feed.entry(&stop.feed_id).or_default().push(i);
+            }
         }
         let mut answer = v1::ListDeparturesResponse {
             stops: r
@@ -676,7 +680,7 @@ fn list_trains_once(planner: &Planner, stops: &[v1::StopRef], answers: &mut [Ans
             && (a.graph.idx == b.graph.idx || states.contains(&RealtimeState::Updated))
     };
     let is_same = |a: &Listed, b: &Listed| {
-        // A stop can be twice in the request.
+        // One train can call at two of the stops.
         let run = |l: &Listed| (l.graph.idx, l.dated.departure.trip_id.clone());
         a.call.agrees_with(&b.call)
             && run(a) != run(b)

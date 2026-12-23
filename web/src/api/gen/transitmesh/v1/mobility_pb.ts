@@ -542,7 +542,8 @@ export const StopDepartureSchema: GenMessage<StopDeparture> = /*@__PURE__*/
  */
 export type ListDeparturesRequest = Message<"transitmesh.v1.ListDeparturesRequest"> & {
   /**
-   * 1 to 200.
+   * 1 to 200. A stop that is repeated has its departures only at its first place in
+   * the answer, and is empty at the others.
    *
    * @generated from field: repeated transitmesh.v1.StopRef stops = 1;
    */
