@@ -1,7 +1,7 @@
 import { Fragment } from 'react'
-import type { Leg } from '../api/contract.ts'
+import type { Leg, Mode } from '../api/contract.ts'
 import { formatDuration, formatNetworkChange, formatNetworkChangeWalk } from '../lib/format.ts'
-import { describeTransitLeg, getLegLabel, getLegOperator, getNetworkChange, isTransitLeg, MODE_LABELS, resolveLegColors, type NetworkChange } from '../lib/legs.ts'
+import { describeTransitLeg, getLegLabel, getLegOperator, getNetworkChange, isTransitLeg, MODE_LABELS, resolveLegColors, type LegColors, type NetworkChange } from '../lib/legs.ts'
 import { getDepartureTime, getLiveStatus } from '../lib/realtime.ts'
 import { LiveBadge } from './live-badge.tsx'
 import { ModeIcon } from './mode-icon.tsx'
@@ -53,14 +53,29 @@ export function LegChip({ leg }: { leg: Leg }) {
         {formatMinutes(leg.duration_s)}
       </span>
     )
-  const { color, textColor } = resolveLegColors(leg)
-  const operator = getLegOperator(leg)
+  return <LineChip mode={leg.mode} label={getLegLabel(leg)} operator={getLegOperator(leg)} colors={resolveLegColors(leg)} title={describeTransitLeg(leg)} />
+}
+
+/** Icon, operator and name of a line or of a shared vehicle, on its colour. */
+export function LineChip({
+  mode,
+  label,
+  operator = null,
+  colors: { color, textColor },
+  title,
+}: {
+  mode: Mode
+  label: string
+  operator?: string | null
+  colors: LegColors
+  title?: string
+}) {
   return (
-    <span className={`chip chip--${leg.mode}`} style={{ background: color, color: textColor }} title={describeTransitLeg(leg)}>
-      <ModeIcon mode={leg.mode} size={14} />
+    <span className={`chip chip--${mode}`} style={{ background: color, color: textColor }} title={title}>
+      <ModeIcon mode={mode} size={14} />
       {operator && <span className="chip__operator">{operator}</span>}
       {/* A route without short name falls back to its long name: clipped by CSS. */}
-      <span className="chip__label">{getLegLabel(leg)}</span>
+      <span className="chip__label">{label}</span>
     </span>
   )
 }

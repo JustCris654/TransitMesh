@@ -1,4 +1,5 @@
 import type { Feature, FeatureCollection, LineString as GeoLineString, Point } from 'geojson'
+import type { MapLibreMap } from 'maplibre-gl'
 import type { Bbox, Itinerary, Mode } from '../api/contract.ts'
 import { boundsOfCoordinates, toLonLat } from './geo.ts'
 import { formatNetworkChange, formatNetworkChangeWalk } from './format.ts'
@@ -121,6 +122,12 @@ function midpointOf(coordinates: [number, number][], fallback: [number, number])
   const a = coordinates[Math.floor((coordinates.length - 1) / 2)]
   const b = coordinates[Math.ceil((coordinates.length - 1) / 2)]
   return a === b ? a : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+}
+
+/** The visible area. */
+export function getMapBbox(map: MapLibreMap): Bbox {
+  const bounds = map.getBounds()
+  return [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]
 }
 
 /** Bbox of every leg geometry and endpoint of an itinerary. */

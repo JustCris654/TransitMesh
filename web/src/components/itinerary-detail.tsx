@@ -13,12 +13,13 @@ import {
   type NetworkChange,
 } from '../lib/legs.ts'
 import { getArrivalTime, getDepartureTime, getLiveStatus, type LiveTime } from '../lib/realtime.ts'
-import { describeRental, detectPlatform, getRentalUrl } from '../lib/sharing.ts'
+import { describeRental } from '../lib/sharing.ts'
 import { AlertList } from './alert-list.tsx'
 import { ItinerarySummary } from './itinerary-list.tsx'
 import { LegChip, LegChips } from './leg-chips.tsx'
 import { LiveBadge } from './live-badge.tsx'
 import { ModeIcon } from './mode-icon.tsx'
+import { RentalLink } from './rental-link.tsx'
 
 const MIN_WAIT_SHOWN_S = 60
 
@@ -202,9 +203,6 @@ function StepTime({ time: { state, time, scheduled } }: { time: LiveTime }) {
 function SharedLegStep({ leg }: { leg: Leg }) {
   const { rental } = leg
   const facts = rental ? describeRental(rental) : ''
-  const url = rental && getRentalUrl({ rental, platform: detectPlatform(navigator) })
-  // An app link must not leave an empty tab behind.
-  const linkTarget = url?.startsWith('http') ? { target: '_blank', rel: 'noopener noreferrer' } : {}
   return (
     <div className="step step--shared">
       <span className="step__time">
@@ -235,11 +233,7 @@ function SharedLegStep({ leg }: { leg: Leg }) {
             Riconsegna alla stazione <strong>{leg.to.name}</strong>
           </span>
         )}
-        {rental && url && (
-          <a className="button button--chip button--small step__rental-link" href={url} {...linkTarget}>
-            Apri {rental.system_name || 'il sito'} <span aria-hidden="true">↗</span>
-          </a>
-        )}
+        {rental && <RentalLink rental={rental} />}
       </span>
     </div>
   )

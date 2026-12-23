@@ -3,9 +3,10 @@
 React + TypeScript (Vite) planner for the Venezia / Padova / Treviso area: a
 full-screen MapLibre map on OSM raster tiles. It calls the core with gRPC-web
 (binary format, `proto/transitmesh/v1/`): `PlannerService.GetInfo`,
-`PlannerService.Plan`, `MobilityService.ListStopsInBbox` and
-`SharingService.ListSharingSystems`. The sharing service is optional: without
-it (`UNIMPLEMENTED`, or no system) the app says nothing about shared vehicles.
+`PlannerService.Plan`, `MobilityService.ListStopsInBbox` and `ListRoutes`, all
+of `SharingService`, and `RealtimeService.ListVehiclePositions`. The sharing
+and real-time services are optional: without them (`UNIMPLEMENTED`, or no
+data) the app says nothing about shared vehicles and live positions.
 
 By default the app talks to the real core (`tm-core`), which plans across the
 regional graphs (`tm-graph`, one per GTFS feed: `actv-aut`, `mom-treviso`,
@@ -85,6 +86,18 @@ is a light dashed rectangle in the operator colour; the legend (top right,
 top left on phones) names them with their modes and has the "Aree delle reti"
 switch. With several graphs the map opens on the union of the coverages.
 
+Live layers, each with its switch in the legend (the switch shows only when
+the core has such data):
+
+| Layer | From zoom | Refresh | What |
+| --- | --- | --- | --- |
+| "Mezzi in tempo reale" | 11 | 15 s | Buses, trams and trains in the colour of their line, an arrow for the heading, the line name from zoom 13. A click names operator, vehicle and age of the position. |
+| "Mezzi condivisi" | 14 | 60 s | Vehicles (round) and stations (square, with the number of free vehicles; grey when there is none). A click names operator, type, range, price, free docks and links to the rental. Close vehicles are clustered up to zoom 16; a click on a cluster zooms in. |
+
+`src/lib/area-poller.ts` asks only for the visible box: after a move, then at
+the interval, one request at a time, never while the tab is hidden or the map
+is too far out. A core that answers `UNIMPLEMENTED` is not asked again.
+
 Attribution: the map control and the panel footer credit every source in
 use, built from the `GetInfo` feeds and the licences of the sharing systems
 (`src/lib/networks.ts`): "Dati: ACTV S.p.A.
@@ -148,7 +161,9 @@ three-graph `GetInfo` of the real stack. `mock-core.ts` plans over it for any
 origin/destination with the contract's rules: contiguous legs, delayed first
 walk, rides on the invented shared vehicles of `mock-sharing.ts`,
 delays, a canceled, an added trip and alerts for the lines near the current
-time (press "Adesso"; MOM has no real-time data), `transfers`, `feed_id` / `agency_name`, per-graph `timing`, a walk-only
+time (press "Adesso"; MOM has no real-time data), live positions of the trips
+under way (in service hours), `transfers`, `feed_id` / `agency_name`, per-graph
+`timing`, a walk-only
 option up to 2 km, a `graph_out_of_range` warning, and the
 `outside_coverage`, `date_out_of_range` and `invalid_request` errors.
 The interregional fixture: "Mestre centro" → "Treviso centro" gives bus ACTV
@@ -162,6 +177,6 @@ separate chunk that is never fetched when `VITE_TM_MOCK` is off.
 | Path | What |
 | --- | --- |
 | `src/api/` | App types, config, gRPC-web client (errors → `ApiError`), generated messages, Italian error texts, mock. |
-| `src/lib/` | Pure helpers: time zones, formatting, legs/colours/network changes, shared vehicles, real-time delays and alerts, networks (operators, coverage, credits), geometry, map features, endpoints, search options, feed validity. |
+| `src/lib/` | Pure helpers: time zones, formatting, legs/colours/network changes, shared vehicles, real-time delays and alerts, networks (operators, coverage, credits), geometry, map features, the poller of the live layers, endpoints, search options, feed validity. |
 | `src/hooks/` | `useInfo` (retried until the core answers, refetched on unknown `feed_id`), `usePlan` (abortable request state), `useSharingSystems`. |
-| `src/components/` | Map, coverage legend, planner form, itinerary list/detail, leg chips. |
+| `src/components/` | Map and its layers, popups, coverage legend, planner form, itinerary list/detail, leg chips. |

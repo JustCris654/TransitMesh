@@ -2,6 +2,15 @@ import { useId, useState } from 'react'
 import type { CoverageEntry } from '../lib/networks.ts'
 import { getOperatorName } from '../lib/networks.ts'
 
+/** A switch for a layer that only some cores have data for. */
+export interface LayerSwitch {
+  label: string
+  /** Set when the layer, as the stops, shows only from zoom 14: `i mezzi condivisi`. */
+  closeUpName?: string
+  isVisible: boolean
+  onToggle: (isVisible: boolean) => void
+}
+
 export interface CoverageLegendProps {
   coverage: CoverageEntry[]
   /** Optional graphs that did not answer when the core started. */
@@ -15,12 +24,14 @@ export interface CoverageLegendProps {
   /** `false` while the map is too far out for the stops layer (below zoom 14). */
   isStopsZoom: boolean
   onToggleStops: (isVisible: boolean) => void
+  liveLayers: LayerSwitch[]
   onToggleStopFeed: (options: { feedId: string; isVisible: boolean }) => void
 }
 
 /**
  * Map legend of the regional networks, with the switches for their coverage
- * outlines and for their stops (all of them, and network by network).
+ * outlines, for their stops (all of them, and network by network) and for the
+ * live layers.
  */
 export function CoverageLegend({
   coverage,
@@ -31,12 +42,15 @@ export function CoverageLegend({
   visibleStopFeeds,
   isStopsZoom,
   onToggleStops,
+  liveLayers,
   onToggleStopFeed,
 }: CoverageLegendProps) {
-  const [isListOpen, setIsListOpen] = useState(true)
+  // On a phone the open list would cover a good part of the map.
+  const [isListOpen, setIsListOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 768)
   const listId = useId()
   const networkCount = coverage.length + unavailableGraphs.length
   if (networkCount === 0) return null
+  const closeUps = [...(isStopsVisible ? ['le fermate'] : []), ...liveLayers.flatMap((layer) => (layer.isVisible && layer.closeUpName ? [layer.closeUpName] : []))]
   return (
     <section className="legend" aria-label="Reti di trasporto">
       <button
@@ -59,7 +73,13 @@ export function CoverageLegend({
         <input type="checkbox" checked={isStopsVisible} onChange={(event) => onToggleStops(event.target.checked)} />
         <span>Fermate</span>
       </label>
-      {isStopsVisible && !isStopsZoom && <p className="legend__hint">Avvicina la mappa per vedere le fermate</p>}
+      {liveLayers.map((layer) => (
+        <label key={layer.label} className="legend__toggle">
+          <input type="checkbox" checked={layer.isVisible} onChange={(event) => layer.onToggle(event.target.checked)} />
+          <span>{layer.label}</span>
+        </label>
+      ))}
+      {!isStopsZoom && closeUps.length > 0 && <p className="legend__hint">Avvicina la mappa per vedere {closeUps.join(' e ')}</p>}
       <ul id={listId} className="legend__list" hidden={!isListOpen}>
         {coverage.map((entry) => (
           <li key={entry.feedId} title={`${entry.name}: ${entry.stopCount} fermate`}>

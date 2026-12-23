@@ -1,6 +1,6 @@
-import type { Itinerary, Leg, Mode } from '../api/contract.ts'
+import type { Itinerary, Leg, LegRoute, Mode } from '../api/contract.ts'
 import { getNetworkColor, getOperatorName } from './networks.ts'
-import { isSharingMode, SHARING_COLOR } from './sharing.ts'
+import { getSharedModeLabel, isSharingMode, SHARING_COLOR, SHARING_MODE_LABELS } from './sharing.ts'
 
 export const MODE_LABELS: Record<Mode, string> = {
   walk: 'A piedi',
@@ -8,10 +8,7 @@ export const MODE_LABELS: Record<Mode, string> = {
   tram: 'Tram',
   rail: 'Treno',
   ferry: 'Battello',
-  bicycle: 'Bici',
-  scooter: 'Monopattino',
-  moped: 'Scooter',
-  car: 'Auto',
+  ...SHARING_MODE_LABELS,
 }
 
 /** Used when a route has no (valid) GTFS colour. */
@@ -46,33 +43,46 @@ export function isSharedLeg(leg: Leg) {
   return isSharingMode(leg.mode)
 }
 
+/** A line on its own, as in a leg or at a stop. */
+export interface Line {
+  feedId: string | null
+  mode: Mode
+  route: LegRoute | null
+}
+
+export function resolveLegColors(leg: Leg) {
+  return resolveLineColors({ feedId: leg.feed_id, mode: leg.mode, route: leg.route })
+}
+
 /**
- * Line colour and readable text colour for a leg: the route's GTFS colour,
- * else the operator's (known graphs), else the mode's.
+ * Line colour and readable text colour: the route's GTFS colour, else the
+ * operator's (known graphs), else the mode's.
  */
-export function resolveLegColors(leg: Leg): LegColors {
-  const routeColor = leg.route?.color
+export function resolveLineColors({ feedId, mode, route }: Line): LegColors {
+  const routeColor = route?.color
   const color =
     routeColor && HEX_COLOR.test(routeColor)
       ? routeColor.toUpperCase()
-      : ((isTransitLeg(leg) && leg.mode !== 'rail' && getNetworkColor(leg.feed_id)) || DEFAULT_MODE_COLORS[leg.mode])
-  const routeTextColor = leg.route?.text_color
+      : ((mode !== 'rail' && getNetworkColor(feedId)) || DEFAULT_MODE_COLORS[mode])
+  const routeTextColor = route?.text_color
   if (routeTextColor && HEX_COLOR.test(routeTextColor) && routeColor && HEX_COLOR.test(routeColor))
     return { color, textColor: routeTextColor.toUpperCase() }
   return { color, textColor: getRelativeLuminance(color) > 0.45 ? DARK_TEXT : LIGHT_TEXT }
+}
+
+export function getLegLabel(leg: Leg) {
+  if (leg.rental) return getSharedModeLabel(leg.rental)
+  return getLineLabel(leg)
 }
 
 /**
  * Short line name (`T1`, `2`), else long name, else the mode label. Rail feeds
  * prefix the train category with a numeric code (`0083_RV`): only `RV` is shown.
  */
-export function getLegLabel(leg: Leg) {
-  // An assisted bicycle is the only shared vehicle whose motor is news.
-  if (leg.mode === 'bicycle' && leg.rental?.motorized) return 'Bici elettrica'
-  if (!isTransitLeg(leg)) return MODE_LABELS[leg.mode]
-  const shortName = leg.route?.short_name?.trim() ?? ''
-  const label = leg.mode === 'rail' ? shortName.replace(RAIL_CODE_PREFIX, '') : shortName
-  return label || leg.route?.long_name?.trim() || MODE_LABELS[leg.mode]
+export function getLineLabel({ mode, route }: Pick<Line, 'mode' | 'route'>) {
+  const shortName = route?.short_name?.trim() ?? ''
+  const label = mode === 'rail' ? shortName.replace(RAIL_CODE_PREFIX, '') : shortName
+  return label || route?.long_name?.trim() || MODE_LABELS[mode]
 }
 
 /** Operator of a transit leg (`ACTV`, `MOM`, `Trenitalia`) or of a shared vehicle; `null` for walks or when unknown. */

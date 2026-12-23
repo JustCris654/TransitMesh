@@ -4,6 +4,7 @@ import { apiClient, isAbortError } from '../api/client.ts'
 import type { Bbox, MapStop } from '../api/contract.ts'
 import type { EndpointRole } from '../lib/endpoints.ts'
 import { collectStopsFeedIds } from '../lib/feeds.ts'
+import { getMapBbox } from '../lib/map-features.ts'
 import {
   STOPS_MIN_ZOOM,
   containsBbox,
@@ -201,7 +202,7 @@ export function useNetworkStops({
     let hasLoggedFailure = false
 
     function load(target: MapLibreMap) {
-      const view = toBbox(target)
+      const view = getMapBbox(target)
       if (loadedBboxRef.current && containsBbox({ outer: loadedBboxRef.current, inner: view })) return
       const bbox = padBbox({ bbox: view })
       const request = new AbortController()
@@ -248,10 +249,4 @@ export function useNetworkStops({
 
 function setStopsData({ map, stops, coverage }: { map: MapLibreMap; stops: MapStop[]; coverage: CoverageEntry[] }) {
   map.getSource<GeoJSONSource>(NETWORK_STOPS_SOURCE)?.setData(toNetworkStopFeatures({ stops, colors: getStopColors(coverage) }))
-}
-
-/** The visible area as `[min_lon, min_lat, max_lon, max_lat]`. */
-function toBbox(map: MapLibreMap): Bbox {
-  const bounds = map.getBounds()
-  return [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]
 }
