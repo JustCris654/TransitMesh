@@ -50,7 +50,11 @@ pub struct RegionalGraph {
     pub feed: FeedInfo,
     /// By `route_id`.
     pub routes: BTreeMap<String, Route>,
+    /// The clock of its service days and of the times it sends.
     pub tz: Tz,
+    /// Where it is (`crate::zones`): its times are shown with the offset there,
+    /// but for the stops that have a timezone of their own.
+    pub zone: Tz,
     /// `GET /v1/calendar` answers per date (cleared if the graph reports
     /// another `feed_version`).
     pub calendar: CalendarCache,

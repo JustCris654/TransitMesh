@@ -199,7 +199,7 @@ Everything lives in an immutable `Feed` struct shared across HTTP handlers:
 | Structure | In-memory contents |
 | --- | --- |
 | `FeedInfo` | `feed_id`, name, publisher, timezone, language, bounding box of served stops, `valid_from`/`valid_to`, `feed_version`, licence/attribution, counts (stops, routes, trips, patterns). |
-| `stops: Vec<StopRec>` | GTFS stops (coordinates, name, code, `parent_station`) with an `is_boarding` flag (`location_type` empty or `0`) and a sorted `boarding_stops` index. |
+| `stops: Vec<StopRec>` | GTFS stops (coordinates, name, code, `parent_station`) with an `is_boarding` flag (`location_type` empty or `0`), the timezone where it is not the feed's (`stop_timezone`) and a sorted `boarding_stops` index. |
 | `routes: Vec<Route>` | Routes with `route_id`, `agency_id`, `agency_name`, names, `route_type`, normalised `mode` (`bus`, `tram`, `rail`, `ferry`), colours. |
 | `trips: Vec<TripRec>` | Per-trip metadata (`trip_id`, references to route/service/shape/pattern and row inside the pattern, `headsign`, `id_rank` for deterministic tie-breaking without string comparisons, `shape_dist_traveled` per stop). |
 | `patterns: Vec<PatternRec>` | Stop sequence (`Vec<u32>`), positions where boarding or alighting is forbidden (`no_pickup`, `no_drop_off`), trips sorted by first departure and `id_rank`, `arrivals` and `departures` matrices in **contiguous row-major layout** (`rows = trips`, `columns = stops`), and a monotonic `max_last_arrival` vector for binary search. |
@@ -307,7 +307,7 @@ The search engine (`core/src/raptor.rs`) implements **RAPTOR** (*Round-bAsed Pub
 All times exchanged between the core and graphs are `ServiceTime` (`i32`) integers in seconds on the **GTFS service-day clock** for a reference date `D` (zero is *"local noon on `D` minus 12 hours"*, keeping times consistent even across DST transitions).
 
 - **Graph-side folding of `D-1`, `D` and `D+1`:** for a request on date `D`, the graph also returns overnight trips from the previous day (shifted by `-86 400 s`, so times may be negative) and trips from the next day (shifted by `+86 400 s`, so times may be `>= 86 400 s`) in the same response, tagged with their `service_date`. That way the core needs no special midnight-crossing logic.
-- **Core-side `ServiceClock`:** the plan's timezone is taken from the first graph. Any graphs in other timezones get a per-date offset subtracted from outbound windows and added to inbound times. The external `tm-core` API always exposes **RFC 3339 timestamps with offset**.
+- **Core-side `ServiceClock`:** the plan's timezone is taken from the first graph. Any graphs in other timezones get a per-date offset subtracted from outbound windows and added to inbound times. The external `tm-core` API always exposes **RFC 3339 timestamps with the offset at the stop** (`zones.rs`): that of its `stop_timezone`, else of the feed, else, for a feed in UTC, of the first graph.
 
 ---
 

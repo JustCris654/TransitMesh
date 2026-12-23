@@ -9,6 +9,7 @@ use tm_proto::v1;
 
 use super::mobility::{check_id, parse_date};
 use super::sharing::rental_mode;
+use crate::graphs::RegionalGraph;
 use crate::{ApiError, Planner};
 
 /// Only what the proto types cannot express is checked here: the rest is
@@ -195,11 +196,10 @@ pub fn realtime_state(state: RealtimeState) -> i32 {
     state as i32
 }
 
-/// An alert of the graph `feed_id`, whose timezone is `tz`.
-pub fn alert(feed_id: &str, tz: Tz, a: Alert) -> v1::Alert {
+pub fn alert(graph: &RegionalGraph, a: Alert) -> v1::Alert {
     use v1::alert::Effect as E;
     v1::Alert {
-        feed_id: feed_id.to_string(),
+        feed_id: graph.id.clone(),
         alert_id: a.alert_id,
         header: a.header,
         description: a.description,
@@ -214,8 +214,8 @@ pub fn alert(feed_id: &str, tz: Tz, a: Alert) -> v1::Alert {
             Effect::StopMoved => E::StopMoved,
             Effect::Other => E::Other,
         } as i32,
-        starts_at: a.starts_at.and_then(|t| unix_time(t, tz)),
-        ends_at: a.ends_at.and_then(|t| unix_time(t, tz)),
+        starts_at: a.starts_at.and_then(|t| unix_time(t, graph.zone)),
+        ends_at: a.ends_at.and_then(|t| unix_time(t, graph.zone)),
         targets: a
             .targets
             .into_iter()
@@ -229,10 +229,9 @@ pub fn alert(feed_id: &str, tz: Tz, a: Alert) -> v1::Alert {
     }
 }
 
-/// A vehicle of the graph `feed_id`, whose timezone is `tz`.
-pub fn vehicle(feed_id: &str, tz: Tz, v: &Vehicle) -> v1::VehiclePosition {
+pub fn vehicle(graph: &RegionalGraph, v: &Vehicle) -> v1::VehiclePosition {
     v1::VehiclePosition {
-        feed_id: feed_id.to_string(),
+        feed_id: graph.id.clone(),
         vehicle_id: v.vehicle_id.clone(),
         label: v.label.clone(),
         lat: v.lat,
@@ -242,7 +241,7 @@ pub fn vehicle(feed_id: &str, tz: Tz, v: &Vehicle) -> v1::VehiclePosition {
         trip_id: v.trip_id.clone(),
         service_date: v.service_date.map(|d| d.to_string()),
         stop_id: v.stop_id.clone(),
-        measured_at: unix_time(v.measured_at, tz).unwrap_or_default(),
+        measured_at: unix_time(v.measured_at, graph.zone).unwrap_or_default(),
     }
 }
 
@@ -327,7 +326,7 @@ fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
         scheduled_departure: l.scheduled_departure.map(time),
         scheduled_arrival: l.scheduled_arrival.map(time),
         alerts: graph.map_or(Vec::new(), |g| {
-            l.alerts.into_iter().map(|a| alert(&g.id, g.tz, a)).collect()
+            l.alerts.into_iter().map(|a| alert(g, a)).collect()
         }),
         rental: l.rental.map(rental),
         alternatives: l.alternatives.into_iter().map(|a| leg_alternative(a, planner)).collect(),

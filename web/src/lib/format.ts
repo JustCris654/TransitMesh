@@ -11,8 +11,8 @@ const longDate = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'long
 const weekdayDate = new Intl.DateTimeFormat('it-IT', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
 
 /**
- * `HH:MM` of an RFC 3339 time as written, i.e. in the feed time zone the core
- * uses for its offsets (not the browser's zone).
+ * `HH:MM` of an RFC 3339 time as written: the core gives it the offset at the
+ * stop (not the browser's zone).
  */
 export function formatClock(dateTime: string) {
   const match = CLOCK.exec(dateTime)

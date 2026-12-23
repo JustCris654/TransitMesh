@@ -547,6 +547,7 @@ impl<'a> Linker<'a> {
                 parent_station: parent.cloned(),
             },
             is_boarding,
+            timezone: None,
         });
         let stop = self.stops.len() as u32 - 1;
         self.stop_by_id.insert(id.to_string(), stop);

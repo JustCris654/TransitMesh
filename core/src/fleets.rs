@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use chrono::{DateTime, Duration, FixedOffset, Utc};
+use chrono_tz::Tz;
 use rayon::prelude::*;
 use tm_contract::plan::{Leg, Place};
 use tm_contract::{Bbox, Mode, ServiceTime};
@@ -809,21 +810,23 @@ impl Rental {
         ridden(&self.trip).map(|p| p.ms).sum::<u32>() / 1000
     }
 
-    /// The legs between two places, without the walks of no length. The ride
-    /// begins when the traveller is at the vehicle and ends when it is given
+    /// The legs between two places in `zone`, without the walks of no length. The
+    /// ride begins when the traveller is at the vehicle and ends when it is given
     /// back. With `street` the walks have their steps.
     pub fn legs(
         &self,
         from: Place,
         to: Place,
         departure: DateTime<FixedOffset>,
+        zone: Tz,
         street: Option<&StreetGraph>,
     ) -> Vec<Leg> {
         let [before, ride, after] = self.trip.legs();
         let ms = |parts: &[Part]| parts.iter().map(|p| p.ms).sum::<u32>();
         let taken_ms = ms(before);
         let given_ms = self.trip.ms - ms(after);
-        let at = |ms: u32| departure + seconds(ms);
+        // The clocks can change on the way.
+        let at = |ms: u32| (departure + seconds(ms)).with_timezone(&zone).fixed_offset();
 
         let rental = match self.pick_up {
             PickUp::Vehicle(v) => self.system.rental_of_vehicle(v),

@@ -505,8 +505,8 @@ export type StopDeparture = Message<"transitmesh.v1.StopDeparture"> & {
 
   /**
    * Best known time: predicted when there is real-time data, else from the
-   * timetable. RFC 3339 with the offset of the feed timezone, as every time of
-   * this message.
+   * timetable. RFC 3339 with the offset at the stop, as every time of this
+   * message.
    *
    * @generated from field: string arrival = 4;
    */
@@ -1036,7 +1036,8 @@ export type StopTime = Message<"transitmesh.v1.StopTime"> & {
 
   /**
    * Best known time, predicted when there is real-time data. RFC 3339 with the
-   * offset of the feed timezone. Set when the request has a `date`.
+   * offset at this stop: a trip can cross timezones. Set when the request has a
+   * `date`.
    *
    * @generated from field: optional string arrival = 4;
    */
