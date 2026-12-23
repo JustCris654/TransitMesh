@@ -20,7 +20,7 @@ use crate::{
     api::{ApiResult, AppState},
     feed::{Feed, TripRec},
     geometry::segment_geometry,
-    query::{invalid_request, query_error, QueryError},
+    query::{invalid_request, query_error, routes_at, QueryError},
 };
 
 pub fn router() -> Router<AppState> {
@@ -159,12 +159,10 @@ fn stop_detail(feed: &Feed, stop_id: &str, date: NaiveDate) -> Result<StopDetail
         .filter(|&s| feed.stops[s as usize].is_boarding)
         .ok_or_else(|| not_found("stop_id", stop_id))?;
     let active = feed.calendar.active_services(date);
-    let mut routes = Vec::new();
     // `(departure, trip, arrival)`: trips are numbered by `trip_id`.
     let mut calls: Vec<(i32, u32, i32)> = Vec::new();
     for &index in &feed.stop_patterns[stop as usize] {
         let pattern = &feed.patterns[index as usize];
-        routes.push(pattern.route);
         let positions: Vec<usize> = (0..pattern.stops.len())
             .filter(|&i| pattern.stops[i] == stop && pattern.can_board(i))
             .collect();
@@ -178,13 +176,10 @@ fn stop_detail(feed: &Feed, stop_id: &str, date: NaiveDate) -> Result<StopDetail
             }
         }
     }
-    // Routes are numbered by `route_id`.
-    routes.sort_unstable();
-    routes.dedup();
     calls.sort_unstable();
     Ok(StopDetail {
         stop: feed.stops[stop as usize].stop.clone(),
-        routes: routes
+        routes: routes_at(feed, stop)
             .into_iter()
             .map(|r| feed.routes[r as usize].clone())
             .collect(),

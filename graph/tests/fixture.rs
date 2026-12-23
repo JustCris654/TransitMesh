@@ -185,6 +185,7 @@ async fn stops_skip_stations_and_filter_by_bbox() {
         json!({"stop_id": "A", "name": "Station A", "lat": 45.4826, "lon": 12.2316, "code": "A1", "parent_station": "STA"})
     );
     assert_eq!(body["stops"][1]["code"], Value::Null);
+    assert_eq!(body["stop_routes"], json!([[0, 2], [0, 2], [0, 2], [1], [1], []]));
 
     let (status, body) = get(&app, "/v1/stops?bbox=12.23,45.48,12.245,45.495").await;
     assert_eq!(status, 200);
@@ -197,7 +198,7 @@ async fn stops_skip_stations_and_filter_by_bbox() {
     assert_eq!(ids, ["A", "B"], "STA is inside but is a station");
 
     let (_, body) = get(&app, "/v1/stops?bbox=0,0,1,1").await;
-    assert_eq!(body, json!({"stops": []}));
+    assert_eq!(body, json!({"stops": [], "stop_routes": []}));
 
     for bad in ["1,2,3", "a,b,c,d", "12.3,45,12.2,46", "0,0,200,1"] {
         let (status, body) = get(&app, &format!("/v1/stops?bbox={bad}")).await;

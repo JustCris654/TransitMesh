@@ -244,9 +244,15 @@ Sorted by `stop_id`. Invalid bbox: 400.
       "code": "6055",
       "parent_station": null
     }
-  ]
+  ],
+  "stop_routes": [[0, 1], [0]]
 }
 ```
+
+`stop_routes` has one entry per stop, in the order of `stops`: the routes with at
+least one trip at the stop on any day, as ascending positions in the list of
+`GET /v1/routes` (2.4). Older graphs may omit it; the core then cannot find
+their stops by name (3.6).
 
 ### 2.4 `GET /v1/routes`
 

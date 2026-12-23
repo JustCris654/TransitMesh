@@ -6,7 +6,7 @@ use chrono::{Days, NaiveDate};
 use tm_contract::{
     graph::{
         CalendarResponse, Pattern, PatternTrip, PatternsByStopsRequest, PatternsByStopsResponse,
-        ServiceDay, Stop, TripSegment, TripSegmentsRequest, TripSegmentsResponse,
+        ServiceDay, Stop, StopsResponse, TripSegment, TripSegmentsRequest, TripSegmentsResponse,
         MAX_CALENDAR_DAYS, MAX_SEGMENTS_PER_REQUEST, MAX_STOP_IDS_PER_REQUEST, MAX_WINDOW_SECONDS,
     },
     Bbox, ErrorCode, Geometry,
@@ -39,18 +39,32 @@ pub(crate) fn query_error(code: ErrorCode, message: impl Into<String>) -> QueryE
 }
 
 /// `GET /v1/stops`: boarding stops, optionally inside `bbox`, by `stop_id`.
-pub fn stops_in_bbox(feed: &Feed, bbox: Option<Bbox>) -> Vec<Stop> {
+pub fn stops_in_bbox(feed: &Feed, bbox: Option<Bbox>) -> StopsResponse {
     let is_inside = |stop: &Stop| {
         bbox.is_none_or(|[min_lon, min_lat, max_lon, max_lat]| {
             (min_lon..=max_lon).contains(&stop.lon) && (min_lat..=max_lat).contains(&stop.lat)
         })
     };
-    feed.boarding_stops
+    let (stops, stop_routes) = feed
+        .boarding_stops
         .iter()
-        .map(|&s| &feed.stops[s as usize].stop)
-        .filter(|stop| is_inside(stop))
-        .cloned()
-        .collect()
+        .map(|&s| (s, &feed.stops[s as usize].stop))
+        .filter(|(_, stop)| is_inside(stop))
+        .map(|(s, stop)| (stop.clone(), routes_at(feed, s)))
+        .unzip();
+    StopsResponse { stops, stop_routes }
+}
+
+/// The routes with a trip at `stop`, ascending: they are numbered by `route_id`.
+pub fn routes_at(feed: &Feed, stop: u32) -> Vec<u32> {
+    let patterns = &feed.stop_patterns[stop as usize];
+    let mut routes: Vec<u32> = patterns
+        .iter()
+        .map(|&p| feed.patterns[p as usize].route)
+        .collect();
+    routes.sort_unstable();
+    routes.dedup();
+    routes
 }
 
 /// `GET /v1/calendar`: one entry per date of `from..=to`.
