@@ -285,8 +285,10 @@ function advanceReady(s: GuidanceState, say: Say) {
   if (checkBoarding(s, index) || checkAtStop(s, index, say)) return
   const fix = getFix(s)
   const hasMoved = fix !== null && s.origin !== null && haversineMetres(s.origin, fix) >= Math.max(set.STARTED_M, fix.accuracyM)
-  const hasProgress = s.entry !== null && s.alongM !== null && s.alongM - s.entry.alongM >= set.STARTED_ALONG_M
-  if (holds(s, 'started', getLeg(s).mode === 'walk' && (hasMoved || hasProgress), set.STARTED_S)) return enter(s, 'walk')
+  // Of who was told to leave the first steps count: the first corner can be near.
+  const isTold = s.said.includes(`leave_now ${getTimeKey(s, index)}`)
+  const hasProgress = s.entry !== null && s.alongM !== null && s.alongM - s.entry.alongM >= (isTold ? set.LEAVING_ALONG_M : set.STARTED_ALONG_M)
+  if (holds(s, 'started', getLeg(s).mode === 'walk' && (hasMoved || hasProgress), isTold ? set.LEAVING_S : set.STARTED_S)) return enter(s, 'walk')
   if (checkMissed(s, index, say)) return
   if (s.nowMs >= getLeaveMs(s))
     say('leave_now', getTimeKey(s, index), TEXTS.leave_now({ vehicle: nameVehicle(s, index), time: toClock(s, getDepartureMs(s, index)) }))

@@ -48,6 +48,9 @@ export const TRAIN_MARGIN_S = 240
 export const STARTED_M = 30
 export const STARTED_ALONG_M = 25
 export const STARTED_S = 8
+/** The same for who was told to leave. */
+export const LEAVING_ALONG_M = 15
+export const LEAVING_S = 3
 /** Who stands this near the start for some seconds has not left yet. */
 export const NOT_LEFT_M = 60
 export const NOT_LEFT_S = 20
