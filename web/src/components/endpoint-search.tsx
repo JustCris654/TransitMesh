@@ -101,7 +101,7 @@ export function EndpointSearch({
                 role="option"
                 aria-selected={row === rows[active]}
                 className="places__item"
-                onPointerDown={(event) => event.preventDefault()}
+                onMouseDown={(event) => event.preventDefault()}
                 onPointerMove={() => setMarkedId(row.id)}
                 onClick={() => choose(row)}
               >
