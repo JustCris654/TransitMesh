@@ -42,15 +42,16 @@ TM_GEOCODER_URL=http://127.0.0.1:4000 npm run dev   # with addresses, see "Addre
 1. Type the name of a station or a stop, also with its town ("duomo milano"), in
    the origin (A) and destination (B) fields (`SearchStops`; arrows, Enter and
    Escape work, and of places alike the nearest to the centre of the map comes
-   first), or click the map for the origin, then the destination, or pick one of
-   the "Esempi": ready-made trips across Italy (`src/lib/sample-trips.ts`:
-   Milano → Brindisi, Trento → Napoli, Campione d'Italia → Firenze, Genova →
-   Napoli, ...) that set origin, destination, date and time, search window and
-   access walk at once, then "Cerca". Only trips with both ends inside the
-   `GetInfo` bbox show; a Veneto-only stack or the mock gets Mestre → Treviso
-   instead. Pins can be dragged; a third click starts a new pair. A right click (a long press on touch
-   screens) opens a small menu at that point, "Parti da qui" / "Arriva qui",
-   which sets exactly that slot and leaves the other one as it is (on a
+   first, unless the map shows more than about 100 km), or click the map for the
+   origin, then the destination, or pick one of the "Esempi": ready-made trips
+   across Italy (`src/lib/sample-trips.ts`: Milano → Brindisi, Trento → Napoli,
+   Campione d'Italia → Firenze, Genova → Napoli, ...) that set origin,
+   destination, date and time, search window and access walk at once, then
+   "Cerca". Only trips with both ends inside the `GetInfo` bbox show; a
+   Veneto-only stack or the mock gets Mestre → Treviso instead. Pins can be
+   dragged; a third click starts a new pair. A right click (a long press on
+   touch screens) opens a small menu at that point, "Parti da qui" / "Arriva
+   qui", which sets exactly that slot and leaves the other one as it is (on a
    network stop it opens the stop's popup, with the same two buttons).
 2. "Parti alle" takes "Adesso" (the core's clock) or a date and time in the
    feed time zone; "Arriva entro" makes it the latest arrival. Below it, "Finestra di ricerca" sets `search_window_s` (3, 6 or

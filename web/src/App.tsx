@@ -123,7 +123,7 @@ export function App() {
 
   /** Read by the search field, never drawn. */
   const mapCenterRef = useRef<LatLon | null>(null)
-  const handleMapMove = useCallback((center: LatLon) => {
+  const handleMapMove = useCallback((center: LatLon | null) => {
     mapCenterRef.current = center
   }, [])
   const getMapCenter = useCallback(() => mapCenterRef.current, [])
