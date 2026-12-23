@@ -260,6 +260,24 @@ within 15 minutes:
 | Egress, stations | 0.1 / 1.1 | 0.1 / 1.1 | 0.2 / 1.8 | 0.2 / 1.8 |
 
 Linking the vehicles of a fleet to the streets takes about 5 ms per 1000.
+For seven public systems a refresh took 0.4 to 14 ms per system, and the first
+one, which also lays the zones over the streets, 9 to 97 ms. Requests do not
+wait for it.
+
+Time of a `/plan` request without `sharing_modes`, with bicycles only and with
+all four modes: the 10th percentile of 30 to 40 interleaved runs of each plan,
+then the mean over the plans. The machine had a load average of 30 to 40:
+
+| Plans | None | Bicycle | All four |
+| --- | ---: | ---: | ---: |
+| 9 in north-east Italy, ten graphs | 3.2 ms | 4.3 ms | 4.4 ms |
+| Venezia to Lido, the slowest one there | 75.3 ms | 80.9 ms | 70.8 ms |
+| 8 in and between four cities with shared vehicles, five graphs, at 08:00 | 8.8 ms | 13.4 ms | 13.3 ms |
+| The same 8, leaving now (free vehicles too) | 8.0 ms | 12.6 ms | 13.7 ms |
+
+A single plan can take more than twice as long. The worst one went from 0.4 to
+5.2 ms: only a vehicle reaches a station there, so without one there is nothing
+to search. Leaving now inside Milan went from 3.1 to 8.5 ms.
 
 The whole of Italy (651 MB PBF, 67.6 M nodes) takes 9.58 M vertices and 956 MB,
 with 3.0 GB of heap at the peak of the load. The load took 3.7 to 10.7 s in four
