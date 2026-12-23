@@ -54,8 +54,8 @@ const NO_PLACE: u32 = u32::MAX;
 /// Every form of "Saint", so that `S. Lucia` and `Santa Lucia` find each other.
 const SAINTS: [&str; 6] = ["s", "san", "sant", "santa", "santi", "santo"];
 /// Words that carry no name and that travellers leave out.
-const CONNECTIVES: [&str; 9] = [
-    "d", "degli", "dei", "del", "dell", "della", "delle", "dello", "di",
+const CONNECTIVES: [&str; 10] = [
+    "d", "degli", "dei", "del", "dell", "della", "delle", "dello", "di", "nell",
 ];
 
 /// A station, or a group of stops that a traveller sees as one.
