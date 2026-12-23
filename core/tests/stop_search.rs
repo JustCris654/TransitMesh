@@ -235,6 +235,8 @@ async fn finds_places_by_name() {
         ("piazzale universita", &["P.le Università: un"]),
         ("P.LE UNIVERSITA\u{300}", &["P.le Università: un"]),
         ("largo romanin padova", &["Padova L.go L. Romanin: lg"]),
+        // The `l` of a half typed Lazzaro is no whole word.
+        ("padova l", &["PADOVA S. LAZZARO: PDL", "Padova L.go L. Romanin: lg"]),
         ("via roma", &["Via Roma: vr3", "Via Roma: vr1 vr2", "Via Padova Incrocio Via Roma: vx"]),
         (
             "nazionale",
@@ -315,6 +317,8 @@ async fn finds_places_by_town() {
         // The whole name and the town, before a longer name that holds it all.
         ("via roma padova", &[via_roma, "Via Padova Incrocio Via Roma: vx ()"]),
         ("padova rom", &["Via Padova Incrocio Via Roma: vx ()", largo_romanin, via_roma]),
+        // The town in the name counts more than a word that happens to be whole.
+        ("padova roma", &["Via Padova Incrocio Via Roma: vx ()", largo_romanin, via_roma]),
         ("Case Bolzano", &["Case I.N.A.: in1 in2 (Bolzano)"]),
         ("roma bozen", &["Via Roma: vr3 (Bolzano)"]),
         // In a municipality that the extract cuts, in a province, and abroad.
