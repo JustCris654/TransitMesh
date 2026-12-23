@@ -34,7 +34,7 @@ possible, what was chosen and why. Numbers are medians on an Apple M4 Max with t
 | Where it listens | its own port; the HTTP port | the HTTP port, gRPC and gRPC-web side by side | one address to publish, and browsers need no proxy |
 | JSON API | remove it; keep it | kept (`/plan`, `/info`, `/stops`) | the benchmark and `curl` use it. Removing it is an open proposal |
 | Documentation page | grpcui; Swagger through a REST gateway; own page | own page at `/`, built in the browser from the descriptor set | no second process, no REST mapping to keep; a new method appears by itself |
-| Times | `Timestamp`; RFC 3339 text with offset | text with offset | the offset of the feed's time zone is part of the answer, and OTP does the same |
+| Times | `Timestamp`; RFC 3339 text with offset | text with offset | the clock at the stop is part of the answer: a client shows it as it is written |
 | Geometry | arrays of doubles; encoded polyline | encoded polyline | compact, and what OTP and most clients already use |
 | Trips | loaded in the core; asked from the graphs | asked from the graphs | the core holds no timetable; stops and routes it already has |
 | Pages | offset; keyset token | keyset (feed, last id) | survives a reload of a graph and does not depend on the order of graphs |

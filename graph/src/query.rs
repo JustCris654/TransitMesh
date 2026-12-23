@@ -1,20 +1,21 @@
 //! Read-only queries over a loaded [`Feed`], one per graph endpoint.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use chrono::{Days, NaiveDate};
 use tm_contract::{
     graph::{
         CalendarResponse, Pattern, PatternTrip, PatternsByStopsRequest, PatternsByStopsResponse,
-        ServiceDay, Stop, StopsResponse, TripSegment, TripSegmentsRequest, TripSegmentsResponse,
-        MAX_CALENDAR_DAYS, MAX_SEGMENTS_PER_REQUEST, MAX_STOP_IDS_PER_REQUEST, MAX_WINDOW_SECONDS,
+        ServiceDay, Stop, StopsInTimezone, StopsResponse, TripSegment, TripSegmentsRequest,
+        TripSegmentsResponse, MAX_CALENDAR_DAYS, MAX_SEGMENTS_PER_REQUEST,
+        MAX_STOP_IDS_PER_REQUEST, MAX_WINDOW_SECONDS,
     },
     realtime::RealtimeState,
     Bbox, ErrorCode, Geometry,
 };
 
 use crate::{
-    feed::{can_board, Feed, PatternRec, TripRec, DAY},
+    feed::{can_board, Feed, PatternRec, StopRec, TripRec, DAY},
     geometry::segment_geometry,
     realtime::{
         alerts::Subject,
@@ -50,14 +51,26 @@ pub fn stops_in_bbox(feed: &Feed, bbox: Option<Bbox>) -> StopsResponse {
             (min_lon..=max_lon).contains(&stop.lon) && (min_lat..=max_lat).contains(&stop.lat)
         })
     };
-    let (stops, stop_routes) = feed
-        .boarding_stops
-        .iter()
-        .map(|&s| (s, &feed.stops[s as usize].stop))
-        .filter(|(_, stop)| is_inside(stop))
-        .map(|(s, stop)| (stop.clone(), routes_at(feed, s)))
-        .unzip();
-    StopsResponse { stops, stop_routes }
+    let mut answer = StopsResponse {
+        stops: Vec::new(),
+        stop_routes: Vec::new(),
+        stop_timezones: Vec::new(),
+    };
+    let mut by_timezone: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
+    for &s in &feed.boarding_stops {
+        let StopRec { stop, timezone, .. } = &feed.stops[s as usize];
+        if !is_inside(stop) {
+            continue;
+        }
+        if let Some(timezone) = timezone {
+            by_timezone.entry(timezone.name()).or_default().push(answer.stops.len() as u32);
+        }
+        answer.stops.push(stop.clone());
+        answer.stop_routes.push(routes_at(feed, s));
+    }
+    let named = |(timezone, stops)| StopsInTimezone { timezone: String::from(timezone), stops };
+    answer.stop_timezones = by_timezone.into_iter().map(named).collect();
+    answer
 }
 
 /// The routes with a trip at `stop`, ascending: they are numbered by `route_id`.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  formatAtStop,
   formatRfc3339,
   getZoneOffsetMinutes,
   parseDeparture,
@@ -31,6 +32,15 @@ describe('formatRfc3339', () => {
     const epochMs = parseDeparture({ value, timeZone: ROME })
     expect(epochMs).not.toBeNull()
     expect(formatRfc3339({ epochMs: epochMs!, timeZone: ROME })).toBe(value)
+  })
+})
+
+describe('formatAtStop', () => {
+  it('keeps the clock of the stop, on another day too', () => {
+    const at = (stopTime: string) => formatAtStop({ epochMs: Date.parse('2026-12-23T23:30:00Z'), stopTime })
+    expect(at('2026-12-23T22:30:00+01:00')).toBe('2026-12-24T00:30:00+01:00')
+    expect(at('2026-12-23T22:30:00Z')).toBe('2026-12-23T23:30:00Z')
+    expect(at('2026-12-23T12:00:00-03:30')).toBe('2026-12-23T20:00:00-03:30')
   })
 })
 

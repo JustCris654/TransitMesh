@@ -30,6 +30,7 @@ pub mod stops;
 pub mod street;
 pub mod walk;
 pub mod way;
+pub mod zones;
 
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::Duration;

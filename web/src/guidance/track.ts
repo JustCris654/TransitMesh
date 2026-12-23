@@ -1,5 +1,6 @@
 import type { LatLon, Leg, LegAlternative, RealtimeState, RideUpdate, StopCall, TripDetail, TripStop } from '../api/contract.ts'
 import { toLonLat } from '../lib/geo.ts'
+import { formatAtStop } from '../lib/time.ts'
 import { getLength, getPointAt, placeStops, toPath, type Path } from './path.ts'
 import { KEEP_PREDICTION_S, SKETCH_M, STANDING_M } from './settings.ts'
 
@@ -8,6 +9,8 @@ export interface TrackStop extends LatLon {
   name: string
   arrivalMs: number
   departureMs: number
+  /** Its arrival when the core last sent it: with the offset there. */
+  stopTime: string
   isSkipped: boolean
   alongM: number
 }
@@ -79,7 +82,7 @@ export function applyUpdate({ leg, track, update, nowMs, isAboard }: { leg: Leg;
   const known = track.stops.slice(board, alight + 1)
   const fresh = known.map((stop, index) => {
     const { arrival, departure, is_skipped: isSkipped } = update.stops[index]
-    return { ...stop, arrivalMs: Date.parse(arrival), departureMs: Date.parse(departure), isSkipped }
+    return { ...stop, arrivalMs: Date.parse(arrival), departureMs: Date.parse(departure), stopTime: arrival, isSkipped }
   })
   const ridden = keepLastPredictions({ stops: fresh, states: update.stops.map((stop) => stop.realtime_state), known })
   // Nothing is said of the stops before and after the ride: the vehicle is there as much later as at the ends of it.
@@ -121,7 +124,8 @@ function isPredictionKept({ track, nowMs, isAboard }: { track: Track; nowMs: num
 /** The ride replaced by another departure, until its own trip is known: the same stops, later. */
 export function takeAlternative({ leg, alternative }: { leg: Leg; alternative: LegAlternative }): Leg {
   const { from, to, departure, arrival, route, trip_id, service_date, trip_short_name, from_index, to_index, headsign, mode, feed_id } = alternative
-  const shift = (time: string) => new Date(Date.parse(time) + Date.parse(departure) - Date.parse(leg.departure)).toISOString()
+  const laterMs = Date.parse(departure) - Date.parse(leg.departure)
+  const shift = (stopTime: string) => formatAtStop({ epochMs: Date.parse(stopTime) + laterMs, stopTime })
   return {
     ...leg,
     ...{ from, to, departure, arrival, route, trip_id, service_date, trip_short_name, from_index, to_index, headsign, mode, feed_id },
@@ -137,9 +141,9 @@ export function takeAlternative({ leg, alternative }: { leg: Leg; alternative: L
 
 /** The part of a ride up to another stop of its line. */
 export function cutRide({ leg, track, alight }: { leg: Leg; track: Track; alight: number }): Leg {
-  const stops = track.stops.slice(track.board, alight + 1).map(({ stopId, name, lat, lon, arrivalMs, departureMs, isSkipped }) => ({
+  const stops = track.stops.slice(track.board, alight + 1).map(({ stopId, name, lat, lon, arrivalMs, departureMs, stopTime, isSkipped }) => ({
     ...{ stop_id: stopId ?? '', name, lat, lon, is_skipped: isSkipped },
-    ...{ arrival: new Date(arrivalMs).toISOString(), departure: new Date(departureMs).toISOString() },
+    ...{ arrival: formatAtStop({ epochMs: arrivalMs, stopTime }), departure: formatAtStop({ epochMs: departureMs, stopTime }) },
   }))
   const { stop_id, name, lat, lon, arrival } = stops[stops.length - 1]
   const to_index = leg.from_index === null ? null : leg.from_index + alight - track.board
@@ -213,6 +217,7 @@ function toRide({ path: given, calls }: { path: Path; calls: (Omit<StopCall, 'st
     lon,
     arrivalMs: Date.parse(arrival),
     departureMs: Date.parse(departure),
+    stopTime: arrival,
     isSkipped: is_skipped,
     alongM: alongM[index],
   }))

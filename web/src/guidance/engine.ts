@@ -3,7 +3,7 @@ import { formatClock, formatDistance, formatDuration, formatStopCount } from '..
 import { getBearing, haversineMetres, toLatLon } from '../lib/geo.ts'
 import { getLineLabel, isTransitLeg } from '../lib/legs.ts'
 import { TRANSIT_MODES } from '../lib/search-options.ts'
-import { formatRfc3339 } from '../lib/time.ts'
+import { formatAtStop, formatRfc3339 } from '../lib/time.ts'
 import { TEXTS, type Message, type MessageId } from './messages.ts'
 import { getLength, getPointAt, listPasses, projectOn } from './path.ts'
 import * as set from './settings.ts'
@@ -14,6 +14,7 @@ import {
   getArrivalMs,
   getBesideLimit,
   getChangeTime,
+  getDepartureClock,
   getDepartureMs,
   getExit,
   getFix,
@@ -36,7 +37,6 @@ import {
   isRideUnknown,
   isTurningBack,
   nameVehicle,
-  toClock,
   type ChangeProblem,
   type Fix,
   type GuidanceEvent,
@@ -294,7 +294,7 @@ function advanceReady(s: GuidanceState, say: Say) {
   if (holds(s, 'started', getLeg(s).mode === 'walk' && (hasMoved || hasProgress), isTold ? set.LEAVING_S : set.STARTED_S)) return enter(s, 'walk')
   if (checkMissed(s, index, say)) return
   if (s.nowMs >= getLeaveMs(s))
-    say('leave_now', getTimeKey(s, index), TEXTS.leave_now({ vehicle: nameVehicle(s, index), time: toClock(s, getDepartureMs(s, index)) }))
+    say('leave_now', getTimeKey(s, index), TEXTS.leave_now({ vehicle: nameVehicle(s, index), time: getDepartureClock(s, index) }))
 }
 
 function advanceWalk(s: GuidanceState, say: Say) {
@@ -442,7 +442,7 @@ function followRide(s: GuidanceState, index: number, say: Say) {
   if (s.toldDepartureMs === null || s.itinerary.legs[index].realtime_state === null) s.toldDepartureMs = departureMs
   if (Math.abs(departureMs - s.toldDepartureMs) < set.DELAY_S * 1000) return
   s.toldDepartureMs = departureMs
-  say('delay', null, TEXTS.delay({ vehicle: nameVehicle(s, index), time: toClock(s, departureMs) }))
+  say('delay', null, TEXTS.delay({ vehicle: nameVehicle(s, index), time: getDepartureClock(s, index) }))
 }
 
 /** On foot: too far to be at the stop in time, or the vehicle has gone. */
@@ -487,7 +487,7 @@ function takeNext(s: GuidanceState, index: number, reason: (typeof GIVEN_UP)[num
       getLineLabel(other) === getLineLabel(leg) &&
       Date.parse(other.departure) > Math.max(readyMs, getDepartureMs(s, index)),
   )
-  const replaced = { vehicle: nameVehicle(s, index), time: toClock(s, getDepartureMs(s, index)), next: next ? formatClock(next.departure) : null }
+  const replaced = { vehicle: nameVehicle(s, index), time: getDepartureClock(s, index), next: next ? formatClock(next.departure) : null }
   // Once for a ride, also when it was taken back for a moment.
   if (!isToldGivenUp(s, index)) say(reason, getTripKey(s, index), TEXTS[reason](replaced))
   if (!next) return false
@@ -530,7 +530,7 @@ function takeBack(s: GuidanceState, index: number, say: Say) {
   Object.assign(s, NOT_LOST)
   if (!isToldGivenUp(s, index)) return
   s.said = s.said.filter((key) => !GIVEN_UP.some((id) => key === `${id} ${getTripKey(s, index)}`))
-  say('change_works', null, TEXTS.change_works({ vehicle: nameVehicle(s, index), time: toClock(s, getDepartureMs(s, index)) }))
+  say('change_works', null, TEXTS.change_works({ vehicle: nameVehicle(s, index), time: getDepartureClock(s, index) }))
 }
 
 function findChangeProblem(s: GuidanceState, updates: RideUpdate[]): Omit<ChangeProblem, 'seen'> | null {
@@ -979,7 +979,7 @@ function joinRide(s: GuidanceState, itinerary: Itinerary): Itinerary {
   const alight = track.stops.findIndex((stop, index) => index > track.board && stop.alongM > getRideAlong(s) && haversineMetres(stop, next.from) <= set.SAME_STATION_M)
   if (next.trip_id === leg.trip_id || alight < 0) return itinerary
   // The plan has them leave together, now.
-  const departure = new Date(track.stops[alight].departureMs).toISOString()
+  const departure = formatAtStop({ epochMs: track.stops[alight].departureMs, stopTime: next.departure })
   return { ...itinerary, legs: [cutRide({ leg, track, alight }), { ...next, departure, scheduled_departure: null }, ...others] }
 }
 

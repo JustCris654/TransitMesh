@@ -90,6 +90,8 @@ impl FeedMeta {
 pub struct StopRec {
     pub stop: Stop,
     pub is_boarding: bool,
+    /// Only when it is not that of the feed.
+    pub timezone: Option<Tz>,
 }
 
 #[derive(Debug, Clone)]
@@ -402,7 +404,7 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
     let mut stats = LoadStats::default();
     let agency = read_agency(source)?;
     let publisher = read_feed_info(source)?;
-    let (stops, stop_by_id) = read_stops(source)?;
+    let (stops, stop_by_id) = read_stops(source, &agency.timezone)?;
     let mut routes = read_routes(source)?;
     for route in &mut routes {
         route.agency_name = agency_name(&agency.names, route.agency_id.as_deref()).cloned();
@@ -587,8 +589,11 @@ fn read_feed_info(source: &Source) -> Result<Option<Publisher>, LoadError> {
     Ok(info)
 }
 
-fn read_stops(source: &Source) -> Result<(Vec<StopRec>, HashMap<String, u32>), LoadError> {
-    let mut stops = Vec::new();
+fn read_stops(
+    source: &Source,
+    feed_timezone: &str,
+) -> Result<(Vec<StopRec>, HashMap<String, u32>), LoadError> {
+    let mut stops: Vec<StopRec> = Vec::new();
     let mut stop_by_id = HashMap::new();
     let has_stops = read_csv(
         source,
@@ -601,8 +606,9 @@ fn read_stops(source: &Source) -> Result<(Vec<StopRec>, HashMap<String, u32>), L
             ("stop_code", false),
             ("location_type", false),
             ("parent_station", false),
+            ("stop_timezone", false),
         ],
-        |_, [stop_id, name, lat, lon, code, location_type, parent]| {
+        |_, [stop_id, name, lat, lon, code, location_type, parent, timezone]| {
             let is_boarding = matches!(location_type, "" | "0");
             // Generic nodes and boarding areas may lack coordinates; boarding stops may not.
             let (lat, lon) = match (parse_f64(lat, "stop_lat"), parse_f64(lon, "stop_lon")) {
@@ -624,12 +630,19 @@ fn read_stops(source: &Source) -> Result<(Vec<StopRec>, HashMap<String, u32>), L
                     parent_station: non_empty(parent),
                 },
                 is_boarding,
+                timezone: timezone.parse().ok(),
             });
             Ok(())
         },
     )?;
     if !has_stops {
         return Err(load_error("stops.txt is missing"));
+    }
+    let own: Vec<Option<Tz>> = stops.iter().map(|s| s.timezone).collect();
+    for s in &mut stops {
+        let station = s.stop.parent_station.as_ref().and_then(|id| stop_by_id.get(id));
+        let timezone = s.timezone.or_else(|| own[*station? as usize]);
+        s.timezone = timezone.filter(|tz| tz.name() != feed_timezone);
     }
     Ok((stops, stop_by_id))
 }

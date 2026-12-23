@@ -757,6 +757,7 @@ mod tests {
             feed,
             stops: Vec::new(),
             stop_routes: Vec::new(),
+            stop_timezones: Vec::new(),
             routes: Vec::new(),
         }
     }
