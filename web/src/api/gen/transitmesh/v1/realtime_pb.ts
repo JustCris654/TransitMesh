@@ -51,7 +51,8 @@ export type Alert = Message<"transitmesh.v1.Alert"> & {
   effect: Alert_Effect;
 
   /**
-   * RFC 3339 with the offset of the feed timezone. Not set: no known limit.
+   * RFC 3339 with the offset of the feed timezone, or of the one of `GetInfo`
+   * for a feed in UTC. Not set: no known limit.
    *
    * @generated from field: optional string starts_at = 7;
    */
@@ -355,7 +356,7 @@ export type VehiclePosition = Message<"transitmesh.v1.VehiclePosition"> & {
   stopId?: string | undefined;
 
   /**
-   * When the position was measured, RFC 3339 with offset.
+   * When the position was measured, RFC 3339 with the offset of an `Alert`.
    *
    * @generated from field: string measured_at = 10;
    */

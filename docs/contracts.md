@@ -34,7 +34,7 @@ web (React + MapLibre) ---gRPC-web---> core (Rust/Axum) -----HTTP----> graph (Ru
 | Coordinates | WGS84 degrees. Points are objects `{"lat": .., "lon": ..}`. Geometries are GeoJSON `LineString` with `[lon, lat]` pairs. A bbox is `[min_lon, min_lat, max_lon, max_lat]`. |
 | Dates | Service dates are `YYYY-MM-DD` in the feed timezone. |
 | Graph times | Integer seconds since "noon minus 12 h" of a reference service date (the GTFS service-day clock; equals local midnight except on DST change days). Values may be `>= 86400` (after-midnight service, ACTV goes up to 29:xx) and may be negative (see 2.6). |
-| Core times | RFC 3339 strings with the feed timezone offset, e.g. `2026-11-30T06:23:00+01:00`. Durations are integer seconds (`*_s`), distances integer metres (`*_m`). |
+| Core times | RFC 3339 strings with the offset at the stop, e.g. `2026-11-30T06:23:00+01:00`. The timezone is that of the stop (2.3), else that of the feed, else, for a feed in UTC, the one of `/info`. Two times of one answer can have different offsets: compare moments, not strings. The way from the origin or to the destination has the offset of its stop, a journey without stops that of `/info`, an alert or a vehicle that of the feed, the state of a sharing system UTC. Durations are integer seconds (`*_s`), distances integer metres (`*_m`). |
 | Unix times | Where a moment belongs to no service day (alerts, vehicle positions, the window of 2.14), the graph API has integer seconds since 1970-01-01 UTC. |
 | Mode | One of `walk`, `bus`, `tram`, `rail`, `ferry`. The graph maps GTFS `route_type` (`Mode::from_gtfs_route_type`): `0, 5, 900-999` tram; `1, 2, 7, 12, 100-199, 400-499, 1400-1499` rail; `4, 1000-1299` ferry; everything else bus. A leg of `/plan` can also be a ride on a shared vehicle, `bicycle`, `scooter`, `moped` or `car`: no graph sends these. |
 | Colours | `"#RRGGBB"` upper-case, or `null`. |
@@ -1034,7 +1034,7 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
 | --- | --- | --- |
 | `from`, `to` | `{lat, lon}` | Required. Outside coverage: 422 `outside_coverage`. `from` is not used with `on_board`, and can then be left out. |
 | `on_board` | object | Optional. The plan starts on a vehicle under way instead of at `from`, see below. Not with `arrive_by` (400); `sharing_modes` has no effect. |
-| `departure` | string | Optional, default now. RFC 3339 with offset, or a local wall-clock time without offset (`2026-11-30T06:15:00`) interpreted in the feed timezone. Unparseable: 400. Local date outside feed validity: 422 `date_out_of_range`. |
+| `departure` | string | Optional, default now. RFC 3339 with offset, or a local wall-clock time without offset (`2026-11-30T06:15:00`) interpreted in the timezone of `/info`. Unparseable: 400. Local date outside feed validity: 422 `date_out_of_range`. |
 | `arrive_by` | bool | Optional, default false. True: `departure`, then required (else 400), is the latest arrival at `to` instead of the earliest departure from `from`. |
 | `max_itineraries` | int | Optional, `3..=5`, default 3, else 400. An upper bound. |
 | `search_window_s` | int | Optional, `1800..=43200` (30 min to 12 h), default 10800 (3 h), else 400 `invalid_request`. Itineraries leave in `[departure, departure + search_window_s]` and may arrive after it. With `arrive_by` they arrive in `[departure - search_window_s, departure]`. |

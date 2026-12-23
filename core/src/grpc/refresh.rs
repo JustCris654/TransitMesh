@@ -39,6 +39,7 @@ type Time = DateTime<FixedOffset>;
 
 /// A ride of the request as its graph has it now.
 struct Seen<'a> {
+    planner: &'a Planner,
     graph: &'a RegionalGraph,
     clock: ServiceClock,
     detail: TripDetail,
@@ -52,7 +53,12 @@ impl Seen<'_> {
             self.detail.stop_times[pos];
         let [arrival, departure] =
             [realtime_arrival.unwrap_or(arrival), realtime_departure.unwrap_or(departure)];
-        (self.clock.at(arrival), self.clock.at(departure))
+        (self.time(arrival, pos), self.time(departure, pos))
+    }
+
+    /// With the offset at the stop `pos`.
+    fn time(&self, t: ServiceTime, pos: usize) -> Time {
+        self.clock.at(t, self.planner.zone_of(self.graph, &self.stop(pos).stop_id))
     }
 
     fn departure(&self) -> Time {
@@ -156,7 +162,7 @@ pub async fn refresh(
         let vehicle = vehicle_of(vehicles, &rides[i].trip_id, dates[i]);
         let in_force = of_feed(&alerts, seen.graph).map_or(&[][..], |a| &a.alerts);
         v1::RideUpdate {
-            vehicle: vehicle.map(|v| convert::vehicle(&seen.graph.id, seen.graph.tz, v)),
+            vehicle: vehicle.map(|v| convert::vehicle(seen.graph, v)),
             change: journey.change(i, is_costly),
             alternatives: alternatives.collect(),
             ..update(seen, in_force)
@@ -248,7 +254,7 @@ fn check_rides(rides: &[ItineraryRide]) -> Result<Vec<NaiveDate>, ApiError> {
 
 /// `None` when the trip is not the one of the ride any more.
 fn see<'a>(
-    planner: &Planner,
+    planner: &'a Planner,
     graph: &'a RegionalGraph,
     ride: &ItineraryRide,
     date: NaiveDate,
@@ -269,7 +275,7 @@ fn see<'a>(
     is_same(from, &ride.from_stop_id)?;
     is_same(to, &ride.to_stop_id)?;
     let clock = ServiceClock::new(date, graph.tz);
-    Some(Seen { graph, clock, detail, from, to })
+    Some(Seen { planner, graph, clock, detail, from, to })
 }
 
 /// What the graph says of a ride, with the alerts now `in_force` in its feed: the
@@ -280,7 +286,7 @@ fn update(seen: &Seen, in_force: &[Alert]) -> v1::RideUpdate {
     let first = &seen.detail.stop_times[seen.from];
     let last = &seen.detail.stop_times[seen.to];
     let has_timetable = state == State::Live && seen.detail.realtime_state != RealtimeState::Added;
-    let scheduled = |t| has_timetable.then(|| time(seen.clock.at(t)));
+    let scheduled = |t, pos| has_timetable.then(|| time(seen.time(t, pos)));
     let stops = (seen.from..=seen.to).map(|pos| {
         let (arrival, departure) = seen.call(pos);
         let stop = seen.stop(pos);
@@ -300,13 +306,13 @@ fn update(seen: &Seen, in_force: &[Alert]) -> v1::RideUpdate {
             alerts.push(alert);
         }
     }
-    let alert = |a: &Alert| convert::alert(&seen.graph.id, seen.graph.tz, a.clone());
+    let alert = |a: &Alert| convert::alert(seen.graph, a.clone());
     v1::RideUpdate {
         state: state as i32,
         departure: Some(time(seen.departure())),
         arrival: Some(time(seen.arrival())),
-        scheduled_departure: scheduled(first.departure),
-        scheduled_arrival: scheduled(last.arrival),
+        scheduled_departure: scheduled(first.departure, seen.from),
+        scheduled_arrival: scheduled(last.arrival, seen.to),
         stops: stops.collect(),
         alerts: alerts.into_iter().map(alert).collect(),
         ..Default::default()

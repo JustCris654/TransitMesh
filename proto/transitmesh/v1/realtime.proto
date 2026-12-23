@@ -34,7 +34,8 @@ message Alert {
   string description = 4;
   optional string url = 5;
   Effect effect = 6;
-  // RFC 3339 with the offset of the feed timezone. Not set: no known limit.
+  // RFC 3339 with the offset of the feed timezone, or of the one of `GetInfo`
+  // for a feed in UTC. Not set: no known limit.
   optional string starts_at = 7;
   optional string ends_at = 8;
   // What the alert is about: any of these. Empty: the whole feed.
@@ -96,7 +97,7 @@ message VehiclePosition {
   optional string trip_id = 8;
   // The next stop, or the one where the vehicle stands.
   optional string stop_id = 9;
-  // When the position was measured, RFC 3339 with offset.
+  // When the position was measured, RFC 3339 with the offset of an `Alert`.
   string measured_at = 10;
   // Service date of `trip_id`, YYYY-MM-DD.
   optional string service_date = 11;

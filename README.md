@@ -307,7 +307,7 @@ The search engine (`core/src/raptor.rs`) implements **RAPTOR** (*Round-bAsed Pub
 All times exchanged between the core and graphs are `ServiceTime` (`i32`) integers in seconds on the **GTFS service-day clock** for a reference date `D` (zero is *"local noon on `D` minus 12 hours"*, keeping times consistent even across DST transitions).
 
 - **Graph-side folding of `D-1`, `D` and `D+1`:** for a request on date `D`, the graph also returns overnight trips from the previous day (shifted by `-86 400 s`, so times may be negative) and trips from the next day (shifted by `+86 400 s`, so times may be `>= 86 400 s`) in the same response, tagged with their `service_date`. That way the core needs no special midnight-crossing logic.
-- **Core-side `ServiceClock`:** the plan's timezone is taken from the first graph. Any graphs in other timezones get a per-date offset subtracted from outbound windows and added to inbound times. The external `tm-core` API always exposes **RFC 3339 timestamps with offset**.
+- **Core-side `ServiceClock`:** the plan's timezone is taken from the first graph. Any graphs in other timezones get a per-date offset subtracted from outbound windows and added to inbound times. The external `tm-core` API always exposes **RFC 3339 timestamps with the offset at the stop** (`zones.rs`): that of its `stop_timezone`, else of the feed, else, for a feed in UTC, of the first graph.
 
 ---
 
