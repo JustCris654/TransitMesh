@@ -11,14 +11,16 @@ use std::time::Instant;
 use chrono::{DateTime, Duration, FixedOffset, Utc};
 use rayon::prelude::*;
 use tm_contract::plan::{Leg, Place};
-use tm_contract::{Bbox, Mode};
+use tm_contract::{Bbox, Mode, ServiceTime};
 
 use crate::access::Profile;
 use crate::geo::{contains, grown, haversine_m, union};
-use crate::plan::street_leg;
+use crate::plan::{street_leg, DirectWalk, MIN_GAIN_PER_CHANGE_S};
+use crate::raptor::Journey;
 use crate::rental::{Fleet, Limits, Returns, Spots, Trip};
-use crate::ride::{Motion, Paces, Part, VertexSet};
+use crate::ride::{Motion, Paces, Part, Places, VertexSet};
 use crate::sharing::{Modes, RentalMode, ReturnRule, RideRules, Snapshot, System, Zones};
+use crate::stops::{StopIdx, StopWalk};
 use crate::street::{Snap, StreetGraph};
 use crate::walk::WalkPath;
 use crate::AppState;
@@ -31,7 +33,14 @@ const SOON: Duration = Duration::minutes(30);
 
 /// Time a journey on a shared vehicle saves against walking, or it is not worth
 /// unlocking one.
-const MIN_GAIN_MS: u32 = 5 * MINUTE_MS;
+const MIN_GAIN_S: u32 = 300;
+const MIN_GAIN_MS: u32 = MIN_GAIN_S * 1000;
+
+/// Longest way between a stop and one end of the journey, everything included.
+const MAX_FEEDER_MS: u32 = 15 * MINUTE_MS;
+
+/// Speed that tells about when a journey by public transport ends, or starts.
+const JOURNEY_MPS: f64 = 6.0;
 
 /// A vehicle is taken only if it can go this many times the length of the ride.
 const RANGE_RESERVE: f64 = 1.2;
@@ -51,6 +60,7 @@ struct Usage {
     profile: Profile,
     pick_up_ms: u32,
     return_ms: u32,
+    /// Shortest ride of a direct trip.
     min_ride_ms: u32,
     /// Longest direct trip, everything included.
     max_trip_ms: u32,
@@ -96,6 +106,36 @@ impl When {
     /// Whether a vehicle that is there now is still there at `time`.
     pub fn is_soon(&self, time: DateTime<FixedOffset>) -> bool {
         (time.to_utc() - self.now).abs() <= SOON
+    }
+
+    /// Seconds from the requested time until it is not soon any more.
+    pub fn soon_s(&self) -> ServiceTime {
+        match self.is_soon(self.requested) {
+            true => (self.now + SOON - self.requested.to_utc()).num_seconds() as ServiceTime + 1,
+            false => 0,
+        }
+    }
+
+    /// Whether a journey over `crow_m` probably takes its vehicle at each end
+    /// soon.
+    pub fn guess_soon(&self, crow_m: f64) -> [bool; 2] {
+        let travel = Duration::seconds((crow_m / JOURNEY_MPS) as i64);
+        let taken = match self.arrive_by {
+            true => [self.requested - travel, self.requested],
+            false => [self.requested, self.requested + travel],
+        };
+        taken.map(|time| self.is_soon(time))
+    }
+
+    /// Whether any journey can take a vehicle soon, or later.
+    fn can_be(&self, soon: bool) -> bool {
+        match (soon, self.arrive_by) {
+            (true, false) => self.is_soon(self.requested),
+            // It starts at most a day before.
+            (true, true) => self.requested.to_utc() - self.now <= Duration::days(1),
+            (false, true) => !self.is_soon(self.requested),
+            (false, false) => true,
+        }
     }
 }
 
@@ -185,6 +225,168 @@ impl Fleets {
         let groups = self.0.iter().flat_map(|s| s.groups.iter().map(move |g| (&**s, g)));
         groups.filter(move |(_, g)| g.mode == mode)
     }
+
+    /// The stops that a vehicle of `modes` brings much closer to the origin, and
+    /// those from where one brings much closer to the destination, for `when`
+    /// the journey can take it. `walks` are the stops that can be walked to.
+    pub fn feeders(
+        &self,
+        graph: &StreetGraph,
+        stops: &Places,
+        ends: [&Snap; 2],
+        walks: [&[StopWalk]; 2],
+        walk_mps: f64,
+        modes: Modes,
+        when: &When,
+    ) -> [Feeders; 2] {
+        let groups = self.0.iter().enumerate().flat_map(|(s, system)| {
+            let groups = system.groups.iter().enumerate();
+            groups.map(move |(g, group)| ([s, g], group))
+        });
+        let groups: Vec<_> =
+            groups.filter(|(_, g)| modes.contains(g.mode) && when.can_be(g.soon)).collect();
+        let of = |end: usize| {
+            let find = |&(at, group): &([usize; 2], &Group)| {
+                (at, group.soon, group.feed(graph, ends[end], stops, end == 1))
+            };
+            let found: Vec<_> = groups.par_iter().map(find).collect();
+
+            let walks: HashMap<StopIdx, u32> =
+                walks[end].iter().map(|w| (w.stop, w.duration_s)).collect();
+            let mut feeders = Feeders::default();
+            for (group, soon, found) in found {
+                let feeders = feeders.of_mut(soon);
+                for (stop, ms) in found {
+                    let feeder = Feeder { ms, group };
+                    let max_s = match walks.get(&stop) {
+                        Some(walk_s) => walk_s.saturating_sub(MIN_GAIN_S),
+                        // Too far to be walked, but not to save nothing.
+                        None => {
+                            let place = stops.snap(stop).expect("found by a search").query;
+                            (haversine_m(ends[end].query, place) / walk_mps) as u32
+                        }
+                    };
+                    let is_best = feeders.get(&stop).is_none_or(|f| ms < f.ms);
+                    if is_best && feeder.duration_s() <= max_s {
+                        feeders.insert(stop, feeder);
+                    }
+                }
+            }
+            feeders
+        };
+        let (access, egress) = rayon::join(|| of(0), || of(1));
+        [access, egress]
+    }
+
+    /// The way of `feeder` between a stop and an end of the journey. A short
+    /// ride is fine here: the search chose it for the time it saves, and has
+    /// nothing to put in its place.
+    pub fn feeder_trip(
+        &self,
+        graph: &StreetGraph,
+        feeder: Feeder,
+        from: &Snap,
+        to: &Snap,
+    ) -> Option<Rental> {
+        let [system, group] = feeder.group;
+        let system = &self.0[system];
+        let group = &system.groups[group];
+        let trip = group.fleet.trip(graph, from, to, &group.feeder_limits())?;
+        debug_assert_eq!(trip.ms, feeder.ms);
+        Some(system.rental(group, trip))
+    }
+}
+
+/// The way between a stop and one end of the journey.
+#[derive(Debug, Clone, Copy)]
+pub struct Feeder {
+    ms: u32,
+    /// Indices of the system and of the group in it.
+    group: [usize; 2],
+}
+
+impl Feeder {
+    fn duration_s(&self) -> u32 {
+        self.ms.div_ceil(1000)
+    }
+}
+
+/// The stops where a vehicle is better than walking: one that can be expected
+/// there later, and one that is there now.
+#[derive(Debug, Default)]
+pub struct Feeders([HashMap<StopIdx, Feeder>; 2]);
+
+impl Feeders {
+    fn of(&self, soon: bool) -> &HashMap<StopIdx, Feeder> {
+        &self.0[soon as usize]
+    }
+
+    fn of_mut(&mut self, soon: bool) -> &mut HashMap<StopIdx, Feeder> {
+        &mut self.0[soon as usize]
+    }
+
+    pub fn is_empty(&self, soon: bool) -> bool {
+        self.of(soon).is_empty()
+    }
+
+    /// The stops, some of them twice.
+    pub fn stops(&self) -> impl Iterator<Item = StopIdx> + '_ {
+        self.0.iter().flat_map(|feeders| feeders.keys().copied())
+    }
+
+    /// As the search takes them. Nothing of the way counts as walked.
+    pub fn walks(&self, soon: bool) -> Vec<StopWalk> {
+        let walk = |(&stop, feeder): (&StopIdx, &Feeder)| StopWalk {
+            stop,
+            distance_m: 0.0,
+            duration_s: feeder.duration_s(),
+        };
+        let mut stops: Vec<StopWalk> = self.of(soon).iter().map(walk).collect();
+        stops.sort_unstable_by_key(|w| w.stop);
+        stops
+    }
+
+    /// The one that takes `duration_s` to `stop`: a walk takes much longer.
+    pub fn get(&self, soon: bool, stop: StopIdx, duration_s: u32) -> Option<Feeder> {
+        let feeder = self.of(soon).get(&stop).copied();
+        feeder.filter(|f| f.duration_s() == duration_s)
+    }
+}
+
+/// A journey by public transport that takes a vehicle to the first stop, from
+/// the last one, or both.
+pub struct Fed {
+    pub journey: Journey,
+    pub ends: [Option<Rental>; 2],
+}
+
+/// Whether `journey` with a shared vehicle saves enough time next to those that
+/// walk instead and to the whole way on foot.
+pub fn saves_time(journey: &Journey, walked: &[Journey], walk: Option<DirectWalk>) -> bool {
+    let gain_s = MIN_GAIN_S as ServiceTime;
+    let beats = |other: &Journey| {
+        let changes = journey.rides().saturating_sub(other.rides()) as ServiceTime;
+        let saved = (journey.departure - other.departure).max(0)
+            + (other.arrival - journey.arrival).max(0);
+        saved >= gain_s + changes * MIN_GAIN_PER_CHANGE_S
+    };
+    let takes_s = journey.arrival - journey.departure;
+    walked.iter().all(beats) && walk.is_none_or(|w| takes_s + gain_s <= w.duration_s as ServiceTime)
+}
+
+impl Fed {
+    /// Whether it spares enough next to the trips from door to door with the
+    /// same kind of vehicle, `direct`: a minute less on the vehicle counts as
+    /// much as a minute less of travel.
+    pub fn spares_effort(&self, direct: &[Rental]) -> bool {
+        let rentals = || self.ends.iter().flatten();
+        let ridden_s: u32 = rentals().map(Rental::ridden_s).sum();
+        let effort_s = (self.journey.arrival - self.journey.departure) as u32 + ridden_s;
+        direct
+            .iter()
+            .filter(|d| rentals().any(|r| r.mode == d.mode))
+            .all(|d| effort_s + 2 * MIN_GAIN_S <= d.duration_s() + d.ridden_s())
+    }
 }
 
 /// The stretches of `trip` on the vehicle.
@@ -192,7 +394,7 @@ fn ridden(trip: &Trip) -> impl Iterator<Item = &Part> {
     trip.parts.iter().filter(|p| p.motion == Motion::Ride)
 }
 
-/// Whether enough of `trip` is on the vehicle.
+/// Whether enough of `trip`, from door to door, is on the vehicle.
 fn is_worth_it(trip: &Trip, usage: &Usage) -> bool {
     let ridden_m: f64 = ridden(trip).map(|p| p.distance_m).sum();
     let all_m: f64 = trip.parts.iter().map(|p| p.distance_m).sum();
@@ -440,6 +642,40 @@ impl Group {
         }
         None
     }
+
+    /// The ways from `point` to `stops`, or from them.
+    fn feed(
+        &self,
+        graph: &StreetGraph,
+        point: &Snap,
+        stops: &Places,
+        from_stops: bool,
+    ) -> Vec<(StopIdx, u32)> {
+        let served = if from_stops { self.destinations } else { self.origins };
+        if !contains(served, point.query) {
+            return Vec::new();
+        }
+        let limits = self.feeder_limits();
+        if from_stops {
+            self.fleet.egress(graph, stops, point, &limits)
+        } else {
+            self.fleet.access(graph, point, stops, &limits)
+        }
+    }
+
+    /// The vehicle can go as far as it gets in the time.
+    fn feeder_limits(&self) -> Limits {
+        let usage = usage(self.mode);
+        let ridden_ms = MAX_FEEDER_MS - usage.pick_up_ms - usage.return_ms;
+        let ridden_m = f64::from(ridden_ms) / 3.6e3 * f64::from(usage.profile.top_kmh());
+        Limits {
+            max_ms: MAX_FEEDER_MS,
+            max_walk_ms: usage.max_walk_ms,
+            pick_up_ms: usage.pick_up_ms,
+            return_ms: usage.return_ms,
+            min_range_m: (ridden_m * RANGE_RESERVE) as u32,
+        }
+    }
 }
 
 /// Where a system lets its vehicles ride and stand, as street vertices. It
@@ -562,6 +798,14 @@ impl Rental {
     /// Everything included.
     pub fn ms(&self) -> u32 {
         self.trip.ms
+    }
+
+    pub fn duration_s(&self) -> u32 {
+        self.trip.ms.div_ceil(1000)
+    }
+
+    fn ridden_s(&self) -> u32 {
+        ridden(&self.trip).map(|p| p.ms).sum::<u32>() / 1000
     }
 
     /// The legs between two places, without the walks of no length. The ride
