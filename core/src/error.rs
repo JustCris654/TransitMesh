@@ -2,6 +2,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use tm_contract::{ErrorBody, ErrorCode};
+use tonic::{Code, Status};
 
 use crate::graph_client::GraphError;
 
@@ -41,5 +42,32 @@ impl IntoResponse for ApiError {
         let status = StatusCode::from_u16(self.code.http_status())
             .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         (status, Json(ErrorBody::new(self.code, self.message))).into_response()
+    }
+}
+
+/// The gRPC form of the error. The contract code goes in the `tm-error-code`
+/// metadata, because several codes share one gRPC status. The message is cut:
+/// it can quote the request, and clients refuse headers of more than 8 to 16 KB.
+impl From<ApiError> for Status {
+    fn from(mut e: ApiError) -> Status {
+        let code = match e.code {
+            ErrorCode::InvalidRequest => Code::InvalidArgument,
+            ErrorCode::NotFound => Code::NotFound,
+            ErrorCode::Unauthorized => Code::Unauthenticated,
+            ErrorCode::Conflict => Code::AlreadyExists,
+            ErrorCode::PayloadTooLarge => Code::ResourceExhausted,
+            ErrorCode::OutsideCoverage | ErrorCode::DateOutOfRange => Code::FailedPrecondition,
+            ErrorCode::NotReady | ErrorCode::GraphUnavailable => Code::Unavailable,
+            ErrorCode::Internal => Code::Internal,
+        };
+        if let Some((end, _)) = e.message.char_indices().nth(500) {
+            e.message.truncate(end);
+        }
+        let mut status = Status::new(code, e.message);
+        let name = serde_json::to_value(e.code).unwrap_or_default();
+        if let Some(name) = name.as_str().and_then(|n| n.parse().ok()) {
+            status.metadata_mut().insert("tm-error-code", name);
+        }
+        status
     }
 }

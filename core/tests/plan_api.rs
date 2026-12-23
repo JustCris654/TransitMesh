@@ -303,4 +303,9 @@ async fn cors_preflight() {
         .to_str()
         .unwrap()
         .contains("POST"));
+    // What gRPC-web clients send.
+    let allowed = headers["access-control-allow-headers"].to_str().unwrap();
+    for header in ["content-type", "x-grpc-web", "grpc-timeout", "x-user-agent"] {
+        assert!(allowed.contains(header), "{header}");
+    }
 }

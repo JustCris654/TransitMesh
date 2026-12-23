@@ -6,12 +6,14 @@ pub mod error;
 pub mod geo;
 pub mod graph_client;
 pub mod graphs;
+pub mod grpc;
 pub mod mock_graph;
 pub mod osm;
 pub mod plan;
 pub mod planner;
 pub mod raptor;
 pub mod registry;
+pub mod serve;
 pub mod stops;
 pub mod street;
 pub mod walk;
@@ -31,6 +33,7 @@ use tm_contract::plan::{InfoResponse, PlanRequest, PlanResponse, StopsResponse};
 use tm_contract::{parse_bbox, ErrorCode, Health, HealthStatus};
 use serde::Deserialize;
 use tokio::sync::Notify;
+use tower::ServiceExt;
 
 pub use config::{
     Config, GraphSpec, Params, RegisterToken, DEFAULT_ADDR, DEFAULT_GRAPH_URL, DEFAULT_OSM_PATH,
@@ -162,9 +165,10 @@ pub fn start(config: Config) -> (AppState, tokio::task::JoinHandle<Result<(), St
     (state, worker)
 }
 
-/// Builds the HTTP router. The admin endpoints exist only with a token, so
-/// without one they answer exactly like an unknown path.
+/// Builds the router of the HTTP and gRPC APIs. The admin endpoints exist only
+/// with a token, so without one they answer exactly like an unknown path.
 pub fn app(state: AppState) -> Router {
+    let grpc = grpc::router(state.clone());
     let mut router = Router::new()
         .route("/health", get(health))
         .route("/info", get(info))
@@ -179,7 +183,13 @@ pub fn app(state: AppState) -> Router {
             .route("/admin/graphs/{feed_id}", delete(admin::remove_graph));
     }
     router
-        .fallback(not_found)
+        .fallback(move |request: Request| async move {
+            if grpc::is_grpc(&request) {
+                grpc.oneshot(request).await.into_response()
+            } else {
+                ApiError::new(ErrorCode::NotFound, "no such endpoint").into_response()
+            }
+        })
         .layer(axum::middleware::from_fn(cors))
         .with_state(state)
 }
@@ -235,11 +245,8 @@ async fn plan(State(state): State<AppState>, body: Bytes) -> Result<Json<PlanRes
     Ok(Json(planner.plan(request, chrono::Utc::now()).await?))
 }
 
-async fn not_found() -> ApiError {
-    ApiError::new(ErrorCode::NotFound, "no such endpoint")
-}
-
 /// `Access-Control-Allow-Origin: *` on every response, and preflight answers.
+/// The headers are those of gRPC-web clients; JSON needs only `content-type`.
 async fn cors(request: Request, next: Next) -> Response {
     let mut response = if request.method() == Method::OPTIONS {
         StatusCode::NO_CONTENT.into_response()
@@ -257,7 +264,11 @@ async fn cors(request: Request, next: Next) -> Response {
     );
     headers.insert(
         header::ACCESS_CONTROL_ALLOW_HEADERS,
-        HeaderValue::from_static("content-type"),
+        HeaderValue::from_static("content-type, x-grpc-web, grpc-timeout, x-user-agent"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_EXPOSE_HEADERS,
+        HeaderValue::from_static("grpc-status, grpc-message, tm-error-code"),
     );
     response
 }

@@ -1,0 +1,17 @@
+[package]
+name = "tm-proto"
+description = "Generated gRPC types and services of the public TransitMesh API (transitmesh.v1)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+prost.workspace = true
+tonic.workspace = true
+tonic-prost.workspace = true
+
+[build-dependencies]
+protox = "0.9"
+tonic-prost-build = { version = "0.14", default-features = false }

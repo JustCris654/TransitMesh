@@ -1,0 +1,180 @@
+syntax = "proto3";
+
+package transitmesh.v1;
+
+import "transitmesh/v1/common.proto";
+
+// Journey planning over all loaded feeds.
+//
+// Errors use the gRPC status codes. The `tm-error-code` trailer holds the
+// error code of the TransitMesh contract (for example `outside_coverage`).
+service PlannerService {
+  // The best journeys between two points.
+  rpc Plan(PlanRequest) returns (PlanResponse);
+  // Coverage, timezone and feeds of this server.
+  rpc GetInfo(GetInfoRequest) returns (GetInfoResponse);
+}
+
+message PlanRequest {
+  LatLon from = 1;
+  LatLon to = 2;
+  // RFC 3339 ("2026-11-30T08:15:00+01:00"), or local time in the timezone of
+  // the server without offset ("2026-11-30T08:15:00"). Empty: now.
+  string departure = 3;
+  // 3 to 5, default 3. An upper bound: fewer may come back.
+  optional uint32 max_itineraries = 4;
+  // 1800 to 43200, default 10800. Trips are searched from `departure` to
+  // `departure` plus this many seconds.
+  optional uint32 search_window_s = 5;
+  // 100 to 5000, default 1000. Longest walk to the first stop, and from the
+  // last stop.
+  optional uint32 max_access_m = 6;
+}
+
+message PlanResponse {
+  // Ordered by arrival, then transfers. Can be empty.
+  repeated Itinerary itineraries = 1;
+  PlanTiming timing = 2;
+  // Problems that did not stop the plan, such as a feed that did not answer.
+  repeated PlanWarning warnings = 3;
+}
+
+message PlanWarning {
+  enum Code {
+    CODE_UNSPECIFIED = 0;
+    // A graph failed or timed out. The plan was made without it, or with
+    // straight lines as its leg geometry.
+    CODE_GRAPH_UNAVAILABLE = 1;
+    // The departure date is outside the timetable of this graph.
+    CODE_GRAPH_OUT_OF_RANGE = 2;
+  }
+  Code code = 1;
+  optional string feed_id = 2;
+  string message = 3;
+}
+
+message Itinerary {
+  // RFC 3339 with offset, as every time of an itinerary.
+  string departure = 1;
+  string arrival = 2;
+  uint32 duration_s = 3;
+  // Transit legs minus one, never negative.
+  uint32 transfers = 4;
+  uint32 walk_distance_m = 5;
+  repeated Leg legs = 6;
+}
+
+// For a walk leg, `feed_id`, `route`, `trip_id` and `headsign` are not set and
+// `intermediate_stops` is empty.
+message Leg {
+  Mode mode = 1;
+  Place from = 2;
+  Place to = 3;
+  string departure = 4;
+  string arrival = 5;
+  uint32 duration_s = 6;
+  uint32 distance_m = 7;
+  Polyline geometry = 8;
+  optional string feed_id = 9;
+  optional string trip_id = 10;
+  optional string headsign = 11;
+  Route route = 12;
+  // The stops between `from` and `to`, both left out.
+  repeated StopCall intermediate_stops = 13;
+}
+
+message Place {
+  // Stop name, or "Origin" and "Destination" for the points of the request.
+  string name = 1;
+  double lat = 2;
+  double lon = 3;
+  // Set when the place is a stop.
+  optional string feed_id = 4;
+  optional string stop_id = 5;
+}
+
+message StopCall {
+  string stop_id = 1;
+  string name = 2;
+  double lat = 3;
+  double lon = 4;
+  string arrival = 5;
+  string departure = 6;
+}
+
+message PlanTiming {
+  // From request received to response ready.
+  uint32 total_ms = 1;
+  // Time waited on graph calls, summed over the calls.
+  uint32 graph_ms = 2;
+  // Time waited on graph calls. Less than `graph_ms` when calls ran in
+  // parallel.
+  uint32 graph_wall_ms = 3;
+  uint32 graph_calls = 4;
+  // RAPTOR rounds scanned, 0 when no transit search ran.
+  uint32 rounds = 5;
+  // The graphs selected for this plan.
+  repeated GraphTiming graphs = 6;
+}
+
+message GraphTiming {
+  // Why the graph was selected.
+  enum Role {
+    ROLE_UNSPECIFIED = 0;
+    // It has a stop within walking distance of the origin or destination.
+    ROLE_ENDPOINT = 1;
+    // It has stops between the two and connects to an endpoint graph.
+    ROLE_BRIDGE = 2;
+  }
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_USED = 1;
+    // No trip runs in the search window.
+    STATUS_NO_SERVICE = 2;
+    // The departure date is outside its timetable.
+    STATUS_OUT_OF_RANGE = 3;
+    // A call failed. See `PlanResponse.warnings`.
+    STATUS_FAILED = 4;
+  }
+  string feed_id = 1;
+  Role role = 2;
+  Status status = 3;
+  uint32 calls = 4;
+  uint32 ms = 5;
+}
+
+message GetInfoRequest {}
+
+message GetInfoResponse {
+  // Extent of the street network: the area where `Plan` can succeed.
+  BoundingBox bbox = 1;
+  // IANA name of the timezone used for a `departure` without offset.
+  string timezone = 2;
+  repeated Feed feeds = 3;
+  // Texts that a map of this data must show.
+  repeated string attributions = 4;
+  // Optional graphs that did not answer at startup.
+  repeated string unavailable_feeds = 5;
+}
+
+message Feed {
+  string feed_id = 1;
+  string name = 2;
+  // First and last day of the timetable, "YYYY-MM-DD".
+  string valid_from = 3;
+  string valid_to = 4;
+  Licence licence = 5;
+  // Extent of the stops linked to the street network. Not set if none is.
+  BoundingBox bbox = 6;
+  // Stops linked to the street network.
+  uint32 stop_count = 7;
+  repeated Mode modes = 8;
+  // Feeds that can be reached from this one on foot between two stops.
+  repeated string connected_feeds = 9;
+}
+
+message Licence {
+  string name = 1;
+  string url = 2;
+  string attribution = 3;
+}

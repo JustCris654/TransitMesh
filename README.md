@@ -300,7 +300,8 @@ All times exchanged between the core and graphs are `ServiceTime` (`i32`) intege
 | Path | Contents |
 | --- | --- |
 | [`contract/`](contract/) | `tm-contract` crate: wire types for the graph, core and admin APIs, the content negotiation of the graph API, plus tests verifying the JSON examples in `docs/contracts.md`. |
-| [`core/`](core/) | `tm-core` crate: OSM walk network, stop linking, transfers, graph selection, RAPTOR, `Registry` + hot reloading, HTTP API (`:8080`), and the `tm-mock-graph` test binary. |
+| [`proto/`](proto/) | `.proto` files of the public gRPC API (`transitmesh.v1`) and the `tm-proto` crate generated from them. |
+| [`core/`](core/) | `tm-core` crate: OSM walk network, stop linking, transfers, graph selection, RAPTOR, `Registry` + hot reloading, HTTP and gRPC APIs (`:8080`), and the `tm-mock-graph` test binary. |
 | [`graph/`](graph/) | `tm-graph` crate: GTFS loading, FIFO pattern construction, calendar, `/v1/*` queries, geometry clipping and self-registration (`:8081`). |
 | [`web/`](web/) | Vite + React + TypeScript + MapLibre GL frontend (`:5173`), with an offline mock mode (`VITE_TM_MOCK=true`). |
 | [`docs/`](docs/) | API contract specification, architectural design, hot-reloading details, interregional planning and data licences. |
@@ -378,6 +379,20 @@ curl -s http://127.0.0.1:8080/plan \
   }'
 ```
 
+### Example gRPC request
+
+`tm-core` serves the same planner over gRPC and gRPC-web on the same port ([`docs/contracts.md`](docs/contracts.md), section 3.6). Reflection is on, so [`grpcurl`](https://github.com/fullstorydev/grpcurl) needs no `.proto` file:
+
+```bash
+grpcurl -plaintext 127.0.0.1:8080 describe transitmesh.v1.PlannerService
+
+grpcurl -plaintext -d '{
+    "from": { "lat": 45.4825, "lon": 12.2318 },
+    "to": { "lat": 45.4381, "lon": 12.3197 },
+    "departure": "2026-12-01T08:00:00+01:00"
+  }' 127.0.0.1:8080 transitmesh.v1.PlannerService/Plan
+```
+
 ### Web frontend
 
 ```bash
@@ -390,7 +405,7 @@ cd web && VITE_TM_MOCK=true npm run dev
 
 | Service | Variable | Default | Description |
 | --- | --- | --- | --- |
-| `tm-core` | `TM_CORE_ADDR` | `0.0.0.0:8080` | HTTP listen address |
+| `tm-core` | `TM_CORE_ADDR` | `0.0.0.0:8080` | Listen address of the HTTP and gRPC APIs |
 | `tm-core` | `TM_OSM_PATH` | `data/osm/...` | `.osm.pbf` file for the street network |
 | `tm-core` | `TM_GRAPHS` / `TM_GRAPHS_FILE` / `TM_GRAPH_URL` | `http://127.0.0.1:8081` | Static graph list (`id=url`, optional `id?=url`) |
 | `tm-core` | `TM_REGISTER_TOKEN` | disabled | Enables `/admin/graphs` (Bearer token) and allows an empty static list |
@@ -432,6 +447,7 @@ cd web && npm run build           # tsc -b && vite build
 ## Technical documentation
 
 - [`docs/contracts.md`](docs/contracts.md) — Normative API specification (`tm-graph`, `tm-core`, `/admin/graphs`) with JSON examples validated by tests.
+- [`proto/transitmesh/v1/`](proto/transitmesh/v1/): messages and services of the public gRPC API.
 - [`docs/graph-registration.md`](docs/graph-registration.md) — Detailed design of self-registration, the rebuild worker and generation hot swaps.
 - [`docs/interregional.md`](docs/interregional.md) — Multi-graph planning, elliptical corridor selection and fault handling.
 - [`docs/transitmesh-design.md`](docs/transitmesh-design.md) — Design vision for the prototype.
