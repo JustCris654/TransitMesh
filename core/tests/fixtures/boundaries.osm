@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Municipalities along the road of tests/stop_search.rs, as scripts/fetch-data.sh makes them:
+     osmium add-locations-to-ways boundaries.osm -f pbf,add_metadata=false -o boundaries.osm.pbf -->
+<osm version="0.6" generator="hand">
+  <node id="1" lat="45.5394627" lon="12.2271713" version="1"/>
+  <node id="2" lat="45.5304694" lon="12.2271713" version="1"/>
+  <node id="3" lat="45.5304694" lon="12.2528287" version="1"/>
+  <node id="4" lat="45.5394627" lon="12.2528287" version="1"/>
+  <node id="5" lat="45.6204015" lon="12.2271713" version="1"/>
+  <node id="6" lat="45.6204015" lon="12.2528287" version="1"/>
+  <node id="7" lat="45.5934219" lon="12.2335856" version="1"/>
+  <node id="8" lat="45.6024151" lon="12.2335856" version="1"/>
+  <node id="9" lat="45.6024151" lon="12.2464144" version="1"/>
+  <node id="10" lat="45.5934219" lon="12.2464144" version="1"/>
+  <node id="11" lat="45.6293948" lon="12.2271713" version="1"/>
+  <node id="12" lat="45.6293948" lon="12.2528287" version="1"/>
+  <node id="13" lat="45.7508031" lon="12.2271713" version="1"/>
+  <node id="14" lat="45.7687895" lon="12.2271713" version="1"/>
+  <node id="15" lat="45.7687895" lon="12.2528287" version="1"/>
+  <node id="16" lat="45.7508031" lon="12.2528287" version="1"/>
+  <node id="17" lat="45.5259728" lon="12.2143425" version="1"/>
+  <node id="18" lat="45.7777827" lon="12.2143425" version="1"/>
+  <node id="19" lat="45.7777827" lon="12.2656575" version="1"/>
+  <node id="20" lat="45.5259728" lon="12.2656575" version="1"/>
+  <way id="1" version="1"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/></way>
+  <way id="2" version="1"><nd ref="4"/><nd ref="1"/></way>
+  <way id="3" version="1"><nd ref="1"/><nd ref="5"/><nd ref="6"/><nd ref="4"/></way>
+  <way id="4" version="1"><nd ref="7"/><nd ref="8"/><nd ref="9"/><nd ref="10"/><nd ref="7"/></way>
+  <way id="5" version="1"><nd ref="5"/><nd ref="11"/><nd ref="12"/></way>
+  <way id="6" version="1"><nd ref="6"/><nd ref="5"/></way>
+  <way id="7" version="1"><nd ref="13"/><nd ref="14"/><nd ref="15"/><nd ref="16"/><nd ref="13"/></way>
+  <way id="8" version="1"><nd ref="17"/><nd ref="18"/><nd ref="19"/><nd ref="20"/><nd ref="17"/></way>
+  <relation id="1" version="1">
+    <member type="way" ref="1" role="outer"/>
+    <member type="way" ref="2" role="outer"/>
+    <member type="way" ref="4" role="outer"/>
+    <tag k="admin_level" v="8"/>
+    <tag k="boundary" v="administrative"/>
+    <tag k="name" v="Padova"/>
+    <tag k="ref:ISTAT" v="000001"/>
+    <tag k="type" v="boundary"/>
+  </relation>
+  <relation id="2" version="1">
+    <member type="way" ref="2" role="outer"/>
+    <member type="way" ref="3" role="outer"/>
+    <member type="way" ref="4" role="inner"/>
+    <tag k="admin_level" v="8"/>
+    <tag k="boundary" v="administrative"/>
+    <tag k="name" v="Bolzano - Bozen"/>
+    <tag k="name:it" v="Bolzano"/>
+    <tag k="ref:ISTAT" v="000002"/>
+    <tag k="type" v="boundary"/>
+  </relation>
+  <relation id="3" version="1">
+    <member type="way" ref="6" role="outer"/>
+    <member type="way" ref="5" role="outer"/>
+    <tag k="admin_level" v="8"/>
+    <tag k="boundary" v="administrative"/>
+    <tag k="name" v="Cut by the edge of the extract"/>
+    <tag k="ref:ISTAT" v="000003"/>
+    <tag k="type" v="boundary"/>
+  </relation>
+  <relation id="4" version="1">
+    <member type="way" ref="7" role="outer"/>
+    <tag k="admin_level" v="8"/>
+    <tag k="boundary" v="administrative"/>
+    <tag k="name" v="Abroad"/>
+    <tag k="type" v="boundary"/>
+  </relation>
+  <relation id="5" version="1">
+    <member type="way" ref="8" role="outer"/>
+    <tag k="admin_level" v="6"/>
+    <tag k="boundary" v="administrative"/>
+    <tag k="name" v="A province"/>
+    <tag k="ref:ISTAT" v="001"/>
+    <tag k="type" v="boundary"/>
+  </relation>
+</osm>

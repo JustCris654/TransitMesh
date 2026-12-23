@@ -25,10 +25,12 @@ use std::cmp::Reverse;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 use tm_contract::{Bbox, Mode};
 
 use crate::geo::haversine_m;
+use crate::locality::{Localities, Town};
 use crate::stops::{LinkedStops, StopIdx};
 
 /// Farthest stop of the same name from the leading stop of its place.
@@ -54,6 +56,8 @@ pub struct Place {
     pub name: Box<str>,
     /// `[lon, lat]` of the leading stop.
     pub point: [f64; 2],
+    /// The municipality of that point.
+    pub town: Option<Arc<Town>>,
     /// Ascending, each once.
     pub modes: Box<[Mode]>,
     /// Routes of all its stops, each once per feed.
@@ -146,6 +150,7 @@ impl StopSearch {
         stops: &LinkedStops,
         feed_ids: &[&str],
         routes_of: &[Vec<(Mode, u32)>],
+        localities: &Localities,
     ) -> StopSearch {
         let names: Vec<Vec<String>> = stops.stops.iter().map(|s| split_words(&s.name)).collect();
         let vocabulary: BTreeSet<&str> = names
@@ -161,12 +166,15 @@ impl StopSearch {
 
         let units = units(stops, routes_of, &names, key);
         let groups = group(stops, &units);
+        let point = |stop: StopIdx| [stops.stop(stop).lon, stops.stop(stop).lat];
+        let heads: Vec<[f64; 2]> = groups.iter().map(|m| point(units[m[0]].head)).collect();
+        let town_of = localities.towns_of(&heads);
 
         let mut places = Vec::with_capacity(groups.len());
         let mut place_words: Vec<BTreeSet<u32>> = Vec::with_capacity(groups.len());
         let mut place_own: Vec<BTreeSet<u32>> = Vec::with_capacity(groups.len());
         let mut place_names: Vec<BTreeSet<u64>> = Vec::with_capacity(groups.len());
-        for members in groups {
+        for (members, &town) in groups.into_iter().zip(&town_of) {
             let leader = &units[members[0]];
             let mut all: Vec<StopIdx> = members
                 .iter()
@@ -199,10 +207,10 @@ impl StopSearch {
             let own = own.flat_map(|&u| &names[units[u].head as usize]);
             place_own.push(own.map(|w| id(w)).collect());
             place_names.push(all.iter().map(|&s| key_hash(&key(s))).collect());
-            let head = stops.stop(leader.head);
             places.push(Place {
                 name: place_name(stops, &units, &members).into(),
-                point: [head.lon, head.lat],
+                point: point(leader.head),
+                town: town.map(|t| localities.towns[t].clone()),
                 modes: modes.into_iter().collect(),
                 routes: routes.len() as u32,
                 stops: all.into(),
