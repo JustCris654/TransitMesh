@@ -19,7 +19,7 @@
 //! foot from the origin, the destination, or a graph that can, without
 //! leaving the corridor. Those graphs are never called for the plan.
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use chrono::NaiveDate;
@@ -47,7 +47,8 @@ pub struct RegionalGraph {
     pub id: String,
     pub client: GraphClient,
     pub feed: FeedInfo,
-    pub routes: HashMap<String, Route>,
+    /// By `route_id`.
+    pub routes: BTreeMap<String, Route>,
     pub tz: Tz,
     /// `GET /v1/calendar` answers per date (cleared if the graph reports
     /// another `feed_version`).

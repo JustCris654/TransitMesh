@@ -23,6 +23,7 @@ use tm_contract::{
 
 use crate::{
     feed::Feed,
+    mobility,
     query::{self, invalid_request, QueryError},
     SERVICE_NAME,
 };
@@ -49,7 +50,7 @@ impl AppState {
         let _ = self.feed.set(Arc::new(feed));
     }
 
-    fn feed(&self) -> Result<&Feed, QueryError> {
+    pub(crate) fn feed(&self) -> Result<&Feed, QueryError> {
         self.feed.get().map(|f| f.as_ref()).ok_or(QueryError {
             code: ErrorCode::NotReady,
             message: "the GTFS feed is still loading".into(),
@@ -74,7 +75,7 @@ impl From<ErrorBody> for QueryError {
 }
 
 /// JSON or rkyv, as the client asked (contract 1.3); errors are always JSON.
-type ApiResult<T> = Result<WireResponse<T>, QueryError>;
+pub(crate) type ApiResult<T> = Result<WireResponse<T>, QueryError>;
 
 /// Builds the HTTP router.
 pub fn app(state: AppState) -> Router {
@@ -86,6 +87,7 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/calendar", get(calendar))
         .route("/v1/patterns-by-stops", post(patterns_by_stops))
         .route("/v1/trip-segments", post(trip_segments))
+        .merge(mobility::router())
         .fallback(not_found)
         .method_not_allowed_fallback(not_found)
         .layer(middleware::from_fn(log_request))

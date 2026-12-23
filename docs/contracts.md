@@ -57,7 +57,7 @@ Every non-2xx response from either service has this body:
 | --- | --- | --- | --- |
 | `invalid_request` | 400 | both | Malformed body, missing/ill-typed field, value out of range. |
 | `unauthorized` | 401 | core | Admin endpoint (3.5) without the right bearer token. |
-| `not_found` | 404 | both | Unknown path; unknown `trip_id` in `/v1/trip-segments`; admin endpoints while registration is off (3.5); unknown graph in `DELETE /admin/graphs/{feed_id}`. |
+| `not_found` | 404 | both | Unknown path; unknown `trip_id` in `/v1/trip-segments`; unknown trip, stop or route in 2.8 to 2.10; admin endpoints while registration is off (3.5); unknown graph in `DELETE /admin/graphs/{feed_id}`. |
 | `conflict` | 409 | core | Registration of a `feed_id` that a live graph at another URL already serves, or removal of a static graph (3.5). |
 | `payload_too_large` | 413 | graph | A documented list limit is exceeded. |
 | `outside_coverage` | 422 | core | Origin or destination is outside the street network or more than 500 m from any walkable way. |
@@ -133,6 +133,9 @@ are shown as JSON; 1.3 has the binary form.
 | GET | `/v1/calendar?from=..[&to=..]` | Service-day resolution: active `service_id`s per date. |
 | POST | `/v1/patterns-by-stops` | **The RAPTOR round call**: every pattern serving a set of stops, with its trips and stop times in a time window, in one request. |
 | POST | `/v1/trip-segments` | Stops and shape geometry between two stops of given trips (final itinerary legs). |
+| GET | `/v1/trips?limit=..` | One page of trips, all or of one route, day or direction. |
+| GET | `/v1/trips/{trip_id}` | One trip: route, stop times, geometry. |
+| GET | `/v1/stops/{stop_id}?date=..` | One stop: the routes that serve it, its departures on one day. |
 
 ### 2.1 `GET /health`
 
@@ -435,6 +438,182 @@ returned itineraries. At most 200 segments (more: 413).
         "coordinates": [[12.245396, 45.49316], [12.24823, 45.492332], [12.257099, 45.485058], [12.265535, 45.478283], [12.268441, 45.473347], [12.31911, 45.437992]]
       },
       "from_shape": true
+    }
+  ]
+}
+```
+
+### 2.8 `GET /v1/trips`
+
+One page of trips, for the public mobility API.
+
+| Query | Rule |
+| --- | --- |
+| `limit` | Required, 1 to 5000. |
+| `date` | Optional. Only the trips whose service is active on this date. |
+| `route_id` | Optional. Only the trips of this route. Unknown route: 404. |
+| `direction_id` | Optional, `0` or `1`. |
+| `after` | Optional. A `trip_id`: the page starts with the trip that follows it. |
+
+Trips are sorted by `trip_id`, or by `start_time`, then `trip_id`, when
+`route_id` is set. The last page is the one with fewer than `limit` trips; to
+get the next page, send the last `trip_id` as `after` with the other parameters
+unchanged. With `route_id`, `after` must be a trip of that route, else 400.
+`start_time` (departure from the first stop) and `end_time` (arrival at the
+last stop) are graph times of the trip's own service day. `short_name` is the
+GTFS `trip_short_name`, such as a train number. Trips the graph cannot use
+(fewer than two stop times, a repeated `stop_sequence`, no time at the first or
+last stop, times that go back by more than 5 minutes) are not listed.
+
+`GET /v1/trips?date=2026-12-16&limit=2`
+
+<!-- example: graph.trips.response -->
+```json
+{
+  "trips": [
+    {
+      "trip_id": "AUT_ACTV_799_30613",
+      "route_id": "2_UM",
+      "headsign": "VENEZIA",
+      "short_name": null,
+      "direction_id": 1,
+      "service_id": "AUT_799_6C0406_000",
+      "start_time": 19800,
+      "end_time": 20700
+    },
+    {
+      "trip_id": "AUT_ACTV_799_30616",
+      "route_id": "4_UM",
+      "headsign": "VENEZIA",
+      "short_name": null,
+      "direction_id": 1,
+      "service_id": "AUT_799_6C0406_000",
+      "start_time": 22200,
+      "end_time": 23340
+    }
+  ]
+}
+```
+
+### 2.9 `GET /v1/trips/{trip_id}`
+
+One trip with its route, all its stop times and its geometry from the first to
+the last stop (built as in 2.7). Ids in a path are percent-encoded. Optional
+query `date=YYYY-MM-DD`: 404 when the trip does not run on that date. Unknown
+`trip_id`: 404.
+
+`GET /v1/trips/AUT_ACTV_799_33759?date=2026-12-16` (two of its stops shown)
+
+<!-- example: graph.trip.response -->
+```json
+{
+  "trip": {
+    "trip_id": "AUT_ACTV_799_33759",
+    "route_id": "T1_UM",
+    "headsign": "MESTRE CENTRO A2",
+    "short_name": null,
+    "direction_id": 0,
+    "service_id": "AUT_799_6C0406_000",
+    "start_time": 21660,
+    "end_time": 22860
+  },
+  "route": {
+    "route_id": "T1_UM",
+    "agency_id": "ACTV",
+    "agency_name": "ACTVs.p.a",
+    "short_name": "T1",
+    "long_name": "Monte Celo Favaro - VENEZIA CORSIA C",
+    "route_type": 0,
+    "mode": "tram",
+    "color": "#E31E24",
+    "text_color": "#FFFFFF"
+  },
+  "stop_times": [
+    {
+      "stop": {
+        "stop_id": "6001",
+        "name": "Monte Celo Favaro",
+        "lat": 45.505959,
+        "lon": 12.290858,
+        "code": "6001",
+        "parent_station": null
+      },
+      "arrival": 21660,
+      "departure": 21660
+    },
+    {
+      "stop": {
+        "stop_id": "6003",
+        "name": "Triestina Monte Cimon",
+        "lat": 45.505257,
+        "lon": 12.28606,
+        "code": "6003",
+        "parent_station": null
+      },
+      "arrival": 21780,
+      "departure": 21800
+    }
+  ],
+  "geometry": {
+    "type": "LineString",
+    "coordinates": [[12.290858, 45.505959], [12.28606, 45.505257]]
+  }
+}
+```
+
+### 2.10 `GET /v1/stops/{stop_id}`
+
+One boarding stop with the routes that serve it and its departures on one
+service day. Query: `date=YYYY-MM-DD` (required). Unknown `stop_id`, or the id
+of a station or entrance: 404.
+
+- `routes`: the routes with at least one trip at the stop, on any day, sorted
+  by `route_id`.
+- `departures`: the trips of service date `date` (no other service date) that
+  take passengers at the stop, so not those that end there. Times are graph
+  times of `date`, sorted by `departure`, then `trip_id`. A trip that passes
+  twice is listed twice. Empty on a date without service.
+
+`GET /v1/stops/6027?date=2026-12-16` (two departures shown)
+
+<!-- example: graph.stop.response -->
+```json
+{
+  "stop": {
+    "stop_id": "6027",
+    "name": "MESTRE CENTRO A1",
+    "lat": 45.49316,
+    "lon": 12.245396,
+    "code": "6027",
+    "parent_station": null
+  },
+  "routes": [
+    {
+      "route_id": "T1_UM",
+      "agency_id": "ACTV",
+      "agency_name": "ACTVs.p.a",
+      "short_name": "T1",
+      "long_name": "Monte Celo Favaro - VENEZIA CORSIA C",
+      "route_type": 0,
+      "mode": "tram",
+      "color": "#E31E24",
+      "text_color": "#FFFFFF"
+    }
+  ],
+  "departures": [
+    {
+      "trip_id": "AUT_ACTV_799_33759",
+      "route_id": "T1_UM",
+      "headsign": "MESTRE CENTRO A2",
+      "arrival": 22800,
+      "departure": 22800
+    },
+    {
+      "trip_id": "AUT_ACTV_799_33147",
+      "route_id": "T1_UM",
+      "headsign": "VENEZIA CORSIA C",
+      "arrival": 22920,
+      "departure": 22980
     }
   ]
 }
@@ -910,12 +1089,25 @@ which is normative for this API:
   `Plan` and `GetInfo` have the validation and the semantics of `POST /plan`
   (3.3) and `GET /info` (3.2).
 - [`mobility.proto`](../proto/transitmesh/v1/mobility.proto): `MobilityService`,
-  the timetable data of the feeds.
+  the timetable data of the feeds. The core answers the lists of stops and
+  routes from memory; trips and the timetable of a stop are one or more calls to
+  the graphs (2.8 to 2.10).
 - [`common.proto`](../proto/transitmesh/v1/common.proto): shared messages.
 
 What differs from the JSON API: a graph id is always called `feed_id`, leg
 geometry is an encoded polyline (precision 5), and a leg `route` also has its
 `route_type`.
+
+List calls walk the graphs by `feed_id` and fill each page across graphs. A
+`page_token` is opaque; it stays valid when the core rebuilds its planner, and
+while the feeds do not change no item is repeated or left out. Only
+`ListRouteTrips` refuses a token with `INVALID_ARGUMENT` when a new version of
+the feed no longer has the last trip of the page on that route: start again from
+the first page. When a graph that the page needs does not answer, the call is
+`UNAVAILABLE`: a page never skips a graph. The same request can be sent again
+later. An unknown `feed_id` is `INVALID_ARGUMENT` in every call; an unknown
+stop, route or trip is `NOT_FOUND`, and an id that is empty or longer than 1024
+bytes is `INVALID_ARGUMENT`.
 
 | Client | Protocol |
 | --- | --- |
