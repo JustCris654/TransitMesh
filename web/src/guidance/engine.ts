@@ -520,6 +520,12 @@ function advanceBoard(s: GuidanceState, say: Say) {
   // The signal went while the vehicle was on its way: the clock goes on from there.
   if (riddenM >= set.LEFT_STOP_M && s.fastCount >= 2 && isDue(s, s.legIndex) && !hasSignal(s)) return getOnBoard(s, say)
   if (checkOffRoute(s, say)) return
+  // A ride of one short stop is over before it is sure that the traveller is on board. Nobody walks this fast for so long.
+  const isRidden = riddenM >= set.LEFT_STOP_M && (getSpeed(s, set.FOOT_WINDOW_S) ?? 0) >= set.VEHICLE_MPS
+  if (isRidden && isDue(s, s.legIndex) && isTimeToGetOff(s)) {
+    s.since.told ??= s.nowMs
+    tellNextOff(s, say)
+  }
   if (s.fastCount === 0) {
     followRide(s, s.legIndex, say)
     tellArrival(s, s.legIndex, say)
@@ -560,8 +566,12 @@ function advanceRide(s: GuidanceState, say: Say) {
   enter(s, 'off')
   // After a stretch without a signal the stop can be here already, or gone.
   if (alongM > getAlightM(s.tracks[s.legIndex]) - set.OFF_HERE_M && hasSignal(s)) return
+  if (!isOnLine(s)) s.since.guessed = s.nowMs
+  tellNextOff(s, say)
+}
+
+function tellNextOff(s: GuidanceState, say: Say) {
   const isSure = isOnLine(s)
-  if (!isSure) s.since.guessed = s.nowMs
   say('next_off', `${getTripKey(s, s.legIndex)} ${isSure}`, TEXTS.next_off({ stop: getLeg(s).to.name, stopsLeft: countStopsLeft(s), isSure }))
 }
 

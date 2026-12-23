@@ -53,6 +53,7 @@ function describeParts(s: GuidanceState): Parts {
   if (s.placingMs !== null) return { title: 'Cerco dove sei…' }
   if (s.lost) return describeLost(s)
   if (s.phase === 'done') return { title: 'Sei arrivato' }
+  if (s.phase === 'board' && s.since.told !== undefined) return { ...describeOff(s), taps: [ABOARD, STILL_AT_STOP] }
   if (isRideUnknown(s) || (s.phase === 'board' && isOnLine(s) && (s.alongM ?? 0) - getBoardM(s.tracks[s.legIndex]) >= set.BOARDED_M)) return describeUnknown(s)
   if (s.phase === 'ready' && getRideIndex(s) >= 0) return describeReady(s)
   if (s.phase === 'wait' || s.phase === 'board') return describeWait(s)
@@ -64,6 +65,7 @@ function describeParts(s: GuidanceState): Parts {
 const ALREADY_ABOARD = { tap: 'boarded', label: 'Sono già a bordo' } as const
 const ABOARD = { tap: 'boarded', label: 'Sono a bordo' } as const
 const AT_STOP = { tap: 'at_stop', label: 'Sono alla fermata' } as const
+const STILL_AT_STOP = { tap: 'at_stop', label: 'Sono ancora alla fermata' } as const
 const GOT_OFF = { tap: 'got_off', label: 'Sono sceso' } as const
 const SEARCH = { tap: 'search', label: 'Cerca da qui' } as const
 
@@ -137,7 +139,7 @@ function describeWait(s: GuidanceState): Parts {
       ...(others.length > 0 ? [`Dopo: ${others.map((other) => `${formatClock(other.departure)}${other.route.short_name === leg.route?.short_name ? '' : ` (${other.route.short_name})`}`).join(', ')}`] : []),
     ],
     rideIndex: index,
-    taps: s.phase === 'board' ? [ABOARD, { ...AT_STOP, label: 'Sono ancora alla fermata' }] : [ABOARD],
+    taps: s.phase === 'board' ? [ABOARD, STILL_AT_STOP] : [ABOARD],
   }
 }
 
