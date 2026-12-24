@@ -114,29 +114,26 @@ class UsageTest(unittest.TestCase):
     def test_sharing_catalog_is_consistent(self):
         systems = feeds.load_catalog(os.path.join(REPO, feeds.SHARING_CATALOG))["systems"]
         self.assertEqual(len({s["id"] for s in systems}), 5)
-        with open(os.path.join(REPO, "docs", "data-licences.md"), encoding="utf-8") as f:
-            licences = f.read()
         for s in systems:
             feeds.check_feed(s)
             for key in ("name", "website", "operator", "area", "licence_name", "attribution", "notes"):
                 self.assertTrue(s[key], f"{s['id']}: {key}")
             for key in ("url", "licence_url"):
                 self.assertRegex(s[key], r"^https://[^@?]+$", s["id"])
-            self.assertIn(f"- `{s['id']}`: `{s['attribution']}`", licences)
 
     def check_catalog(self, rel, expected_count):
         with open(os.path.join(REPO, rel), encoding="utf-8") as f:
             cat = json.load(f)
         self.assertEqual(len(cat["feeds"]), expected_count, rel)
-        with open(os.path.join(REPO, "docs", "data-licences.md"), encoding="utf-8") as f:
-            licences = f.read()
         self.assertLessEqual(set(cat.get("compose") or {}), {"file", "data_dir", "region", "project"}, rel)
         ids, ports, services, files = set(), set(), set(), set()
         for f in cat["feeds"]:
             feeds.check_feed(f)
             self.assertEqual(f.get("usage"), "open", f["id"])
-            self.assertIn(f"- `{f['id']}`: `{f['attribution']}`", licences)
-            self.assertIn(f["licence_url"], licences, f["id"])
+            # The graphs pass these on to every client: nothing else has them.
+            for key in ("licence_name", "attribution"):
+                self.assertTrue(f[key], f"{f['id']}: {key}")
+            self.assertRegex(f["licence_url"], r"^https?://", f["id"])
             self.assertNotIn("request_headers", f, f["id"])
             self.assertNotIn("terms", f, f["id"])
             self.assertNotIn("terms_url", f, f["id"])

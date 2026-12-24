@@ -1,6 +1,6 @@
 # Networks at run time
 
-A graph can join a running core, come back with a new timetable, or leave, and no plan is dropped for it. This page says how. [Use TransitMesh](../index.md#add-and-update-networks-while-it-runs) has the commands, section 3.5 of the [API contract](../contracts.md#35-graph-registration-admingraphs) the calls with all their answers.
+A graph can join a running core, come back with a new timetable, or leave, and no plan is dropped for it. This page says how. [The guide](../index.md#add-a-network-while-the-core-runs) has the commands, section 3.5 of the [API contract](../contracts.md#35-graph-registration-admingraphs) the calls with all their answers.
 
 ## One picture at a time
 
@@ -16,18 +16,7 @@ The streets are the largest thing in memory and do not depend on the networks. T
 
 ## How a graph joins
 
-```text
-graph                                      core
-  |  reads its timetable
-  |-- POST /admin/graphs ----------------->  checks the secret
-  |   feed_id, url, feed_version             asks {url}/v1/feed: is it really there?
-  |<-- 202 pending -----------------------   wakes the worker
-  |                                          waits 500 ms for others
-  |<-- GET /v1/feed, /v1/stops, /v1/routes   fetches what changed
-  |                                          builds the planner, swaps it
-  |-- POST /admin/graphs, every 30 s ----->  the same version: 200 active
-  |-- DELETE /admin/graphs/{feed_id} ----->  at a clean stop: builds without it
-```
+![The graph reads its timetable and sends its name, address and version to the core. The core asks the graph whether it is there, answers "pending", waits half a second for others, fetches the stops, builds the next planner and swaps it. The graph repeats its message every 30 seconds and says goodbye when it stops](../images/registration.svg)
 
 The registration only says who the graph is and where. The core fetches the rest itself, through the calls that it needs for planning anyway. That keeps the message small and proves that the address works from where the core is.
 
