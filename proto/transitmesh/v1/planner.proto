@@ -404,6 +404,12 @@ message RefreshItineraryRequest {
   // place take as long as at this speed. The rides stay as they are.
   repeated Mode avoid_modes = 4;
   optional double walk_speed_mps = 5;
+  // Where the journey ends, as in `PlanRequest`: with them the `walk_after_s` of the
+  // other departures of the last ride goes straight there, and is 0 at a stop of
+  // `to_place`. Without them it goes from another stop by way of that of the ride.
+  // The `walk_after_s` of the ride itself stays, also in the `arrival`.
+  LatLon to = 6;
+  StopRef to_place = 7;
 }
 
 // A ride of the journey, with the names it has in its `Leg`.

@@ -1013,7 +1013,7 @@ impl Planner {
 
     /// The stops of the place that `named` belongs to. None when the feed has no
     /// such stop, or not any more.
-    fn stops_of_place(&self, named: &plan::StopRef) -> Vec<StopIdx> {
+    pub(crate) fn stops_of_place(&self, named: &plan::StopRef) -> Vec<StopIdx> {
         let graph = self.graph_idx(&named.feed_id);
         let stop = graph.and_then(|graph| self.stops.idx(graph, &named.stop_id));
         let place = stop.and_then(|stop| self.search.place_of(stop));

@@ -1,18 +1,19 @@
 //! `PlannerService.RefreshItinerary`: what the graphs say now about the rides
 //! of a journey under way. It does not search.
 //!
-//! The rides tell where somebody is, so nothing of them goes to the log, not
-//! even when a graph fails.
+//! The rides and the destination tell where somebody is or goes, so nothing of them
+//! goes to the log, not even when a graph fails.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::{DateTime, FixedOffset, NaiveDate, TimeDelta, Utc};
 use chrono_tz::Tz;
 use tm_contract::graph::{Stop, MAX_WINDOW_SECONDS};
 use tm_contract::mobility::{TripDetail, TripStopTime};
-use tm_contract::plan::walk_speed;
+use tm_contract::plan::{walk_speed, MAX_ACCESS_M};
 use tm_contract::realtime::{Alert, AlertTarget, RealtimeState, Vehicle};
-use tm_contract::{ErrorCode, Mode, ServiceTime};
+use tm_contract::{ErrorCode, LatLon, Mode, ServiceTime};
 use tm_proto::v1::change::Verdict;
 use tm_proto::v1::ride_update::State;
 use tm_proto::v1::{self, ItineraryRide};
@@ -23,10 +24,12 @@ use super::realtime::Realtime;
 use crate::alternatives::{enough_to_spare_s, place, Departures, Gap, Other};
 use crate::graph_client::{CallStats, GraphError};
 use crate::graphs::RegionalGraph;
-use crate::plan::{resolve_departure, ServiceClock};
+use crate::plan::{check_point, resolve_departure, ServiceClock};
 use crate::planner::{PlanGraphs, Segments};
 use crate::raptor::{PatternStore, Ride};
 use crate::stops::StopIdx;
+use crate::street::Snap;
+use crate::walk::{shortest_path, walk_duration_s};
 use crate::{ApiError, Planner};
 
 const MAX_RIDES: usize = 20;
@@ -132,6 +135,11 @@ pub async fn refresh(
     let avoid_modes = convert::avoid_modes(&request.avoid_modes)?;
     let walk_mps = request.walk_speed_mps;
     walk_speed(walk_mps).map_err(ApiError::invalid_request)?;
+    let to = request.to.map(|p| LatLon { lat: p.lat, lon: p.lon });
+    let to = to.map(|p| check_point(p, "to")).transpose()?;
+    let destination = to.map(|p| planner.snap_request_point(p, "destination")).transpose()?;
+    let to_place = request.to_place.map(convert::stop_ref);
+    let to_place = to_place.map_or(Vec::new(), |stop| planner.stops_of_place(&stop));
     let mut feeds: Vec<_> = rides.iter().filter_map(|r| graph_of(planner, r)).collect();
     feeds.sort_by_key(|g| g.idx);
     feeds.dedup_by_key(|g| g.idx);
@@ -145,6 +153,8 @@ pub async fn refresh(
     let journey = Journey {
         avoid_modes,
         walk_mps,
+        destination,
+        to_place,
         ..Journey::new(planner, rides, &seen, ready_at.transpose()?, now.fixed_offset())
     };
     let others = journey.others(request.alternatives).await;
@@ -358,6 +368,8 @@ struct Journey<'a> {
     /// Those of the request, for other departures.
     avoid_modes: Vec<Mode>,
     walk_mps: Option<f64>,
+    destination: Option<Snap>,
+    to_place: Vec<StopIdx>,
 }
 
 /// Trips from the stops of some rides, on the clock of a plan.
@@ -387,6 +399,8 @@ impl<'a> Journey<'a> {
             enough_s: enough_to_spare_s(on_board.sum::<i64>() as ServiceTime).into(),
             avoid_modes: Vec::new(),
             walk_mps: None,
+            destination: None,
+            to_place: Vec::new(),
         }
     }
 
@@ -482,6 +496,18 @@ impl<'a> Journey<'a> {
         self.planner.stops.idx(seen.graph.idx, &seen.stop(pos).stop_id)
     }
 
+    /// The walk from a stop to the destination, if the request has it.
+    fn to_destination_s(&self, stop: StopIdx) -> Option<ServiceTime> {
+        if self.to_place.contains(&stop) {
+            return Some(0);
+        }
+        let Planner { street, stops, params, .. } = self.planner;
+        let (end, start) = (self.destination.as_ref()?, stops.snaps[stop as usize].as_ref()?);
+        let walk = shortest_path(street, start, end, MAX_ACCESS_M.into())?;
+        let speed = self.walk_mps.unwrap_or(params.walk_speed_mps);
+        Some(walk_duration_s(walk.distance_m, speed) as ServiceTime)
+    }
+
     /// The rides that can take the place of the `i`-th one, and whether missing it
     /// costs much time.
     fn other_rides(&self, others: &Others, i: usize) -> Option<(Vec<Other>, bool)> {
@@ -501,8 +527,14 @@ impl<'a> Journey<'a> {
         let is_last = i + 1 == self.rides.len();
         let next = self.seen.get(i + 1).and_then(|s| s.as_ref().ok());
         let next_from = next.and_then(|n| self.stop(n, n.from));
+        let ends = if is_last { place(trips.linked, trips.places, to) } else { Vec::new() };
+        let straight = ends.into_iter().filter_map(|stop| Some((stop, self.to_destination_s(stop)?)));
+        let straight: HashMap<StopIdx, ServiceTime> = straight.collect();
         let onward = |stop: StopIdx| match (stop == to, is_last) {
-            (false, true) => Some(walk_s + trips.transfer_s(stop, to)?),
+            (false, true) => {
+                let by_way = || Some(walk_s + trips.transfer_s(stop, to)?);
+                straight.get(&stop).copied().or_else(by_way)
+            }
             (true, _) => Some(walk_s),
             (false, false) => trips.transfer_s(stop, next_from?),
         };

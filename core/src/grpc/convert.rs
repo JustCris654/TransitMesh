@@ -70,7 +70,7 @@ pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
     })
 }
 
-fn stop_ref(v1::StopRef { feed_id, stop_id }: v1::StopRef) -> plan::StopRef {
+pub fn stop_ref(v1::StopRef { feed_id, stop_id }: v1::StopRef) -> plan::StopRef {
     plan::StopRef { feed_id, stop_id }
 }
 

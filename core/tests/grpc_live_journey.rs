@@ -415,6 +415,45 @@ async fn walks_to_and_from_other_stops_of_a_place() {
     }
 }
 
+/// With the destination the walks of a refresh are those of the plan, and without it the
+/// ones after the last ride go by way of its stop.
+#[tokio::test]
+async fn a_refresh_lists_the_departures_of_the_plan() {
+    let stack = stack().await;
+    let dock = StopRef { feed_id: "city".into(), stop_id: "Dock A1".into() };
+    for (to_place, expected) in [
+        (None, ["M2 154 231", "M3 154 77", "M4 154 231"]),
+        (Some(dock), ["M2 154 0", "M3 154 0", "M4 154 0"]),
+    ] {
+        let request = PlanRequest {
+            from: point(town(2, 0)),
+            to: point(east(300.0, town(2, 8))),
+            to_place,
+            departure: at("13:55"),
+            leg_alternatives: true,
+            ..Default::default()
+        };
+        let plan = stack.client.clone().plan(request.clone()).await.unwrap().into_inner();
+        let [_, first, last, egress] = &plan.itineraries[0].legs[..] else { panic!("{plan:#?}") };
+        assert_eq!([first.trip_id(), last.trip_id()], ["F1", "M1"]);
+        let rides = [
+            ride("city", "F1", [0, 1], 0),
+            ride("city", "M1", [0, 1], egress.duration_s),
+        ];
+        let known = asked("13:55", &rides);
+        let known =
+            RefreshItineraryRequest { to: request.to, to_place: request.to_place, ..known };
+        let refreshed = stack.ask(known.clone(), "13:55").await;
+        assert_eq!(walks(&refreshed.rides[1]), expected);
+        assert_eq!(refreshed.rides[1].alternatives, last.alternatives);
+        assert_eq!(refreshed.arrival(), plan.itineraries[0].arrival);
+
+        let far = RefreshItineraryRequest { to: point([12.9, 45.9]), ..known };
+        let refused = stack.client.clone().refresh_itinerary(far).await;
+        assert_eq!(refused.unwrap_err().code(), Code::FailedPrecondition);
+    }
+}
+
 #[tokio::test]
 async fn a_refresh_survives_what_goes_wrong() {
     let stack = stack().await;

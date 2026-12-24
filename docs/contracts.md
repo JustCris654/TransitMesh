@@ -1805,12 +1805,12 @@ it is listed without vehicles and stations.
 `RefreshItinerary` says how a chosen journey stands now, without a search. The
 client sends the rides that are left, each with the `feed_id`, `trip_id`,
 `service_date`, `from_index` and `to_index` of its leg, and the seconds on foot
-after it. It never sends a position: only when the traveller can be at the first
-stop (`ready_at`), or nothing when they are on board. A traveller who is at the
-stop already keeps sending the time when they got there, not the present one:
-with that a ride without real time would be lost a minute after the departure of
-its timetable, while the bus may just be late. The call exists only here:
-the JSON API has the three calls it had before the gRPC API, and no later one.
+after it. It can send where the journey ends, but never where the traveller is: only
+when they can be at the first stop (`ready_at`), or nothing when they are on board.
+A traveller who is at the stop already keeps sending the time when they got there,
+not the present one: with that a ride without real time would be lost a minute after
+the departure of its timetable, while the bus may just be late. The call exists only
+here: the JSON API has the three calls it had before the gRPC API, and no later one.
 
 - **Rides.** The answer has one entry per ride, in the order of the request,
   whatever happens to them. A trip that the feed does not have on that date (2.9),
@@ -1845,8 +1845,7 @@ the JSON API has the three calls it had before the gRPC API, and no later one.
 - **Alternatives.** The rules of 3.3, between the two places of the ride and from
   the moment when the traveller can be there, or now if that is later, for
   departures up to two hours after the end of the last ride asked about. That moment
-  is `ready_at`, or the best known arrival of the ride before plus the walk. For the
-  last ride `walk_after_s` goes from another stop by way of that of the ride. A
+  is `ready_at`, or the best known arrival of the ride before plus the walk. A
   canceled or missed ride has them too. When the ride before it cannot be taken or is
   not known there are none: when the traveller is there depends on what they take
   instead of that one. When the ride after it cannot be taken or is not known, none of
@@ -1861,12 +1860,18 @@ the JSON API has the three calls it had before the gRPC API, and no later one.
   arrival of the ride before is over, the traveller is on the way to the stop of this
   one or waits there: `walk_before_s` is then what is left of that way, plus the walk
   from there to another stop.
+- **Destination.** `to` and `to_place` have the rules of 3.3 and are optional, each
+  without the other too. With them the `walk_after_s` of an alternative to the last
+  ride that ends at another stop is the walk from there to the destination, and 0 at a
+  stop of the place. Without them, or when that walk is longer than 5 km, it goes by
+  way of the stop of the ride. The client says how long the walk after the ride
+  itself is, and `arrival` counts with that.
 - **Options.** `avoid_modes` and `walk_speed_mps` have the rules of 3.3 and are for
   the other departures: none is of these modes, and the walks to another stop
   take as long as at this speed. `walk_after_s` and the rides stay as they are.
   A change is tight by what is left without these modes, as in a plan.
 - **State.** Every ride is from one real-time state (2.11), the current one. The
-  core does not log the rides.
+  core does not log the rides or the destination.
 
 `SearchStops`, `ListPlacesInBbox` and `GetPlaces` answer with places, not stops.
 Stops become one place when they have the same `parent_station` in one feed, or,

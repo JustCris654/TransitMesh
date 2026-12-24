@@ -593,8 +593,10 @@ keeps for 10 s. One `patterns-by-stops` per graph follows when `alternatives` ar
 asked for, or when a change has less to spare than a risky one may have
 (`tight_change`): then the next departure decides. Its rules are those of
 `alternatives.rs`, so a refresh judges a change as a plan does. One more
-`trip-segments` per graph tells which of the `alternatives` are live. The journey is
-in the request, so nothing is kept between two calls, and nothing of it is logged.
+`trip-segments` per graph tells which of the `alternatives` are live. With the
+destination in the request, one A* for each stop of the last place gives the walk
+from there. The journey is in the request, so nothing is kept between two calls, and
+nothing of it is logged.
 
 Median / 95th percentile of 200 calls as gRPC-web, with the client on the same
 machine, five graphs with the live data of ACTV and Rome, median of three runs on an
