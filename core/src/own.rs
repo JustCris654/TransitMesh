@@ -16,7 +16,7 @@ use crate::access::Profile;
 use crate::bicycles::PLATFORM_S;
 use crate::fleets::{leg, saves_time, spares_effort};
 use crate::geo::haversine_m;
-use crate::parking::Spots;
+use crate::parking::{Spots, RIDE_SNAP_RADIUS_M};
 use crate::plan::{DirectWalk, ServiceClock};
 use crate::planner::{Prepared, WayLegs};
 use crate::raptor::{Journey, JourneyLeg, PatternStore};
@@ -68,7 +68,7 @@ impl Vehicle {
     }
 
     fn snap(&self, planner: &Planner, point: [f64; 2]) -> Option<Snap> {
-        planner.street.snap_ride(point, self.profile, planner.params.snap_radius_m)
+        planner.street.snap_ride(point, self.profile, RIDE_SNAP_RADIUS_M)
     }
 
     /// Time to set off with it.
@@ -238,7 +238,8 @@ impl Own {
                 rayon::join(
                     || match has_feeders {
                         true => {
-                            feeders(planner, &vehicle, start, &p.destination, max_ride_s, walk_mps)
+                            let to = &p.destination;
+                            feeders(planner, &vehicle, start, to, max_ride_s, max_access_m, walk_mps)
                         }
                         false => HashMap::new(),
                     },
@@ -537,6 +538,7 @@ fn feeders(
     start: Snap,
     destination: &Snap,
     max_ride_s: u32,
+    max_access_m: f64,
     walk_mps: f64,
 ) -> HashMap<StopIdx, Feeder> {
     let Spots { spots, riding } = planner.parkings.of(vehicle.mode);
@@ -556,7 +558,7 @@ fn feeders(
         let moving_s = ms.div_ceil(1000);
         let near = &spots[spot as usize];
         let parked_s = vehicle.take_s(false) + moving_s + near.leave_ms / 1000;
-        for walk in &near.stops {
+        for walk in near.stops.iter().filter(|walk| walk.distance_m <= max_access_m) {
             let walk_s = walk.at_speed(Some(walk_mps)).duration_s;
             let known = feeders.get(&walk.stop);
             if known.is_none_or(|f| (parked_s + walk_s, spot) < (f.parked_s + f.walk_s, f.spot)) {

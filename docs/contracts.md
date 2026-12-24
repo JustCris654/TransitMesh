@@ -1235,7 +1235,7 @@ car, and asks for one or more uses of it.
 | `uses` | array | Required, at least one, else 400. `whole_way`: from door to door without public transport. `park`: it is left at a parking place near a stop, and the journey goes on by public transport. `on_board`: it is taken along on rides that take it (`bicycles` in the answer). A `car` has only `park`, and only a `bicycle` has `on_board`, else 400. |
 | `parked_at` | `{lat, lon}` | Optional. Where the vehicle stands, for the way back. Without it the traveller has the vehicle with them at the origin. Not with `on_board` (400). |
 | `parking_id` | string | Optional, only with `parked_at` (else 400). The `parking_id` of that place in an earlier answer, for what is known of it. One that the core does not know, or not any more, is no error. |
-| `max_ride_s` | int | Optional, `300..=3600`, default 1200 for a bicycle, 900 for a kick scooter and 1800 for a car, with `parked_at` 3600 for each, else 400. Longest way on the vehicle to a stop, from one or between two, without the time to take it and to park it. `max_access_m` stays the limit of what is walked. The whole way has a limit of the core (5). |
+| `max_ride_s` | int | Optional, `300..=3600`, default 1200 for a bicycle, 900 for a kick scooter and 1800 for a car, with `parked_at` 3600 for each, else 400. Longest way on the vehicle to a stop, from one or between two, without the time to take it and to park it. `max_access_m` stays the limit of what is walked, also from the parking place to the stop. The whole way has a limit of the core (5). |
 
 <!-- example: core.plan.request_own_vehicle -->
 ```json
@@ -2519,6 +2519,7 @@ graph.
 | Graph call timeout | 5 s |
 | Searches of `/plan` at once | the number of processors, `TM_MAX_SEARCHES`, and four times as many in the queue. One that waits more than 20 ms for a graph does not count |
 | Snap radius for origin/destination | 500 m |
+| Farthest street of an own vehicle from where the way on it starts or ends, else there is no such way | 200 m, straight over and at walking speed, in the leg of the vehicle |
 
 ## 6. Out of scope
 

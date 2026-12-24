@@ -328,6 +328,11 @@ async fn leaves_the_vehicle_at_a_parking_place() {
     let fast = stack.plan(PlanRequest { walk_speed_mps: Some(2.0), ..out }).await;
     let expected = "park 08:14:03-08:49:10: bicycle 0+852+60 @ node/1, walk 45, T1, walk 250";
     assert_eq!(fast[0], expected);
+    // Who cannot walk far does not get T2, which leaves 128 m from the parking place.
+    let out = request(home(), FAR_STOP, "08:00", own(Mode::Bicycle, &[Park]));
+    let near = stack.plan(PlanRequest { max_access_m: Some(100), ..out }).await;
+    assert_eq!(near.len(), 3, "{near:?}");
+    assert!(near.iter().all(|it| !it.contains("T2")), "{near:?}");
 }
 
 #[tokio::test]
@@ -579,6 +584,12 @@ async fn walks_to_a_vehicle_that_is_near() {
         "park 15:30:00-15:51:19: walk 0, N1, walk 538 @ node/1, car 120+383+0",
     ];
     assert_eq!(stack.plan(back(car(8.6), home())).await, farther);
+
+    // A car gets no nearer than 200 m to a place in a pedestrian street.
+    for (lat, is_there) in [(45.4917, true), (45.4919, false)] {
+        let way = request([12.54, 45.49], [12.5528, lat], "15:20", parked(Mode::Car, &[Park], FAR_STOP));
+        assert_eq!(!stack.plan(way).await.is_empty(), is_there);
+    }
 
     // Once, whatever was asked for.
     for (uses, vehicle_use) in [(&[Park][..], "park"), (&[Park, WholeWay], "whole_way")] {
