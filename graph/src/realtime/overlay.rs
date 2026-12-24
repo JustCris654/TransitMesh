@@ -25,6 +25,10 @@ pub(crate) const MAX_OFFSET_S: i64 = 12 * 3600;
 /// date of the next day.
 const NEAR_S: i64 = 3600;
 
+/// A position older than this does not tell which stops the vehicle has passed:
+/// those that it left since then would still be ahead of it.
+const POSITION_AGE_S: i64 = 180;
+
 /// One run of a trip as the real-time data has it, on the clock of its
 /// service date. Every list has one entry per stop.
 #[derive(Debug)]
@@ -100,6 +104,9 @@ impl Overlay {
         // The next stop of each run. Of several vehicles the last one counts.
         let mut next_stops: HashMap<(u32, NaiveDate), usize> = HashMap::new();
         for vehicle in vehicles.values() {
+            if now.timestamp() - vehicle.measured_at > POSITION_AGE_S {
+                continue;
+            }
             let run = vehicle.trip.as_ref().and_then(|r| find_run(feed, &clock, r));
             let Some(run) = run else { continue };
             if let Some(next) = position_in_trip(feed, run.0, vehicle) {

@@ -406,6 +406,17 @@ async fn a_stop_that_was_passed_keeps_its_time() {
     assert_eq!(departure(&app, 1).await, hm(8, 10));
     assert_eq!(departure(&app, 2).await, hm(8, 12));
 
+    // The positions fail while the bus is at A, and then it passes B.
+    let (state, app) = graph();
+    let failing = |calls: &[(u32, i32)]| {
+        let mut answer = answer(calls, Some(1));
+        answer.vehicles[0].measured_at = MIDNIGHT + i64::from(hm(8, 1));
+        answer
+    };
+    apply(&state, hm(8, 1), failing(&[(2, hm(8, 3)), (3, hm(8, 13))]));
+    apply(&state, hm(8, 5), failing(&[(3, hm(8, 9))]));
+    assert_eq!(departure(&app, 1).await, hm(8, 3));
+
     // In the end the source has only one delay for the run.
     let (state, app) = graph();
     apply(&state, hm(7, 52), answer(&[(1, hm(7, 53)), (2, hm(8, 3))], Some(1)));
