@@ -170,6 +170,51 @@ async fn a_tight_change_is_marked() {
     assert_eq!((ride.trip_id.as_deref(), ride.tight_change), (Some("U02"), true));
 }
 
+/// Every stop of a place is the end itself, also one that is too far to walk to, and
+/// has the walk of 0 m of a point that is exactly there.
+#[tokio::test]
+async fn an_end_can_be_a_place() {
+    let (_mock, router) = ready_app_with(station_fixture()).await;
+    let (s3, s5) = ([12.2442, 45.4899], [12.2443, 45.4910]);
+    let stop = |id: &str| serde_json::json!({ "feed_id": "actv-aut", "stop_id": id });
+    let ask = |from, to, places: &[(&str, serde_json::Value)]| {
+        let body = body(from, to, "2026-11-30T06:15:00+01:00", 3);
+        let mut body: serde_json::Value = serde_json::from_str(&body).unwrap();
+        (body["max_access_m"], body["walk_steps"]) = (100.into(), true.into());
+        for (field, stop) in places {
+            body[*field] = stop.clone();
+        }
+        let router = router.clone();
+        async move { plan(&router, &body.to_string()).await.itineraries }
+    };
+
+    // Line 3 goes to S5, and line 1 to the other platform.
+    let to_point = ask(NEAR_S1, s5, &[]).await;
+    let to_place = ask(NEAR_S1, s5, &[("to_place", stop("S5"))]).await;
+    let exactly_there = ask(NEAR_S1, s3, &[]).await;
+    assert_eq!(to_point[1].legs[1].trip_id.as_deref(), Some("X02"), "{to_point:#?}");
+    assert_eq!(to_place[1].legs[1].trip_id.as_deref(), Some("T02"), "{to_place:#?}");
+    assert_eq!(to_place[1].arrival, to_place[1].legs[1].arrival);
+    assert_eq!(to_place[1].legs[2], exactly_there[1].legs[2]);
+
+    // Line 2 leaves from S5 only.
+    let from_place = ask(s3, NEAR_S4, &[("from_place", stop("S3"))]).await;
+    let exactly_there = ask(s5, NEAR_S4, &[]).await;
+    let line2 = |found: &[Itinerary]| found.iter().find(|it| it.legs.len() == 3).cloned();
+    assert_eq!(line2(&from_place).unwrap(), line2(&exactly_there).unwrap());
+
+    // Within a place there is only the way on foot.
+    let ends = [("from_place", stop("S3")), ("to_place", stop("S5"))];
+    let within = ask(s3, s5, &ends).await;
+    assert_eq!(within.iter().map(|it| it.legs.len()).collect::<Vec<_>>(), [1]);
+
+    // Not of the feed, of no feed, and without a vehicle.
+    let nowhere = serde_json::json!({ "feed_id": "gone", "stop_id": "S5" });
+    for unknown in [stop("gone"), nowhere, stop("FAR")] {
+        assert_eq!(ask(NEAR_S1, s5, &[("to_place", unknown)]).await, to_point);
+    }
+}
+
 async fn plan(router: &axum::Router, body: &str) -> PlanResponse {
     let (status, _, json) = send(router, post_json("/plan", body)).await;
     assert_eq!(status, StatusCode::OK, "{json}");

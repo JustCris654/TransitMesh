@@ -119,6 +119,8 @@ async fn plan(planner: &Arc<Planner>, from: [f64; 2], to: [f64; 2], max: u8) -> 
             lat: from[1],
             lon: from[0],
         }),
+        from_place: None,
+        to_place: None,
         on_board: None,
         to: LatLon {
             lat: to[1],

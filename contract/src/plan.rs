@@ -33,6 +33,13 @@ pub struct PlanRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<LatLon>,
     pub to: LatLon,
+    /// `from` is this place: the journey can start at any of its stops, without
+    /// a walk. Not used with `on_board`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_place: Option<StopRef>,
+    /// The same for `to`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_place: Option<StopRef>,
     /// The traveller is on this vehicle at `departure`. Not with `arrive_by`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_board: Option<OnBoard>,
@@ -77,6 +84,14 @@ pub struct PlanRequest {
     /// Also list the `steps` of every walk leg.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub walk_steps: bool,
+}
+
+/// A stop, which names the place that it belongs to: a station, or the stops
+/// that a traveller sees as one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StopRef {
+    pub feed_id: String,
+    pub stop_id: StopId,
 }
 
 /// A vehicle under way, as the start of a plan.
@@ -571,6 +586,8 @@ mod tests {
                 lat: 45.44,
                 lon: 12.32,
             },
+            from_place: None,
+            to_place: None,
             on_board: None,
             departure: None,
             arrive_by: false,
