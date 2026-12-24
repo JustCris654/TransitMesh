@@ -343,6 +343,7 @@ export const MOCK_INFO: InfoResponse = {
       stop_count: 2230,
       modes: ['bus', 'tram'],
       connected_feeds: [MOM, TRENITALIA],
+      bicycles: 'not_allowed',
     },
     {
       feed_id: MOM,
@@ -358,6 +359,7 @@ export const MOCK_INFO: InfoResponse = {
       stop_count: 4358,
       modes: ['bus'],
       connected_feeds: [ACTV, TRENITALIA],
+      bicycles: 'unknown',
     },
     {
       feed_id: TRENITALIA,
@@ -373,6 +375,7 @@ export const MOCK_INFO: InfoResponse = {
       stop_count: 150,
       modes: ['bus', 'rail'],
       connected_feeds: [ACTV, MOM],
+      bicycles: 'allowed',
     },
   ],
   attributions: [
@@ -382,4 +385,5 @@ export const MOCK_INFO: InfoResponse = {
     'Dati ferroviari: Trenitalia S.p.A. / CCISS MMTIS, GTFS by deryclem/trenitalia-gtfs (CC BY 4.0)',
   ],
   unavailable_graphs: [],
+  own_vehicles: [],
 }

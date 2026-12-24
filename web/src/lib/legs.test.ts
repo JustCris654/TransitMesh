@@ -18,8 +18,8 @@ function makeLeg(overrides: Partial<Leg>): Leg {
   return {
     mode: 'walk',
     feed_id: null,
-    from: { name: 'Origin', lat: 45.4915, lon: 12.243, stop_id: null, feed_id: null, station_id: null },
-    to: { name: 'MESTRE CENTRO A1', lat: 45.49316, lon: 12.245396, stop_id: '6027', feed_id: 'actv-aut', station_id: null },
+    from: { name: 'Origin', lat: 45.4915, lon: 12.243, stop_id: null, feed_id: null, station_id: null, parking: null },
+    to: { name: 'MESTRE CENTRO A1', lat: 45.49316, lon: 12.245396, stop_id: '6027', feed_id: 'actv-aut', station_id: null, parking: null },
     departure: '2026-11-30T06:19:10+01:00',
     arrival: '2026-11-30T06:22:30+01:00',
     duration_s: 200,
@@ -38,6 +38,8 @@ function makeLeg(overrides: Partial<Leg>): Leg {
     scheduled_arrival: null,
     alerts: [],
     rental: null,
+    own_vehicle: null,
+    bicycles: null,
     alternatives: [],
     tight_change: false,
     steps: [],
@@ -94,7 +96,7 @@ describe('getWaitSeconds', () => {
 })
 
 describe('getWalkDescription', () => {
-  const stop = (name: string, stop_id: string) => ({ name, lat: 45.49, lon: 12.24, stop_id, feed_id: 'actv-aut', station_id: null })
+  const stop = (name: string, stop_id: string) => ({ name, lat: 45.49, lon: 12.24, stop_id, feed_id: 'actv-aut', station_id: null, parking: null })
 
   it('describes access and egress walks as from → to', () => {
     expect(getWalkDescription({ leg: makeLeg({}), fromName: 'Partenza', toName: 'MESTRE CENTRO A1' })).toBe('Partenza → MESTRE CENTRO A1')
@@ -113,7 +115,7 @@ describe('getWalkDescription', () => {
 
 describe('getItineraryKey', () => {
   it('tells apart itineraries with the same times but different trips', () => {
-    const base = { departure: tram.departure, arrival: tram.arrival, duration_s: 1200, transfers: 0, walk_distance_m: 0 }
+    const base = { departure: tram.departure, arrival: tram.arrival, duration_s: 1200, transfers: 0, walk_distance_m: 0, vehicle_use: null }
     const first = getItineraryKey({ ...base, legs: [tram] })
     const second = getItineraryKey({ ...base, legs: [{ ...tram, trip_id: 'AUT_ACTV_798_9999' }] })
     expect(first).not.toBe(second)
@@ -127,7 +129,7 @@ describe('map features', () => {
     arrival: '2026-11-30T06:43:00+01:00',
     duration_s: 1430,
     transfers: 0,
-    walk_distance_m: 260,
+    walk_distance_m: 260, vehicle_use: null,
     legs: [makeLeg({}), tram],
   }
 
@@ -178,7 +180,7 @@ describe('map features', () => {
 })
 
 describe('interregional legs', () => {
-  const railStop = (name: string) => ({ name, lat: 45.482031, lon: 12.23208, stop_id: `rail-${name}`, feed_id: 'trenitalia-veneto', station_id: null })
+  const railStop = (name: string) => ({ name, lat: 45.482031, lon: 12.23208, stop_id: `rail-${name}`, feed_id: 'trenitalia-veneto', station_id: null, parking: null })
   const bus = makeLeg({
     mode: 'bus',
     feed_id: 'actv-aut',
@@ -186,7 +188,7 @@ describe('interregional legs', () => {
     trip_id: 'b1',
   })
   const interchange = makeLeg({
-    from: { name: 'Stazione MESTRE FS C3', lat: 45.4826, lon: 12.2318, stop_id: '6080', feed_id: 'actv-aut', station_id: null },
+    from: { name: 'Stazione MESTRE FS C3', lat: 45.4826, lon: 12.2318, stop_id: '6080', feed_id: 'actv-aut', station_id: null, parking: null },
     to: railStop('VENEZIA MESTRE'),
     distance_m: 161,
     duration_s: 124,
@@ -207,7 +209,7 @@ describe('interregional legs', () => {
     trip_id: 'm1',
   })
   const legs = [makeLeg({}), bus, interchange, train, makeLeg({}), momBus, makeLeg({})]
-  const itinerary = { departure: bus.departure, arrival: train.arrival, duration_s: 3000, transfers: 2, walk_distance_m: 700, legs }
+  const itinerary = { departure: bus.departure, arrival: train.arrival, duration_s: 3000, transfers: 2, walk_distance_m: 700, vehicle_use: null, legs }
 
   it('names the operator of each transit leg, from the graph or the agency', () => {
     expect(legs.map(getLegOperator)).toEqual([null, 'ACTV', null, 'Trenitalia', null, 'MOM', null])
@@ -258,7 +260,7 @@ describe('interregional legs', () => {
   })
 
   it('tells apart trips with the same id in different graphs', () => {
-    const base = { departure: bus.departure, arrival: bus.arrival, duration_s: 1, transfers: 0, walk_distance_m: 0 }
+    const base = { departure: bus.departure, arrival: bus.arrival, duration_s: 1, transfers: 0, walk_distance_m: 0, vehicle_use: null }
     expect(getItineraryKey({ ...base, legs: [{ ...bus, trip_id: '1' }] })).not.toBe(getItineraryKey({ ...base, legs: [{ ...momBus, trip_id: '1' }] }))
   })
 
