@@ -1,222 +1,108 @@
-import { describe, expect, it, vi } from 'vitest'
-import type { InfoResponse, PlanResponse, StopsResponse } from '../api/contract.ts'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { InfoResponse } from '../api/contract.ts'
 import { createApiError } from '../api/errors.ts'
 import { MOCK_INFO } from '../api/mock/mock-network.ts'
-import { collectPlanFeedIds, collectStopsFeedIds } from '../lib/feeds.ts'
-import { createInfoRefresher } from './use-info.ts'
+import { createInfoLoader } from './use-info.ts'
 
+const DOWN = createApiError({ code: 'network', message: 'down' })
 const [ACTV, MOM, TRENITALIA] = MOCK_INFO.feeds
+const withFeeds = (...feeds: InfoResponse['feeds']): InfoResponse => ({ ...MOCK_INFO, feeds })
 
-function makeInfo(feeds: InfoResponse['feeds']): InfoResponse {
-  return {
-    ...MOCK_INFO,
-    feeds,
-    attributions: ['© OpenStreetMap contributors (ODbL)', ...feeds.map((feed) => feed.licence.attribution)],
-  }
-}
+describe('createInfoLoader', () => {
+  const fetchInfo = vi.fn<(options?: { signal?: AbortSignal }) => Promise<InfoResponse>>()
+  const onInfo = vi.fn()
+  const onError = vi.fn()
+  const start = () => createInfoLoader({ fetchInfo, onInfo, onError })
+  /** Lets the answers in, without time for a new attempt. */
+  const settle = () => vi.advanceTimersByTimeAsync(0)
 
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
-  return { promise, resolve, reject }
-}
-
-describe('createInfoRefresher', () => {
-  it('refetches GetInfo once when a Plan or ListStopsInBbox response brings an unknown feed_id', async () => {
-    let current = makeInfo([ACTV])
-    const updated = makeInfo([ACTV, MOM])
-    const fetchInfo = vi.fn(async () => updated)
-    const refresher = createInfoRefresher({
-      fetchInfo,
-      initialInfo: current,
-      onInfo: (next) => {
-        current = next
-      },
-    })
-
-    const plan = {
-      itineraries: [
-        {
-          legs: [
-            {
-              mode: 'walk',
-              feed_id: null,
-              from: { name: 'Origin', lat: 45.49, lon: 12.24, stop_id: null, feed_id: null },
-              to: { name: 'Stop', lat: 45.49, lon: 12.24, stop_id: '1', feed_id: 'actv-aut' },
-            },
-            {
-              mode: 'bus',
-              feed_id: 'mom-treviso',
-              from: { name: 'A', lat: 45.66, lon: 12.24, stop_id: '2', feed_id: 'mom-treviso' },
-              to: { name: 'B', lat: 45.67, lon: 12.25, stop_id: '3', feed_id: 'mom-treviso' },
-            },
-          ],
-        },
-      ],
-    } as unknown as PlanResponse
-
-    await refresher.refreshIfUnknown(collectPlanFeedIds(plan))
-    expect(fetchInfo).toHaveBeenCalledTimes(1)
-    expect(current).toBe(updated)
-
-    // A later ListStopsInBbox response with the newly learned feed triggers no refetch.
-    const stops: StopsResponse = {
-      stops: [
-        { stop_id: '1', name: 'A', lat: 45.49, lon: 12.24, feed_id: 'actv-aut' },
-        { stop_id: '2', name: 'B', lat: 45.66, lon: 12.24, feed_id: 'mom-treviso' },
-      ],
-    }
-    await refresher.refreshIfUnknown(collectStopsFeedIds(stops))
-    expect(fetchInfo).toHaveBeenCalledTimes(1)
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    vi.resetAllMocks()
   })
 
-  it('triggers no refetch when every feed_id is already known or empty', async () => {
-    const fetchInfo = vi.fn(async () => MOCK_INFO)
-    const onInfo = vi.fn()
-    const refresher = createInfoRefresher({
-      fetchInfo,
-      initialInfo: makeInfo([ACTV, MOM]),
-      onInfo,
-    })
-
-    await refresher.refreshIfUnknown(['actv-aut', 'mom-treviso', null, undefined, ''])
-    await refresher.refreshIfUnknown([])
-    expect(fetchInfo).not.toHaveBeenCalled()
-    expect(onInfo).not.toHaveBeenCalled()
+  it('asks until the core answers', async () => {
+    fetchInfo.mockRejectedValueOnce(DOWN).mockRejectedValueOnce(DOWN).mockResolvedValue(MOCK_INFO)
+    start()
+    await settle()
+    expect(onError).toHaveBeenCalledWith(DOWN)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetchInfo).toHaveBeenCalledTimes(3)
+    expect(onError).toHaveBeenCalledTimes(2)
+    expect(onInfo.mock.calls).toEqual([[MOCK_INFO]])
   })
 
-  it('does not refetch again for a feed_id still unknown after a refetch, until a different unknown id arrives', async () => {
-    let current = makeInfo([ACTV])
-    const withTrenitalia = makeInfo([ACTV, TRENITALIA])
-    const fetchInfo = vi
-      .fn<() => Promise<InfoResponse>>()
-      .mockResolvedValueOnce(makeInfo([ACTV]))
-      .mockResolvedValueOnce(withTrenitalia)
-    const refresher = createInfoRefresher({
-      fetchInfo,
-      initialInfo: current,
-      onInfo: (next) => {
-        current = next
-      },
-    })
-
-    await refresher.refreshIfUnknown(['atv-verona'])
+  it('asks again for a feed that it does not know, once', async () => {
+    fetchInfo.mockResolvedValueOnce(withFeeds(ACTV)).mockResolvedValueOnce(withFeeds(ACTV, MOM)).mockResolvedValue(withFeeds(ACTV, MOM, TRENITALIA))
+    const { refreshIfUnknown } = start()
+    await settle()
+    refreshIfUnknown(['actv-aut'])
+    refreshIfUnknown([])
+    await settle()
     expect(fetchInfo).toHaveBeenCalledTimes(1)
-
-    // Still unknown after refetch: repeated sightings of the same id do not refetch again.
-    await refresher.refreshIfUnknown(['atv-verona'])
-    await refresher.refreshIfUnknown(['actv-aut', 'atv-verona'])
-    expect(fetchInfo).toHaveBeenCalledTimes(1)
-
-    // A different unknown id in a later response does trigger one refetch.
-    await refresher.refreshIfUnknown(['atv-verona', 'trenitalia-veneto'])
+    refreshIfUnknown(['actv-aut', 'mom-treviso', 'atv-verona'])
+    await settle()
+    expect(onInfo).toHaveBeenLastCalledWith(withFeeds(ACTV, MOM))
+    // One is known now, and the core has no such feed as the other.
+    refreshIfUnknown(['mom-treviso', 'atv-verona'])
+    await settle()
     expect(fetchInfo).toHaveBeenCalledTimes(2)
-    expect(current).toBe(withTrenitalia)
+    refreshIfUnknown(['atv-verona', 'trenitalia-veneto'])
+    await settle()
+    expect(fetchInfo).toHaveBeenCalledTimes(3)
+  })
 
-    // Still-unknown atv-verona still does not loop; trenitalia-veneto is now known.
-    await refresher.refreshIfUnknown(['atv-verona', 'trenitalia-veneto'])
+  it('has one request in flight, also at the start', async () => {
+    fetchInfo.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(MOCK_INFO), 1000)))
+    const { refreshIfUnknown } = start()
+    refreshIfUnknown(['actv-aut'])
+    refreshIfUnknown(['atv-verona'])
+    await vi.advanceTimersByTimeAsync(60_000)
+    refreshIfUnknown(['atv-verona'])
+    expect(fetchInfo).toHaveBeenCalledTimes(1)
+    refreshIfUnknown(['amt-genova'])
+    refreshIfUnknown(['gtt-torino'])
+    await vi.advanceTimersByTimeAsync(60_000)
     expect(fetchInfo).toHaveBeenCalledTimes(2)
   })
 
-  it('shares a single in-flight request across concurrent calls', async () => {
-    let current = makeInfo([ACTV])
-    const updated = makeInfo([ACTV, MOM, TRENITALIA])
-    const pending = deferred<InfoResponse>()
-    const fetchInfo = vi.fn(() => pending.promise)
-    const onInfo = vi.fn((next: InfoResponse) => {
-      current = next
-    })
-    const refresher = createInfoRefresher({ fetchInfo, initialInfo: current, onInfo })
-
-    const first = refresher.refreshIfUnknown(['mom-treviso'])
-    const second = refresher.refreshIfUnknown(['mom-treviso'])
-    const third = refresher.refreshIfUnknown(['trenitalia-veneto'])
-
-    expect(fetchInfo).toHaveBeenCalledTimes(1)
-    expect(current.feeds.map((feed) => feed.feed_id)).toEqual(['actv-aut'])
-
-    pending.resolve(updated)
-    await Promise.all([first, second, third])
-
-    expect(fetchInfo).toHaveBeenCalledTimes(1)
+  it('keeps what it has when a later request fails, and asks at the next occasion', async () => {
+    fetchInfo.mockResolvedValueOnce(withFeeds(ACTV)).mockRejectedValueOnce(DOWN).mockResolvedValue(MOCK_INFO)
+    const { refreshIfUnknown } = start()
+    refreshIfUnknown(['atv-verona'])
+    await settle()
+    refreshIfUnknown(['mom-treviso'])
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetchInfo).toHaveBeenCalledTimes(2)
     expect(onInfo).toHaveBeenCalledTimes(1)
-    expect(current).toBe(updated)
+    expect(onError).not.toHaveBeenCalled()
+    expect(console.warn).toHaveBeenCalledWith('GetInfo refresh failed', DOWN)
+    // The first answer did not have this one, and the failure says nothing about it.
+    refreshIfUnknown(['atv-verona'])
+    await settle()
+    expect(fetchInfo).toHaveBeenCalledTimes(2)
+    refreshIfUnknown(['mom-treviso'])
+    await settle()
+    expect(onInfo).toHaveBeenLastCalledWith(MOCK_INFO)
   })
 
-  it('shares an in-flight startup GetInfo fetch instead of issuing a second request', async () => {
-    const startup = deferred<InfoResponse>()
-    const fetchInfo = vi.fn(async () => MOCK_INFO)
-    const onInfo = vi.fn()
-    const refresher = createInfoRefresher({ fetchInfo, onInfo })
-
-    refresher.trackInFlight(startup.promise)
-    const waitRefresh = refresher.refreshIfUnknown(['actv-aut'])
-    expect(fetchInfo).not.toHaveBeenCalled()
-
-    startup.resolve(makeInfo([ACTV]))
-    await waitRefresh
-    expect(fetchInfo).not.toHaveBeenCalled()
-
-    // Now that startup settled with ACTV only, a new feed triggers a refetch.
-    await refresher.refreshIfUnknown(['mom-treviso'])
+  it('says and asks nothing any more once it is stopped', async () => {
+    fetchInfo.mockRejectedValueOnce(DOWN).mockResolvedValue(MOCK_INFO)
+    const waiting = start()
+    await settle()
+    waiting.stop()
+    await vi.advanceTimersByTimeAsync(60_000)
     expect(fetchInfo).toHaveBeenCalledTimes(1)
-    expect(onInfo).toHaveBeenCalledWith(MOCK_INFO)
-  })
-
-  it('keeps the previous info and warns when the refetch fails', async () => {
-    const initial = makeInfo([ACTV])
-    let current = initial
-    const failure = createApiError({ code: 'network', message: 'HTTP 502' })
-    const fetchInfo = vi.fn<() => Promise<InfoResponse>>().mockRejectedValueOnce(failure)
-    const onInfo = vi.fn((next: InfoResponse) => {
-      current = next
-    })
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    try {
-      const refresher = createInfoRefresher({ fetchInfo, initialInfo: initial, onInfo })
-
-      await refresher.refreshIfUnknown(['mom-treviso'])
-      expect(fetchInfo).toHaveBeenCalledTimes(1)
-      expect(onInfo).not.toHaveBeenCalled()
-      expect(current).toBe(initial)
-      expect(warnSpy).toHaveBeenCalledWith('GetInfo refresh failed', failure)
-
-      // Once the server recovers, a later response can still pick up the new feed.
-      const recovered = makeInfo([ACTV, MOM])
-      fetchInfo.mockResolvedValueOnce(recovered)
-      await refresher.refreshIfUnknown(['mom-treviso'])
-      expect(fetchInfo).toHaveBeenCalledTimes(2)
-      expect(current).toBe(recovered)
-    } finally {
-      warnSpy.mockRestore()
-    }
-  })
-
-  it('aborts an in-flight refetch on cleanup without updating or warning', async () => {
-    const initial = makeInfo([ACTV])
-    const pending = deferred<InfoResponse>()
-    let receivedSignal: AbortSignal | undefined
-    const fetchInfo = vi.fn((options?: { signal?: AbortSignal }) => {
-      receivedSignal = options?.signal
-      return pending.promise
-    })
-    const onInfo = vi.fn()
-    const onWarn = vi.fn()
-    const refresher = createInfoRefresher({ fetchInfo, initialInfo: initial, onInfo, onWarn })
-
-    const run = refresher.refreshIfUnknown(['mom-treviso'])
-    expect(receivedSignal?.aborted).toBe(false)
-
-    refresher.abort()
-    expect(receivedSignal?.aborted).toBe(true)
-
-    pending.resolve(makeInfo([ACTV, MOM]))
-    await run
+    const asking = start()
+    asking.stop()
+    expect(fetchInfo.mock.lastCall?.[0]?.signal?.aborted).toBe(true)
+    await settle()
     expect(onInfo).not.toHaveBeenCalled()
-    expect(onWarn).not.toHaveBeenCalled()
   })
 })

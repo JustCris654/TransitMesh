@@ -1,5 +1,6 @@
 import type { Feature, FeatureCollection, Polygon } from 'geojson'
 import type { Bbox, FeedSummary, Mode, PlanWarning, SharingSystem } from '../api/contract.ts'
+import { boundsOfCoordinates } from './geo.ts'
 import { toWebUrl } from './links.ts'
 
 /**
@@ -45,18 +46,6 @@ const OSM_LICENCE_URL = 'https://www.openstreetmap.org/copyright'
 
 /** `S.p.A.` glued to or after the name (`ACTVs.p.a`, `MOM S.p.A.`, `Foo SpA`). */
 const COMPANY_SUFFIX = /(\s+s\.?p\.?a\.?|s\.p\.a\.?)$/i
-
-const MODE_NAMES: Record<Mode, string> = {
-  walk: 'a piedi',
-  bus: 'bus',
-  tram: 'tram',
-  rail: 'treno',
-  ferry: 'battello',
-  bicycle: 'bici',
-  scooter: 'monopattino',
-  moped: 'scooter',
-  car: 'auto',
-}
 
 /**
  * Short operator name of a graph: `ACTV`, `MOM`, `Trenitalia` for the known
@@ -110,37 +99,30 @@ export interface CoverageEntry {
   /** The feed's full name, for tooltips. */
   name: string
   color: string
-  /** `bus, tram` */
-  modes: string
+  modes: Mode[]
   stopCount: number
   bbox: Bbox | null
 }
 
 /** One legend row per graph of `GetInfo`, in configuration order. */
-export function getCoverageEntries(feeds: FeedSummary[] | undefined): CoverageEntry[] {
+export function getCoverageEntries(feeds: FeedSummary[]): CoverageEntry[] {
   let extra = 0
-  return (feeds ?? []).map((feed) => ({
+  return feeds.map((feed) => ({
     feedId: feed.feed_id,
     operator: getFeedLabel(feed),
     name: feed.name,
     color: getNetworkColor(feed.feed_id) ?? EXTRA_COLORS[extra++ % EXTRA_COLORS.length],
-    modes: feed.modes.map((mode) => MODE_NAMES[mode]).join(', '),
+    modes: feed.modes,
     stopCount: feed.stop_count,
     bbox: feed.bbox,
   }))
 }
 
-export interface CoverageFeatureProperties {
-  feedId: string
-  operator: string
-  color: string
-}
-
 /** Coverage rectangles (the graphs' stop bboxes) as GeoJSON polygons. */
-export function toCoverageFeatures(entries: CoverageEntry[]): FeatureCollection<Polygon, CoverageFeatureProperties> {
-  const features = entries.flatMap((entry): Feature<Polygon, CoverageFeatureProperties>[] => {
-    if (!entry.bbox) return []
-    const [minLon, minLat, maxLon, maxLat] = entry.bbox
+export function toCoverageFeatures(entries: CoverageEntry[]): FeatureCollection<Polygon, { color: string }> {
+  const features = entries.flatMap(({ bbox, color }): Feature<Polygon, { color: string }>[] => {
+    if (!bbox) return []
+    const [minLon, minLat, maxLon, maxLat] = bbox
     return [
       {
         type: 'Feature',
@@ -148,7 +130,7 @@ export function toCoverageFeatures(entries: CoverageEntry[]): FeatureCollection<
           type: 'Polygon',
           coordinates: [[[minLon, minLat], [maxLon, minLat], [maxLon, maxLat], [minLon, maxLat], [minLon, minLat]]],
         },
-        properties: { feedId: entry.feedId, operator: entry.operator, color: entry.color },
+        properties: { color },
       },
     ]
   })
@@ -160,15 +142,10 @@ export function toCoverageFeatures(entries: CoverageEntry[]): FeatureCollection<
  * union of their coverages. `null` with one graph (or none with a coverage):
  * the caller keeps its city-sized default.
  */
-export function getRegionBbox(feeds: FeedSummary[] | undefined): Bbox | null {
-  const boxes = getCoverageEntries(feeds).flatMap((entry) => (entry.bbox ? [entry.bbox] : []))
+export function getRegionBbox(feeds: FeedSummary[]): Bbox | null {
+  const boxes = feeds.flatMap(({ bbox }) => (bbox ? [bbox] : []))
   if (boxes.length < 2) return null
-  return [
-    Math.min(...boxes.map((bbox) => bbox[0])),
-    Math.min(...boxes.map((bbox) => bbox[1])),
-    Math.max(...boxes.map((bbox) => bbox[2])),
-    Math.max(...boxes.map((bbox) => bbox[3])),
-  ]
+  return boundsOfCoordinates(boxes.flatMap(([minLon, minLat, maxLon, maxLat]): [number, number][] => [[minLon, minLat], [maxLon, maxLat]]))
 }
 
 export interface Credit {
@@ -178,9 +155,9 @@ export interface Credit {
 }
 
 /** One credit per feed and sharing system (duplicates dropped), the licence's own attribution for unknown feeds; OpenStreetMap last. */
-export function getCredits(feeds: FeedSummary[] | undefined, sharingSystems: SharingSystem[] = []): Credit[] {
+export function getCredits(feeds: FeedSummary[], sharingSystems: SharingSystem[] = []): Credit[] {
   const credits = [
-    ...(feeds ?? []).map(({ feed_id, name, licence }) => ({ text: KNOWN_NETWORKS[feed_id]?.credit ?? licence?.attribution ?? name, url: licence?.url })),
+    ...feeds.map(({ feed_id, name, licence }) => ({ text: KNOWN_NETWORKS[feed_id]?.credit ?? licence?.attribution ?? name, url: licence?.url })),
     ...sharingSystems.map(({ name, licence }) => ({ text: licence?.attribution || name, url: licence?.url })),
     { text: OSM_CREDIT, url: OSM_LICENCE_URL },
   ]

@@ -45,7 +45,7 @@ export function createAreaPoller<T>({ intervalMs, getView, fetchArea, onData }: 
     pause()
     const isCovered = loaded !== null && containsBbox({ outer: loaded.bbox, inner: view })
     const dueMs = isCovered && loaded ? loaded.atMs + intervalMs - Date.now() : 0
-    timer = setTimeout(() => void load(padBbox({ bbox: view })), Math.max(SETTLE_MS, dueMs))
+    timer = setTimeout(() => void load(padBbox(view)), Math.max(SETTLE_MS, dueMs))
   }
 
   async function load(bbox: Bbox) {
@@ -71,7 +71,7 @@ export function createAreaPoller<T>({ intervalMs, getView, fetchArea, onData }: 
   /** The interval has passed: ask again even though the area is covered. */
   function refreshNow() {
     const view = document.hidden ? null : getView()
-    if (view) void load(padBbox({ bbox: view }))
+    if (view) void load(padBbox(view))
   }
 
   function stop() {

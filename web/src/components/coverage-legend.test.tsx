@@ -33,9 +33,17 @@ describe('CoverageLegend', () => {
     const html = renderLegend({ coverage, unavailableGraphs: ['tper-bo'] })
     expect(html).toContain('5 reti')
     expect(html).toContain('aria-expanded="true"')
+    expect(html).toContain('>bus, tram<')
+    expect(html).toContain('>bus, treno<')
     expect(html).toContain('>Italo<')
     expect(html).toContain('>TPER Bologna<')
     expect(html).not.toContain('>italo<')
+  })
+
+  it('shows a network with a mode that the app does not know', () => {
+    const [feed] = MOCK_INFO.feeds
+    const coverage = getCoverageEntries([{ ...feed, modes: ['bus', undefined as never] }])
+    expect(renderLegend({ coverage })).toContain('>ACTV<')
   })
 
   it('renders nothing without networks', () => {
