@@ -12,7 +12,7 @@ use tm_contract::{
         MAX_STOP_IDS_PER_REQUEST, MAX_WINDOW_SECONDS,
     },
     realtime::RealtimeState,
-    Bbox, BicycleRule, ErrorCode, Geometry,
+    Bbox, BicycleRule, BicycleState, ErrorCode, Geometry,
 };
 
 use crate::{
@@ -214,7 +214,8 @@ pub fn patterns_by_stops(
                 if i64::from(pattern.last_arrival(row)) < from
                     || !active[trip.service as usize]
                     || replaced.is_some_and(|r| r[index])
-                    || is_copy(feed, overlay, trip, *date, &dates)
+                    || !is_asked(&request.bicycles, trip.bicycles)
+                    || is_copy(feed, overlay, trip, *date, &dates, &request.bicycles)
                 {
                     continue;
                 }
@@ -267,6 +268,10 @@ pub fn patterns_by_stops(
             .iter()
             .filter_map(|&r| {
                 let run = &overlay.runs[r as usize];
+                let trip = run.trip.map(|t| &feed.trips[t as usize]);
+                if !is_asked(&request.bicycles, feed.bicycle_state(run.route, trip)) {
+                    return None;
+                }
                 let days = (run.date - request.date).num_days();
                 let shift = (days.abs() <= 1).then_some(days as i32 * DAY)?;
                 let arrivals: Vec<i32> = run.arrivals.iter().map(|t| t + shift).collect();
@@ -277,10 +282,7 @@ pub fn patterns_by_stops(
                     trip_id: run.trip_id.clone(),
                     service_date: run.date,
                     headsign: run.headsign.clone(),
-                    trip_short_name: run
-                        .trip
-                        .and_then(|t| feed.train_number(&feed.trips[t as usize]))
-                        .map(str::to_string),
+                    trip_short_name: trip.and_then(|t| feed.train_number(t)).map(str::to_string),
                     arrivals,
                     departures,
                 })
@@ -317,6 +319,12 @@ pub fn patterns_by_stops(
     })
 }
 
+/// Whether a request for the trips in `states` wants those in `state`; without any it
+/// wants all.
+fn is_asked(states: &[BicycleState], state: BicycleState) -> bool {
+    states.is_empty() || states.contains(&state)
+}
+
 /// Number of leading rows whose departure at a stop position is at or before
 /// `to`: no trip of a pattern overtakes another.
 pub(crate) fn rows_departing_by(pattern: &PatternRec, position: usize, to: i64) -> usize {
@@ -335,7 +343,8 @@ pub(crate) fn rows_departing_by(pattern: &PatternRec, position: usize, to: i64) 
 /// Whether the run of `trip` on `date` is not to be listed, because another trip has
 /// the same times at every stop of the same line: a traveller sees one departure.
 /// Rome has the runs after midnight twice, by the timetable of the evening before and
-/// by that of the day. Only runs on `dates` count, the ones that the answer can list.
+/// by that of the day. Only runs on `dates` and in one of the states `bicycles` count,
+/// the ones that the answer can list.
 ///
 /// A run that real time knows is always listed, and stands for the others. Without
 /// one it is that of the earliest service date, which is the one that Rome predicts,
@@ -347,6 +356,7 @@ pub(crate) fn is_copy(
     trip: &TripRec,
     date: NaiveDate,
     dates: &RangeInclusive<NaiveDate>,
+    bicycles: &[BicycleState],
 ) -> bool {
     let live = |trip: &TripRec, date| {
         let run = overlay.and_then(|o| o.run(&trip.trip_id, date));
@@ -361,7 +371,8 @@ pub(crate) fn is_copy(
         let Some(on) = shift_date(date, -days).filter(|on| dates.contains(on)) else {
             return false;
         };
-        feed.calendar.runs_on(other.service, on)
+        is_asked(bicycles, other.bicycles)
+            && feed.calendar.runs_on(other.service, on)
             // Two trains can go as one.
             && feed.train_number(other) == feed.train_number(trip)
             && match live(other, on) {
