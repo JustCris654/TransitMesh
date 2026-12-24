@@ -109,6 +109,9 @@ download() {
   mv "$dest.part" "$dest"
 }
 
+# Size and time of a file. The options of `stat` differ between Linux and macOS.
+stamp() { python3 -Ic 'import os, sys; s = os.stat(sys.argv[1]); print(s.st_size, int(s.st_mtime))' "$1"; }
+
 human_size() { du -h "$1" | cut -f1; }
 
 osm_counts() {
@@ -168,13 +171,13 @@ clip_osm "$actv_bbox" "$osm_clip" "$osm_walk"
 # Region walk network for all graphs.
 case "$region_mode" in
   extract)
-    region_spec="extract $(stat -c '%s %Y' "$osm_full")"
+    region_spec="extract $(stamp "$osm_full")"
     ;;
   cells)
     command -v osmium >/dev/null || die "REGION_WALK=cells needs osmium"
     cells_args=(cells "$tmp/cells.geojson" --cell-deg "$cell_deg" --margin-m "$cell_margin_m")
     cells_note="$("${feeds_py[@]}" "${cells_args[@]}")"
-    region_spec="cells $cell_deg $cell_margin_m $(sha256sum "$tmp/cells.geojson" | cut -d' ' -f1) $(stat -c '%s %Y' "$osm_full")"
+    region_spec="cells $cell_deg $cell_margin_m $(sha256sum "$tmp/cells.geojson" | cut -d' ' -f1) $(stamp "$osm_full")"
     ;;
   *) die "REGION_WALK must be extract or cells, got $region_mode" ;;
 esac
