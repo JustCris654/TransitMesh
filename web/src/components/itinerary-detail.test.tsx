@@ -19,7 +19,7 @@ function plan(request: Partial<PlanRequest>) {
 /** The text of the detail, tags left out. */
 function renderText(itinerary: Itinerary) {
   const html = renderToStaticMarkup(
-    <ItineraryDetail itinerary={itinerary} origin={null} destination={null} referenceDate={null} onBack={() => {}} onStart={() => {}} />,
+    <ItineraryDetail itinerary={itinerary} origin={null} destination={null} referenceDate={null} onBack={() => {}} onStart={() => {}} onGoBack={() => {}} />,
   )
   return { html, text: html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ') }
 }
@@ -173,6 +173,7 @@ describe('ItineraryDetail, own vehicle', () => {
     // Nobody knows whether it is watched over.
     expect(text).toContain('Parcheggio bici · coperto · a pagamento · 807 posti in tutto · lun-sab 06:00-23:00')
     expect(text).toContain('Bici Park Mestre → VENEZIA MESTRE')
+    expect(text).toContain('Torna a riprenderla')
     expect(text).not.toMatch(/mezzo in strada|traffico|Avvia/)
     expect(canGuide(itinerary, NOW)).toBe(false)
 
@@ -197,6 +198,7 @@ describe('ItineraryDetail, own vehicle', () => {
     expect(renderText(find({ ...waiting, parking_id: 'way/88291078' }, back)).text).toContain('Riprendi la bici a Bici Park Mestre Parcheggio bici · coperto')
     const { text } = renderText(find(waiting, back))
     expect(text).toContain("Riprendi la bici dove l&#x27;hai lasciata")
+    expect(text).not.toContain('Torna a riprenderla')
   })
 
   it('names the rule of each ride with the bicycle on board, and no unknown one as a yes', () => {

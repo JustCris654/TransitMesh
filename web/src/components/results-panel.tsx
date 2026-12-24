@@ -5,6 +5,7 @@ import type { Endpoint } from '../lib/endpoints.ts'
 import { formatGraphTimings, formatTiming, formatWeekdayDate } from '../lib/format.ts'
 import type { Direction } from '../lib/more-itineraries.ts'
 import { describeWarning } from '../lib/networks.ts'
+import type { ParkedVehicle } from '../lib/own-vehicle-choice.ts'
 import { describeEmptyResultsHint } from '../lib/search-options.ts'
 import { ItineraryDetail } from './itinerary-detail.tsx'
 import { ItineraryList } from './itinerary-list.tsx'
@@ -26,6 +27,8 @@ export interface ResultsPanelProps {
   onRetry: () => void
   /** Start the guidance of an itinerary. */
   onStart: (itinerary: Itinerary) => void
+  /** Look for the way back to the own vehicle, where an itinerary leaves it. */
+  onGoBack: (parked: ParkedVehicle) => void
   /** Look for itineraries before or after those in the list. */
   onMore: (direction: Direction) => void
 }
@@ -43,6 +46,7 @@ export function ResultsPanel({
   onBack,
   onRetry,
   onStart,
+  onGoBack,
   onMore,
 }: ResultsPanelProps) {
   if (planState.status === 'idle')
@@ -93,6 +97,7 @@ export function ResultsPanel({
           referenceDate={referenceDate}
           onBack={onBack}
           onStart={onStart}
+          onGoBack={onGoBack}
         />
         <Warnings warnings={warnings} />
         <TimingNote timing={timing} isMock={isMock} />

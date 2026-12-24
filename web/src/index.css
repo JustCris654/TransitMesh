@@ -590,6 +590,10 @@ select {
   background: var(--accent);
 }
 
+.own-vehicle .segmented__option input:checked + span {
+  background: var(--own);
+}
+
 .mode-choice {
   --chosen: var(--accent);
   position: relative;
@@ -604,6 +608,10 @@ select {
 
 .mode-choice--shared {
   --chosen: var(--shared);
+}
+
+.mode-choice--own {
+  --chosen: var(--own);
 }
 
 .mode-choice legend {
@@ -636,6 +644,62 @@ select {
 .mode-choice__option input:focus-visible + span {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+.own-vehicle,
+.own-vehicle__uses,
+.own-vehicle__place {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.own-vehicle legend {
+  margin-bottom: 4px;
+  padding: 0;
+}
+
+.own-vehicle__uses {
+  gap: 6px;
+}
+
+.own-vehicle__only {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.own-vehicle__check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.own-vehicle__check input {
+  margin: 3px 0 0;
+  accent-color: var(--own);
+}
+
+.own-vehicle__check--more,
+.own-vehicle__uses .own-vehicle__note {
+  margin-left: 21px;
+}
+
+.own-vehicle__note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.own-vehicle__place {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 4px 10px;
 }
 
 .search-options {
@@ -1097,7 +1161,8 @@ select {
   color: var(--ink-soft);
 }
 
-.rental-link {
+.rental-link,
+.step__action {
   align-self: flex-start;
   margin-top: 2px;
   text-decoration: none;
