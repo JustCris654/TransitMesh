@@ -204,7 +204,7 @@ function follow(s: GuidanceState, fix: Fix) {
 
 /** Where somebody on foot can have got to: a path often comes back close beside itself. `null` when they are not there. */
 function findWithinReach(s: GuidanceState, fix: Fix) {
-  const toM = s.alongM === null ? set.REACH_FIRST_M : s.alongM + (set.MAX_FOOT_MPS * (fix.atMs - s.alongMs)) / 1000 + set.REACH_M
+  const toM = s.alongM === null ? set.REACH_FIRST_M : s.furthestM + (set.MAX_FOOT_MPS * (fix.atMs - s.alongMs)) / 1000 + set.REACH_M
   const found = projectOn({ path: s.tracks[s.legIndex].path, point: fix, fromM: Math.max(0, s.furthestM - set.REACH_BACK_M), toM })
   const isBeyond = s.alongM === null && found.alongM >= toM
   return !isBeyond && found.besideM <= Math.max(set.REACH_BESIDE_M, fix.accuracyM) ? found : null
