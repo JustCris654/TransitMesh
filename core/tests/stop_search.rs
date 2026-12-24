@@ -177,7 +177,7 @@ fn feed(id: &str, rows: &[Row]) -> MockGraphData {
             trips: vec![],
         });
     }
-    data.with_derived_feed_fields()
+    data
 }
 
 /// A core over the feeds with these ids, in this order.

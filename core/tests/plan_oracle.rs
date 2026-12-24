@@ -364,7 +364,6 @@ impl Network {
             ..mock_graph::data_with_stops(stops)
         }
         .with_feed_id(FEEDS[graph])
-        .with_derived_feed_fields()
     }
 
     /// Seconds to change from a stop to another (or the same) stop.

@@ -28,6 +28,11 @@ pub fn union(a: Bbox, b: Bbox) -> Bbox {
     [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
 }
 
+/// The box around some points; `None` without any.
+pub fn extent(points: impl Iterator<Item = [f64; 2]>) -> Option<Bbox> {
+    points.map(|[lon, lat]| [lon, lat, lon, lat]).reduce(union)
+}
+
 /// Whether `[lon, lat]` is in the box, bounds included.
 pub fn contains([min_lon, min_lat, max_lon, max_lat]: Bbox, [lon, lat]: [f64; 2]) -> bool {
     (min_lon..=max_lon).contains(&lon) && (min_lat..=max_lat).contains(&lat)

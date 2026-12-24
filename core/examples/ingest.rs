@@ -33,7 +33,8 @@ fn main() {
         max_cross_transfer_m: 1000.0,
         walk_speed_mps: 1.3,
     };
-    let linked = LinkedStops::link(&street, query::stops_in_bbox(&feed, None).stops, link);
+    let stops = query::stops_in_bbox(&feed, None).stops;
+    let linked = LinkedStops::link_graphs(&street, vec![stops], link);
 
     println!("{date}, 08:00 + 3 h, median ms of {ITERATIONS} runs");
     println!("stops patterns   trips | rkyv: read     add  search | JSON: read     add  search");
