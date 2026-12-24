@@ -139,6 +139,7 @@ possible, what was chosen and why. Numbers are medians on an Apple M4 Max with t
 | Age of the real-time data | when the graph read the source; when a vehicle last sent its position | the newest position of the feed | no change to the graphs. A source of predictions that stops is seen only when the graph drops it, after five minutes |
 | A trip that its source drops for a minute | the core remembers it; the client does | the client | the core would need a state per trip or per journey |
 | A plan from on board | from the next stop, as a point; a first ride that is under way | a ride, from the stop before the next one | staying on board needs no change of vehicle, and the answer has the same form as the others |
+| Where the walk to another departure starts, for the first ride of a refresh | the origin; the stop of the ride | the stop of the ride, where the traveller is at `ready_at` | the request has no position of the traveller, and the rule for what can be caught is that of a plan |
 | A vehicle that should be further on | believe the timetable; believe the traveller | the traveller: it is late by the difference | they are on it |
 
 ## Taken from other planners, and left out

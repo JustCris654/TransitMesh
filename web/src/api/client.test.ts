@@ -442,7 +442,8 @@ describe('fetchPlan', () => {
 
 describe('refreshItinerary', () => {
   const ride = { feed_id: 'actv-aut', trip_id: 't1', service_date: '2026-12-01', from_index: 1, to_index: 8, from_stop_id: 'a', to_stop_id: 'b', walk_after_s: 300 }
-  const request = { rides: [ride, { ...ride, trip_id: 't2' }], ready_at: '2026-12-01T08:00:00+01:00', alternatives: true, avoid_modes: ['ferry' as const], walk_speed_mps: 0.9 }
+  const to_place = { feed_id: 'actv-aut', stop_id: 'c' }
+  const request = { rides: [ride, { ...ride, trip_id: 't2' }], to: { lat: 45.5, lon: 12.3 }, to_place, ready_at: '2026-12-01T08:00:00+01:00', alternatives: true, avoid_modes: ['ferry' as const], walk_speed_mps: 0.9 }
 
   it('sends the rides and converts how they stand', async () => {
     const received: RefreshItineraryRequest[] = []
@@ -468,6 +469,8 @@ describe('refreshItinerary', () => {
     const updates = await client.refreshItinerary({ request })
     expect(received[0]).toMatchObject({
       rides: [{ feedId: 'actv-aut', tripId: 't1', serviceDate: '2026-12-01', fromIndex: 1, toIndex: 8, walkAfterS: 300, fromStopId: 'a', toStopId: 'b' }, { tripId: 't2' }],
+      to: { lat: 45.5, lon: 12.3 },
+      toPlace: { feedId: 'actv-aut', stopId: 'c' },
       readyAt: '2026-12-01T08:00:00+01:00',
       alternatives: true,
       avoidModes: [Mode.FERRY],
