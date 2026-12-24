@@ -154,6 +154,8 @@ export function createApiClient({
         fromStopId: ride.from_stop_id ?? undefined,
         toStopId: ride.to_stop_id ?? undefined,
       })),
+      to: request.to,
+      toPlace: request.to_place && toStopRef(request.to_place),
       readyAt: request.ready_at ?? undefined,
       alternatives: request.alternatives,
       avoidModes: request.avoid_modes?.map((mode) => TRANSIT_MODES_ON_WIRE[mode]),
