@@ -139,8 +139,9 @@ any mix of trip updates, vehicle positions and alerts; `siri-et`, `siri-vm` and
 are read at start and then every interval, with a conditional request when the
 server sends an `ETag` or a `Last-Modified`. A source that fails, takes more than
 20 seconds for an answer, or whose GTFS Realtime message is older than 5 minutes,
-is logged once; its last state counts for 5 more minutes, then its trips have the
-timetable again.
+is logged once; its last state counts for 5 more minutes. A run with predictions that
+the sources do not have any more keeps its times for 10 minutes, unless all of them are
+silent; then its trip has the timetable again.
 
 A source must be of the feed that is loaded. A trip whose id the feed does not
 have is still found when its route, direction, date and first departure name one
@@ -237,6 +238,9 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
     back grouped in patterns of their own, `{route_id}:rt{version}.{n}`, in
     which again no run overtakes another. Canceled ones do not come back.
   - A run on time stays in its pattern; only its state is kept.
+  - The coordinates of a vehicle tell which stops of its run it has left: of the
+    stop that its position names and the ones next to it. The times agree with that,
+    whatever the source predicts.
   - `gtfs_rt.rs` reads the messages (types generated from the official
     `proto/gtfs-realtime.proto`), `fetch.rs` is the HTTP client, `poll.rs` the
     task that asks all sources and builds the overlay. A new format is a new

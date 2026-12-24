@@ -808,24 +808,51 @@ source, or while no source answers, every endpoint answers from it alone.
   passed, but also others: often it drops a stop when the predicted time has
   gone by, with the vehicle still on its way there. Once a run has left, a stop
   before the first prediction therefore keeps the time that it had in the last
-  state with the run: the last prediction of its own. The position of the
-  vehicle, if it is not more than 3 minutes old, limits it. A stop behind the
-  vehicle is never later than the moment of the state, also when the graph never
-  saw a prediction for it: no list of departures from now on has it. A stop
-  after the one where the vehicle is or heads for is never earlier than the
-  moment of the position, whatever the source predicts: it was not there yet. A
-  ferry also waits there for its planned departure. Before its planned departure
-  a run has left its first stop only when its position says so. A stop that the
-  source still predicts was not passed, whatever the position, unless the
-  prediction is later than one for a stop ahead of the vehicle: then it is out
-  of date and does not count. A run that the sources no longer have is forgotten
-  5 minutes after its end.
+  state with the run: the last prediction of its own.
+- **The next round.** Some sources keep the trip when its vehicle begins again.
+  What they say about a stop that a position had shown behind the vehicle, and
+  that the run left more than 10 minutes ago, both by its last times and by the
+  timetable, does not count: the run stays as it was.
+- **Boats on another run.** Sources put a boat on the run before or after its
+  own, about an hour from it, while boats are hardly ever half an hour late. An
+  update with the next stop of a ferry, or in the end the last one, more than 30
+  minutes away from the timetable does not count: the trip has the timetable, and
+  no vehicle.
+- **Place of the vehicle.** The position of the vehicle, if it is not more than
+  3 minutes old, limits every time, whatever the source predicts. Some sources
+  name the last stop until the vehicle is at the next one, others the next one
+  while it is still at the last, so the coordinates tell which of the two it has
+  left; less than 50 m from a stop it is there. Of a stop that the run serves
+  twice the source means the visit nearest in time, unless it gives the
+  `stop_sequence`. A position at or before a stop that is planned more than 20
+  minutes later does not count: sources name the last stop before the run has
+  begun, or one near by that comes much later in the trip. A stop behind the
+  vehicle is never later than the moment of the position, also when the graph
+  never saw a prediction for it: no list of departures from now on has it. The
+  vehicle does not leave the stop where it is, or come to one ahead, before that
+  moment. At its first stop, and a ferry at any stop, it leaves a minute after
+  it at the earliest: vehicles wait there. While it stays the stops after it
+  become as late, up to the next prediction. To the stop that it comes to next
+  it needs as much of the planned time as it has of the way, of which a minute
+  counts. A ferry also waits for its planned departure. Before its planned
+  departure a run has left its first stop only when the position names a later
+  one. Until then it leaves there at the planned time at the earliest, whatever
+  the source predicts, and the stops that the source has before the timetable
+  are as much later, up to the timetable.
 - **Versions.** Each new state has a `realtime_version`. The graph keeps the
   last two, so that all calls of one search see the same state: the core sends
   back the version of its first answer. The graph answers with the current state
   when it does not know the version, or gets none.
+- **Runs left out.** Sources lose a run for some minutes while its vehicle goes
+  on, often when it is about to leave. It keeps its times and its states for 10
+  minutes after the last answer that had it, also when its vehicle still sends
+  its position; then its trip has the timetable again. A new word about it, also
+  a cancellation, counts at once. When it comes back, up to 5 minutes after its
+  end, the stops that it has passed still have their times. An added run or a
+  cancellation that the sources do not have any more is taken back at once.
 - **Age.** A source that stops answering, or whose data is old, counts for 5
-  more minutes. After that its trips have the timetable again.
+  more minutes. After that its runs are left out ones. When no source of the
+  graph answers any more, all trips have the timetable again.
 
 ### 2.12 `GET /v1/alerts`
 
@@ -866,8 +893,9 @@ The alerts in force now, sorted by `alert_id`. No parameters.
 The last known position of every vehicle, sorted by `vehicle_id`. No parameters.
 `route_id`, `trip_id` and `stop_id` are ids of this graph, or `null` when the
 source names none that the graph knows. `service_date` is the one of the run of
-`trip_id`, `null` when no run is near now. `stop_id` is the next stop, or the one
-where the vehicle stands. `bearing` is in degrees clockwise from north,
+`trip_id`, `null` when no run is near now. `stop_id` is the stop that the source
+names: the next one or the one where the vehicle stands, in some sources the last
+one until it is at the next. `bearing` is in degrees clockwise from north,
 `measured_at` a unix time.
 
 <!-- example: graph.vehicles.response -->
@@ -1821,12 +1849,12 @@ here: the JSON API has the three calls it had before the gRPC API, and no later 
   only with the first or the last one: some sources predict neither. `departure`
   and `arrival` are then those of the timetable, as the `realtime_state` of each
   stop tells.
-- **Without real time** a ride is `STATE_SCHEDULED` and its timetable is taken as
-  true: `STATE_SCHEDULED` says only that nothing else is known. Sources drop a
-  trip now and then for a minute or two, often when it is about to leave: the
-  ride then goes from `STATE_LIVE` back to `STATE_SCHEDULED`, and its changes are
-  those of the timetable. The core keeps nothing between two calls, so a client
-  should hold on to the last live times for that long.
+- **Without real time** a ride is `STATE_SCHEDULED` and its timetable is taken
+  as true: `STATE_SCHEDULED` says only that nothing else is known. A ride goes
+  from `STATE_LIVE` back to `STATE_SCHEDULED` when the graph gives up what the
+  source said (2.11), at the latest 10 minutes after the last answer with the
+  trip, and its changes are then those of the timetable. The core keeps nothing
+  between two calls, so on board a client should hold on to the last live times.
 - **Another platform.** Where the vehicle calls at another platform than in the
   timetable, the stop has its `name` and its `code` next to the `stop_id`. The
   walks stay those of the request, also in `spare_s`.

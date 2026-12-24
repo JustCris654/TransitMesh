@@ -322,7 +322,8 @@ export const RealtimeState = {
   UNSPECIFIED: 0,
 
   /**
-   * The times are predicted or measured.
+   * The times are predicted or measured. What the source said last about the trip
+   * can be 10 minutes old.
    *
    * @generated from enum value: REALTIME_STATE_UPDATED = 1;
    */

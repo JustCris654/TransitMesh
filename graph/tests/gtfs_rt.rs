@@ -241,7 +241,6 @@ async fn polls_a_server_and_answers_with_what_it_says() {
 
     let state = AppState::ready(load_fixture());
     let app = app(state.clone());
-    let timetable = departures(&app).await;
     let source = format!("gtfs-rt=http://{address}/old").parse().unwrap();
     tokio::spawn(poll::run(state, vec![source], Duration::from_millis(20)));
     two_polls(&server).await;
@@ -294,7 +293,12 @@ async fn polls_a_server_and_answers_with_what_it_says() {
         assert_eq!(departures(&app).await, predicted);
     }
 
+    // An empty message leaves the predictions for a while, and nothing else.
     set(StatusCode::OK, message(Utc::now().timestamp(), vec![]));
     two_polls(&server).await;
-    assert_eq!(departures(&app).await, timetable);
+    let mut left = predicted;
+    left.insert(3, run("R1_0805_SLOW", "2026-12-02", &[(8, 5), (8, 20), (8, 40)]));
+    assert_eq!(departures(&app).await, left);
+    let (_, alerts) = get_json(&app, "/v1/alerts").await;
+    assert_eq!(alerts["alerts"], json!([]));
 }
