@@ -30,8 +30,11 @@ of a `GET /v1/stops`-shaped JSON file given in `TM_MOCK_STOPS`.
 | `ride` | Searches by time on foot, on a vehicle, or on a vehicle that is left to walk on: `Router` (from several places at once, forward or backward, A* with geometry), `Places` to be found, `VertexSet` for zones. |
 | `rental` | Journeys on shared vehicles, "Journeys on shared vehicles" below: `Fleet` with `trip`, `access` and `egress`. |
 | `fleets` | The vehicles of every sharing system linked to the streets, kept up to date by one task, and the trips on them that `/plan` offers. |
-| `config` | Env parsing: `GraphSpec` list (`TM_GRAPH_URL`, `TM_GRAPHS`, `TM_GRAPHS_FILE`), `TM_BOUNDARIES_PATH`, `TM_REGISTER_TOKEN`, `TM_SHARING_FILE` and `Params`. |
-| `stops` | Global `StopIdx` over `(graph, stop_id)`, stop linking, transfers (1 km same graph, 1 km across graphs), access/egress walks (request `max_access_m`, default 1 km). |
+| `parking` | The places where a traveller can leave their own vehicle, read once from `TM_PARKING_PATH` (`ParkingPlaces`), and those near a stop with the walks to it, once per planner generation (`Parkings`). |
+| `own` | Journeys with the traveller's own bicycle, kick scooter or car, "Journeys on a vehicle of one's own" below: `Own` finds the ways on it, says which journeys are worth it and makes their legs. |
+| `bicycles` | `BicycleStops`: where a ride takes a bicycle on board, and the ways on it from one ride to the next, once per planner generation. |
+| `config` | Env parsing: `GraphSpec` list (`TM_GRAPH_URL`, `TM_GRAPHS`, `TM_GRAPHS_FILE`), `TM_BOUNDARIES_PATH`, `TM_PARKING_PATH`, `TM_REGISTER_TOKEN`, `TM_SHARING_FILE` and `Params`. |
+| `stops` | Global `StopIdx` over `(graph, stop_id)`, stop linking, transfers (1 km same graph, 1 km across graphs), access/egress walks (request `max_access_m`, default 1 km). `Changes` says how a journey gets from one ride to the next: the walks, and with a bicycle on board the ways on it. |
 | `stop_search` | The places: stops of all graphs grouped into what a traveller sees as one station or stop, by name and distance. Found by name and town, by stop, or by area, those served by rail first and then those with the most routes: a call that scans 158 000 places takes 0.2 ms, so there is no spatial index. |
 | `locality` | The town of every place, "Towns of the places" below: the boundaries of the Italian municipalities and the points inside them. |
 | `graphs` | `RegionalGraph` (client, feed, routes, tz, calendar cache), graph adjacency, per-plan graph selection. |
@@ -308,6 +311,39 @@ For the search over the timetable these are more access and egress stops
 ("`/plan`" below). `Fleets::feeder_trip` then finds the way of the few that are
 used.
 
+### Journeys on a vehicle of one's own
+
+A plan with `own_vehicle` (contract 3.3) can use a bicycle, a kick scooter or a car
+of the traveller in three ways. `Own::new` finds what each of them needs, all at the
+same time:
+
+- **The whole way**: one A* to the destination, `RideThenWalk`, so a bicycle is pushed
+  where nobody rides. With `parked_at` it starts where the vehicle stands, and also
+  gives the end of every journey back to it.
+- **Left near a stop**: one search from the origin to all the `Spots` in reach
+  (`max_ride_s`), and from each on foot to its stops, which gives the fastest way to
+  every stop. These are the access stops of a search over the timetable. With
+  `parked_at` the egress stops are those on foot from the vehicle, all with the same way
+  on it behind them.
+- **On board**: one search from the origin and one back from the destination, to the
+  stops where a trip with a bicycle calls. A stop that is walked to as fast keeps its
+  walk, with the bicycle in hand.
+
+`Parkings::link` keeps the places with a stop close enough, and adds every stop of
+trains and ferries without a place for bicycles near it (`none_known`): most stations
+have none on the map. Bicycles and kick scooters have the same spots, on the streets of
+their own profile. A car is left only at a spot that is on the way
+(`MIN_WAY_WITHOUT_CAR`): without traffic it beats everything else, so journeys into a
+town would drive to its middle, or past it, and take the metro for one stop.
+
+`BicycleStops::link` runs one search of 15 minutes from each stop where a route with
+`bicycles` calls and keeps the ways that are faster than the walk, in one table per
+direction because of the oneways. `PLATFORM_S` is on both sides of each way: from the
+platform to the street and back.
+
+In a `StopWalk` or a `JourneyLeg` a way on the vehicle has 0 m and more than 0 seconds,
+since the distance is what is walked. `own::around_s` tells the two apart by that.
+
 ### Size and speed
 
 North-east Italy (160 MB PBF, 15.7 M nodes, 26 125 linked stops), Apple M4 Max
@@ -357,6 +393,46 @@ A single plan can take more than twice as long. The worst one went from 0.4 to
 5.2 ms: only a vehicle reaches a station there, so without one there is nothing
 to search. Leaving now inside Milan went from 3.1 to 8.5 ms.
 
+Time of a `/plan` request with an own vehicle, p50 / p95 in milliseconds over 300 random
+journeys, seen from a client on the same machine: one request at a time, and eight at
+once. In the north-east around Venezia, Trento, Bolzano and Bologna with the ten feeds
+of the catalog, in Italy around Milano, Roma, Venezia, Bolzano, Genova and Cagliari with
+all 44. The load average of the machine was 10 to 16:
+
+| Request | North-east | Eight at once | Italy | Eight at once |
+| --- | ---: | ---: | ---: | ---: |
+| No own vehicle | 8 / 20 | 15 / 39 | 6 / 36 | 12 / 62 |
+| Bicycle, the whole way | 8 / 20 | 16 / 39 | 8 / 39 | 18 / 74 |
+| Bicycle left near a stop | 11 / 29 | 30 / 74 | 11 / 51 | 27 / 118 |
+| Bicycle on board | 9 / 21 | 22 / 61 | 9 / 36 | 21 / 74 |
+| Bicycle, all three | 11 / 27 | 33 / 71 | 13 / 51 | 39 / 138 |
+| Car left near a stop | 19 / 44 | 40 / 74 | 19 / 56 | 38 / 140 |
+| Car, up to 60 minutes | 36 / 74 | 56 / 89 | 35 / 88 | 62 / 163 |
+| Back to the car | 12 / 28 | 26 / 59 | 8 / 51 | 20 / 104 |
+
+Between any two places of Italy, where a plan without a vehicle takes 67 / 190 ms, one
+with a bicycle in all three ways takes 97 / 259 ms and one with a car 124 / 324 ms. A
+request without `own_vehicle` takes as long as in a core that does not know of it, and
+its itineraries are the same.
+
+What the core keeps for it, and what it does at startup and at each rebuild of the
+planner, on the same machine:
+
+| | North-east | Italy |
+| --- | ---: | ---: |
+| Parking places in the file (bicycles, park and rides, other car parks) | 9 727, 174, 60 694 | 18 925, 906, 216 146 |
+| Size of the file, time to read it at startup | 5.4 MB, 0.06 s | 18.4 MB, 0.1 to 0.2 s |
+| Places for bicycles, stations without one, car parks near a stop | 2 788, 432, 733 | 5 841, 2 361, 3 985 |
+| Linking them, at each rebuild | 44 ms | 0.15 to 0.29 s |
+| Stops where a bicycle goes on board, ways between them | 369, 1 823 | 3 885, 41 807 |
+| Finding these ways, at each rebuild | 7 ms | 0.19 to 0.31 s |
+| Rebuild, before and after | 0.14 and 0.19 s | 0.7 and 1.1 s |
+| Heap, before and after | 362 and 383 MB | 1.41 and 1.49 GB |
+
+A thread keeps the buffers of its largest search. After 600 plans with a car and
+`max_ride_s` 3600 around the large towns of Italy, eight at once, the heap was 0.4 GB
+larger than at the start.
+
 `walk_steps` does not change the time of a `/plan` request by more than the
 noise (17 plans, 30 to 60 interleaved runs of each). It makes the answer
 larger: in ten plans in the north-east by 28 % over gRPC, from 5.2 to 6.6 kB on
@@ -404,6 +480,19 @@ from. If the run stayed in its pattern too, a late vehicle could be overtaken by
 itself. The direct walk and the later departures are left out: there is one
 departure. Of a train the stops near its last one are asked for too: another feed or
 version can have it going on ("One train in several feeds" below).
+
+With `own_vehicle`, `Planner::plan` runs `by_transit` up to three times at once, each
+with a `Prepared`, a `PatternStore` and a `PlanGraphs` of its own (`OwnSearch`): without
+the vehicle, with it left near a stop, and with the bicycle on board. So the itineraries
+without the vehicle are those of a plan without the field, also when another search
+fails. They cannot share a store: later searches ask the graphs only for later trips, and
+with `PatternStore::with_bicycle` a graph leaves out trips of patterns that keep their
+`pattern_id`. `on_board` asks only the graphs that have a route with `bicycles`. After
+`describe` a journey with a ride that does not say `bicycles` is dropped
+(`keep_with_bicycle`), because a graph from before the filter answers with every trip.
+`Own::is_worth_it` compares what was found with the journeys on foot, the walk and the
+whole way on the vehicle; `end_legs` and `ridden_legs` make the legs in place of the
+walks.
 
 With `sharing_modes`, the search with the stops that a vehicle feeds first guesses
 for each end whether the journey is there within 30 minutes from now, and so what
@@ -480,8 +569,9 @@ asked for, or when a change has less to spare than a risky one may have
 `alternatives.rs`, so a refresh judges a change as a plan does. One more
 `trip-segments` per graph tells which of the `alternatives` are live. With the
 destination in the request, one A* for each stop of the last place gives the walk
-from there. The journey is in the request, so nothing is kept between two calls, and
-nothing of it is logged.
+from there. With `own_vehicle` that is the way to the vehicle and on it, or on the
+bicycle that was on board, and the other departures take the bicycle too. The journey is
+in the request, so nothing is kept between two calls, and nothing of it is logged.
 
 Median / 95th percentile of 200 calls as gRPC-web, with the client on the same
 machine, five graphs with the live data of ACTV and Rome, median of three runs on an
@@ -530,8 +620,8 @@ origin = destination, 502 on graph failures). `tests/plan_oracle.rs` compares
 itinerary can be travelled, the earliest arrivals are there with their latest
 departure, no journey beats a returned one, and every change is worth it, also
 with fewer `max_transfers`, `avoid_modes` or another `walk_speed_mps`; the
-same with `arrive_by`, seen in a mirror, and from on board a vehicle that is on
-time or late.
+same with `arrive_by`, seen in a mirror, with a bicycle on board, and from on board a
+vehicle that is on time or late.
 `tests/grpc_api.rs` calls the gRPC
 API on a real socket, natively and as gRPC-web; `tests/grpc_mobility.rs` walks the
 mobility lists over three real graph services with small feeds and asks them
@@ -548,14 +638,17 @@ without real time and from on board, and one that only shares its number.
 hand (`quarter.osm.pbf`): turns, also just before a bridge or where a path
 meets a street, a crossing with lights, bridges, underpasses with a lift or
 along the same street, a square and a roundabout.
-`tests/rental_trips.rs` checks the searches for shared vehicles in hand-made
-towns (oneways, cycleways, steps, zones, stations) and against an exhaustive
-search in random ones. `tests/plan_sharing.rs` runs `Plan` with shared vehicles
-from the GBFS documents of two operators to the legs, over the streets of
-`town.osm.pbf`: from door to door, to and from a coach, now, later, with
-`arrive_by` and while the clocks change, and that what a journey takes is there
-when it comes. The A* vs Dijkstra checks on the real extract, on foot and with
-every vehicle, are opt-in:
+`tests/rental_trips.rs` checks the searches for shared vehicles in hand-made towns
+(oneways, cycleways, steps, zones, stations) and against an exhaustive search in random
+ones. `tests/plan_sharing.rs` runs `Plan` with shared vehicles from the GBFS documents
+of two operators to the legs, over the streets of `town.osm.pbf`: from door to door, to
+and from a coach, now, later, with `arrive_by` and while the clocks change, and that
+what a journey takes is there when it comes. `tests/plan_own_vehicle.rs` does the same
+with a vehicle of the traveller's own, over a train and a bus with real graph services:
+every plan is made with and without the vehicle, by gRPC and as JSON.
+`tests/parking_places.rs` checks which places of the map are used and what is known of
+them (`parking.osm.pbf`). The A* vs Dijkstra checks on the real extract, on foot and
+with every vehicle, are opt-in:
 `cargo test --release -p tm-core --test real_extract -- --ignored --nocapture`
 (`TM_OSM_PATH` names another extract), and so is the interregional end-to-end
 test above. `examples/street_bench.rs` times the street network alone, in
