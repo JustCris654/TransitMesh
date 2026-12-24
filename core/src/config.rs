@@ -9,6 +9,7 @@
 //! lists the sharing systems (`docs/contracts.md` 1.2).
 
 use std::path::PathBuf;
+use std::thread::available_parallelism;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -114,8 +115,8 @@ impl Config {
 
     /// `TM_CORE_ADDR`, `TM_OSM_PATH`, `TM_BOUNDARIES_PATH`, the graphs
     /// (`TM_GRAPHS_FILE`, `TM_GRAPHS` or `TM_GRAPH_URL`), `TM_MAX_TRANSFERS`,
-    /// `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S`, `TM_REGISTER_TOKEN`
-    /// and `TM_SHARING_FILE`.
+    /// `TM_CROSS_TRANSFER_M`, `TM_MAX_SEARCHES`, `TM_OPTIONAL_GRAPH_WAIT_S`,
+    /// `TM_REGISTER_TOKEN` and `TM_SHARING_FILE`.
     pub fn from_lookup(
         env: impl Fn(&str) -> Option<String>,
         read_file: impl Fn(&str) -> Result<String, String>,
@@ -141,6 +142,9 @@ impl Config {
         }
         if let Some(raw) = env("TM_CROSS_TRANSFER_M") {
             params.max_cross_transfer_m = parse_num(&raw, "TM_CROSS_TRANSFER_M", 0.0, 2000.0)?;
+        }
+        if let Some(raw) = env("TM_MAX_SEARCHES") {
+            params.max_searches = parse_num(&raw, "TM_MAX_SEARCHES", 1.0, 10_000.0)? as usize;
         }
         if let Some(raw) = env("TM_OPTIONAL_GRAPH_WAIT_S") {
             params.optional_graph_wait =
@@ -287,6 +291,10 @@ pub struct Params {
     /// when `d(o, s) + d(s, d) <= corridor_detour * d(o, d) + corridor_margin_m`.
     pub corridor_detour: f64,
     pub corridor_margin_m: f64,
+    /// Searches that run at once ([`crate::limit`]). Default: the processors.
+    /// With twice as many a core under load makes hardly more plans, and each one
+    /// takes twice the time.
+    pub max_searches: usize,
     pub graph_timeout: Duration,
     /// Wait between graph connection attempts at startup.
     pub graph_retry: Duration,
@@ -310,6 +318,7 @@ impl Default for Params {
             walk_itinerary_max_m: 2000.0,
             corridor_detour: 1.5,
             corridor_margin_m: 2000.0,
+            max_searches: available_parallelism().map_or(4, usize::from),
             graph_timeout: Duration::from_secs(5),
             graph_retry: Duration::from_secs(2),
             optional_graph_wait: Duration::from_secs(30),
