@@ -7,13 +7,13 @@ use std::time::{Duration, Instant};
 
 use tm_contract::realtime::{AlertsResponse, Vehicle, VehiclesResponse};
 use tm_contract::wire::WireType;
-use tm_contract::check_bbox;
 use tm_proto::v1;
 use tm_proto::v1::realtime_service_server::RealtimeService;
 use tonic::{Request, Response, Status};
 
 use super::convert;
-use super::mobility::{graph_error, graphs_from, page, page_size, PageToken};
+use super::mobility::{bbox, graph_error, graphs_from, page, page_size, PageToken};
+use crate::geo::contains;
 use crate::graph_client::{CallStats, GraphClient, GraphError};
 use crate::graphs::RegionalGraph;
 use crate::{ApiError, AppState};
@@ -76,12 +76,9 @@ impl RealtimeService for Realtime {
         }
         let size = page_size(r.page_size, MAX_VEHICLES_PER_PAGE)?;
         let token = PageToken::decode(&r.page_token)?;
-        let bbox = r.bbox.map(|b| check_bbox([b.min_lon, b.min_lat, b.max_lon, b.max_lat]));
-        let bbox = bbox.transpose().map_err(ApiError::invalid_request)?;
+        let bbox = bbox(r.bbox)?;
         let is_listed = |v: &&Vehicle| {
-            let is_inside = bbox.is_none_or(|[min_lon, min_lat, max_lon, max_lat]| {
-                (min_lon..=max_lon).contains(&v.lon) && (min_lat..=max_lat).contains(&v.lat)
-            });
+            let is_inside = bbox.is_none_or(|bbox| contains(bbox, [v.lon, v.lat]));
             let is_on_route = || v.route_id.as_ref() == Some(&r.route_id);
             is_inside && (r.route_id.is_empty() || is_on_route())
         };

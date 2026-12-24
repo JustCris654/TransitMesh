@@ -50,7 +50,7 @@ use std::sync::Arc;
 
 use tm_contract::{Bbox, Mode};
 
-use crate::geo::{grown, haversine_m};
+use crate::geo::{contains, grown, haversine_m};
 use crate::locality::{Localities, Town};
 use crate::stops::{LinkedStops, StopIdx};
 
@@ -522,15 +522,13 @@ impl StopSearch {
     /// `key` gives the one of a place of this index.
     pub fn in_bbox<'a>(
         &'a self,
-        [min_lon, min_lat, max_lon, max_lat]: Bbox,
+        bbox: Bbox,
         after: Option<PlaceKey>,
         key: impl Fn(&'a Place) -> PlaceKey<'a>,
     ) -> impl Iterator<Item = &'a Place> {
         let place = |&(_, p): &([f64; 2], u32)| &self.places[p as usize];
         let start = after.map_or(0, |after| self.ranked.partition_point(|r| key(place(r)) <= after));
-        let is_inside = move |&&([lon, lat], _): &&([f64; 2], u32)| {
-            (min_lon..=max_lon).contains(&lon) && (min_lat..=max_lat).contains(&lat)
-        };
+        let is_inside = move |(point, _): &&([f64; 2], u32)| contains(bbox, *point);
         self.ranked[start..].iter().filter(is_inside).map(place)
     }
 

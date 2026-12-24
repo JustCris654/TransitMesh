@@ -21,6 +21,7 @@ use tm_proto::v1::mobility_service_server::MobilityService;
 use tonic::{Request, Response, Status};
 
 use super::convert;
+use crate::geo::contains;
 use crate::graph_client::{CallStats, GraphError};
 use crate::graphs::RegionalGraph;
 use crate::plan::{check_point, resolve_departure, ServiceClock};
@@ -68,12 +69,11 @@ impl MobilityService for Mobility {
         let r = request.into_inner();
         let size = page_size(r.page_size, MAX_STOPS_PER_PAGE)?;
         let token = PageToken::decode(&r.page_token)?;
-        let [min_lon, min_lat, max_lon, max_lat] = required_bbox(r.bbox)?;
+        let bbox = required(bbox(r.bbox)?)?;
         let planner = self.0.planner()?;
         let graphs = graphs_from(&planner, &r.feed_id, token.as_ref())?;
-        let (stops, next_page_token) = stops_page(&planner, &graphs, size, |s| {
-            (min_lon..=max_lon).contains(&s.lon) && (min_lat..=max_lat).contains(&s.lat)
-        });
+        let (stops, next_page_token) =
+            stops_page(&planner, &graphs, size, |s| contains(bbox, [s.lon, s.lat]));
         Ok(Response::new(v1::ListStopsInBboxResponse {
             stops,
             next_page_token,
@@ -127,7 +127,7 @@ impl MobilityService for Mobility {
                 Some(key().ok_or_else(invalid_page_token)?)
             }
         };
-        let bbox = required_bbox(r.bbox)?;
+        let bbox = required(bbox(r.bbox)?)?;
         let planner = self.0.planner()?;
         let feed_ids: Vec<&str> = planner.graphs.iter().map(|g| g.id.as_str()).collect();
         let key = |p| place_key(p, &planner.stops, &feed_ids);
@@ -514,9 +514,13 @@ fn check_stop_refs(stops: &[v1::StopRef]) -> Result<(), ApiError> {
     })
 }
 
-fn required_bbox(bbox: Option<v1::BoundingBox>) -> Result<Bbox, ApiError> {
-    let b = bbox.ok_or_else(|| ApiError::invalid_request("bbox is required"))?;
-    check_bbox([b.min_lon, b.min_lat, b.max_lon, b.max_lat]).map_err(ApiError::invalid_request)
+pub(super) fn bbox(bbox: Option<v1::BoundingBox>) -> Result<Option<Bbox>, ApiError> {
+    let checked = bbox.map(|b| check_bbox([b.min_lon, b.min_lat, b.max_lon, b.max_lat]));
+    checked.transpose().map_err(ApiError::invalid_request)
+}
+
+fn required(bbox: Option<Bbox>) -> Result<Bbox, ApiError> {
+    bbox.ok_or_else(|| ApiError::invalid_request("bbox is required"))
 }
 
 /// `YYYY-MM-DD`; `None` when empty.
