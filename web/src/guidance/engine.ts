@@ -833,6 +833,8 @@ function checkPassed(s: GuidanceState, say: Say) {
   const leg = s.itinerary.legs[index]
   const fix = getFix(s)
   if (!leg || !isTransitLeg(leg) || !fix || s.lost) return false
+  // Who has gone so far along the path of the walk is off.
+  if (getLeg(s).mode === 'walk' && (s.alongM ?? 0) >= set.PASSED_M) return false
   const { path, stops, alight, isExact } = s.tracks[index]
   const alightM = stops[alight].alongM
   // Where the line comes to the stop and leaves it by the same road, the progress so far tells the two apart.
