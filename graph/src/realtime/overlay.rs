@@ -43,6 +43,10 @@ const WAIT_S: ServiceTime = 60;
 /// then says is about the next round of its vehicle.
 const AGAIN_S: ServiceTime = 600;
 
+/// For so long what a source said last about a run is nearer to the truth than the
+/// timetable. Most of the runs that a source loses are back before.
+const KEEP_S: i64 = 600;
+
 /// One run of a trip as the real-time data has it, on the clock of its
 /// service date. Every list has one entry per stop.
 #[derive(Debug, Clone)]
@@ -54,6 +58,8 @@ pub struct Run {
     pub state: RealtimeState,
     /// The furthest stop that a position had the vehicle at or on its way to.
     reached: usize,
+    /// Unix time of the last answer of a source that had it.
+    said_at: i64,
     pub route: u32,
     pub direction_id: Option<u8>,
     pub headsign: Option<String>,
@@ -93,8 +99,8 @@ pub struct Overlay {
     /// Per service date, one flag per trip of the feed: its run is not the one
     /// of the timetable.
     replaced: HashMap<NaiveDate, Vec<bool>>,
-    /// Runs that the sources do not have any more, as they were in the last state
-    /// with them. They are forgotten [`MAX_AGE`] after their end.
+    /// Runs that the sources have not had for [`KEEP_S`], as they were in the last
+    /// state with them. They are forgotten [`MAX_AGE`] after their end.
     left_out: Vec<Run>,
     pub vehicles: Vec<wire::Vehicle>,
     pub alerts: Alerts,
@@ -136,30 +142,40 @@ impl Overlay {
         }
         // The last update of a run counts, and one with an id of the feed more
         // than one that is matched by route and start.
-        let is_known = |u: &&TripUpdate| {
+        let is_known = |(_, u): &(i64, &TripUpdate)| {
             let id = u.trip.trip_id.as_ref();
             id.is_some_and(|id| feed.trip_by_id.contains_key(id))
         };
-        let updates = snapshots.iter().flat_map(|s| &s.trips);
+        let updates = snapshots.iter().flat_map(|s| s.trips.iter().map(|u| (s.at, u)));
         let (known, others): (Vec<_>, Vec<_>) = updates.partition(is_known);
         let mut found: BTreeMap<(NaiveDate, String), Run> = BTreeMap::new();
         let mut unmatched = 0;
-        for update in others.into_iter().chain(known) {
+        for (said_at, update) in others.into_iter().chain(known) {
             match read_run(feed, &clock, update, &places, before) {
                 Some(run) => {
+                    let run = Run { said_at, ..run };
                     found.insert((run.date, run.trip_id.clone()), run);
                 }
                 None => unmatched += 1,
             }
         }
-        // They often come back after some minutes, without the stops passed meanwhile.
-        let known = before.iter().flat_map(|b| b.runs.iter().chain(&b.left_out));
-        let is_left_out = |run: &&Run| {
+        // Sources lose a run for some minutes, with its vehicle on its way all the time.
+        // When all of them are silent the timetable holds again.
+        let is_answered = snapshots.iter().any(|s| s.at > 0);
+        let mut left_out = Vec::new();
+        for run in before.iter().flat_map(|b| b.runs.iter().chain(&b.left_out)) {
+            let key = (run.date, run.trip_id.clone());
+            if found.contains_key(&key) {
+                continue;
+            }
             let end = clock.start_of(run.date) + run.arrivals.last().map_or(0, |&t| i64::from(t));
-            now.timestamp() - end <= MAX_AGE.as_secs() as i64
-                && !found.contains_key(&(run.date, run.trip_id.clone()))
-        };
-        let left_out = known.filter(is_left_out).cloned().collect();
+            if is_answered && now.timestamp() - run.said_at <= KEEP_S {
+                found.insert(key, run.clone());
+            } else if now.timestamp() - end <= MAX_AGE.as_secs() as i64 {
+                // It can still come back, without the stops passed meanwhile.
+                left_out.push(run.clone());
+            }
+        }
         let runs: Vec<Run> = found.into_values().collect();
 
         let mut by_trip: HashMap<String, Vec<u32>> = HashMap::new();
@@ -480,6 +496,7 @@ fn timetable_run(feed: &Feed, index: u32, date: NaiveDate) -> Run {
         trip: Some(index),
         state: RealtimeState::Scheduled,
         reached: 0,
+        said_at: 0,
         route: trip.route,
         direction_id: trip.direction_id,
         headsign: trip.headsign.clone(),
@@ -858,6 +875,7 @@ fn added_run(feed: &Feed, clock: &Clock, update: &TripUpdate) -> Option<Run> {
         trip: None,
         state: RealtimeState::Added,
         reached: 0,
+        said_at: 0,
         route,
         direction_id: update
             .trip

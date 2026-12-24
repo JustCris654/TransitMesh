@@ -16,13 +16,16 @@ use chrono::NaiveDate;
 pub use tm_contract::realtime::Effect;
 use tm_contract::ServiceTime;
 
-/// What a source said is dropped when it is older than this.
+/// What a source said is dropped when it is older than this. Its runs keep their times
+/// longer, while another source of the feed answers.
 pub const MAX_AGE: Duration = Duration::from_secs(300);
 
 /// Everything a source says at one moment. A source that receives only changes
 /// keeps the full state itself.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Snapshot {
+    /// Unix time of the answer; 0 without one.
+    pub at: i64,
     pub trips: Vec<TripUpdate>,
     pub vehicles: Vec<Vehicle>,
     pub alerts: Vec<Alert>,
