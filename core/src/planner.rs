@@ -1760,7 +1760,7 @@ impl Planner {
                         graph = %graph.id,
                         startup = %graph.feed.feed_version,
                         now = %response.feed_version,
-                        "graph feed_version changed; its stops reload when it registers again (or at core restart)"
+                        "graph feed_version changed; its stops reload when it registers again"
                     );
                     graph.calendar.lock().expect("calendar lock").clear();
                 }
