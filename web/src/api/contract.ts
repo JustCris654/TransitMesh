@@ -88,8 +88,6 @@ export interface OwnVehicle {
   parking_id?: string
   /** 300 to 3600. Longest way on it to a stop, from one or between two. */
   max_ride_s?: number
-  /** `on_board`: also take rides of which nobody knows whether they take a bicycle. */
-  include_unknown?: boolean
 }
 
 export interface VehicleUnderWay {
@@ -162,8 +160,8 @@ export interface Leg {
   rental: RentalVehicle | null
   /** Set for a way on the own vehicle: this, not `mode`, tells it from a shared one. */
   own_vehicle: OwnRide | null
-  /** Transit legs, when `on_board` was asked for: also in itineraries without the bicycle. */
-  bicycles: BicycleRule | null
+  /** The ride takes a bicycle that is not folded. `false`: it does not, or the feed does not say it. */
+  bicycles: boolean
   /** Other departures between the same two stops, or others of the same places, by departure; `[]` unless asked for. */
   alternatives: LegAlternative[]
   /** The change before this ride leaves little time, and the next departure is far. */
@@ -215,8 +213,6 @@ export interface LegAlternative {
   scheduled_arrival: DateTimeString | null
   /** `false`: it arrives too late for the rest of the itinerary, and says what missing the ride costs. */
   keeps_connections: boolean
-  /** As in the leg. */
-  bicycles: BicycleRule | null
 }
 
 /** A way on the own vehicle. Its times are without traffic. */
@@ -226,18 +222,6 @@ export interface OwnRide {
   leave_s: number
   /** Where it is pushed: first and last point of the leg's `geometry`. */
   pushed: [number, number][]
-}
-
-/** `unknown` is no yes: the traveller has to ask. */
-export type BicycleState = 'allowed' | 'not_allowed' | 'unknown'
-
-/** Whether a ride takes a bicycle that is not folded. */
-export interface BicycleRule {
-  state: BicycleState
-  /** The rule in words, in Italian. */
-  note: string | null
-  /** Page of the operator. */
-  source_url: string | null
 }
 
 /** `updated`: predicted or measured; `added`: a trip that is not in the timetable. */
@@ -445,8 +429,8 @@ export interface FeedSummary {
   modes: Mode[]
   /** Graphs reachable from this one by an interchange walk. */
   connected_feeds: string[]
-  /** `allowed` when at least one trip takes a bicycle on board. */
-  bicycles: BicycleState
+  /** At least one trip takes a bicycle on board. */
+  bicycles: boolean
 }
 
 export interface Licence {

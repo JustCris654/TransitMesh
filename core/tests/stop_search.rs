@@ -163,7 +163,7 @@ fn feed(id: &str, rows: &[Row]) -> MockGraphData {
             mode: tm_contract::Mode::from_gtfs_route_type(route_type),
             color: None,
             text_color: None,
-            bicycles: Default::default(),
+            bicycles: false,
         });
         let calls = rows.iter().filter(|r| r.4.contains(&route_id));
         data.patterns.push(Pattern {

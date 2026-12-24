@@ -8,7 +8,7 @@ use axum::{
     Router,
 };
 use tm_contract::graph::PatternsByStopsResponse;
-use tm_graph::{app, bicycles::Rules, AppState, Feed, FeedMeta};
+use tm_graph::{app, AppState, Feed, FeedMeta};
 use serde_json::Value;
 use tower::ServiceExt;
 
@@ -18,12 +18,6 @@ pub fn fixture_dir() -> PathBuf {
 
 pub fn load_fixture() -> Feed {
     Feed::load(&fixture_dir(), FeedMeta::actv("tiny")).expect("fixture loads")
-}
-
-/// The fixture with a value of `TM_BICYCLES`.
-pub fn load_with_rules(bicycles: Value) -> Feed {
-    let bicycles = Rules::parse(&bicycles.to_string()).unwrap();
-    Feed::load(&fixture_dir(), FeedMeta { bicycles, ..FeedMeta::actv("tiny") }).unwrap()
 }
 
 /// A copy of the fixture to change; the test removes it.

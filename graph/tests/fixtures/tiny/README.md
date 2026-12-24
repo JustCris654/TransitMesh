@@ -20,7 +20,6 @@ Hand-written feed for `graph/tests`. Every row exists for a test:
   changes along the way, so its headsign is its last stop. `X9_0830` cannot be left at B.
 - `X9_0900` reaches C two minutes before it leaves B: C is moved to 09:12. Its headsign is only in
   `stop_times.txt`.
-- `bikes_allowed` has every value: of `R1` some trips take a bicycle, some do not and of the
-  others nobody says it.
+- `bikes_allowed` has every value: only the trips with 1 take a bicycle.
 - `X9_BROKEN` has a single stop time and `X9_GARBLED` goes back in time by a day: both are dropped at
   load.

@@ -20,7 +20,7 @@ import {
   type NetworkChange,
 } from '../lib/legs.ts'
 import type { ParkedVehicle } from '../lib/own-vehicle-choice.ts'
-import { BICYCLE_STATE_LABELS, getParkingLabel } from '../lib/own-vehicle.ts'
+import { getParkingLabel } from '../lib/own-vehicle.ts'
 import { getArrivalTime, getDepartureTime, getLiveStatus } from '../lib/realtime.ts'
 import { describeRental } from '../lib/sharing.ts'
 import { AlertList } from './alert-list.tsx'
@@ -29,7 +29,7 @@ import { LegChip, LegChips, LineChip } from './leg-chips.tsx'
 import { LiveBadge } from './live-badge.tsx'
 import { LiveClock } from './live-clock.tsx'
 import { ModeIcon } from './mode-icon.tsx'
-import { BicycleNote, OwnLegStep } from './own-vehicle-steps.tsx'
+import { OwnLegStep } from './own-vehicle-steps.tsx'
 import { RentalLink } from './rental-link.tsx'
 
 const MIN_WAIT_SHOWN_S = 60
@@ -167,7 +167,7 @@ function LegSteps({ leg, change, fromName, toName, isWithBicycle, onGoBack }: Le
           </span>
         )}
         {leg.tight_change && <span className="step__tight-change">{describeTightChange(leg)}</span>}
-        {leg.bicycles && <BicycleNote rule={leg.bicycles} operator={operator} isWithBicycle={isWithBicycle} />}
+        {leg.bicycles && <span className="step__sub">Bici ammessa</span>}
         <span className="step__stop">
           Sali a <strong>{fromName}</strong>
         </span>
@@ -241,7 +241,6 @@ function Alternatives({ leg }: { leg: Leg }) {
               {other.headsign && <span>direzione {other.headsign}</span>}
               {stop && <span>{stop}</span>}
               {other.to.name !== leg.to.name && <span>fino a {other.to.name}</span>}
-              {other.bicycles && other.bicycles.state !== leg.bicycles?.state && <em>{BICYCLE_STATE_LABELS[other.bicycles.state]}</em>}
               {!other.keeps_connections && <em>non arriva in tempo per il resto del viaggio</em>}
             </li>
           )

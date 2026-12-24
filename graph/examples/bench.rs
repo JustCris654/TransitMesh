@@ -155,7 +155,7 @@ fn window_request(
         exclude_pattern_ids: Vec::new(),
         alighting: false,
         realtime_version: None,
-        bicycles: Vec::new(),
+        bicycles: false,
     }
 }
 

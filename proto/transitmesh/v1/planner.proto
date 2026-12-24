@@ -99,8 +99,9 @@ message OwnVehicle {
     // transport. With `parked_at` the other way round: public transport to a stop
     // near the vehicle, and with it to `to`. For every vehicle.
     USE_PARK = 2;
-    // It is taken on board of the rides that allow it, and used at both ends and
-    // between two rides. Only for a bicycle: a folded kick scooter is luggage.
+    // It is taken on board of rides that take it, `Leg.bicycles`, and used at both
+    // ends and between two rides. Only for a bicycle: a folded kick scooter is
+    // luggage.
     USE_ON_BOARD = 3;
   }
   // MODE_BICYCLE, MODE_SCOOTER or MODE_CAR.
@@ -119,10 +120,6 @@ message OwnVehicle {
   // `max_access_m` stays the limit of what is walked, and the whole way has a limit
   // of the server.
   optional uint32 max_ride_s = 5;
-  // USE_ON_BOARD: also take the rides in `BicycleRule.STATE_UNKNOWN`. The itineraries
-  // that have the bicycle allowed on every ride stay as without this; one with such
-  // a ride is there when it saves at least 5 minutes next to all of them.
-  bool include_unknown = 6;
 }
 
 // A vehicle under way.
@@ -210,7 +207,7 @@ message Leg {
   // platform, the other side of the road), by departure. Up to 3 that fit between the
   // legs before and after this one, and the next one after this leg's. A departure
   // is there once, and never when it is the one of this leg, also when the feed has
-  // it as two trips.
+  // it as two trips. In an itinerary with USE_ON_BOARD all of them take the bicycle.
   repeated LegAlternative alternatives = 20;
   // Transit legs after a change: there is little time to spare, and the next
   // departure arrives more than 30 minutes later.
@@ -230,9 +227,9 @@ message Leg {
   optional string trip_short_name = 26;
   // Set for a way on the traveller's own vehicle: then `rental` is not.
   OwnRide own_vehicle = 27;
-  // Transit legs, when the request has USE_ON_BOARD: also in the itineraries
-  // without the bicycle.
-  BicycleRule bicycles = 28;
+  // Transit legs: the timetable says that the ride takes a bicycle that is not
+  // folded. False: it says no, or nothing, as most do.
+  bool bicycles = 28;
 }
 
 // A way on the traveller's own vehicle. Its times are without traffic, also those
@@ -390,8 +387,6 @@ message LegAlternative {
   // there: these are then the seconds left to that stop, and to another one those on
   // from there, or back to where the ride ends and from there, whichever is shorter.
   optional uint32 walk_before_s = 17;
-  // As in the leg.
-  BicycleRule bicycles = 18;
 }
 
 message Place {
@@ -654,7 +649,7 @@ message GetInfoResponse {
   // Optional graphs that did not answer at startup.
   repeated string unavailable_feeds = 5;
   // What `PlanRequest.own_vehicle` can ask for on this server: no other vehicle or
-  // use finds anything. Where bicycles go on board: `Feed.bicycles`.
+  // use finds anything. USE_ON_BOARD needs a feed with `Feed.bicycles`.
   repeated OwnVehicleUses own_vehicles = 6;
 }
 
@@ -677,7 +672,6 @@ message Feed {
   repeated Mode modes = 8;
   // Feeds that can be reached from this one on foot between two stops.
   repeated string connected_feeds = 9;
-  // Whether bicycles go on board: STATE_ALLOWED when at least one of its trips takes
-  // them, STATE_NOT_ALLOWED when none does.
-  BicycleRule.State bicycles = 10;
+  // At least one of its trips takes a bicycle, as `Leg.bicycles` has it.
+  bool bicycles = 10;
 }

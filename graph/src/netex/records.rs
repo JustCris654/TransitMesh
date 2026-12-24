@@ -8,7 +8,6 @@ use std::{
 };
 
 use chrono::NaiveDate;
-use tm_contract::BicycleState;
 
 use super::xml::{is_utf16, Tag, Xml};
 use crate::{
@@ -29,8 +28,8 @@ pub struct Organisation {
 /// `facilities` of a `Line` or a `ServiceJourney`.
 #[derive(Default, PartialEq)]
 pub struct Facilities {
-    /// What they say of bicycles on board.
-    pub bicycles: BicycleState,
+    /// Whether they say that bicycles go on board.
+    pub bicycles: Option<bool>,
     /// `ServiceFacilitySet`s that are elsewhere.
     pub sets: Vec<String>,
 }
@@ -170,8 +169,8 @@ pub struct Records {
     pub organisations: Table<Organisation>,
     /// Authority of each `Network` and `GroupOfLines`.
     pub networks: Table<String>,
-    /// What each `ServiceFacilitySet` says of bicycles on board.
-    pub facility_sets: Table<BicycleState>,
+    /// Of each `ServiceFacilitySet`, as [`Facilities::bicycles`].
+    pub facility_sets: Table<Option<bool>>,
     pub lines: Table<Line>,
     pub routes: Table<Route>,
     pub displays: Table<String>,
@@ -312,7 +311,7 @@ impl<R: BufRead> File<R> {
                 Tag::Network => self.network()?,
                 Tag::ServiceFacilitySet => {
                     let (id, version) = self.key();
-                    let mut bicycles = BicycleState::Unknown;
+                    let mut bicycles = None;
                     self.facility_set(&mut bicycles)?;
                     put(&mut self.records.facility_sets, id, version, bicycles);
                 }
@@ -463,12 +462,12 @@ impl<R: BufRead> File<R> {
     }
 
     /// Changes `bicycles` when a `ServiceFacilitySet` says something of them.
-    fn facility_set(&mut self, bicycles: &mut BicycleState) -> Result<(), LoadError> {
+    fn facility_set(&mut self, bicycles: &mut Option<bool>) -> Result<(), LoadError> {
         self.each(Tag::LuggageCarriageFacilityList, |file| {
             for facility in file.xml.text()?.split_ascii_whitespace() {
                 match facility {
-                    "noCycles" => *bicycles = BicycleState::NotAllowed,
-                    _ if facility.starts_with("cyclesAllowed") => *bicycles = BicycleState::Allowed,
+                    "noCycles" => *bicycles = Some(false),
+                    _ if facility.starts_with("cyclesAllowed") => *bicycles = Some(true),
                     _ => {}
                 }
             }

@@ -70,7 +70,7 @@ Every non-2xx response from either service has this body:
 
 | Service | Default bind | Env vars |
 | --- | --- | --- |
-| graph (`tm-graph`) | `0.0.0.0:8081` | `TM_GRAPH_ADDR`, `TM_FEED_PATH` (default `TM_GTFS_PATH`, else `data/gtfs/actv_aut.zip`), `TM_FEED_ID` (default `actv-aut`; also selects built-in name and licence for `actv-aut`, `mom-treviso`, `trenitalia-veneto`), `TM_FEED_NAME`, `TM_FEED_LICENCE_NAME`, `TM_FEED_LICENCE_URL`, `TM_FEED_ATTRIBUTION`; bicycles on board (below): `TM_BICYCLES`; real time (2.11): `TM_REALTIME`, `TM_REALTIME_INTERVAL_S`; registration (3.5): `TM_REGISTER_URL`, `TM_ADVERTISE_URL`, `TM_REGISTER_INTERVAL_S`, `TM_REGISTER_TOKEN` |
+| graph (`tm-graph`) | `0.0.0.0:8081` | `TM_GRAPH_ADDR`, `TM_FEED_PATH` (default `TM_GTFS_PATH`, else `data/gtfs/actv_aut.zip`), `TM_FEED_ID` (default `actv-aut`; also selects built-in name and licence for `actv-aut`, `mom-treviso`, `trenitalia-veneto`), `TM_FEED_NAME`, `TM_FEED_LICENCE_NAME`, `TM_FEED_LICENCE_URL`, `TM_FEED_ATTRIBUTION`; real time (2.11): `TM_REALTIME`, `TM_REALTIME_INTERVAL_S`; registration (3.5): `TM_REGISTER_URL`, `TM_ADVERTISE_URL`, `TM_REGISTER_INTERVAL_S`, `TM_REGISTER_TOKEN` |
 | core (`tm-core`) | `0.0.0.0:8080` | `TM_CORE_ADDR`, `TM_GRAPH_URL` (default `http://127.0.0.1:8081`), `TM_OSM_PATH` (default `data/osm/actv-walk.osm.pbf`), `TM_BOUNDARIES_PATH` and `TM_PARKING_PATH` (below); several graphs: `TM_GRAPHS`, `TM_GRAPHS_FILE`, `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` (below); registration (3.5): `TM_REGISTER_TOKEN`; shared vehicles (below): `TM_SHARING_FILE` |
 | web (Vite dev) | `localhost:5173` | `TM_CORE_URL` (default `http://127.0.0.1:8080`); the dev server proxies the gRPC-web calls to the core. `TM_GEOCODER_URL` (optional): a Pelias geocoder, outside this contract. |
 
@@ -133,29 +133,6 @@ SIRI Lite services ([SIRI real time](internals/siri.md)). Example:
 ```
 TM_REALTIME=gtfs-rt=https://tpl.actv.it/aut/GTFSRT/tripUpdates,gtfs-rt=https://tpl.actv.it/aut/GTFSRT/vehiclePositions
 ```
-
-`TM_BICYCLES` says which rides of the graph take a bicycle, where the operator tells it
-on its site and the feed does not. It is a JSON array of rules, and the first one that
-fits a trip holds for it, also against the feed:
-
-```
-[
-  {"routes": ["REG", "RV"], "state": "allowed", "note": "Supplemento bici 3,50 €.",
-   "source_url": "https://www.trenitalia.com/it/regionale/bici-e-mezzi-elettrici.html"},
-  {"mode": "rail", "state": "not_allowed", "note": "Solo pieghevole, chiusa.",
-   "source_url": "https://www.trenitalia.com/it/servizi/bici-al-seguito.html"}
-]
-```
-
-`routes` (the `route_short_name` or the `route_id`) and `mode` say for which trips it
-is, both are optional. `state` is `allowed` where the operator takes bicycles as a rule,
-with the conditions in the `note`; `not_allowed`; or `unknown` where it depends on the
-single ride and the feed does not say on which: only a few trains, only some hours.
-`note` (optional) is shown to the traveller, `source_url` (required) is the page of the
-operator. For a trip without a rule the feed counts: `bikes_allowed` of GTFS (1 and 2),
-the `LuggageCarriageFacilityList` in the `facilities` of a NeTEx journey, else of its line
-(`cyclesAllowed` and the values that begin with it, `noCycles`). A graph with a value that
-cannot be read does not start.
 
 `RUST_LOG` controls logging for both Rust services. The core sends
 `Access-Control-Allow-Origin: *` so the web app can also call it directly.
@@ -321,10 +298,8 @@ agency in `agency.txt` (the only agency when `agency_id` is empty or
 unknown); older graphs may omit it, which reads as `null`. The same `Route` objects are embedded in
 `/v1/patterns-by-stops` responses.
 
-`bicycles` is what holds for the trips of the route together: `allowed` when at least
-one takes a bicycle, else `unknown` when that is not known of one, else `not_allowed`.
-A route without trips has the state of its rule (`TM_BICYCLES` in 1.2), else `unknown`.
-Older graphs may omit it, which reads as `unknown`.
+`bicycles: true`, left out when false, says that at least one trip of the route takes a
+bicycle (2.7).
 
 <!-- example: graph.routes.response -->
 ```json
@@ -339,8 +314,7 @@ Older graphs may omit it, which reads as `unknown`.
       "route_type": 3,
       "mode": "bus",
       "color": "#5B5B5B",
-      "text_color": "#FFFFFF",
-      "bicycles": "not_allowed"
+      "text_color": "#FFFFFF"
     },
     {
       "route_id": "T1_UM",
@@ -351,8 +325,7 @@ Older graphs may omit it, which reads as `unknown`.
       "route_type": 0,
       "mode": "tram",
       "color": "#E31E24",
-      "text_color": "#FFFFFF",
-      "bicycles": "not_allowed"
+      "text_color": "#FFFFFF"
     }
   ]
 }
@@ -405,7 +378,7 @@ a RAPTOR "route". `pattern_id` is opaque.
 | `exclude_pattern_ids` | string[] | Optional. Patterns the caller already holds; they are omitted from the response. |
 | `alighting` | bool | Optional, default false. For a search back in time: selects the patterns that can be left at one or more of `stop_ids` instead of those that can be boarded there. |
 | `realtime_version` | int | Optional. `realtime_version` of an earlier response, to go on with the same real-time state (2.11). |
-| `bicycles` | string[] | Optional. Only the trips in one of these states: `["allowed"]`, or `["allowed", "unknown"]`. Empty or left out: every trip. |
+| `bicycles` | bool | Optional, default false. Only the trips that take a bicycle (2.7). |
 
 **Semantics.** The response contains every pattern that can be boarded at one
 or more of `stop_ids`, except excluded ones: a pattern that only ends there, or
@@ -445,8 +418,7 @@ never in `no_drop_off`, because there the restriction means nothing.
 **Bicycles.** With `bicycles` the answer is that of a graph that has no other trips: a
 pattern keeps its `pattern_id` and has fewer trips, and of two trips that are one
 departure the one that is left counts. So a search with a bicycle holds its own patterns
-and does not mix them with those of another one. Every other request is answered as if
-the field did not exist.
+and does not mix them with those of another one.
 
 **Trains.** `trip_short_name` of a trip is the number of the train, by the rules
 of 2.10. It is left out when there is none.
@@ -464,7 +436,7 @@ the graph has none and answers from the timetable.
   "to_time": 33300,
   "exclude_pattern_ids": ["T2_UM:0"],
   "realtime_version": 412,
-  "bicycles": ["allowed"]
+  "bicycles": true
 }
 ```
 
@@ -511,8 +483,7 @@ Response (one pattern and two of its trips shown):
       "route_type": 0,
       "mode": "tram",
       "color": "#E31E24",
-      "text_color": "#FFFFFF",
-      "bicycles": "not_allowed"
+      "text_color": "#FFFFFF"
     }
   ],
   "unknown_stop_ids": [],
@@ -547,10 +518,10 @@ returned itineraries and their `alternatives` (3.3), and once per
   stop.
 - `alerts` (2.12): those about the trip, its route, its agency, one of the two
   stops, their stations or the whole feed that are in force during the ride.
-- `bicycles`: whether the trip takes a bicycle that is not folded. `state` is
-  `allowed`, `not_allowed` or `unknown`; `note` and `source_url` are those of the rule
-  (`TM_BICYCLES` in 1.2), `null` when the feed says it or nobody does. Older graphs may
-  omit it, which reads as `unknown`.
+- `bicycles`: `true` when the feed says that the trip takes a bicycle that is not
+  folded: `bikes_allowed` 1 in GTFS; in NeTEx a value that begins with `cyclesAllowed` in
+  the `LuggageCarriageFacilityList` of the `facilities` of the journey, else of its line.
+  Left out when the feed says no or nothing, and for a run that is only in real time.
 
 <!-- example: graph.trip_segments.request -->
 ```json
@@ -593,12 +564,7 @@ returned itineraries and their `alternatives` (3.3), and once per
             { "agency_name": null, "route_id": "T1_UM", "trip_id": null, "stop_id": null }
           ]
         }
-      ],
-      "bicycles": {
-        "state": "not_allowed",
-        "note": "Solo pieghevole, nella sua custodia.",
-        "source_url": "https://actv.avmspa.it/it/condizioni-generali-trasporto-AVM-Actv"
-      }
+      ]
     }
   ]
 }
@@ -678,7 +644,7 @@ With a `date` the answer has the real-time state of that run (2.11):
 - `alerts` (2.12): those about the trip, its route (also at one stop only), its
   agency or the whole feed, in force during the run, or now without a `date`.
 
-`bicycles` says whether the trip takes a bicycle, as in 2.7, with or without a `date`.
+`bicycles` is that of 2.7, with or without a `date`.
 
 `GET /v1/trips/AUT_ACTV_799_33759?date=2026-12-16` (two of its stops shown)
 
@@ -704,8 +670,7 @@ With a `date` the answer has the real-time state of that run (2.11):
     "route_type": 0,
     "mode": "tram",
     "color": "#E31E24",
-    "text_color": "#FFFFFF",
-    "bicycles": "not_allowed"
+    "text_color": "#FFFFFF"
   },
   "stop_times": [
     {
@@ -744,8 +709,7 @@ With a `date` the answer has the real-time state of that run (2.11):
     "coordinates": [[12.290858, 45.505959], [12.28606, 45.505257]]
   },
   "realtime_state": "updated",
-  "alerts": [],
-  "bicycles": { "state": "unknown", "note": null, "source_url": null }
+  "alerts": []
 }
 ```
 
@@ -800,8 +764,7 @@ of a station or entrance: 404.
       "route_type": 0,
       "mode": "tram",
       "color": "#E31E24",
-      "text_color": "#FFFFFF",
-      "bicycles": "not_allowed"
+      "text_color": "#FFFFFF"
     }
   ],
   "departures": [
@@ -1057,8 +1020,7 @@ Response (at 23:30, two departures of the first stop shown):
       "route_type": 0,
       "mode": "tram",
       "color": "#E31E24",
-      "text_color": "#FFFFFF",
-      "bicycles": "not_allowed"
+      "text_color": "#FFFFFF"
     }
   ],
   "alerts": []
@@ -1102,8 +1064,7 @@ order (`feed_id` = graph id):
   `rail` < `ferry`).
 - `connected_feeds`: graphs reachable by at least one interchange walk
   (adjacency used for graph selection).
-- `bicycles`: `allowed` when at least one trip of the graph takes a bicycle on board,
-  else `unknown` or `not_allowed`, as for a route (2.4).
+- `bicycles: true`, left out when false: at least one trip of the graph takes a bicycle.
 
 `own_vehicles` lists what `own_vehicle` can ask for in `/plan` (3.3) on this core: each
 `mode` with its `uses`. Another one is no error, but finds nothing: a car without
@@ -1137,8 +1098,7 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
       "bbox": [11.882432, 45.044678, 12.384969, 45.661823],
       "stop_count": 2230,
       "modes": ["bus", "tram"],
-      "connected_feeds": [],
-      "bicycles": "not_allowed"
+      "connected_feeds": []
     }
   ],
   "attributions": [
@@ -1248,11 +1208,10 @@ car, and asks for one or more uses of it.
 | Field | Type | Rule |
 | --- | --- | --- |
 | `mode` | string | Required. `bicycle`, `scooter` (kick scooter) or `car`, else 400. |
-| `uses` | array | Required, at least one, else 400. `whole_way`: from door to door without public transport. `park`: it is left at a parking place near a stop, and the journey goes on by public transport. `on_board`: it is taken along on the rides that allow it. A `car` has only `park`, and only a `bicycle` has `on_board`, else 400. |
+| `uses` | array | Required, at least one, else 400. `whole_way`: from door to door without public transport. `park`: it is left at a parking place near a stop, and the journey goes on by public transport. `on_board`: it is taken along on rides that take it (`bicycles` in the answer). A `car` has only `park`, and only a `bicycle` has `on_board`, else 400. |
 | `parked_at` | `{lat, lon}` | Optional. Where the vehicle stands, for the way back. Without it the traveller has the vehicle with them at the origin. Not with `on_board` (400). |
 | `parking_id` | string | Optional, only with `parked_at` (else 400). The `parking_id` of that place in an earlier answer, for what is known of it. One that the core does not know, or not any more, is no error. |
 | `max_ride_s` | int | Optional, `300..=3600`, default 1200 for a bicycle, 900 for a kick scooter and 1800 for a car, else 400. Longest way on the vehicle to a stop, from one or between two, without the time to take it and to park it. `max_access_m` stays the limit of what is walked. The whole way has a limit of the core (5). |
-| `include_unknown` | bool | Optional, default false. True: `on_board` may take rides of which it is not known whether they take a bicycle. |
 
 <!-- example: core.plan.request_own_vehicle -->
 ```json
@@ -1513,17 +1472,14 @@ because no timetable covers the date (`date_out_of_range`).
   are `null` when they are not known, which is not a no. `parking_id` is opaque, and
   `null` for `none_known`. With `parked_at` the place has `parking` when the core knows
   the `parking_id`; else its `name` is empty.
-- `on_board`: every ride takes the bicycle. The ways at both ends and between two rides
-  are on it where that is faster, else it is walked with the bicycle in hand, in a walk leg
-  that counts as walked. These itineraries are not compared with those without the bicycle,
-  whose traveller arrives without it. One is there when it spares at least 10 minutes, as
-  for `park`, next to the whole way on the bicycle.
-- With the use `on_board` in the request every transit leg has `bicycles`, also in the
-  other itineraries, and so has each of the `alternatives`: `state` is `allowed`,
-  `not_allowed` or `unknown`, `note` the rule in words and `source_url` the page of the
-  operator, or `null` (2.7). A client never shows `unknown` as a yes. With
-  `include_unknown` the itineraries where every ride is `allowed` are the same, and one with
-  an `unknown` ride is there when it saves at least 5 minutes next to all of them.
+- `on_board`: every ride takes the bicycle, and so do its `alternatives`. The ways at both
+  ends and between two rides are on it where that is faster, else it is walked with the
+  bicycle in hand, in a walk leg that counts as walked. These itineraries are not compared
+  with those without the bicycle, whose traveller arrives without it. One is there when it
+  spares at least 10 minutes, as for `park`, next to the whole way on the bicycle.
+- `bicycles: true` on a transit leg, whatever the request asks for: the timetable says
+  that this ride takes a bicycle that is not folded. Left out when it says no, or nothing,
+  as most do.
 - `own_vehicle` with other fields: `max_transfers`, `avoid_modes`, `search_window_s` and
   `arrive_by` hold as for the other itineraries. The ways on the vehicle count from the
   coordinates, also from a `from_place` or to a `to_place`; the stops of these places need
@@ -1770,31 +1726,27 @@ bicycle left at the station, and taken along.
           "duration_s": 1020,
           "distance_m": 26900,
           "route": {
-            "route_id": "IT::Line:railTRENITALIA:0083_620083",
+            "route_id": "IT::Line:railTRENITALIA:0083_50083",
             "agency_name": "TRENITALIA",
-            "short_name": "RV",
-            "long_name": "Regionale Veloce",
+            "short_name": "IC",
+            "long_name": "Intercity",
             "color": null,
             "text_color": null
           },
-          "trip_id": "RV-3457",
+          "trip_id": "IC-584",
           "service_date": "2026-11-30",
-          "headsign": "Verona Porta Nuova",
+          "headsign": "Roma Termini",
           "intermediate_stops": [],
           "geometry": { "type": "LineString", "coordinates": [[12.23183, 45.48214], [12.0436, 45.4322], [11.88057, 45.41773]] },
           "realtime_state": "scheduled",
           "scheduled_departure": null,
           "scheduled_arrival": null,
           "alerts": [],
-          "trip_short_name": "3457",
+          "trip_short_name": "584",
           "from_index": 1,
           "to_index": 2,
           "geometry_follows_line": true,
-          "bicycles": {
-            "state": "allowed",
-            "note": "Solo sui treni con il pittogramma della bici, finché c'è posto. Supplemento bici 3,50 €.",
-            "source_url": "https://www.trenitalia.com/it/regionale/bici-e-mezzi-elettrici.html"
-          }
+          "bicycles": true
         },
         {
           "mode": "bicycle",
@@ -1923,31 +1875,27 @@ bicycle left at the station, and taken along.
           "duration_s": 1020,
           "distance_m": 26900,
           "route": {
-            "route_id": "IT::Line:railTRENITALIA:0083_620083",
+            "route_id": "IT::Line:railTRENITALIA:0083_50083",
             "agency_name": "TRENITALIA",
-            "short_name": "RV",
-            "long_name": "Regionale Veloce",
+            "short_name": "IC",
+            "long_name": "Intercity",
             "color": null,
             "text_color": null
           },
-          "trip_id": "RV-3457",
+          "trip_id": "IC-584",
           "service_date": "2026-11-30",
-          "headsign": "Verona Porta Nuova",
+          "headsign": "Roma Termini",
           "intermediate_stops": [],
           "geometry": { "type": "LineString", "coordinates": [[12.23183, 45.48214], [12.0436, 45.4322], [11.88057, 45.41773]] },
           "realtime_state": "scheduled",
           "scheduled_departure": null,
           "scheduled_arrival": null,
           "alerts": [],
-          "trip_short_name": "3457",
+          "trip_short_name": "584",
           "from_index": 1,
           "to_index": 2,
           "geometry_follows_line": true,
-          "bicycles": {
-            "state": "allowed",
-            "note": "Solo sui treni con il pittogramma della bici, finché c'è posto. Supplemento bici 3,50 €.",
-            "source_url": "https://www.trenitalia.com/it/regionale/bici-e-mezzi-elettrici.html"
-          }
+          "bicycles": true
         },
         {
           "mode": "walk",
@@ -2349,9 +2297,8 @@ here: the JSON API has the three calls it had before the gRPC API, and no later 
   A change is tight by what is left without these modes, as in a plan.
 - **Own vehicle.** `own_vehicle` has the rules of 3.3 with one use, the `vehicle_use` of
   the journey: `park` or `on_board`, else 400, because the whole way has no rides. With
-  `on_board` the other departures are rides that take the bicycle (with
-  `include_unknown` also those of which it is not known), each with its `bicycles`, and
-  the ways between two stops and to `to` take as long as with it. With `park` and
+  `on_board` the other departures are rides that take the bicycle, and the ways between
+  two stops and to `to` take as long as with it. With `park` and
   `parked_at` the `walk_after_s` of the other departures of the last ride is the walk to
   the vehicle and the way on it to `to`, also from a stop of `to_place`; without
   `parked_at` the vehicle stays behind and changes nothing. `walk_after_s` of the rides
@@ -2485,7 +2432,7 @@ Per `POST /plan` (departure resolved to local service date `D` and time `t`):
    With `arrive_by` rounds go back from the egress stops, with `alighting`.
    Journeys with an own vehicle are another search at the same time, with patterns of its
    own, so that the others are those of a plan without it: from the stops near a parking
-   place, or for a bicycle on board with the `bicycles` it can take in every call.
+   place, or for a bicycle on board with `bicycles` in every call.
 4. One `POST /v1/trip-segments` for all transit legs of the chosen
    itineraries, and with `leg_alternatives` for the other departures listed.
 

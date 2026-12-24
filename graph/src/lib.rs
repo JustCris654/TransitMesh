@@ -4,7 +4,6 @@
 //! answers transit data queries over HTTP. No street data, no search.
 
 pub mod api;
-pub mod bicycles;
 pub mod calendar;
 pub mod config;
 pub mod feed;

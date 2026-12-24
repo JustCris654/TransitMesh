@@ -5,8 +5,6 @@ import type {
   Alert,
   AlertEffect,
   Bbox,
-  BicycleRule,
-  BicycleState,
   Direction,
   FeedSummary,
   GraphPlanStatus,
@@ -420,12 +418,6 @@ const PARKING_KINDS: Record<number, ParkingKind> = {
   [planner.Parking_Kind.NONE_KNOWN]: 'none_known',
 }
 
-/** Everything else is not known. */
-const BICYCLE_STATES: Record<number, BicycleState> = {
-  [common.BicycleRule_State.ALLOWED]: 'allowed',
-  [common.BicycleRule_State.NOT_ALLOWED]: 'not_allowed',
-}
-
 const REALTIME_STATES: Record<number, RealtimeState> = {
   [common.RealtimeState.UPDATED]: 'updated',
   [common.RealtimeState.CANCELED]: 'canceled',
@@ -524,7 +516,7 @@ function toFeedSummary(feed: planner.Feed): FeedSummary {
     stop_count: feed.stopCount,
     modes: feed.modes.map((mode) => MODES[mode]),
     connected_feeds: feed.connectedFeeds,
-    bicycles: BICYCLE_STATES[feed.bicycles] ?? 'unknown',
+    bicycles: feed.bicycles,
   }
 }
 
@@ -540,14 +532,13 @@ function toStopRef({ feed_id, stop_id }: StopRef) {
   return { feedId: feed_id, stopId: stop_id }
 }
 
-function toOwnVehicle({ mode, uses, parked_at, parking_id, max_ride_s, include_unknown }: OwnVehicle) {
+function toOwnVehicle({ mode, uses, parked_at, parking_id, max_ride_s }: OwnVehicle) {
   return {
     mode: SHARING_MODES_ON_WIRE[mode],
     uses: uses.map((use) => VEHICLE_USES_ON_WIRE[use]),
     parkedAt: parked_at,
     parkingId: parking_id,
     maxRideS: max_ride_s,
-    includeUnknown: include_unknown,
   }
 }
 
@@ -624,7 +615,7 @@ function toLeg(leg: planner.Leg): Leg {
     own_vehicle: leg.ownVehicle
       ? { take_s: leg.ownVehicle.takeS, leave_s: leg.ownVehicle.leaveS, pushed: leg.ownVehicle.pushed.map(({ startIndex, endIndex }) => [startIndex, endIndex]) }
       : null,
-    bicycles: leg.bicycles ? toBicycleRule(leg.bicycles) : null,
+    bicycles: leg.bicycles,
     alternatives: leg.alternatives.map(toLegAlternative),
     tight_change: leg.tightChange,
     steps: leg.steps.map(toWalkStep),
@@ -700,12 +691,7 @@ function toLegAlternative(alternative: planner.LegAlternative): LegAlternative {
     scheduled_departure: alternative.scheduledDeparture ?? null,
     scheduled_arrival: alternative.scheduledArrival ?? null,
     keeps_connections: alternative.keepsConnections,
-    bicycles: alternative.bicycles ? toBicycleRule(alternative.bicycles) : null,
   }
-}
-
-function toBicycleRule({ state, note, sourceUrl }: common.BicycleRule): BicycleRule {
-  return { state: BICYCLE_STATES[state] ?? 'unknown', note: note ?? null, source_url: sourceUrl ?? null }
 }
 
 function toAlert(alert: realtime.Alert): Alert {

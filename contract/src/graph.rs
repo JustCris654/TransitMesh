@@ -6,7 +6,7 @@ use rkyv::Archive;
 use serde::{Deserialize, Serialize};
 
 use crate::common::{
-    Bbox, BicycleRule, BicycleState, Geometry, Mode, PatternId, RouteId, ServiceId, ServiceTime,
+    Bbox, Geometry, Mode, PatternId, RouteId, ServiceId, ServiceTime,
     StopId, TripId,
 };
 use crate::realtime::{Alert, RealtimeState};
@@ -133,9 +133,9 @@ pub struct Route {
     /// `"#RRGGBB"` (upper-case hex), `null` when the feed has none.
     pub color: Option<String>,
     pub text_color: Option<String>,
-    /// The best of its trips ([`BicycleState::best`]).
-    #[serde(default)]
-    pub bicycles: BicycleState,
+    /// Whether one of its trips takes a bicycle.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bicycles: bool,
 }
 
 /// `GET /v1/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD` (`to` optional, defaults to `from`).
@@ -189,10 +189,9 @@ pub struct PatternsByStopsRequest {
     /// real-time state. The graph keeps the last two.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub realtime_version: Option<u32>,
-    /// Only the trips in one of these states, for a traveller with a bicycle.
-    /// Empty: every trip.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub bicycles: Vec<BicycleState>,
+    /// Only the trips that take a bicycle.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bicycles: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -312,6 +311,7 @@ pub struct TripSegment {
     /// the two stops or the whole feed.
     #[serde(default)]
     pub alerts: Vec<Alert>,
-    #[serde(default)]
-    pub bicycles: BicycleRule,
+    /// Whether the feed says that the trip takes a bicycle that is not folded.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bicycles: bool,
 }

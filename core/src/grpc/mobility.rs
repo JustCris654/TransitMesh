@@ -394,7 +394,7 @@ impl MobilityService for Mobility {
             geometry: Some(convert::polyline(&detail.geometry)),
             realtime_state: convert::realtime_state(detail.realtime_state),
             alerts: alerts(graph, detail.alerts),
-            bicycles: Some(convert::bicycle_rule(detail.bicycles)),
+            bicycles: detail.bicycles,
         }))
     }
 

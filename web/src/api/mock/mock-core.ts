@@ -1,4 +1,4 @@
-import type { Alert, Bbox, BicycleRule, FeedSummary, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, LegAlternative, MapStop, OwnVehicle, Place, PlanRequest, PlanResponse, PlanWarning, SharingArea, SharingMode, SharingSystem, StopDeparture, StopPlace, StopRef, StopsResponse, StopTimetable, TransitRoute, TripDetail, VehiclePosition, VehicleUse, WalkStep } from '../contract.ts'
+import type { Alert, Bbox, FeedSummary, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, LegAlternative, MapStop, OwnVehicle, Place, PlanRequest, PlanResponse, PlanWarning, SharingArea, SharingMode, SharingSystem, StopDeparture, StopPlace, StopRef, StopsResponse, StopTimetable, TransitRoute, TripDetail, VehiclePosition, VehicleUse, WalkStep } from '../contract.ts'
 import type { VehicleFilter } from '../client.ts'
 import { createApiError } from '../errors.ts'
 import { haversineMetres, isInsideBbox, lineLengthMetres, toLonLat } from '../../lib/geo.ts'
@@ -29,7 +29,7 @@ import { findMockRental, MOCK_STATIONS, MOCK_SYSTEMS, MOCK_VEHICLES } from './mo
  * Trips near `nowMs` have the real-time data of their line. With `sharing_modes` it adds rides on the vehicles of `mock-sharing.ts`: for
  * the whole way, and from Mestre to the station and on by train. With `own_vehicle` it
  * adds one itinerary for each use where a line of trains does the rest; its places to park
- * are in `mock-parking.ts`, and one of the two lines is `unknown` to take bicycles. With
+ * are in `mock-parking.ts`, and one of the two lines takes bicycles. With
  * `leg_alternatives` each ride lists the other trips between its two stops, with
  * `walk_steps` each walk its two corners. It has no `RefreshItinerary`.
  */
@@ -47,7 +47,6 @@ const RIDES: Record<SharingMode, { speedMps: number; maxM: number }> = {
 
 /** As the core. */
 const MAX_WHOLE_WAY_S = { bicycle: 5400, scooter: 2700, car: 0 }
-const UNKNOWN_RULE: BicycleRule = { state: 'unknown', note: null, source_url: null }
 
 interface Ride {
   pattern: MockPattern
@@ -362,7 +361,6 @@ export function buildMockPlan({
     const bounds = request.arrive_by ? { fromS: startS - searchWindowS, untilS: startS } : { fromS: startS, untilS: Infinity }
     const itineraries = found
       .map((itinerary) => addOtherDepartures({ itinerary, bounds, isListed: request.leg_alternatives ?? false, nowS: Math.floor(nowMs / 1000) }))
-      .map((itinerary) => (request.own_vehicle?.uses.includes('on_board') ? { ...itinerary, legs: itinerary.legs.map(addBicycleRules) } : itinerary))
       .map((itinerary) => (request.walk_steps ? { ...itinerary, legs: itinerary.legs.map(addSteps) } : itinerary))
     const rounds = Math.max(1, ...itineraries.map((itinerary) => itinerary.transfers + 2))
     const graphs = buildGraphTimings({ origin, destination, itineraries, expiredFeedIds, maxAccessM, graphMs: Math.round(latencyMs * 0.4), rounds })
@@ -641,7 +639,7 @@ function checkOwnVehicle({ mode, uses, parked_at, parking_id, max_ride_s = DEFAU
 
 /** One itinerary for each use of the own vehicle, or none. */
 function planOwn({
-  own: { mode, uses, parked_at, parking_id, max_ride_s = DEFAULT_MAX_RIDE_S[mode], include_unknown = false },
+  own: { mode, uses, parked_at, parking_id, max_ride_s = DEFAULT_MAX_RIDE_S[mode] },
   origin,
   destination,
   named,
@@ -705,10 +703,7 @@ function planOwn({
   if (uses.includes('on_board')) {
     const ways = planTrains({
       ...trains,
-      templates: common.templates.filter(({ patterns }) => {
-        const state = MOCK_PATTERNS[patterns[0]].bicycles?.state
-        return state === 'allowed' || (state === undefined && include_unknown)
-      }),
+      templates: common.templates.filter(({ patterns }) => MOCK_PATTERNS[patterns[0]].bicycles),
       toStation: (station, departureS) => ride(origin, station, departureS, [0, 60]),
       fromStation: (station, departureS) => ride(station, destination, departureS, [60, 0]),
     })
@@ -723,14 +718,6 @@ function buildOwnLeg({ mode, from, to, departureS, standS: [take_s, leave_s] }: 
   const duration = Math.round(path.distance_m / RIDES[mode].speedMps) + take_s + leave_s
   const isPushed = mode !== 'car' && to.stop_id !== null && path.geometry.coordinates.length === 4
   return { ...path, mode, arrival: formatTime(departureS + duration), duration_s: duration, own_vehicle: { take_s, leave_s, pushed: isPushed ? [[2, 3]] : [] } }
-}
-
-/** Of the ride, and of the other departures. */
-function addBicycleRules(leg: Leg): Leg {
-  const find = ({ feed_id, route }: Pick<Leg, 'feed_id' | 'route'>) =>
-    Object.values(MOCK_PATTERNS).find((pattern) => pattern.feed_id === feed_id && pattern.route.route_id === route?.route_id)?.bicycles ?? UNKNOWN_RULE
-  if (leg.route === null) return leg
-  return { ...leg, bicycles: find(leg), alternatives: leg.alternatives.map((other) => ({ ...other, bicycles: find(other) })) }
 }
 
 /** Walk to the vehicle, ride and, from the station where it is returned, walk on. */
@@ -843,7 +830,7 @@ function buildRideLeg({ ride, earliestS, skippedTrips, nowS }: { ride: Ride; ear
     alerts: findMockAlerts({ feedId: pattern.feed_id, routeId: pattern.route.route_id, stopIds: [stops[board].stop_id, stops[alight].stop_id], nowS }),
     rental: null,
     own_vehicle: null,
-    bicycles: null,
+    bicycles: pattern.bicycles ?? false,
     alternatives: [],
     tight_change: false,
     steps: [],
@@ -931,7 +918,6 @@ function listOtherTrips({ leg, nowS }: { leg: Leg; nowS: number }): LegAlternati
           scheduled_departure: realtime_state && scheduled_departure,
           scheduled_arrival: realtime_state && scheduled_departure && formatTime(toEpochS(scheduled_departure) + rideS),
           keeps_connections: true,
-          bicycles: null,
         }),
       )
   })
@@ -997,7 +983,7 @@ function buildWalkLeg({ from, to, departureS, walkMps = DEFAULT_WALK_SPEED_MPS }
     alerts: [],
     rental: null,
     own_vehicle: null,
-    bicycles: null,
+    bicycles: false,
     alternatives: [],
     tight_change: false,
     steps: [],

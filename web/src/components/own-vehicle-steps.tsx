@@ -1,10 +1,8 @@
-import type { BicycleRule, Leg, OwnVehicleMode, Place } from '../api/contract.ts'
+import type { Leg, OwnVehicleMode, Place } from '../api/contract.ts'
 import { formatClock, formatDistance, formatDuration } from '../lib/format.ts'
-import { toWebUrl } from '../lib/links.ts'
 import type { ParkedVehicle } from '../lib/own-vehicle-choice.ts'
-import { describeBicycleRule, describeParking, getParkingLabel, getPushedMetres, isParkingPlace, NO_TRAFFIC, OWN_VEHICLE_WORDS } from '../lib/own-vehicle.ts'
+import { describeParking, getParkingLabel, getPushedMetres, isParkingPlace, NO_TRAFFIC, OWN_VEHICLE_WORDS } from '../lib/own-vehicle.ts'
 import { LegChip } from './leg-chips.tsx'
-import { ModeIcon } from './mode-icon.tsx'
 
 /** A way on the own vehicle, with the place where it is left or taken again. */
 export function OwnLegStep({ leg, fromName, toName, onGoBack }: { leg: Leg; fromName: string; toName: string; onGoBack: (parked: ParkedVehicle) => void }) {
@@ -73,22 +71,4 @@ function describeStandstill({ own_vehicle, from, to }: Leg) {
   const isStop = ({ stop_id, parking }: Place) => stop_id !== null && parking === null
   const reasons = [takeS > 0 && (isStop(from) ? 'scendere' : 'partire'), leaveS > 0 && (isStop(to) ? 'salire' : 'parcheggiare')]
   return `, di cui ${formatDuration(takeS + leaveS)} per ${reasons.filter(Boolean).join(' e ')}`
-}
-
-/** Whether a ride takes a bicycle, with the rule of the operator. The colour is for who has it along: for the others it is only good to know. */
-export function BicycleNote({ rule, operator, isWithBicycle }: { rule: BicycleRule; operator: string | null; isWithBicycle: boolean }) {
-  const url = toWebUrl(rule.source_url)
-  return (
-    <span className={isWithBicycle ? `bicycle-note bicycle-note--${rule.state}` : 'bicycle-note'}>
-      <ModeIcon mode="bicycle" />
-      <span>
-        {describeBicycleRule({ rule, operator })}{' '}
-        {url && (
-          <a href={url} target="_blank" rel="noopener noreferrer">
-            Regole dell'operatore <span aria-hidden="true">↗</span>
-          </a>
-        )}
-      </span>
-    </span>
-  )
 }

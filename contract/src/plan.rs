@@ -7,7 +7,7 @@ use chrono::{DateTime, FixedOffset, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use crate::common::{
-    Bbox, BicycleRule, BicycleState, Geometry, LatLon, Mode, RouteId, StopId, TripId,
+    Bbox, Geometry, LatLon, Mode, RouteId, StopId, TripId,
 };
 use crate::graph::Licence;
 use crate::realtime::{Alert, RealtimeState};
@@ -113,10 +113,6 @@ pub struct OwnVehicle {
     /// in seconds. Default: `bicycle` 1200, `scooter` 900, `car` 1800.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_ride_s: Option<u32>,
-    /// `on_board` may also take the rides of which it is not known whether they
-    /// take a bicycle.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub include_unknown: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -364,9 +360,9 @@ pub struct Leg {
     /// Set for a way on the traveller's own vehicle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_vehicle: Option<OwnRide>,
-    /// Transit legs, when the request has the use `on_board`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bicycles: Option<BicycleRule>,
+    /// Transit legs: the feed says that the ride takes a bicycle that is not folded.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bicycles: bool,
     /// With `leg_alternatives`: other departures of any line between the two
     /// stops, or others of the same places, by departure.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -520,9 +516,6 @@ pub struct LegAlternative {
     /// It fits between the legs before and after this one. False for the next
     /// departure when it comes too late for the rest of the itinerary.
     pub keeps_connections: bool,
-    /// As in [`Leg`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bicycles: Option<BicycleRule>,
 }
 
 /// A vehicle, or a kind of vehicle at a station, that can be rented.
@@ -737,9 +730,9 @@ pub struct FeedSummary {
     /// Graphs reachable from this one by an interchange walk.
     #[serde(default)]
     pub connected_feeds: Vec<String>,
-    /// The best of its trips ([`BicycleState::best`]).
-    #[serde(default)]
-    pub bicycles: BicycleState,
+    /// Whether one of its trips takes a bicycle.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bicycles: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -846,7 +839,6 @@ mod tests {
             parked_at: None,
             parking_id: None,
             max_ride_s: None,
-            include_unknown: false,
         };
         for (mode, uses) in [
             (Mode::Bicycle, &[WholeWay, Park, OnBoard][..]),

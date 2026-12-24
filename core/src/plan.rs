@@ -218,7 +218,7 @@ pub fn street_leg(
         alerts: Vec::new(),
         rental: None,
         own_vehicle: None,
-        bicycles: None,
+        bicycles: false,
         alternatives: Vec::new(),
         tight_change: false,
         steps: Vec::new(),
@@ -267,6 +267,7 @@ pub fn transit_leg(
     let (realtime_state, [scheduled_departure, scheduled_arrival]) =
         realtime_of(segment.as_ref(), own_clock, [from_zone, to_zone]);
     let geometry_follows_line = segment.as_ref().is_some_and(|s| s.from_shape);
+    let bicycles = segment.as_ref().is_some_and(|s| s.bicycles);
     let (geometry, alerts) = segment.map(|s| (s.geometry, s.alerts)).unzip();
     let geometry = geometry.unwrap_or_else(|| Geometry::LineString {
         coordinates: stops[board..=alight]
@@ -301,7 +302,7 @@ pub fn transit_leg(
         alerts: alerts.unwrap_or_default(),
         rental: None,
         own_vehicle: None,
-        bicycles: None,
+        bicycles,
         alternatives: Vec::new(),
         tight_change: false,
         steps: Vec::new(),

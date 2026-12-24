@@ -29,13 +29,12 @@ export interface OwnVehicleChoice {
   uses: VehicleUse[]
   /** `null`: the default of the vehicle. */
   maxRideS: number | null
-  includeUnknown: boolean
   parked: ParkedVehicle | null
   /** The vehicle still stands there. Else the traveller has it. */
   isParked: boolean
 }
 
-const NO_CHOICE: OwnVehicleChoice = { mode: null, uses: [], maxRideS: null, includeUnknown: false, parked: null, isParked: false }
+const NO_CHOICE: OwnVehicleChoice = { mode: null, uses: [], maxRideS: null, parked: null, isParked: false }
 
 /** The place where the vehicle chosen now stands, `null` when the traveller has it. */
 export function getParked({ mode, parked, isParked }: OwnVehicleChoice) {
@@ -62,7 +61,6 @@ export function toOwnVehicle({ choice, ownVehicles }: { choice: OwnVehicleChoice
     parked_at: parked ? { lat: parked.lat, lon: parked.lon } : undefined,
     parking_id: parked?.parking_id ?? undefined,
     max_ride_s: choice.maxRideS ?? undefined,
-    include_unknown: choice.includeUnknown && chosen.includes('on_board'),
   }
 }
 
@@ -75,13 +73,12 @@ export function saveOwnVehicle(choice: OwnVehicleChoice) {
 
 /** The choice of the last visit, without what cannot be read. */
 export function loadOwnVehicle(): OwnVehicleChoice {
-  const { mode, uses, maxRideS, includeUnknown, parked } = parse(readStored(KEY))
+  const { mode, uses, maxRideS, parked } = parse(readStored(KEY))
   const isPlace = OWN_VEHICLE_MODES.includes(parked?.mode) && Number.isFinite(parked.lat) && Number.isFinite(parked.lon)
   return {
     mode: OWN_VEHICLE_MODES.includes(mode) ? mode : null,
     uses: VEHICLE_USES.filter((use) => Array.isArray(uses) && uses.includes(use)),
     maxRideS: MAX_RIDE_OPTIONS.some(({ value }) => value === maxRideS) ? maxRideS : null,
-    includeUnknown: includeUnknown === true,
     parked: isPlace ? parked : null,
     isParked: isPlace,
   }

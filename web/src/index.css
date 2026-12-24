@@ -685,7 +685,6 @@ select {
   accent-color: var(--own);
 }
 
-.own-vehicle__check--more,
 .own-vehicle__uses .own-vehicle__note {
   margin-left: 21px;
 }
@@ -879,7 +878,7 @@ select {
   animation: live-pulse 2s ease-in-out infinite;
 }
 
-.card-warnings {
+.alert-count {
   align-self: flex-start;
   font-size: 0.78rem;
   font-weight: 600;
@@ -1222,34 +1221,6 @@ select {
 .step__alternatives ul {
   padding-left: 0;
   list-style: none;
-}
-
-.bicycle-note {
-  display: flex;
-  gap: 6px;
-  font-size: 0.8rem;
-  color: var(--ink-soft);
-}
-
-.bicycle-note .mode-icon {
-  margin-top: 1px;
-}
-
-.bicycle-note a {
-  white-space: nowrap;
-  color: inherit;
-}
-
-.bicycle-note--allowed {
-  color: var(--live);
-}
-
-.bicycle-note--not_allowed {
-  color: var(--danger-ink);
-}
-
-.bicycle-note--unknown {
-  color: var(--late);
 }
 
 .step__dot {
