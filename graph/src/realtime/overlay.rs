@@ -35,6 +35,9 @@ const POSITION_AGE_S: i64 = 180;
 /// A vehicle this near a stop is at it.
 const AT_STOP_M: f64 = 50.0;
 
+/// A vehicle that comes nearer to its first stop does so by this much between two positions.
+const NEARER_M: f64 = 20.0;
+
 /// A vehicle is not faster than this as the crow flies, unless the timetable has it so.
 const FASTEST_MPS: f64 = 17.0;
 
@@ -646,8 +649,8 @@ struct Place {
     seen_at: ServiceTime,
     /// Before this it does not leave `next_stop`, if it was there.
     leaves_at: Option<ServiceTime>,
-    /// Before this it is not at the stop that it came to next.
-    comes_at: ServiceTime,
+    /// Before this it is not at the stop that it comes to next.
+    comes_at: Option<ServiceTime>,
 }
 
 /// Some sources name the last stop until the vehicle is at the next one or longer, others
@@ -719,28 +722,25 @@ fn place_of(
     // at the highest speed: how late it is the source knows better, and the times of some
     // timetables are whole minutes.
     let next = next_stop + usize::from(leaves_at.is_some());
-    let way = if next < planned.len() {
+    // To its first stop only a vehicle that comes nearer is on its way: others stand or run
+    // elsewhere, some for hours, and the source has them on this run.
+    let comes_nearer = || last.is_some_and(|l| metres(l.point, point(0)) - to(0) >= NEARER_M);
+    let comes_at = (next < planned.len() && (next > 0 || comes_nearer())).then(|| {
         let fastest = to(next) / FASTEST_MPS;
-        let in_timetable = || {
+        let time = if next == 0 {
+            fastest
+        } else {
             let time = pattern.arrivals(trip.row as usize)[next] - planned[next - 1];
             f64::from(time) * to(next) / (to(next) + to(next - 1)).max(1.0)
         };
-        let time = match next {
-            // It is on another run, or its position is wrong.
-            0 if fastest > f64::from(TOO_EARLY_S) => return None,
-            0 => fastest,
-            _ => in_timetable(),
-        };
-        time.clamp(fastest.min(60.0), fastest.max(60.0))
-    } else {
-        0.0
-    };
+        seen_at + time.clamp(fastest.min(60.0), fastest.max(60.0)) as ServiceTime
+    });
     Some(Place {
         point: here,
         next_stop,
         seen_at,
         leaves_at,
-        comes_at: seen_at + way as ServiceTime,
+        comes_at,
     })
 }
 
@@ -923,9 +923,11 @@ fn apply_calls(
         if let Some(leaves_at) = p.leaves_at {
             limit(2 * p.next_stop + 1, leaves_at);
         }
-        let next = 2 * (p.next_stop + usize::from(p.leaves_at.is_some()));
-        limit(next, p.comes_at);
-        limit(next + 1, p.comes_at + STAND_S);
+        if let Some(comes_at) = p.comes_at {
+            let next = 2 * (p.next_stop + usize::from(p.leaves_at.is_some()));
+            limit(next, comes_at);
+            limit(next + 1, comes_at + STAND_S);
+        }
     }
     for i in 1..times.len() {
         times[i] = times[i].max(times[i - 1]);
