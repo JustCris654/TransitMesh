@@ -1,8 +1,8 @@
 //! A limit on the searches of `/plan` that run at once.
 //!
-//! A search is almost only work for a processor. More of them than processors
-//! do not end sooner: each one gets slower, for everybody. So some run, a few
-//! wait, and the others get their answer at once.
+//! A search is work for a processor, with short waits for the graphs. More of them
+//! than processors do not end sooner: each one gets slower, for everybody. So some
+//! run, a few wait, and the others get their answer at once.
 
 use std::future::{poll_fn, Future};
 use std::pin::{pin, Pin};
@@ -24,10 +24,10 @@ const WAITING_PER_RUNNING: usize = 4;
 /// For a search and its wait. A client can ask for less, not for more.
 const DEADLINE: Duration = Duration::from_secs(30);
 
-/// A search that does nothing for this long waits for a graph that hangs, and
-/// lets another one run. Without this one such graph would stop all plans, also
-/// those that do not need it.
-const STALLED: Duration = Duration::from_millis(250);
+/// A search that does nothing for this long waits for a graph that is slow or
+/// hangs, and lets another one run. The longer this is, the fewer such searches
+/// stop all plans, also those that do not need that graph. Most calls take less.
+const STALLED: Duration = Duration::from_millis(20);
 
 /// When a client that was refused can try again (`retry-after`).
 pub const RETRY_AFTER_S: u32 = 2;
