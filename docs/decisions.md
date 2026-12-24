@@ -96,7 +96,7 @@ possible, what was chosen and why. Numbers are medians on an Apple M4 Max with t
 | SIRI transport | subscriptions; SIRI Lite over HTTP | SIRI Lite, whole answers or changes | no public endpoint needed on our side |
 | Stop that a source no longer predicts | it was passed; it was passed when the vehicle is beyond it | the position decides | sources also leave out a stop whose predicted time has gone by: of those after the next stop of the vehicle a quarter was still to come in Rome, and half at ACTV |
 | Time of such a stop while the vehicle is on its way there | the timetable; its last prediction; not before now; not before the last position | its last prediction, not before the last position | with the timetable a late bus arrives minutes too early and a lost change looks safe. A position can be a minute old: with the moment of the answer, stops passed since then would be too late |
-| Source that stops answering | keep the last state; drop it at once; drop it after a while | drop it after five minutes | old predictions are worse than the timetable |
+| Source that stops answering | keep the last state; drop it at once; drop it after a while | drop its vehicles and alerts after five minutes and its runs after ten; all after five when no other source answers | for ten minutes the last times are nearer to the vehicle than the timetable, while a position is out of date long before |
 
 ## Street network for vehicles
 
@@ -136,8 +136,8 @@ possible, what was chosen and why. Numbers are medians on an Apple M4 Max with t
 | Which API has the refresh | gRPC and JSON; gRPC only | gRPC only | the JSON API has the calls it had before the gRPC API, and no later one |
 | A ride that is gone, a feed that is down | an error; a state of that ride | a state | the other rides are still worth an answer |
 | Whether a change still works | seconds only; a verdict of its own; the rule of the plan | seconds and a verdict with the rule of the plan | a change must not be safe in one call and tight in the other |
-| Age of the real-time data | when the graph read the source; when a vehicle last sent its position | the newest position of the feed | no change to the graphs. A source of predictions that stops is seen only when the graph drops it, after five minutes |
-| A trip that its source drops for a minute | the core remembers it; the client does | the client | the core would need a state per trip or per journey |
+| Age of the real-time data | when the graph read the source; when a vehicle last sent its position | the newest position of the feed | no change to the graphs. A source of predictions that stops is seen only when the graph drops its runs, after ten minutes, or five when no other source answers |
+| A trip that its source drops for some minutes | the core remembers it; the client does; the graph does | the graph, for 10 minutes | it has the last state at hand, and plans, boards and every client get the same. For so long the last times are nearer to the vehicle than the timetable |
 | A plan from on board | from the next stop, as a point; a first ride that is under way | a ride, from the stop before the next one | staying on board needs no change of vehicle, and the answer has the same form as the others |
 | Where the walk to another departure starts, for the first ride of a refresh | the origin; the stop of the ride | the stop of the ride, where the traveller is at `ready_at` | the request has no position of the traveller, and the rule for what can be caught is that of a plan |
 | A vehicle that should be further on | believe the timetable; believe the traveller | the traveller: it is late by the difference | they are on it |

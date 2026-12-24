@@ -4,7 +4,7 @@
 //! runs it knows are left out of the patterns of the [`Feed`] on their service
 //! date; those that still run come back in patterns of their own.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Utc};
@@ -17,6 +17,7 @@ use super::{
     CallUpdate, Prediction, Snapshot, TripChange, TripRef, TripUpdate, Vehicle, MAX_AGE,
 };
 use crate::feed::{Feed, TripRec, DAY};
+use crate::geometry::metres;
 
 /// A prediction farther than this from the timetable is a mistake of its
 /// source (`time: 0`, another day), and so is an update without a date for a
@@ -31,6 +32,28 @@ const NEAR_S: i64 = 3600;
 /// those that it left since then would still be ahead of it.
 const POSITION_AGE_S: i64 = 180;
 
+/// A vehicle this near a stop is at it.
+const AT_STOP_M: f64 = 50.0;
+
+/// A vehicle is not this early: its source names a stop much later in the trip, one near by
+/// or the last one before the start.
+const TOO_EARLY_S: ServiceTime = 1200;
+
+/// How long after its position a vehicle leaves its first stop, and a ferry any stop,
+/// at the earliest: they wait there, a bus at a later stop is about to leave.
+const WAIT_S: ServiceTime = 60;
+
+/// A run does not come back to a stop that it left longer ago than this: what a source
+/// then says is about the next round of its vehicle.
+const AGAIN_S: ServiceTime = 600;
+
+/// For so long what a source said last about a run is nearer to the truth than the
+/// timetable. Most of the runs that a source loses are back before.
+const KEEP_S: i64 = 600;
+
+/// A ferry this far from its timetable is on another run than its source says.
+const FERRY_OFFSET_S: ServiceTime = 1800;
+
 /// One run of a trip as the real-time data has it, on the clock of its
 /// service date. Every list has one entry per stop.
 #[derive(Debug, Clone)]
@@ -40,6 +63,11 @@ pub struct Run {
     /// The trip of the timetable; `None` for an added one.
     pub trip: Option<u32>,
     pub state: RealtimeState,
+    /// The furthest stop that a position had the vehicle at or on its way to, since the
+    /// second answer with the run.
+    reached: usize,
+    /// Unix time of the last answer of a source that had it.
+    said_at: i64,
     pub route: u32,
     pub direction_id: Option<u8>,
     pub headsign: Option<String>,
@@ -79,8 +107,8 @@ pub struct Overlay {
     /// Per service date, one flag per trip of the feed: its run is not the one
     /// of the timetable.
     replaced: HashMap<NaiveDate, Vec<bool>>,
-    /// Runs that the sources do not have any more, as they were in the last state
-    /// with them. They are forgotten [`MAX_AGE`] after their end.
+    /// Runs that the sources do not have and that are not kept any more, as they were in
+    /// the last state with them. They are forgotten [`MAX_AGE`] after their end.
     left_out: Vec<Run>,
     pub vehicles: Vec<wire::Vehicle>,
     pub alerts: Alerts,
@@ -115,40 +143,51 @@ impl Overlay {
             }
             let run = vehicle.trip.as_ref().and_then(|r| find_run(feed, &clock, r));
             let Some(run) = run else { continue };
-            if let Some(next_stop) = position_in_trip(feed, run.0, vehicle) {
-                let seen_at = vehicle.measured_at.min(now.timestamp()) - clock.start_of(run.1);
-                let seen_at = seen_at as ServiceTime;
-                let place = Place { next_stop, seen_at };
+            if let Some(place) = place_of(feed, &clock, run, vehicle, before) {
                 let known = places.entry(run).or_insert(place);
                 *known = place.min(*known);
             }
         }
         // The last update of a run counts, and one with an id of the feed more
         // than one that is matched by route and start.
-        let is_known = |u: &&TripUpdate| {
+        let is_known = |(_, u): &(i64, &TripUpdate)| {
             let id = u.trip.trip_id.as_ref();
             id.is_some_and(|id| feed.trip_by_id.contains_key(id))
         };
-        let updates = snapshots.iter().flat_map(|s| &s.trips);
+        let updates = snapshots.iter().flat_map(|s| s.trips.iter().map(|u| (s.at, u)));
         let (known, others): (Vec<_>, Vec<_>) = updates.partition(is_known);
         let mut found: BTreeMap<(NaiveDate, String), Run> = BTreeMap::new();
+        let mut mistaken = HashSet::new();
         let mut unmatched = 0;
-        for update in others.into_iter().chain(known) {
-            match read_run(feed, &clock, update, &places, before) {
+        for (said_at, update) in others.into_iter().chain(known) {
+            match read_run(feed, &clock, update, &places, before, &mut mistaken) {
                 Some(run) => {
+                    let run = Run { said_at, ..run };
                     found.insert((run.date, run.trip_id.clone()), run);
                 }
                 None => unmatched += 1,
             }
         }
-        // They often come back after some minutes, without the stops passed meanwhile.
-        let known = before.iter().flat_map(|b| b.runs.iter().chain(&b.left_out));
-        let is_left_out = |run: &&Run| {
+        // Sources lose a run for some minutes, with its vehicle on its way all the time. An
+        // added or canceled one that they do not have any more is taken back. When all of them
+        // are silent the timetable holds again.
+        let is_answered = snapshots.iter().any(|s| s.at > 0);
+        let mut left_out = Vec::new();
+        for run in before.iter().flat_map(|b| b.runs.iter().chain(&b.left_out)) {
+            let key = (run.date, run.trip_id.clone());
+            let is_mistaken = run.trip.is_some_and(|t| mistaken.contains(&(t, run.date)));
+            if is_mistaken || found.contains_key(&key) {
+                continue;
+            }
             let end = clock.start_of(run.date) + run.arrivals.last().map_or(0, |&t| i64::from(t));
-            now.timestamp() - end <= MAX_AGE.as_secs() as i64
-                && !found.contains_key(&(run.date, run.trip_id.clone()))
-        };
-        let left_out = known.filter(is_left_out).cloned().collect();
+            let is_lost = is_answered && run.state == RealtimeState::Updated;
+            if is_lost && now.timestamp() - run.said_at <= KEEP_S {
+                found.insert(key, run.clone());
+            } else if now.timestamp() - end <= MAX_AGE.as_secs() as i64 {
+                // It can still come back, without the stops passed meanwhile.
+                left_out.push(run.clone());
+            }
+        }
         let runs: Vec<Run> = found.into_values().collect();
 
         let mut by_trip: HashMap<String, Vec<u32>> = HashMap::new();
@@ -196,7 +235,7 @@ impl Overlay {
         }
         let vehicles: Vec<wire::Vehicle> = vehicles
             .into_values()
-            .map(|v| wire_vehicle(feed, &clock, &by_trip, &runs, v))
+            .map(|v| wire_vehicle(feed, &clock, &by_trip, &runs, &mistaken, v))
             .collect();
         let alerts = Alerts::new(feed, &clock, snapshots.iter().flat_map(|s| &s.alerts));
         tracing::debug!(
@@ -302,12 +341,14 @@ pub(crate) fn day_start(date: NaiveDate, tz: Tz) -> i64 {
     (noon - Duration::hours(12)).timestamp()
 }
 
+/// The run of an update. One that is `mistaken` for the run of its vehicle goes there.
 fn read_run(
     feed: &Feed,
     clock: &Clock,
     update: &TripUpdate,
     places: &HashMap<(u32, NaiveDate), Place>,
     before: Option<&Overlay>,
+    mistaken: &mut HashSet<(u32, NaiveDate)>,
 ) -> Option<Run> {
     if update.change == TripChange::Added {
         return added_run(feed, clock, update);
@@ -328,7 +369,42 @@ fn read_run(
             let place = places.get(&(trip, date)).copied();
             let before = before.and_then(|o| o.last_known(&run.trip_id, date));
             let before = before.filter(|b| b.trip == run.trip);
-            apply_calls(feed, clock, &mut run, &update.calls, place, before)
+            let rec = &feed.trips[trip as usize];
+            let (pattern, row) = (&feed.patterns[rec.pattern as usize], rec.row as usize);
+            let planned = pattern.departures(row);
+            let now = (clock.now.timestamp() - clock.start_of(date)) as ServiceTime;
+            // Before its planned departure only the position tells that a run has left.
+            let has_left = planned[0] <= now || place.is_some_and(|p| p.next_stop > 0);
+            let kept = before.filter(|_| has_left);
+            apply_calls(feed, clock, &mut run, &update.calls, place, kept);
+
+            let to_come = run.departures.partition_point(|&t| t <= now).min(planned.len() - 1);
+            let offset = run.departures[to_come] - planned[to_come];
+            if is_ferry(feed, run.route) && offset.abs() > FERRY_OFFSET_S {
+                mistaken.insert((trip, date));
+                return None;
+            }
+            if !has_left {
+                // It waits. What the source has before the timetable is as much later, up to
+                // the timetable.
+                let wait = planned[0] - run.departures[0];
+                let times = run.arrivals.iter_mut().chain(&mut run.departures);
+                for (time, &planned) in times.zip(pattern.arrivals(row).iter().chain(planned)) {
+                    *time = planned.min(*time + wait).max(*time);
+                }
+            }
+            let next = place.map_or(to_come, |p| p.next_stop);
+            // Named too far ahead before the start, it comes back in time.
+            let is_again = |b: &&Run| {
+                b.reached > next + 1 && now - planned[next].max(b.departures[next]) > AGAIN_S
+            };
+            if let Some(before) = before.filter(is_again) {
+                return Some(before.clone());
+            }
+            // Without earlier times the end of a round can be taken for its start, and the
+            // start for the end.
+            let reached = place.map_or(0, |p| p.next_stop);
+            run.reached = before.map_or(0, |b| b.reached.max(reached));
         }
     }
     Some(run)
@@ -397,6 +473,7 @@ fn wire_vehicle(
     clock: &Clock,
     by_trip: &HashMap<String, Vec<u32>>,
     runs: &[Run],
+    mistaken: &HashSet<(u32, NaiveDate)>,
     v: &Vehicle,
 ) -> wire::Vehicle {
     let found = v.trip.as_ref().and_then(|r| {
@@ -409,6 +486,9 @@ fn wire_vehicle(
             return Some((&run.trip_id, run.route, Some(run.date)));
         }
         if let Some((t, date)) = find_run(feed, clock, r) {
+            if mistaken.contains(&(t, date)) {
+                return None;
+            }
             let trip = &feed.trips[t as usize];
             return Some((&trip.trip_id, trip.route, Some(date)));
         }
@@ -441,6 +521,10 @@ fn route_index(feed: &Feed, route_id: &str) -> Option<u32> {
     found.ok().map(|r| r as u32)
 }
 
+fn is_ferry(feed: &Feed, route: u32) -> bool {
+    feed.routes[route as usize].mode == Mode::Ferry
+}
+
 fn timetable_run(feed: &Feed, index: u32, date: NaiveDate) -> Run {
     let trip = &feed.trips[index as usize];
     let (pattern, row) = (&feed.patterns[trip.pattern as usize], trip.row as usize);
@@ -449,6 +533,8 @@ fn timetable_run(feed: &Feed, index: u32, date: NaiveDate) -> Run {
         date,
         trip: Some(index),
         state: RealtimeState::Scheduled,
+        reached: 0,
+        said_at: 0,
         route: trip.route,
         direction_id: trip.direction_id,
         headsign: trip.headsign.clone(),
@@ -478,26 +564,100 @@ fn is_on_time(feed: &Feed, run: &Run) -> bool {
         && run.departures == pattern.departures(row)
 }
 
-/// Where the vehicle of a run was.
+/// Where the vehicle of a run was. Times are on the clock of the run.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Place {
-    /// The position in the trip of the stop where it is or heads for.
+    /// The position in the trip of the stop where it was, or else was on its way to.
     next_stop: usize,
-    /// On the clock of the run.
     seen_at: ServiceTime,
+    /// Before this it does not leave `next_stop`, if it was there.
+    leaves_at: Option<ServiceTime>,
+    /// Before this it is not at the stop that it came to next.
+    comes_at: ServiceTime,
 }
 
-/// The position in its trip of the stop that a vehicle is at or heads for.
-fn position_in_trip(feed: &Feed, trip: u32, vehicle: &Vehicle) -> Option<usize> {
+/// Some sources name the last stop until the vehicle is at the next one, others the
+/// next one while it is still at the last: its coordinates decide.
+fn place_of(
+    feed: &Feed,
+    clock: &Clock,
+    (trip, date): (u32, NaiveDate),
+    vehicle: &Vehicle,
+    before: Option<&Overlay>,
+) -> Option<Place> {
+    let seen_at = vehicle.measured_at.min(clock.now.timestamp()) - clock.start_of(date);
+    let seen_at = seen_at as ServiceTime;
     let trip = &feed.trips[trip as usize];
+    let pattern = &feed.patterns[trip.pattern as usize];
+    let planned = pattern.departures(trip.row as usize);
+    let known = before.and_then(|o| o.last_known(&trip.trip_id, date));
+    let known = known.filter(|k| k.stops.len() == planned.len());
+    let departures = known.map_or(planned, |k| &k.departures);
+    let named = position_in_trip(feed, trip, vehicle, seen_at, departures)?;
+    let point = |i: usize| {
+        let stop = &feed.stops[pattern.stops[i] as usize].stop;
+        [stop.lon, stop.lat]
+    };
+    let to = |i: usize| metres(point(i), [vehicle.lon, vehicle.lat]);
+    let is_at = |i: usize| to(i) <= AT_STOP_M;
+    // How much longer the way between a stop and `named` is by the vehicle, without the
+    // part from there to `named`.
+    let detour = |i: usize| to(i) - metres(point(i), point(named));
+    let is_beyond = || match named {
+        // It can come from anywhere to its first stop.
+        0 => planned[0] <= seen_at && detour(1) < 0.0,
+        _ => detour(named + 1) < detour(named - 1),
+    };
+    let next_stop = if is_at(named) {
+        named
+    } else if named > 0 && is_at(named - 1) {
+        named - 1
+    } else {
+        named + usize::from(named + 1 < planned.len() && is_beyond())
+    };
+    if planned[next_stop] - seen_at > TOO_EARLY_S {
+        return None;
+    }
+    let waits = next_stop == 0 || is_ferry(feed, trip.route);
+    let leaves_at = seen_at + if waits { WAIT_S } else { 0 };
+    let leaves_at = is_at(next_stop).then_some(leaves_at);
+    // The rest of the way takes as long as in the timetable. Of that a minute counts: by
+    // then there is another position, and the source knows better how fast it goes.
+    let next = next_stop + usize::from(leaves_at.is_some());
+    let way = if (1..planned.len()).contains(&next) {
+        let time = pattern.arrivals(trip.row as usize)[next] - planned[next - 1];
+        f64::from(time) * to(next) / (to(next) + to(next - 1)).max(1.0)
+    } else {
+        0.0
+    };
+    Some(Place {
+        next_stop,
+        seen_at,
+        leaves_at,
+        comes_at: seen_at + (way as ServiceTime).min(WAIT_S),
+    })
+}
+
+/// The position in its trip of the stop that a vehicle names. `departures` are the
+/// best known ones.
+fn position_in_trip(
+    feed: &Feed,
+    trip: &TripRec,
+    vehicle: &Vehicle,
+    seen_at: ServiceTime,
+    departures: &[ServiceTime],
+) -> Option<usize> {
     let stops = &feed.patterns[trip.pattern as usize].stops;
     let id = vehicle.stop_id.as_deref();
     let is_there =
         |&i: &usize| i < stops.len() && id.is_none_or(|id| feed.stop_id(stops[i]) == id);
     match vehicle.stop_sequence {
         Some(sequence) => trip.position_of(sequence).filter(is_there),
-        // The run can come there twice: the first time hides nothing.
-        None => id.and_then(|_| (0..stops.len()).find(is_there)),
+        // The run can come there twice, as at both ends of a round.
+        None => id.and_then(|_| {
+            let visits = (0..stops.len()).filter(is_there);
+            visits.min_by_key(|&i| (departures[i] - seen_at).abs())
+        }),
     }
 }
 
@@ -508,9 +668,10 @@ fn position_in_trip(feed: &Feed, trip: u32, vehicle: &Vehicle) -> Option<usize> 
 /// Sources leave out the stops that the vehicle has passed, but some also those
 /// whose predicted time has gone by with the vehicle still on its way. So, once a
 /// run has left, a stop before the first prediction keeps the time that it had
-/// `before`, which is the last prediction of its own. `place` limits it: a stop
-/// behind the vehicle is never later than now, and one ahead of it never earlier
-/// than the moment when the vehicle was seen.
+/// `before`, which is the last prediction of its own. `place` limits every time, also a
+/// prediction: the vehicle left the stops behind it before it was seen, and leaves the
+/// one where it was and comes to those ahead after that. While it waits at a stop the
+/// next ones become as late, and to the next one it needs the rest of the planned time.
 fn apply_calls(
     feed: &Feed,
     clock: &Clock,
@@ -546,23 +707,17 @@ fn apply_calls(
         let at = |p, scheduled| Some(scheduled + predict(p, scheduled)?);
         at(call.arrival, run.arrivals[i]).or(at(call.departure, run.departures[i]))
     };
-    // Some sources keep old predictions behind the vehicle. Those later than one
-    // ahead of it would make every stop after them as late.
-    if let Some(next_stop) = next_stop {
-        let ahead = (next_stop..count).filter_map(|i| predicted(i, updates[i]));
-        if let Some(ahead) = ahead.min() {
-            for (i, update) in updates.iter_mut().enumerate().take(next_stop) {
-                *update = update.filter(|u| predicted(i, Some(u)) <= Some(ahead));
-            }
+    // Some sources keep old predictions behind the vehicle.
+    if let Some(place) = place {
+        for (i, update) in updates.iter_mut().enumerate().take(place.next_stop) {
+            *update = update.filter(|u| predicted(i, Some(u)) <= Some(place.seen_at));
         }
     }
     // Without any prediction only the position tells what was passed, or the time.
     let first = (0..count).find(|&i| predicted(i, updates[i]).is_some());
     let first = first.unwrap_or(next_stop.map_or(passed, |next| next + 1));
-    // Before its planned departure only the position tells that a run has left.
-    let has_left = next_stop > Some(0) || run.departures[0] <= now;
 
-    let is_ferry = feed.routes[run.route as usize].mode == Mode::Ferry;
+    let is_ferry = is_ferry(feed, run.route);
     // Arrival and departure of every stop in one list.
     let mut times = Vec::with_capacity(2 * count);
     let mut is_predicted = Vec::with_capacity(2 * count);
@@ -590,36 +745,57 @@ fn apply_calls(
                 known
             }
         };
-        let mut known = scheduled;
-        if let Some(before) = before.filter(|_| i < first && has_left) {
-            known = [before.arrivals[i], before.departures[i]];
+        let mut kept = None;
+        if let Some(before) = before.filter(|_| i < first) {
+            let mut departure = before.departures[i];
+            if is_ferry && next_stop.is_some_and(|next| i >= next) {
+                // It waits for its planned departure.
+                departure = departure.max(scheduled[1]);
+            }
+            kept = Some([before.arrivals[i], departure]);
             // Also when the last prediction was that it is on time.
             let was_live = before.stop_states[i] == RealtimeState::Updated;
             if was_live && run.stop_states[i] == RealtimeState::Scheduled {
                 run.stop_states[i] = RealtimeState::Updated;
             }
         }
-        if i < first && Some(i) < next_stop {
-            known = known.map(|t| t.min(now));
-        }
-        let ahead = place.filter(|p| i > p.next_stop);
-        let not_before = ahead.map_or(ServiceTime::MIN, |p| p.seen_at);
-        if ahead.is_some() && is_ferry {
-            // It waits for its planned departure.
-            known[1] = known[1].max(scheduled[1]);
-        }
-        for (known, prediction) in known.into_iter().zip(predictions) {
+        for (n, prediction) in predictions.into_iter().enumerate() {
             delay = prediction.or(delay);
             if delay.is_some() && run.stop_states[i] == RealtimeState::Scheduled {
                 run.stop_states[i] = RealtimeState::Updated;
             }
-            times.push((known + delay.unwrap_or(0)).max(not_before));
+            let mut time = match (kept, delay) {
+                (Some(kept), None) => kept[n],
+                // The vehicle still waits at a stop before.
+                (Some(kept), Some(delay)) => kept[n].max(scheduled[n] + delay),
+                (None, _) => scheduled[n] + delay.unwrap_or(0),
+            };
+            match place {
+                Some(p) if i < p.next_stop => time = time.min(p.seen_at),
+                Some(Place { next_stop, leaves_at: Some(leaves_at), .. }) if i == next_stop => {
+                    if n == 1 && time < leaves_at {
+                        time = leaves_at;
+                        // So the stops after it are as late, until the next prediction.
+                        delay = Some(time - scheduled[n]);
+                    }
+                }
+                Some(p) if i == p.next_stop + usize::from(p.leaves_at.is_some()) => {
+                    time = time.max(p.comes_at);
+                }
+                Some(p) => time = time.max(p.seen_at),
+                None => {}
+            }
+            times.push(time);
             is_predicted.push(prediction.is_some());
         }
     }
     // A time that is only derived gives way to the prediction after it.
     for i in (0..times.len() - 1).rev().filter(|&i| !is_predicted[i]) {
         times[i] = times[i].min(times[i + 1]);
+    }
+    // But a vehicle that is still at a stop has not left it, whatever comes after.
+    if let Some(Place { next_stop, leaves_at: Some(leaves_at), .. }) = place {
+        times[2 * next_stop + 1] = times[2 * next_stop + 1].max(leaves_at);
     }
     for i in 1..times.len() {
         times[i] = times[i].max(times[i - 1]);
@@ -741,6 +917,8 @@ fn added_run(feed: &Feed, clock: &Clock, update: &TripUpdate) -> Option<Run> {
         date,
         trip: None,
         state: RealtimeState::Added,
+        reached: 0,
+        said_at: 0,
         route,
         direction_id: update
             .trip

@@ -561,6 +561,7 @@ async fn a_refresh_names_the_right_call_run_and_vehicle() {
         trips: vec![late("N1", DAY_BEFORE, "A", 120)],
         vehicles: vec![vehicle],
         alerts: vec![alert("moved", 0, "C"), alert("elsewhere", 0, "B"), alert("late", 1 << 40, "C")],
+        ..Snapshot::default()
     });
     let night = ride("city", "N1", [0, 2], 0);
     let before = ItineraryRide { service_date: DAY_BEFORE.into(), ..night.clone() };

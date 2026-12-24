@@ -349,7 +349,8 @@ export type VehiclePosition = Message<"transitmesh.v1.VehiclePosition"> & {
   tripId?: string | undefined;
 
   /**
-   * The next stop, or the one where the vehicle stands.
+   * The stop that the source names: the next one or the one where the vehicle
+   * stands, in some sources the last one until it is at the next.
    *
    * @generated from field: optional string stop_id = 9;
    */
