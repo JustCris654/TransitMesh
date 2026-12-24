@@ -686,7 +686,8 @@ fn place_of(
     let is_at = |i: usize| to(i) <= AT_STOP_M;
     // It does not go back.
     let last_stop = last.map(|l| l.next_stop).filter(|&l| l <= named + BEHIND && !is_at(named));
-    let named = named.max(last_stop.unwrap_or(0));
+    let by_source = named;
+    let named = by_source.max(last_stop.unwrap_or(0));
     // How much longer the way between a stop and `named` is by the vehicle, without the
     // part from there to `named`.
     let detour = |i: usize| to(i) - metres(point(i), point(named));
@@ -694,7 +695,9 @@ fn place_of(
     let is_beyond = || match named {
         // It can come from anywhere to its first stop.
         0 => planned[0] <= seen_at && (detour(1) < 0.0 || has_passed()),
-        _ => detour(named + 1) < detour(named - 1) || has_passed(),
+        // Wrong where a line turns back, and ahead of the source it would go wrong again
+        // with every position.
+        _ => named == by_source && detour(named + 1) < detour(named - 1) || has_passed(),
     };
     let next_stop = if is_at(named) {
         named
