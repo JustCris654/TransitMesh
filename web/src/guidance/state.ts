@@ -402,7 +402,7 @@ export function getNeeds(s: GuidanceState): Needs {
   return { rides, vehicleOf: isAboard(s) ? null : (rides[0] ?? null), lines, refresh: toRefresh(s, rides), refreshS, search: s.search?.request ?? null }
 }
 
-/** No position is sent, only when the traveller is at the stop. */
+/** No position of the traveller is sent, only when they are at the stop. */
 function toRefresh(s: GuidanceState, legs: Leg[]): RefreshRequest | null {
   const rides = legs.flatMap(({ feed_id, trip_id, service_date, from_index, to_index, from, to }, at) => {
     if (!feed_id || !trip_id || !service_date || from_index == null || to_index == null) return []
@@ -414,6 +414,8 @@ function toRefresh(s: GuidanceState, legs: Leg[]): RefreshRequest | null {
   const readyMs = isWaiting ? (s.atStopMs ?? s.nowMs) : s.nowMs + (getWalkLeft(s) / getPace(s)) * 1000
   return {
     rides,
+    to: s.request.to,
+    to_place: s.request.to_place,
     ready_at: isAboard(s) ? null : formatRfc3339({ epochMs: readyMs, timeZone: s.timeZone }),
     // They are on the screen at the stop, and needed when a change is lost.
     alternatives: isWaiting || (s.change !== null && s.change.kind !== 'tight'),

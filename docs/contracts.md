@@ -1254,9 +1254,12 @@ because no timetable covers the date (`date_out_of_range`).
   nearest to the leg's own departure; for the last transit leg, only those that no
   other one beats at both ends. The best departure after the leg's own is always
   there, with `keeps_connections: false` when it is too late for the rest of the
-  itinerary: it tells what a missed connection costs. `walk_after_s` are the
-  seconds from its arrival to the stop of the next ride, or to the destination: from
-  another stop not those of the leg. A departure is there once, and never when
+  itinerary: it tells what a missed connection costs. `walk_before_s` are the
+  seconds to its stop from where the ride before ends, or from the origin, and
+  `walk_after_s` those from its arrival to the stop of the next ride, or to the
+  destination: with another stop not those of the leg. The traveller catches it when
+  it leaves at least `walk_before_s` after the arrival of the ride before; for the
+  first ride, after they leave the origin. A departure is there once, and never when
   it is the one of the leg: two trips are one departure when they are of the same
   line (`route_id`) and at the same two stops at the same times, or when they are
   versions of one train, with the same `trip_short_name` and less than 2 minutes
@@ -1464,6 +1467,7 @@ because no timetable covers the date (`date_out_of_range`).
               "scheduled_arrival": "2026-11-30T06:53:00+01:00",
               "from_index": 13,
               "to_index": 22,
+              "walk_before_s": 200,
               "walk_after_s": 180,
               "keeps_connections": true
             }
@@ -1801,12 +1805,12 @@ it is listed without vehicles and stations.
 `RefreshItinerary` says how a chosen journey stands now, without a search. The
 client sends the rides that are left, each with the `feed_id`, `trip_id`,
 `service_date`, `from_index` and `to_index` of its leg, and the seconds on foot
-after it. It never sends a position: only when the traveller can be at the first
-stop (`ready_at`), or nothing when they are on board. A traveller who is at the
-stop already keeps sending the time when they got there, not the present one:
-with that a ride without real time would be lost a minute after the departure of
-its timetable, while the bus may just be late. The call exists only here:
-the JSON API has the three calls it had before the gRPC API, and no later one.
+after it. It can send where the journey ends, but never where the traveller is: only
+when they can be at the first stop (`ready_at`), or nothing when they are on board.
+A traveller who is at the stop already keeps sending the time when they got there,
+not the present one: with that a ride without real time would be lost a minute after
+the departure of its timetable, while the bus may just be late. The call exists only
+here: the JSON API has the three calls it had before the gRPC API, and no later one.
 
 - **Rides.** The answer has one entry per ride, in the order of the request,
   whatever happens to them. A trip that the feed does not have on that date (2.9),
@@ -1839,17 +1843,39 @@ the JSON API has the three calls it had before the gRPC API, and no later one.
 - **Arrival.** The last arrival plus the last walk, only while every ride can be
   taken and no change is lost.
 - **Alternatives.** The rules of 3.3, between the two places of the ride and from
-  the moment when the traveller can be there (for the first ride `ready_at`, or
-  now if that is later), for departures up to two hours after the end of the last
-  ride asked about. For that one `walk_after_s` goes from another stop by way of
-  that of the ride. A canceled or missed ride has them too. When the ride after it
-  cannot be taken or is not known, none of them has `keeps_connections`.
+  the moment when the traveller can be there, or now if that is later, for
+  departures up to two hours after the end of the last ride asked about. That moment
+  is `ready_at`, or the best known arrival of the ride before plus the walk. A
+  canceled or missed ride has them too. When the ride before it cannot be taken or is
+  not known there are none: when the traveller is there depends on what they take
+  instead of that one. When its change is lost, they are for who gets on it all the
+  same: ask again with what the traveller takes instead. When the ride after it cannot
+  be taken or is not known, none of them has `keeps_connections`.
+- **Catching one.** `walk_before_s` counts from where the ride before ends, but for
+  the first ride from the stop of that ride, where the traveller is at `ready_at`:
+  the core does not know the origin. So one rule holds here and in a plan: the
+  traveller catches a departure that leaves at least `walk_before_s` after they set
+  out. That is at the `arrival` of the ride before; for the first ride when they
+  leave the origin, here at `ready_at`; and now, when that is later. After a ride
+  the list has only those that also leave the time to change vehicles (5), or what is
+  left of it for who is at the stop already. When the arrival of the ride before is
+  over, who is on board of it (`ready_at` is empty) gets off now at the earliest. Else
+  the traveller is on the way to the stop of this ride or waits there: `walk_before_s`
+  is then what is left of that way, and to another stop the walk on from there, or back
+  to where the ride before ends and from there, whichever is shorter.
+- **Destination.** `to` and `to_place` have the rules of 3.3 and are optional, each
+  without the other too. With them the `walk_after_s` of an alternative to the last
+  ride that ends at another stop is the walk from there to the destination, and 0 at a
+  stop of the place. Without them, or when that walk is longer than 5 km, it goes by
+  way of the stop of the ride; also when that is shorter, because the `walk_after_s` of
+  the ride can be with a shared vehicle. The client says how long the walk after the
+  ride itself is, and `arrival` counts with that.
 - **Options.** `avoid_modes` and `walk_speed_mps` have the rules of 3.3 and are for
   the other departures: none is of these modes, and the walks to another stop
   take as long as at this speed. `walk_after_s` and the rides stay as they are.
   A change is tight by what is left without these modes, as in a plan.
 - **State.** Every ride is from one real-time state (2.11), the current one. The
-  core does not log the rides.
+  core does not log the rides or the destination.
 
 `SearchStops`, `ListPlacesInBbox` and `GetPlaces` answer with places, not stops.
 Stops become one place when they have the same `parent_station` in one feed, or,

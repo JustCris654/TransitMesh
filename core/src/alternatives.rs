@@ -31,11 +31,15 @@ pub fn enough_to_spare_s(on_board_s: ServiceTime) -> ServiceTime {
 
 /// What a ride has to fit in: the way between the places of two stops, and what
 /// comes before and after it.
-pub struct Gap<R, O> {
+pub struct Gap<B, O> {
     pub from: StopIdx,
     pub to: StopIdx,
-    /// When the traveller can get on at a stop.
-    pub ready: R,
+    /// When the traveller can set out for a stop.
+    pub start: ServiceTime,
+    /// The walk to a stop from the ride before, or from the origin.
+    pub before: B,
+    /// Time to change vehicles after that walk, 0 when there is no ride before.
+    pub wait_s: ServiceTime,
     /// The walk from a stop to the next ride, or to the destination.
     pub onward: O,
     /// Time to change vehicles after that walk, 0 when there is no next ride.
@@ -48,6 +52,8 @@ pub struct Gap<R, O> {
 pub struct Other {
     pub ride: Ride,
     pub keeps_connections: bool,
+    /// [`Gap::before`] to where it starts.
+    pub before_s: ServiceTime,
     /// [`Gap::onward`] from where it ends.
     pub onward_s: ServiceTime,
 }
@@ -68,14 +74,14 @@ impl Departures<'_> {
     /// departure, and whether they fit: the ones that do and leave nearest to it,
     /// and the best one after it in any case. `is_shown` knows that ride, also as
     /// another version of the same train.
-    pub fn others<R, O>(
+    pub fn others<B, O>(
         &self,
-        gap: &Gap<R, O>,
+        gap: &Gap<B, O>,
         departure: ServiceTime,
         is_shown: impl Fn(&Ride) -> bool,
     ) -> Vec<Other>
     where
-        R: Fn(StopIdx) -> Option<ServiceTime>,
+        B: Fn(StopIdx) -> Option<ServiceTime>,
         O: Fn(StopIdx) -> Option<ServiceTime>,
     {
         let limit = gap.next.unwrap_or(self.latest);
@@ -103,32 +109,35 @@ impl Departures<'_> {
             let is_listed = out.iter().any(|known| self.is_same(&known.ride, ride));
             !is_listed && !is_shown(ride)
         };
-        let other = |(ride, there): (Ride, ServiceTime)| Other {
-            ride,
-            keeps_connections: there <= limit,
-            onward_s: there - gap.change_s - ride.arrival,
+        let other = |(ride, there): (Ride, ServiceTime)| {
+            Some(Other {
+                ride,
+                keeps_connections: there <= limit,
+                before_s: (gap.before)(self.board_stop(&ride))?,
+                onward_s: there - gap.change_s - ride.arrival,
+            })
         };
         for found in fitting {
             if out.len() < MAX_FITTING && is_new(&out, &found.0) {
-                out.push(other(found));
+                out.extend(other(found));
             }
         }
-        out.extend(next.filter(|(ride, _)| is_new(&out, ride)).map(other));
+        out.extend(next.filter(|(ride, _)| is_new(&out, ride)).and_then(other));
         out.sort_by_key(|o| o.ride.departure);
         out
     }
 
     /// Whether missing the ride that is at `gap.from` and `gap.to` at these times,
     /// which `is_shown` knows, costs much time.
-    pub fn is_costly_to_miss<R, O>(
+    pub fn is_costly_to_miss<B, O>(
         &self,
-        gap: &Gap<R, O>,
+        gap: &Gap<B, O>,
         departure: ServiceTime,
         arrival: ServiceTime,
         is_shown: impl Fn(&Ride) -> bool,
     ) -> bool
     where
-        R: Fn(StopIdx) -> Option<ServiceTime>,
+        B: Fn(StopIdx) -> Option<ServiceTime>,
         O: Fn(StopIdx) -> Option<ServiceTime>,
     {
         let Some(onward_s) = (gap.onward)(gap.to) else {
@@ -145,9 +154,9 @@ impl Departures<'_> {
 
     /// The rides for `gap` from `earliest` on: last departure first, each with
     /// the time when the traveller is ready for what comes after it.
-    fn rides<R, O>(&self, gap: &Gap<R, O>, earliest: ServiceTime) -> Vec<(Ride, ServiceTime)>
+    fn rides<B, O>(&self, gap: &Gap<B, O>, earliest: ServiceTime) -> Vec<(Ride, ServiceTime)>
     where
-        R: Fn(StopIdx) -> Option<ServiceTime>,
+        B: Fn(StopIdx) -> Option<ServiceTime>,
         O: Fn(StopIdx) -> Option<ServiceTime>,
     {
         let to = place(self.linked, self.places, gap.to);
@@ -155,7 +164,8 @@ impl Departures<'_> {
         // Nobody walks to another stop of the place for a vehicle that comes by.
         let mut comes_by: HashSet<(u32, u32)> = HashSet::new();
         for from in place(self.linked, self.places, gap.from) {
-            let Some(ready) = (gap.ready)(from) else { continue };
+            let Some(before_s) = (gap.before)(from) else { continue };
+            let ready = gap.start + before_s + gap.wait_s;
             let first = rides.len();
             let found = self.store.rides(from, &to, ready.max(earliest));
             let found = found.filter(|r| !comes_by.contains(&(r.pattern, r.trip)));
@@ -299,12 +309,9 @@ impl Alternatives<'_> {
         let last = self.first_ride(before.iter().rev());
         let next = self.first_ride(after.iter());
         let trips = &self.departures;
-        let ready = move |stop: StopIdx| match last {
-            Some(last) => {
-                let walk_s = trips.transfer_s(trips.alight_stop(&last), stop)?;
-                Some(last.arrival + walk_s + self.change_s)
-            }
-            None => Some(self.earliest + self.end_s(before.first()?, self.access, stop)?),
+        let before = move |stop: StopIdx| match last {
+            Some(last) => trips.transfer_s(trips.alight_stop(&last), stop),
+            None => self.end_s(before.first()?, self.access, stop),
         };
         let onward = move |stop: StopIdx| match next {
             Some(next) => trips.transfer_s(stop, trips.board_stop(&next)),
@@ -313,7 +320,9 @@ impl Alternatives<'_> {
         Gap {
             from: trips.board_stop(shown),
             to: trips.alight_stop(shown),
-            ready,
+            start: last.map_or(self.earliest, |last| last.arrival),
+            before,
+            wait_s: last.map_or(0, |_| self.change_s),
             onward,
             change_s: next.map_or(0, |_| self.change_s),
             next: next.map(|next| next.departure),
