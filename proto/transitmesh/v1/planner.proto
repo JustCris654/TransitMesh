@@ -312,8 +312,9 @@ message LegAlternative {
   // that leave at least 60 seconds later still, the time to change vehicles.
   //
   // A ride whose arrival is over can still be in a refresh, because the vehicle may be
-  // late. For the ride after it these are then the seconds left on the way to its own
-  // stop, and from there to `from`.
+  // late. The traveller is then on the way to the stop of the ride after it, or there:
+  // these are the seconds left to that stop, and to another one those on from there, or
+  // back to where the ride ends and from there, whichever is shorter.
   optional uint32 walk_before_s = 17;
 }
 

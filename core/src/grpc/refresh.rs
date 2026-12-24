@@ -543,20 +543,26 @@ impl<'a> Journey<'a> {
         let next = next.filter(|_| is_open).map(|n| time(n.departure()));
         let [at_stop, now] = [self.at_stop(i)?, self.now].map(time);
         let last = i.checked_sub(1).and_then(|b| self.seen[b].as_ref().ok());
-        let got_off = last.map(|b| time(b.arrival()));
+        let got_off = last.map_or(at_stop, |b| time(b.arrival()));
+        let came_to = last.map_or(Some(from), |b| self.stop(b, b.to));
         // What has left while the traveller waits is no choice any more. Who should have
         // got off the ride before is on the way to the stop of this one, or there: to
-        // another stop they go on from it, and not from where that ride ends.
+        // another stop they go on from it, or back, whichever is shorter. Until then only
+        // the way from where that ride ends counts, as in a plan.
         let gap = |now: ServiceTime| {
-            let start = got_off.unwrap_or(at_stop).max(now);
-            let to_stop_s = (at_stop - start).max(0);
-            let came_to = last.filter(|_| got_off == Some(start)).map(|b| self.stop(b, b.to));
-            let before = move |stop: StopIdx| match came_to {
-                _ if stop == from => Some(to_stop_s),
-                Some(came_to) => trips.transfer_s(came_to?, stop),
-                None => Some(to_stop_s + trips.transfer_s(from, stop)?),
+            let start = got_off.max(now);
+            let gone_s = start - got_off;
+            let left_s = at_stop - got_off - gone_s;
+            let to_stop_s = left_s.max(0);
+            let before = move |stop: StopIdx| {
+                if stop == from {
+                    return Some(to_stop_s);
+                }
+                let on = trips.transfer_s(from, stop).filter(|_| gone_s > 0);
+                let back = came_to.and_then(|at| trips.transfer_s(at, stop));
+                on.map(|s| to_stop_s + s).into_iter().chain(back.map(|s| gone_s + s)).min()
             };
-            let wait_s = last.map_or(0, |_| (at_stop + change_s - start).clamp(0, change_s));
+            let wait_s = last.map_or(0, |_| (left_s + change_s).clamp(0, change_s));
             let change_s = if is_last { 0 } else { change_s };
             Gap { from, to, start, before, wait_s, onward, change_s, next }
         };
@@ -570,7 +576,7 @@ impl<'a> Journey<'a> {
         let mut rides = trips.others(&gap(now), departure, is_shown);
         rides.iter_mut().for_each(|other| other.keeps_connections &= is_open);
         // How tight a change is does not depend on how long ago it was.
-        let gap = gap(got_off.unwrap_or(now));
+        let gap = gap(if last.is_some() { got_off } else { now });
         Some((rides, trips.is_costly_to_miss(&gap, departure, arrival, is_shown)))
     }
 }
