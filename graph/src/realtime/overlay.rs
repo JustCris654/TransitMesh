@@ -373,8 +373,8 @@ fn read_run(
             let kept = before.filter(|_| has_left);
             apply_calls(feed, clock, &mut run, &update.calls, place, kept);
 
-            let to_come = run.departures.partition_point(|&t| t <= now);
-            let offset = run.departures.get(to_come).map_or(0, |t| t - planned[to_come]);
+            let to_come = run.departures.partition_point(|&t| t <= now).min(planned.len() - 1);
+            let offset = run.departures[to_come] - planned[to_come];
             if is_ferry(feed, run.route) && offset.abs() > FERRY_OFFSET_S {
                 mistaken.insert((trip, date));
                 return None;
