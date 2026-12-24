@@ -427,7 +427,7 @@ planner, on the same machine:
 | Stops where a bicycle goes on board, ways between them | 369, 1 823 | 3 885, 41 807 |
 | Finding these ways, at each rebuild | 7 ms | 0.19 to 0.31 s |
 | Rebuild, before and after | 0.14 and 0.19 s | 0.7 and 1.1 s |
-| Heap, before and after | 362 and 383 MB | 1.41 and 1.49 GB |
+| Heap, before and after | 362 and 383 MB | 1.42 and 1.49 GB |
 
 A thread keeps the buffers of its largest search. After 600 plans with a car and
 `max_ride_s` 3600 around the large towns of Italy, eight at once, the heap was 0.4 GB
