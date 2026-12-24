@@ -362,6 +362,8 @@ fn seen(calls: &[(u32, i32)], place: Option<(u32, f64)>) -> Snapshot {
             stop_sequence: Some(named),
             lat: from.0 + part * (to.0 - from.0),
             lon: from.1 + part * (to.1 - from.1),
+            // A clock that is ahead: seen now.
+            measured_at: MIDNIGHT + i64::from(hm(24, 0)),
             ..busy_day().vehicles.remove(0)
         }
     };
@@ -492,6 +494,26 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
         apply(&state, now, seen(&[(3, hm(8, 21))], Some((2, 1.0))));
         assert_eq!(departures(&app).await[1], departure);
     }
+}
+
+/// A run that ends at its first stop: `R1_0800` goes back from C to A, 8:40.
+#[tokio::test]
+async fn a_round_ends_where_it_began() {
+    let dir = copy_fixture("round");
+    let mut times = std::fs::read_to_string(dir.join("stop_times.txt")).unwrap();
+    times.push_str("R1_0800,08:40:00,08:40:00,A,4,\n");
+    std::fs::write(dir.join("stop_times.txt"), times).unwrap();
+    let feed = Feed::load(&dir, FeedMeta::actv("tiny"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    let (state, app) = start(feed.unwrap());
+
+    // At the end its position has no number of the stop.
+    apply(&state, hm(8, 30), seen(&[(4, hm(8, 44))], Some((4, 1.5))));
+    let mut end = seen(&[], Some((4, 0.0)));
+    end.vehicles[0].stop_id = Some("A".into());
+    end.vehicles[0].stop_sequence = None;
+    apply(&state, hm(8, 43), end);
+    assert_eq!(departures(&app).await[..3], [hm(8, 0), hm(8, 10), hm(8, 20)]);
 }
 
 /// `R1_LATE` leaves A at 24:30.
