@@ -124,13 +124,36 @@ class UsageTest(unittest.TestCase):
                 self.assertRegex(s[key], r"^https://[^@?]+$", s["id"])
             self.assertIn(f"- `{s['id']}`: `{s['attribution']}`", licences)
 
+    def test_venice_is_closed_to_bicycles_and_the_ways_to_it_are_open(self):
+        with open(os.path.join(REPO, "feeds", "venice-no-bicycles.geojson"), encoding="utf-8") as f:
+            rings = [a["geometry"]["coordinates"][0] for a in json.load(f)["features"]]
+
+        def closed(x, y):
+            return any(
+                sum((ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay)
+                    for (ax, ay), (bx, by) in zip(ring, ring[1:])) % 2
+                for ring in rings)
+
+        for name, lon, lat, expected in (
+            ("San Marco", 12.3388, 45.4341, True),
+            ("Giudecca", 12.328, 45.4265, True),
+            ("Murano", 12.3535, 45.4575, True),
+            ("Burano", 12.417, 45.4855, True),
+            ("Piazzale Roma", 12.3185, 45.438, False),
+            ("Santa Lucia station", 12.321, 45.441, False),
+            ("Tronchetto", 12.305, 45.4415, False),
+            ("Lido", 12.3685, 45.418, False),
+            ("Sant'Erasmo", 12.4, 45.455, False),
+        ):
+            self.assertEqual(closed(lon, lat), expected, name)
+
     def check_catalog(self, rel, expected_count):
         with open(os.path.join(REPO, rel), encoding="utf-8") as f:
             cat = json.load(f)
         self.assertEqual(len(cat["feeds"]), expected_count, rel)
         with open(os.path.join(REPO, "docs", "data-licences.md"), encoding="utf-8") as f:
             licences = f.read()
-        self.assertLessEqual(set(cat.get("compose") or {}), {"file", "data_dir", "region", "project"}, rel)
+        self.assertLessEqual(set(cat.get("compose") or {}), {"file", "data_dir", "region", "project", "no_bicycles_file"}, rel)
         ids, ports, services, files = set(), set(), set(), set()
         for f in cat["feeds"]:
             feeds.check_feed(f)

@@ -881,8 +881,8 @@ services:
       TM_BOUNDARIES_PATH: "data/osm/boundaries.osm.pbf"
       # Where an own vehicle can be left; without the file no car can.
       TM_PARKING_PATH: "data/osm/parking.osm.pbf"
-      # Where nobody may take a bicycle, not even pushed.
-      TM_NO_BICYCLES_FILE: "feeds/no-bicycles.geojson"
+      # Areas where nobody may take a bicycle, not even pushed.
+      TM_NO_BICYCLES_FILE: "feeds/venice-no-bicycles.geojson"
       # Shared vehicles, read live from public GBFS feeds; empty turns them off.
       TM_SHARING_FILE: "feeds/sharing.json"
       # id=url per graph; id?=url marks a graph flagged optional in the catalog.
@@ -933,7 +933,7 @@ services:
         swiss-crossborder?=http://graph-swiss:8156
     volumes:
       - ./data/italy:/app/data:ro
-      - ./feeds/no-bicycles.geojson:/app/feeds/no-bicycles.geojson:ro
+      - ./feeds/venice-no-bicycles.geojson:/app/feeds/venice-no-bicycles.geojson:ro
       - ./feeds/sharing.json:/app/feeds/sharing.json:ro
     depends_on:
       graph-actv:

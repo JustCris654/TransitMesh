@@ -105,11 +105,13 @@ coordinates on the ways. It is read once at startup. When it is not set, or the 
 cannot be read, the core says so in its log, no car can be parked, and a bicycle only
 at the stations, where no place is known.
 
-Areas without bicycles. `TM_NO_BICYCLES_FILE` names a GeoJSON file with the areas where
-nobody may take a bicycle or a kick scooter, not even pushed, which the map cannot say: a
-`FeatureCollection` of `Polygon`s, each one closed ring without holes. The core ignores the
-`properties`; those of `feeds/no-bicycles.geojson` have the name and the source. Not set,
-there is no such area. A file that cannot be read stops the core at startup.
+Areas without bicycles. `TM_NO_BICYCLES_FILE` names a GeoJSON file with areas where nobody
+may take a bicycle or a kick scooter, not even pushed, for places where the map lacks
+`bicycle:pushing=no`: a `FeatureCollection` of `Polygon`s, each one closed ring of
+`[longitude, latitude]` without holes. Every street that touches one is closed to them. Of
+the `properties` the core reads the `name`, for its log. Not set, there is no such area. A
+file that cannot be read stops the core at startup.
+[How to make one](configuration.md#areas-without-bicycles).
 
 Shared vehicles. `TM_SHARING_FILE` names a JSON file with the public GBFS
 systems the core reads (3.6); not set, it reads none. The file is a catalog:
@@ -1474,10 +1476,10 @@ because no timetable covers the date (`date_out_of_range`).
   is pushed, each as the indices of its first and last point in `geometry`. These legs do
   not count in `walk_distance_m`. All times are without traffic and without hills, as
   those of a shared vehicle.
-- No bicycle or kick scooter, own or shared, goes into an area of `TM_NO_BICYCLES_FILE`
-  (1.2), not even pushed, as in the old town of Venice. No journey starts or ends there with
-  an own one, but it can be on a ferry that calls there. Elsewhere `pushed` does not say that
-  it is allowed.
+- Where riding is not allowed a bicycle or a kick scooter, own or shared, is pushed, also with
+  `bicycle=no`; on stairs only with `bicycle=dismount`. It is not even pushed where the map
+  has `bicycle:pushing=no` and in the areas of `TM_NO_BICYCLES_FILE` (1.2). No journey starts
+  or ends in such an area with an own one, but it can be on a ferry that calls there.
 - `whole_way`: a leg from the origin to the destination, at the requested time. It is
   there when it is not longer than the limit (5) and saves at least 2 minutes next to the
   walk. With `parked_at` there is a walk of at most `max_access_m` to the vehicle first,
