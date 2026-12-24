@@ -229,6 +229,10 @@ async fn a_delay_changes_the_plan() {
     let [local, express] = &live[..] else { unreachable!() };
     // The canceled E2 is no alternative any more, and E1 is one at its new time.
     assert_eq!(others(local), ["E1 08:27"]);
+    let late = &local.alternatives[0];
+    assert_eq!(late.realtime_state(), v1::RealtimeState::Updated);
+    assert_eq!(late.scheduled_departure(), "2026-12-16T08:02:00+01:00");
+    assert_eq!(late.scheduled_arrival(), "2026-12-16T08:04:00+01:00");
     assert_eq!(local.service_date(), DAY);
     let skipped = &local.intermediate_stops[0];
     assert_eq!(skipped.realtime_state(), v1::RealtimeState::Canceled);

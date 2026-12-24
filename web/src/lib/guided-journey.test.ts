@@ -9,7 +9,7 @@ function stubStorage(value: string | null) {
   return stored
 }
 
-it.each(['{"itinerary":{"le', 'null', '[]', '{"itinerary":{"legs":[{}]},"request":{},"timeZone":"Europe/Rome","savedMs":9e15}', '{"version":1,"itinerary":{"legs":[]}}'])(
+it.each(['{"itinerary":{"le', 'null', '[]', '{"itinerary":{"legs":[{}]},"request":{},"timeZone":"Europe/Rome","savedMs":9e15}', '{"version":2,"itinerary":{"legs":[]}}'])(
   'drops a saved journey that cannot be read: %s',
   (saved) => {
     const stored = stubStorage(saved)

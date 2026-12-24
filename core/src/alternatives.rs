@@ -237,9 +237,16 @@ pub struct Alternatives<'a> {
 }
 
 impl Alternatives<'_> {
-    /// Those of the ride that is the `i`-th leg of `journey`.
-    pub fn of(&self, journey: &Journey, i: usize) -> Vec<Other> {
-        let Some(shown) = self.departures.store.ride(&journey.legs[i]) else {
+    /// Those of each leg of `journey`: none of a walk, and none of the vehicle that
+    /// the traveller is on.
+    pub fn of(&self, journey: &Journey) -> Vec<Vec<Other>> {
+        (0..journey.legs.len()).map(|i| self.of_leg(journey, i)).collect()
+    }
+
+    fn of_leg(&self, journey: &Journey, i: usize) -> Vec<Other> {
+        let trips = &self.departures;
+        let shown = trips.store.ride(&journey.legs[i]);
+        let Some(shown) = shown.filter(|r| trips.board_stop(r) != trips.linked.vehicle()) else {
             return Vec::new();
         };
         let is_shown = |ride: &Ride| self.departures.is_same(ride, &shown);

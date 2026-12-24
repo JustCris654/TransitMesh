@@ -471,7 +471,9 @@ Response (one pattern and two of its trips shown):
 ### 2.7 `POST /v1/trip-segments` (legs of the answer)
 
 Called once per `/plan`, after the search, for all transit legs of all
-returned itineraries. At most 200 segments (more: 413).
+returned itineraries and their `alternatives` (3.3), and once per
+`RefreshItinerary` that asks for `alternatives` (3.6). At most 200 segments (more:
+413).
 
 - `from_index` / `to_index`: 0-based positions in the trip's stop sequence
   (identical to its pattern's `stop_ids`). `from_index < to_index <= last`,
@@ -1179,8 +1181,8 @@ for.
   transit leg is `scheduled`, `updated` or `added`; when `updated`,
   `scheduled_departure` and `scheduled_arrival` are the timetable. An
   intermediate stop has its own `realtime_state`: `canceled` when the trip passes
-  without stopping. `alerts` are those of 2.7, with the ids of the leg's
-  `feed_id`.
+  without stopping. Each of the `alternatives` has the same three fields as the
+  leg. `alerts` are those of 2.7, with the ids of the leg's `feed_id`.
 - With `on_board` every itinerary begins with a transit leg on that trip, without
   a walk before it. Its `from` is the stop before the next one (`from_index` is
   `next_index - 1`), its `departure` the requested time or, when the vehicle still
@@ -1414,6 +1416,9 @@ for.
               "trip_id": "AUT_ACTV_798_2604",
               "service_date": "2026-11-30",
               "headsign": "VENEZIA CORSIA C",
+              "realtime_state": "updated",
+              "scheduled_departure": "2026-11-30T06:33:00+01:00",
+              "scheduled_arrival": "2026-11-30T06:53:00+01:00",
               "from_index": 13,
               "to_index": 22,
               "walk_after_s": 180,
@@ -1923,7 +1928,7 @@ Per `POST /plan` (departure resolved to local service date `D` and time `t`):
    the search starts again from round 1.
    With `arrive_by` rounds go back from the egress stops, with `alighting`.
 4. One `POST /v1/trip-segments` for all transit legs of the chosen
-   itineraries.
+   itineraries, and with `leg_alternatives` for the other departures listed.
 
 So `graph_calls` is about rounds + 1 (typically 4 to 7). Caching patterns
 across requests is allowed (keyed by `feed_version`, `date`, window) but cache
@@ -1933,7 +1938,8 @@ Per `RefreshItinerary`: one `GET /v1/trips/{trip_id}` per ride, all at once,
 next to the answers of `/v1/vehicles` and `/v1/alerts` that the core keeps for 10
 seconds. Only when `alternatives` are asked for, or when a change has little time
 to spare, one `POST /v1/patterns-by-stops` per graph with the stops where these
-rides start.
+rides start; for the `alternatives` found, then one `POST /v1/trip-segments` per
+graph.
 
 ## 5. Defaults (non-normative, core tunables)
 

@@ -252,12 +252,8 @@ pub fn transit_leg(
         .collect();
     let service_date = pattern.service_date(trip);
     let own_clock = service_date.map(|d| ServiceClock::new(d, tz));
-    let scheduled = |t: Option<ServiceTime>, zone| Some(own_clock.as_ref()?.at(t?, zone));
-    let timetable = segment.as_ref().map(|s| (s.scheduled_departure, s.scheduled_arrival));
-    let (scheduled_departure, scheduled_arrival) = timetable.unwrap_or_default();
-    let scheduled_departure = scheduled(scheduled_departure, from_zone);
-    let scheduled_arrival = scheduled(scheduled_arrival, to_zone);
-    let realtime_state = segment.as_ref().map_or_else(Default::default, |s| s.realtime_state);
+    let (realtime_state, [scheduled_departure, scheduled_arrival]) =
+        realtime_of(segment.as_ref(), own_clock, [from_zone, to_zone]);
     let geometry_follows_line = segment.as_ref().is_some_and(|s| s.from_shape);
     let (geometry, alerts) = segment.map(|s| (s.geometry, s.alerts)).unzip();
     let geometry = geometry.unwrap_or_else(|| Geometry::LineString {
@@ -296,6 +292,22 @@ pub fn transit_leg(
         tight_change: false,
         steps: Vec::new(),
     })
+}
+
+/// Whether the times of a ride are predicted, and its departure and arrival by the
+/// timetable, from what the graph says of it. `clock` is that of its service date
+/// in the graph, `zones` are those of its two stops.
+pub fn realtime_of(
+    segment: Option<&TripSegment>,
+    clock: Option<ServiceClock>,
+    zones: [Tz; 2],
+) -> (RealtimeState, [Option<DateTime<FixedOffset>>; 2]) {
+    let Some(segment) = segment else {
+        return Default::default();
+    };
+    let at = |t: Option<ServiceTime>, zone| Some(clock.as_ref()?.at(t?, zone));
+    let [departure, arrival] = [segment.scheduled_departure, segment.scheduled_arrival];
+    (segment.realtime_state, [at(departure, zones[0]), at(arrival, zones[1])])
 }
 
 /// `route` is what the graph says of the route of `pattern`.
