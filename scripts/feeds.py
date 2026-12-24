@@ -49,13 +49,16 @@ it changed (ETag and Last-Modified in the state file, else the content),
 prepares the new one in DATA_DIR/next/ as "gtfs" does, compares it with the one
 in use and loads it in tm-graph when --binary is there. A good one takes the
 place of the old one, which stays in DATA_DIR/previous/, and CMD runs with
-{service} replaced by the compose service of the feed, from the repo root. One
-that starts later waits in DATA_DIR/waiting/ for its first day, whatever comes
-in the meantime, unless that is good and starts no later. A refused one stays in
-DATA_DIR/next/ and is looked at again every night. To take it all the same: "gtfs
---force --only ID", which compares nothing. Exits with 1 when somebody has to
-look: a source failed, a file was refused, a restart failed or a timetable is
-over.
+{service} replaced by the compose service of the feed, from the repo root. When
+the graph is not ready on its port of the catalog after that, the old file comes
+back and the new one is refused. When CMD fails, it runs again the next time.
+
+One that starts later waits in DATA_DIR/waiting/ for its first day, whatever
+comes in the meantime, unless that is good and starts no later. A refused one
+stays in DATA_DIR/next/ and is looked at again every night. To take it all the
+same: "gtfs --force --only ID", which compares nothing. Exits with 1 when
+somebody has to look: a source failed, a file was refused, a restart failed or a
+timetable is over.
 """
 
 import argparse
@@ -843,7 +846,8 @@ def renew_feed(feed, args, states, poly, today):
                 states[used]["outputs"][key] = record
             drop(feed, place, states)
             continue
-        if place == waiting and record.get("downloaded_at", "") < in_use.get("downloaded_at", ""):
+        older = record.get("downloaded_at", "") < in_use.get("downloaded_at", "")
+        if place == waiting and older and "refused" not in in_use:
             drop(feed, place, states)  # a newer one was good at once
             continue
         try:
@@ -857,11 +861,16 @@ def renew_feed(feed, args, states, poly, today):
         except FeedError as e:
             verdict, reason = "refused", str(e)
         if verdict == "renewed":
-            final = data_path(used, feed["file"])
-            if os.path.exists(final):
-                previous = data_path(os.path.join(used, "previous"), feed["file"])
-                os.makedirs(os.path.dirname(previous), exist_ok=True)
-                shutil.copy2(final, previous)
+            final, previous = (data_path(d, feed["file"]) for d in (used, os.path.join(used, "previous")))
+            pending = states[used].setdefault("restart", [])
+            # Without its restart nobody knows yet whether the file in use is good.
+            if feed["id"] not in pending:
+                if os.path.exists(final):
+                    os.makedirs(os.path.dirname(previous), exist_ok=True)
+                    shutil.copy2(final, previous)
+                if args.restart:
+                    pending.append(feed["id"])
+                save_state(used, states[used])
             move(feed, place, used, states)
         # One that starts later does not push out the one that waits already.
         elif verdict == "waiting" and place == coming and (
@@ -873,7 +882,49 @@ def renew_feed(feed, args, states, poly, today):
             return
 
 
+def raw_record(feed, data_dir, state):
+    """What the state has of the downloaded file of a feed."""
+    return state["outputs"].setdefault(rel(data_dir, data_path(data_dir, raw_file(feed))), {})
+
+
+def answers(feed, args):
+    """Whether the graph of a feed is ready before --timeout."""
+    end = time.monotonic() + args.timeout
+    while time.monotonic() < end:
+        try:
+            if http_json(f"http://127.0.0.1:{feed['port']}/health")["status"] == "ok":
+                return True
+        except Exception:
+            pass
+        time.sleep(0.5)
+    return False
+
+
+def restart(feed, args, state):
+    """Restarts the graph of a feed; one that does not come up gets the old file
+    back. Returns what went wrong; then the next run does it again."""
+    final, previous = (
+        data_path(d, feed["file"]) for d in (args.data_dir, os.path.join(args.data_dir, "previous"))
+    )
+    command = args.restart.replace("{service}", feed["service"])
+    while True:
+        log(f"{feed['id']}: {command}")
+        code = subprocess.run(command, shell=True, cwd=REPO, stdout=sys.stderr).returncode
+        if code:
+            return f"exit {code} of {command}"
+        if answers(feed, args):
+            state["restart"].remove(feed["id"])
+            return None
+        if not os.path.exists(previous):
+            return f"no answer on 127.0.0.1:{feed['port']} after {command}"
+        raw_record(feed, args.data_dir, state)["refused"] = "its graph did not start with it, so the old file is back"
+        save_state(args.data_dir, state)
+        os.replace(previous, final)
+
+
 def cmd_renew(args):
+    if not args.restart and not has_binary(args):
+        raise SystemExit("renew needs --restart or a tm-graph binary, to see that a new file loads")
     catalog = load_catalog(args.catalog)
     poly = polygon(catalog, args.data_dir)
     today = datetime.date.today()
@@ -893,14 +944,17 @@ def cmd_renew(args):
                 verdicts.append(verdict)
         except Exception as e:  # whatever it is, the other feeds go on
             verdicts.append(("failed", str(e) if isinstance(e, FeedError) else repr(e)))
-        for place, state in states.items():
-            save_state(place, state)
-        if args.restart and "renewed" in dict(verdicts):
-            command = args.restart.replace("{service}", feed["service"])
-            log(f"{feed['id']}: {command}")
-            code = subprocess.run(command, shell=True, cwd=REPO, stdout=sys.stderr).returncode
-            if code:
-                verdicts.append(("restart failed", f"exit {code} of {command}"))
+        for place in states:
+            save_state(place, states[place])
+        state = states[args.data_dir]
+        if args.restart and feed["id"] in state.get("restart", []):
+            problem = restart(feed, args, state)
+            if problem:
+                verdicts.append(("restart failed", problem))
+            save_state(args.data_dir, state)
+        record = raw_record(feed, args.data_dir, state)
+        if "refused" in record:
+            verdicts = [v for v in verdicts if v[0] != "renewed"] + [("refused", record["refused"])]
         unchanged += not verdicts
         current = edition_in_use(feed, args)
         if current and current.last <= soon:
