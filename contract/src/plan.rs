@@ -423,7 +423,8 @@ pub struct LegRoute {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Place {
-    /// Stop name, or `"Origin"` / `"Destination"` for the request points.
+    /// Name of the stop or sharing station, `"Origin"` / `"Destination"` for the request
+    /// points, empty where a shared vehicle is taken or left in the street.
     pub name: String,
     pub lat: f64,
     pub lon: f64,

@@ -863,14 +863,17 @@ impl Rental {
 
     fn at_station(&self, station: usize) -> Place {
         let station = &self.system.stations[station];
-        let place = self.on_street([station.lon, station.lat]);
-        let name = if station.name.is_empty() { place.name } else { station.name.clone() };
-        Place { name, station_id: Some(station.id.clone()), ..place }
+        let name = if station.name.is_empty() { &self.system.name } else { &station.name };
+        Place {
+            name: name.clone(),
+            station_id: Some(station.id.clone()),
+            ..self.on_street([station.lon, station.lat])
+        }
     }
 
     fn on_street(&self, [lon, lat]: [f64; 2]) -> Place {
         Place {
-            name: self.system.name.clone(),
+            name: String::new(),
             lat,
             lon,
             stop_id: None,

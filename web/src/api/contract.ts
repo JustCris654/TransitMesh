@@ -237,6 +237,7 @@ export interface LegRoute {
 }
 
 export interface Place {
+  /** Empty where a shared vehicle is taken or left in the street. */
   name: string
   lat: number
   lon: number
