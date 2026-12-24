@@ -843,11 +843,11 @@ source, or while no source answers, every endpoint answers from it alone.
   when it does not know the version, or gets none.
 - **Runs left out.** Sources lose a run for some minutes while its vehicle goes
   on, often when it is about to leave. It keeps its times and its states for 10
-  minutes after the last answer that had it; then its trip has the timetable
-  again. A new word about it, also a cancellation, counts at once. When it comes
-  back, up to 5 minutes after its end, the stops that it has passed still have
-  their times. An added run or a cancellation that the sources do not have any
-  more is taken back at once.
+  minutes after the last answer that had it, also when its vehicle still sends
+  its position; then its trip has the timetable again. A new word about it, also
+  a cancellation, counts at once. When it comes back, up to 5 minutes after its
+  end, the stops that it has passed still have their times. An added run or a
+  cancellation that the sources do not have any more is taken back at once.
 - **Age.** A source that stops answering, or whose data is old, counts for 5
   more minutes. After that its runs are left out ones. When no source of the
   graph answers any more, all trips have the timetable again.
@@ -1845,10 +1845,10 @@ the JSON API has the three calls it had before the gRPC API, and no later one.
   stop tells.
 - **Without real time** a ride is `STATE_SCHEDULED` and its timetable is taken
   as true: `STATE_SCHEDULED` says only that nothing else is known. A ride goes
-  from `STATE_LIVE` back to `STATE_SCHEDULED` when its source has not had the
-  trip for 10 minutes (2.11), and its changes are then those of the timetable.
-  The core keeps nothing between two calls, so on board a client should hold on
-  to the last live times.
+  from `STATE_LIVE` back to `STATE_SCHEDULED` when the graph gives up what the
+  source said (2.11), at the latest 10 minutes after the last answer with the
+  trip, and its changes are then those of the timetable. The core keeps nothing
+  between two calls, so on board a client should hold on to the last live times.
 - **Another platform.** Where the vehicle calls at another platform than in the
   timetable, the stop has its `name` and its `code` next to the `stop_id`. The
   walks stay those of the request, also in `spare_s`.
