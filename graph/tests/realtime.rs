@@ -397,6 +397,19 @@ async fn a_stop_that_was_passed_keeps_its_time() {
     apply(&state, hm(7, 56), answer(&[(3, hm(8, 9))], Some(3)));
     assert_eq!(departure(&app, 0).await, hm(7, 54));
 
+    // In the end the source has only one delay for the run.
+    let (state, app) = graph();
+    apply(&state, hm(7, 52), answer(&[(1, hm(7, 53)), (2, hm(8, 3))], Some(1)));
+    let mut last = answer(&[], Some(3));
+    last.trips[0].calls = vec![CallUpdate {
+        arrival: Some(Prediction::Delay(-240)),
+        ..CallUpdate::default()
+    }];
+    apply(&state, hm(7, 55), last);
+    assert_eq!(departure(&app, 0).await, hm(7, 53));
+    assert_eq!(departure(&app, 1).await, hm(7, 55));
+    assert_eq!(departure(&app, 2).await, hm(8, 16));
+
     // The time predicted for A has gone by, but the bus still waits there.
     for next in [None, Some(1)] {
         let (state, app) = graph();

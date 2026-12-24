@@ -493,7 +493,7 @@ fn apply_calls(
     let mut updates: Vec<Option<&CallUpdate>> = vec![None; count];
     let mut next = 0;
     for call in calls {
-        if let Some(position) = position_of(feed, run, call, next) {
+        if let Some(position) = position_of(feed, run, call, next, next_stop) {
             updates[position] = Some(call);
             next = position + usize::from(call.stop_sequence.is_some() || call.stop_id.is_some());
         }
@@ -585,8 +585,15 @@ fn restrict<'a>(positions: &mut Vec<u32>, more: impl Iterator<Item = &'a u32>) {
 /// The stop an update is about, at `next` or after it. When the sequence
 /// number and the stop disagree the stop counts, if the run still calls there.
 /// If not, the number counts only for a stop that is unknown or another
-/// platform: any other one is of another version of the trip.
-fn position_of(feed: &Feed, run: &Run, call: &CallUpdate, next: usize) -> Option<usize> {
+/// platform: any other one is of another version of the trip. An update without
+/// a stop is about `next_stop`, where the vehicle is, or else the first one.
+fn position_of(
+    feed: &Feed,
+    run: &Run,
+    call: &CallUpdate,
+    next: usize,
+    next_stop: Option<usize>,
+) -> Option<usize> {
     let trip: &TripRec = &feed.trips[run.trip? as usize];
     let is_stop = |i: usize, id: &str| feed.stop_id(run.stops[i]) == id;
     let by_sequence = call
@@ -602,7 +609,7 @@ fn position_of(feed: &Feed, run: &Run, call: &CallUpdate, next: usize) -> Option
                     || other_platform(feed, run.stops[i], call).is_some()
             })),
         (None, _) if call.stop_sequence.is_some() => by_sequence,
-        (None, _) => (next == 0).then_some(0),
+        (None, _) => (next == 0).then_some(next_stop.unwrap_or(0)),
     }
 }
 
