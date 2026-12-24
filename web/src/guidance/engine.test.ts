@@ -806,7 +806,9 @@ describe('the next change', () => {
 
   it('that is lost before boarding: a better way is looked for again on board, and after getting off', () => {
     const better = { ...leavingAt('17:40:00', change), arrival: '2026-12-23T17:45:00+01:00' }
-    const played = playBus({ journey: change, lead: (traveller) => lead(900)(traveller).walk(2, { untilM: 100 }), answer: () => ({ trips: change.trips.map((trip, index) => (index === 0 ? predict(trip, 900) : trip)) }), plan: plan([better]) })
+    // From on board it gets off at the same stop: until there it can be chosen, and after that it is looked for from the street.
+    const fromBus = { ...better, legs: better.legs.slice(1) }
+    const played = playBus({ journey: change, lead: (traveller) => lead(900)(traveller).walk(2, { untilM: 100 }), answer: () => ({ trips: change.trips.map((trip, index) => (index === 0 ? predict(trip, 900) : trip)) }), plan: (request) => plan([request.on_board ? fromBus : better])(request) })
     expect(played.phases.at(-1)).toMatchObject({ phase: 'walk', legIndex: 2 })
     expect(searches.map(({ on_board }) => on_board !== undefined)).toEqual([false, true, false])
     expect(played.state).toMatchObject({ isWayNeeded: false, proposals: [better] })

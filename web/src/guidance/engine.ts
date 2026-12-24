@@ -941,7 +941,7 @@ function beginsBehind(s: GuidanceState) {
   return Math.min(degrees, 360 - degrees) > set.TURN_BACK_DEGREES
 }
 
-/** What was found is over once its first vehicle has left, or the one under way is at its stop. */
+/** What was found is over once its first vehicle has left, or the one under way is at its stop. Where they get off anyway, it stays. */
 function dropGone(s: GuidanceState) {
   const left = s.proposals?.filter((itinerary) => canBeTaken(s, itinerary))
   if (!left || left.length === s.proposals?.length) return
@@ -954,10 +954,11 @@ function canBeTaken(s: GuidanceState, itinerary: Itinerary) {
   if (!ride) return true
   if (!beginsAboard(s, itinerary)) return Date.parse(ride.departure) >= s.nowMs
   const { trip_id, from_index } = getLeg(s)
-  const { stops, isWhole } = s.tracks[s.legIndex]
+  const { stops, alight, isWhole } = s.tracks[s.legIndex]
   const stop = ride.trip_id === trip_id && ride.to_index !== null ? stops[ride.to_index - (isWhole ? 0 : (from_index ?? 0))] : undefined
   // On the other trip of a train there is only the time.
-  return stop ? stop.alongM > getRideAlong(s) + set.BUTTON_M : Date.parse(ride.arrival) > s.nowMs
+  if (!stop) return Date.parse(ride.arrival) > s.nowMs
+  return stop === stops[alight] || stop.alongM > getRideAlong(s) + set.BUTTON_M
 }
 
 /** One of the proposals takes the place of the whole journey. */
