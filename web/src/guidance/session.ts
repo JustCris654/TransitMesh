@@ -150,7 +150,7 @@ export function startSession({ journey, onChange }: { journey: GuidedJourney; on
     try {
       return { value: await call(controller.signal), isUnknown: false }
     } catch (error) {
-      return { value: null, isUnknown: isApiError(error) && !['network', 'not_ready', 'graph_unavailable', 'internal', 'bad_response'].includes(error.code) }
+      return { value: null, isUnknown: isApiError(error) && !['network', 'too_many_requests', 'not_ready', 'graph_unavailable', 'timeout', 'internal', 'bad_response'].includes(error.code) }
     } finally {
       clearTimeout(timer)
       controllers.delete(controller)

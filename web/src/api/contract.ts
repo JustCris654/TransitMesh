@@ -515,6 +515,8 @@ export type ErrorCode =
   | 'payload_too_large'
   | 'outside_coverage'
   | 'date_out_of_range'
+  | 'too_many_requests'
   | 'not_ready'
   | 'graph_unavailable'
+  | 'timeout'
   | 'internal'
