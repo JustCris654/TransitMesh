@@ -54,7 +54,7 @@ For trains the script also puts the points of a line in order. In the national N
 
 ## Things to know
 
-- **Timetables end.** Some publishers post a new file every few weeks, such as the ferries of Venice and the buses of Tuscany. A date outside a timetable is reported as such. Run the script with `FORCE=1` now and then.
+- **Timetables end.** Some publishers post a new file every few weeks, such as the ferries of Venice and the buses of Tuscany. A date outside a timetable is reported as such. A command for every night [keeps them fresh](deploy.md#keep-the-timetables-fresh).
 - **Some addresses change.** Those of TPER name a version, which the script reads from the page of the publisher. Those of the Swiss feed and of the operators around Milan name a file or a year, and need a new `url` in the catalog when the publisher posts the next one.
 - **Gaps on the map are gaps in the open data.** Large parts of Abruzzo, Molise, Umbria and Basilicata publish nothing open, and there only trains and coaches are found. Padova and Vicenza have no open feed of their town buses.
 - **Walks to a stop** are up to 1 km unless a request says more, so a place farther than that from every stop has no journey.
