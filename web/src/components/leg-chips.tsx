@@ -1,7 +1,7 @@
 import { Fragment } from 'react'
 import type { Leg, Mode } from '../api/contract.ts'
 import { formatDuration, formatNetworkChange, formatNetworkChangeWalk } from '../lib/format.ts'
-import { describeTransitLeg, getLegLabel, getLegOperator, getNetworkChange, isTransitLeg, MODE_LABELS, resolveLegColors, type LegColors, type NetworkChange } from '../lib/legs.ts'
+import { describeTransitLeg, getLegLabel, getLegOperator, getNetworkChange, isTransitLeg, listShownLegs, MODE_LABELS, resolveLegColors, type LegColors, type NetworkChange } from '../lib/legs.ts'
 import { getDepartureTime, getLiveStatus } from '../lib/realtime.ts'
 import { LiveBadge } from './live-badge.tsx'
 import { ModeIcon } from './mode-icon.tsx'
@@ -11,7 +11,8 @@ import { ModeIcon } from './mode-icon.tsx'
  * and shared-vehicle chips with the operator, and a "cambio rete" chip where the itinerary switches
  * regional network. A leg with real-time data carries its delay.
  */
-export function LegChips({ legs }: { legs: Leg[] }) {
+export function LegChips({ legs: all }: { legs: Leg[] }) {
+  const legs = listShownLegs(all)
   return (
     <ol className="leg-chips" aria-label="Tratte">
       {legs.map((leg, index) => {

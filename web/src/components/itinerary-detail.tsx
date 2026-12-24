@@ -11,6 +11,7 @@ import {
   getWaitSeconds,
   getWalkDescription,
   isSharedLeg,
+  listShownLegs,
   MODE_LABELS,
   resolveLegColors,
   resolveLineColors,
@@ -42,6 +43,7 @@ export interface ItineraryDetailProps {
 /** Step-by-step list of the selected itinerary. */
 export function ItineraryDetail({ itinerary, origin, destination, referenceDate, onBack, onStart }: ItineraryDetailProps) {
   const placeName = (place: Place) => getPlaceName({ place, origin, destination })
+  const legs = listShownLegs(itinerary.legs)
   const lastLeg = itinerary.legs[itinerary.legs.length - 1]
   const [openedMs] = useState(Date.now)
 
@@ -60,8 +62,8 @@ export function ItineraryDetail({ itinerary, origin, destination, referenceDate,
         )}
       </div>
       <ol className="steps">
-        {itinerary.legs.map((leg, index) => {
-          const previous = itinerary.legs[index - 1]
+        {legs.map((leg, index) => {
+          const previous = legs[index - 1]
           const waitS = previous ? getWaitSeconds({ previous, next: leg }) : 0
           return (
             <li key={`${index}-${leg.mode}`} className="steps__group">
@@ -74,7 +76,7 @@ export function ItineraryDetail({ itinerary, origin, destination, referenceDate,
               )}
               <LegSteps
                 leg={leg}
-                change={getNetworkChange({ legs: itinerary.legs, index })}
+                change={getNetworkChange({ legs, index })}
                 fromName={placeName(leg.from)}
                 toName={placeName(leg.to)}
               />
