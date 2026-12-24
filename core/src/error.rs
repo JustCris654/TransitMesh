@@ -1,13 +1,14 @@
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
+use axum::{Extension, Json};
 use tm_contract::{ErrorBody, ErrorCode};
 use tonic::{Code, Status};
 
 use crate::graph_client::GraphError;
 use crate::limit::RETRY_AFTER_S;
 
-/// An error answered with the contract error body (`docs/contracts.md` 1.1).
+/// An error answered with the contract error body (`docs/contracts.md` 1.1). The
+/// response has the code as an extension too, for [`crate::metrics`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiError {
     pub code: ErrorCode,
@@ -44,7 +45,7 @@ impl IntoResponse for ApiError {
             .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         let is_busy = self.code == ErrorCode::TooManyRequests;
         let retry = is_busy.then(|| [(header::RETRY_AFTER, RETRY_AFTER_S.to_string())]);
-        (status, retry, Json(ErrorBody::new(self.code, self.message))).into_response()
+        (status, retry, Extension(self.code), Json(ErrorBody::new(self.code, self.message))).into_response()
     }
 }
 
@@ -68,8 +69,7 @@ impl From<ApiError> for Status {
             e.message.truncate(end);
         }
         let mut status = Status::new(code, e.message);
-        let name = serde_json::to_value(e.code).unwrap_or_default();
-        if let Some(name) = name.as_str().and_then(|n| n.parse().ok()) {
+        if let Ok(name) = e.code.to_string().parse() {
             status.metadata_mut().insert("tm-error-code", name);
         }
         if e.code == ErrorCode::TooManyRequests {

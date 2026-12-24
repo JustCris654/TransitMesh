@@ -1,3 +1,5 @@
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 /// GTFS `stop_id`, passed through unchanged. Opaque and case-sensitive.
@@ -154,6 +156,13 @@ pub enum ErrorCode {
     Timeout,
     /// 500: anything else.
     Internal,
+}
+
+/// As in the JSON: `invalid_request`.
+impl fmt::Display for ErrorCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.serialize(f)
+    }
 }
 
 impl ErrorCode {

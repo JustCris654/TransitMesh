@@ -13,6 +13,7 @@ pub mod graphs;
 pub mod grpc;
 pub mod limit;
 pub mod locality;
+pub mod metrics;
 pub mod mock_graph;
 pub mod osm;
 pub mod plan;
@@ -81,6 +82,7 @@ struct Shared {
     token: Option<RegisterToken>,
     graph_timeout: Duration,
     searches: Searches,
+    requests: metrics::Requests,
     /// Shared vehicles; without systems when `TM_SHARING_FILE` is not set.
     sharing: Sharing,
     /// The same linked to the streets, kept by [`fleets::run_worker`].
@@ -99,6 +101,7 @@ impl AppState {
                 token: config.register_token.clone(),
                 graph_timeout: config.params.graph_timeout,
                 searches: Searches::new(config.params.max_searches),
+                requests: Default::default(),
                 sharing,
                 fleets: RwLock::default(),
             }),
@@ -165,6 +168,10 @@ impl AppState {
         &self.inner.searches
     }
 
+    pub(crate) fn requests(&self) -> &metrics::Requests {
+        &self.inner.requests
+    }
+
     /// Tells the rebuild worker the registry changed. Wake-ups sent while it
     /// is busy are not lost (they collapse into one).
     pub(crate) fn wake_worker(&self) {
@@ -219,6 +226,7 @@ pub fn app(state: AppState) -> Router {
                 ApiError::new(ErrorCode::NotFound, "no such endpoint").into_response()
             }
         })
+        .layer(axum::middleware::from_fn_with_state(state.clone(), metrics::count))
         .layer(axum::middleware::from_fn(cors))
         .with_state(state)
 }

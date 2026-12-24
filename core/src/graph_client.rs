@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -141,6 +141,8 @@ pub struct GraphClient {
     http: Client<HttpConnector, Full<Bytes>>,
     /// The graph has answered in rkyv, so request bodies are sent in rkyv too.
     speaks_rkyv: Arc<AtomicBool>,
+    /// Calls and failures of all clones.
+    counts: Arc<[AtomicU64; 2]>,
 }
 
 /// A 200 answer, not decoded yet.
@@ -192,6 +194,7 @@ impl GraphClient {
             timeout,
             http: Client::builder(TokioExecutor::new()).build_http(),
             speaks_rkyv: Arc::default(),
+            counts: Arc::default(),
         }
     }
 
@@ -203,6 +206,17 @@ impl GraphClient {
     pub fn labelled(mut self, label: &str) -> GraphClient {
         self.label = label.to_string();
         self
+    }
+
+    /// Calls to the graph, and those that failed.
+    pub fn counts(&self) -> (u64, u64) {
+        (self.counts[0].load(Relaxed), self.counts[1].load(Relaxed))
+    }
+
+    /// The page of `/metrics`.
+    pub async fn metrics(&self, stats: &mut CallStats) -> Result<String, GraphError> {
+        let reply = self.send(Method::GET, "/metrics", None::<&()>, stats).await?;
+        Ok(String::from_utf8_lossy(&reply.body).into_owned())
     }
 
     pub async fn feed(&self, stats: &mut CallStats) -> Result<FeedInfo, GraphError> {
@@ -321,6 +335,7 @@ impl GraphClient {
 
     /// The error for a 200 answer to `path` that breaks the contract.
     pub fn bad_body(&self, path: &str, error: impl fmt::Display) -> GraphError {
+        self.counts[1].fetch_add(1, Relaxed);
         self.error(path, format!("invalid response body: {error}"))
     }
 
@@ -335,7 +350,7 @@ impl GraphClient {
         stats: &mut CallStats,
     ) -> Result<Reply, GraphError> {
         let fail = |message: String| self.error(path, message);
-        let mut binary = body.is_some() && self.speaks_rkyv.load(Ordering::Relaxed);
+        let mut binary = body.is_some() && self.speaks_rkyv.load(Relaxed);
         loop {
             let bytes = match body {
                 None => Bytes::new(),
@@ -359,13 +374,18 @@ impl GraphClient {
             let started = Instant::now();
             let outcome = tokio::time::timeout(self.timeout, self.exchange(request)).await;
             stats.record(&self.label, path, started.elapsed());
+            self.counts[0].fetch_add(1, Relaxed);
+            // A 404 is an answer: the graph has no such trip.
+            if !matches!(&outcome, Ok(Ok((status, _))) if !status.is_server_error()) {
+                self.counts[1].fetch_add(1, Relaxed);
+            }
 
             let (status, reply) = match outcome {
                 Err(_) => return Err(fail(format!("timed out after {:?}", self.timeout))),
                 Ok(result) => result.map_err(fail)?,
             };
             if status == StatusCode::BAD_REQUEST && binary {
-                self.speaks_rkyv.store(false, Ordering::Relaxed);
+                self.speaks_rkyv.store(false, Relaxed);
                 binary = false;
                 continue;
             }
@@ -384,7 +404,7 @@ impl GraphClient {
                 });
             }
             if reply.format == WireFormat::Rkyv {
-                self.speaks_rkyv.store(true, Ordering::Relaxed);
+                self.speaks_rkyv.store(true, Relaxed);
             }
             return Ok(reply);
         }
