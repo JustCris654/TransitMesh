@@ -1044,6 +1044,7 @@ DEFAULT_DATA_DIR = "data"
 GRAPH_IMAGE = "transitmesh-graph"
 CORE_OSM_PATH = "data/osm/region-walk.osm.pbf"
 CORE_BOUNDARIES_PATH = "data/osm/boundaries.osm.pbf"
+CORE_PARKING_PATH = "data/osm/parking.osm.pbf"
 # GBFS systems of the core (shared vehicles), the same for every catalog.
 SHARING_CATALOG = "feeds/sharing.json"
 
@@ -1175,6 +1176,8 @@ def compose_text(catalog, out_name=None, catalog_path=DEFAULT_CATALOG):
     w(f"      TM_OSM_PATH: {yq(CORE_OSM_PATH)}")
     w("      # Municipalities, for the town of every place; without the file there is none.")
     w(f"      TM_BOUNDARIES_PATH: {yq(CORE_BOUNDARIES_PATH)}")
+    w("      # Where an own vehicle can be left; without the file no car can.")
+    w(f"      TM_PARKING_PATH: {yq(CORE_PARKING_PATH)}")
     w("      # Shared vehicles, read live from public GBFS feeds; empty turns them off.")
     w(f"      TM_SHARING_FILE: {yq(SHARING_CATALOG)}")
     w("      # id=url per graph; id?=url marks a graph flagged optional in the catalog.")
