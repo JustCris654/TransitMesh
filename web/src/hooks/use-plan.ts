@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiClient, isAbortError } from '../api/client.ts'
 import type { PlanRequest, PlanResponse } from '../api/contract.ts'
 import { isApiError } from '../api/errors.ts'
-import { mergeItineraries, toMoreRequest, type Direction } from '../lib/more-itineraries.ts'
+import { getListedUses, mergeItineraries, toMoreRequest, type Direction } from '../lib/more-itineraries.ts'
 
 /** The last search for earlier or later itineraries: under way, how many it added, or failed. */
 export type MoreState = { direction: Direction } & ({ status: 'loading' } | { status: 'error' } | { status: 'success'; added: number })
@@ -50,18 +50,25 @@ export function usePlan({ onSuccess }: { onSuccess?: (response: PlanResponse) =>
     setState({ ...current, more: { direction, status: 'loading' } })
     const { request, response: known } = current
     try {
-      const more = await apiClient.fetchPlan({
-        request: toMoreRequest({ request, itineraries: known.itineraries, direction, timeZone }),
-        signal: controller.signal,
-      })
+      const uses = getListedUses(request)
+      const answers = await Promise.all(
+        uses.map((use) =>
+          apiClient.fetchPlan({ request: toMoreRequest({ request, itineraries: known.itineraries, use, direction, timeZone }), signal: controller.signal }).catch((error: unknown) => {
+            // Outside the days of the timetable there is nothing more.
+            if (isApiError(error) && error.code === 'date_out_of_range') return null
+            throw error
+          }),
+        ),
+      )
       if (controller.signal.aborted) return
-      const response = mergeItineraries({ known, more, direction, isArriveBy: request.arrive_by ?? false })
+      const response = uses.reduce((merged, use, index) => {
+        const more = answers[index]
+        return more ? mergeItineraries({ known: merged, more, use, direction, isArriveBy: request.arrive_by ?? false }) : merged
+      }, known)
       setState({ ...current, response, more: { direction, status: 'success', added: response.itineraries.length - known.itineraries.length } })
       onSuccessRef.current?.(response)
     } catch (error) {
       if (isAbortError(error) || controller.signal.aborted) return
-      // Outside the days of the timetable there is nothing more.
-      if (isApiError(error) && error.code === 'date_out_of_range') return setState({ ...current, more: { direction, status: 'success', added: 0 } })
       console.error('Plan failed', error)
       setState({ ...current, more: { direction, status: 'error' } })
     }

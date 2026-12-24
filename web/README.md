@@ -164,7 +164,9 @@ without the vehicle.
   also at the next visit, and the longest time on the vehicle is not asked: there is one
   way home. The place is only in the `localStorage` of the browser and goes to the core
   with the search. "Con me" deletes it.
-- "Prima" and "Dopo" go on from the itineraries without the vehicle.
+- The answer is a list without the vehicle and one per use of it, and each ends where it
+  is full: many trains at the station, one bus an hour at home. "Prima" and "Dopo" ask
+  for each list from its own end, with up to three searches at once.
 
 ## Live guidance
 
