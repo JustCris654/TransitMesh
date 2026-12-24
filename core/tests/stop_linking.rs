@@ -17,7 +17,7 @@ fn linked() -> (tm_core::street::StreetGraph, LinkedStops) {
     let g = fixture_graph();
     let mut fixture_stops = mock_graph::fixture().stops;
     fixture_stops.retain(|s| ["S1", "S2", "S3", "FAR"].contains(&s.stop_id.as_str()));
-    let stops = LinkedStops::link(&g, fixture_stops, PARAMS);
+    let stops = LinkedStops::link_graphs(&g, vec![fixture_stops], PARAMS);
     (g, stops)
 }
 
@@ -116,7 +116,7 @@ fn stops_closer_to_each_other_than_to_a_street_are_joined_straight() {
     stops.truncate(2);
     (stops[0].lon, stops[0].lat) = (12.24065, 45.4905);
     (stops[1].lon, stops[1].lat) = (12.24075, 45.4905);
-    let stops = LinkedStops::link(&g, stops, PARAMS);
+    let stops = LinkedStops::link_graphs(&g, vec![stops], PARAMS);
     let [a, b] = [stops.snaps[0].unwrap(), stops.snaps[1].unwrap()];
     assert_ne!(a.edge, b.edge);
     assert!(a.distance_m > 45.0 && b.distance_m > 45.0);
