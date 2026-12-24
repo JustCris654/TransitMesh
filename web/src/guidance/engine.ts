@@ -649,8 +649,11 @@ function takeLateOne(s: GuidanceState) {
 }
 
 function advanceBoard(s: GuidanceState, say: Say) {
-  const { stops, board } = s.tracks[s.legIndex]
+  const { stops, board, alight } = s.tracks[s.legIndex]
   const riddenM = s.alongM === null || s.besideM > getBesideLimit(s) ? 0 : s.alongM - stops[board].alongM
+  // A boat is across the canal before anything else tells it from a walker: who is at the stop to get off at came with it.
+  const fix = getFix(s)
+  if (fix && isDue(s, s.legIndex) && riddenM >= set.LEFT_STOP_M && haversineMetres(fix, stops[alight]) <= set.OFF_HERE_M) return getOnBoard(s, say)
   if (riddenM >= set.BOARDED_M && (isBoat(s, s.legIndex) ? isOnBoat(s) : s.fastCount >= 2 && isFast(s, set.BOARDED_SPEED_S))) return getOnBoard(s, say)
   // The signal went while the vehicle was on its way: the clock goes on from there.
   if (riddenM >= set.LEFT_STOP_M && s.fastCount >= 2 && isDue(s, s.legIndex) && !hasSignal(s)) return getOnBoard(s, say)
