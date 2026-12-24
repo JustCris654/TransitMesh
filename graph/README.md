@@ -237,6 +237,9 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
     back grouped in patterns of their own, `{route_id}:rt{version}.{n}`, in
     which again no run overtakes another. Canceled ones do not come back.
   - A run on time stays in its pattern; only its state is kept.
+  - The coordinates of a vehicle tell which stops of its run it has left: of the
+    stop that its position names and the ones next to it. The times agree with that,
+    whatever the source predicts.
   - `gtfs_rt.rs` reads the messages (types generated from the official
     `proto/gtfs-realtime.proto`), `fetch.rs` is the HTTP client, `poll.rs` the
     task that asks all sources and builds the overlay. A new format is a new

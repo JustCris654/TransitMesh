@@ -92,8 +92,8 @@ pub struct Vehicle {
     pub lon: f64,
     pub bearing: Option<f32>,
     pub trip: Option<TripRef>,
-    /// The next stop, or the one where the vehicle stands: its id, its
-    /// `stop_sequence` or both.
+    /// The next stop, the one where the vehicle stands, or the last one until it is
+    /// at the next: its id, its `stop_sequence` or both.
     pub stop_id: Option<String>,
     pub stop_sequence: Option<u32>,
     /// Unix time in seconds.

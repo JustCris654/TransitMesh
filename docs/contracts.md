@@ -808,18 +808,18 @@ source, or while no source answers, every endpoint answers from it alone.
   passed, but also others: often it drops a stop when the predicted time has
   gone by, with the vehicle still on its way there. Once a run has left, a stop
   before the first prediction therefore keeps the time that it had in the last
-  state with the run: the last prediction of its own. The position of the
-  vehicle, if it is not more than 3 minutes old, limits it. A stop behind the
-  vehicle is never later than the moment of the state, also when the graph never
-  saw a prediction for it: no list of departures from now on has it. A stop
-  after the one where the vehicle is or heads for is never earlier than the
-  moment of the position, whatever the source predicts: it was not there yet. A
-  ferry also waits there for its planned departure. Before its planned departure
-  a run has left its first stop only when its position says so. A stop that the
-  source still predicts was not passed, whatever the position, unless the
-  prediction is later than one for a stop ahead of the vehicle: then it is out
-  of date and does not count. A run that the sources no longer have is forgotten
-  5 minutes after its end.
+  state with the run: the last prediction of its own. A run that the sources no
+  longer have is forgotten 5 minutes after its end.
+- **Place of the vehicle.** The position of the vehicle, if it is not more than 3
+  minutes old, limits every time, whatever the source predicts. Some sources name
+  the last stop until the vehicle is at the next one, others the next one while it
+  is still at the last, so the coordinates tell which of the two it has left; less
+  than 50 m from a stop it is there. A stop behind the vehicle is never later than
+  the moment of the position, also when the graph never saw a prediction for it: no
+  list of departures from now on has it. The vehicle does not leave the stop where
+  it is, or come to one ahead, before that moment. A ferry also waits there for its
+  planned departure. Before its planned departure a run has left its first stop only
+  when the position names a later one.
 - **Versions.** Each new state has a `realtime_version`. The graph keeps the
   last two, so that all calls of one search see the same state: the core sends
   back the version of its first answer. The graph answers with the current state
@@ -866,8 +866,9 @@ The alerts in force now, sorted by `alert_id`. No parameters.
 The last known position of every vehicle, sorted by `vehicle_id`. No parameters.
 `route_id`, `trip_id` and `stop_id` are ids of this graph, or `null` when the
 source names none that the graph knows. `service_date` is the one of the run of
-`trip_id`, `null` when no run is near now. `stop_id` is the next stop, or the one
-where the vehicle stands. `bearing` is in degrees clockwise from north,
+`trip_id`, `null` when no run is near now. `stop_id` is the stop that the source
+names: the next one or the one where the vehicle stands, in some sources the last
+one until it is at the next. `bearing` is in degrees clockwise from north,
 `measured_at` a unix time.
 
 <!-- example: graph.vehicles.response -->
