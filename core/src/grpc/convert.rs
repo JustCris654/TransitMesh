@@ -53,6 +53,8 @@ pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
             Some(_) => None,
         },
         to: point(r.to, "to")?,
+        from_place: r.from_place.map(stop_ref),
+        to_place: r.to_place.map(stop_ref),
         on_board,
         departure: Some(r.departure).filter(|d| !d.is_empty()),
         arrive_by: r.arrive_by,
@@ -66,6 +68,10 @@ pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
         leg_alternatives: r.leg_alternatives,
         walk_steps: r.walk_steps,
     })
+}
+
+fn stop_ref(v1::StopRef { feed_id, stop_id }: v1::StopRef) -> plan::StopRef {
+    plan::StopRef { feed_id, stop_id }
 }
 
 pub fn avoid_modes(modes: &[i32]) -> Result<Vec<Mode>, ApiError> {

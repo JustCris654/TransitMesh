@@ -89,7 +89,7 @@ Three kinds of process, with a strict split of responsibilities:
 
 ### `/plan` flow (`core/src/planner.rs`, `raptor.rs`, `plan.rs`)
 
-1. Snap origin and destination to the street graph, find access and egress stops with a bounded Dijkstra, compute the direct walk with A* (`walk.rs`, `street.rs`).
+1. Snap origin and destination to the street graph, find access and egress stops with a bounded Dijkstra, compute the direct walk with A* (`walk.rs`, `street.rs`). An end can be a place (`from_place`, `to_place`): all its stops (`stop_search.rs`) are access or egress stops without a walk.
 2. Select graphs (`graphs.rs`): endpoint graphs near either end, plus bridge graphs reached by BFS over graph adjacency that have stops inside the origin-destination corridor.
 3. Check `GET /v1/calendar` per graph (cached per date in the core).
 4. RAPTOR rounds. Each round sends one `POST /v1/patterns-by-stops` per graph, in parallel, only for newly marked stops and excluding patterns already held. The patterns live in a per-request `PatternStore`.

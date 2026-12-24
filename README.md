@@ -245,7 +245,7 @@ Both algorithms (`core/src/walk.rs`) work in millimetres (duration converted at 
 - **Bounded Dijkstra (one-to-many):**
   - Uses a binary priority queue and stops once past the distance limit.
   - Used at startup and rebuild to precompute in parallel (Rayon) all **walk transfers** between stops (default `1 000 m` intra-graph and `TM_CROSS_TRANSFER_M`, default `1 000 m`, inter-graph).
-  - Used on every `/plan` to find **access** stops from the origin and **egress** stops to the destination within `max_access_m` (default `1 000 m`, configurable per request from `100` to `5 000 m`). Because the walk network is symmetric, the same routine handles both access and egress.
+  - Used on every `/plan` to find **access** stops from the origin and **egress** stops to the destination within `max_access_m` (default `1 000 m`, configurable per request from `100` to `5 000 m`). Because the walk network is symmetric, the same routine handles both access and egress. When the request names a place as an end (`from_place`, `to_place`), each of its stops is one too, with a walk of `0 m`: a journey starts or ends at any of them.
 - **A\* (one-to-one with geometry):**
   - Uses local planar distance to the target scaled by `0.99` as its heuristic (keeping it admissible relative to geodesic distance) and exits immediately in $O(1)$ if origin and destination lie in different connected components.
   - Used to compute the **direct walk** (up to `5 km`) and to reconstruct GeoJSON geometries for the walking legs of the final itineraries.

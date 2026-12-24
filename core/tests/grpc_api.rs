@@ -218,6 +218,16 @@ async fn native_client_gets_the_plan_of_the_json_api() {
     };
     assert_eq!(walk.duration_s.div_ceil(2), walk.walk_distance_m);
 
+    // Between two stops there is nothing to walk.
+    let stop = |id: &str| Some(v1::StopRef { feed_id: "actv-aut".into(), stop_id: id.into() });
+    let places = PlanRequest {
+        from_place: stop("S1"),
+        to_place: stop("S3"),
+        ..request((45.4930, 12.2400), (45.4900, 12.2442))
+    };
+    let found = client.plan(places).await.unwrap().into_inner().itineraries;
+    assert!(found.iter().any(|it| it.legs.len() == 3 && it.walk_distance_m == 0), "{found:?}");
+
     // Same validation as the JSON API, also for what `u8` cannot hold.
     let near = (45.4930, 12.2400);
     let cases = [

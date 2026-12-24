@@ -47,6 +47,18 @@ const withLeg = (journey: Journey, index: number, change: Partial<Itinerary['leg
 /** As the core finds it then: its first vehicle has not left. */
 const leavingAt = (time: string, { itinerary }: Journey): Itinerary => ({ ...itinerary, legs: itinerary.legs.with(1, { ...itinerary.legs[1], departure: new Date(at(time)).toISOString() }) })
 
+/** The same bus between two places: the walks are of 0 m, at its stops. */
+const betweenPlaces: Journey = (() => {
+  const [first, ride, last] = bus.itinerary.legs
+  const steps = (['depart', 'arrive'] as const).map((maneuver, index) => ({ ...first.steps[0], maneuver, start_index: index, distance_m: 0 }))
+  const stay = (leg: Leg, stop: Leg['from'], time: string): Leg => {
+    const { lat, lon } = stop
+    const end = (place: Leg['from']) => (place.stop_id === null ? { ...place, lat, lon } : place)
+    return { ...leg, from: end(leg.from), to: end(leg.to), departure: time, arrival: time, duration_s: 0, distance_m: 0, geometry: { type: 'LineString', coordinates: [toLonLat(stop), toLonLat(stop)] }, steps }
+  }
+  return { ...bus, itinerary: { ...bus.itinerary, legs: [stay(first, ride.from, ride.departure), ride, stay(last, ride.to, ride.arrival)] } }
+})()
+
 /** What a journey says. The last hop of the 4L is short: its alert comes a stop earlier, and again at the last one. */
 const LONG_HOP = ['leave_now', 'at_stop', 'arriving', 'boarded', 'next_off', 'off_here', 'arrived']
 const WHOLE = ['leave_now', 'at_stop', 'arriving', 'boarded', 'next_off', 'last_stop', 'off_here', 'arrived']
@@ -93,6 +105,31 @@ describe('a whole journey', () => {
     // Not at Righi, before the six minutes of the bridge, but before the short hop to the last stop.
     expect(find(played, 'next_off').atMs).toBeGreaterThan(at('17:08:30'))
     expect(find(played, 'off_here').atMs - find(played, 'next_off').atMs).toBeGreaterThanOrEqual(30_000)
+  })
+
+  it('goes from stop to stop when both ends are places', () => {
+    const lead = (traveller: Traveller) => traveller.stay(240).ride(1).stay(60)
+    const played = playBus({ journey: betweenPlaces, start: '16:54:00', lead })
+    expect(ids(played)).toEqual(['at_stop', 'arriving', 'boarded', 'next_off', 'last_stop', 'off_here', 'arrived'])
+    expect(find(played, 'off_here').text).toBe('Scendi qui: VENEZIA')
+    // Nobody stays at the stop, and the phone can come out of the pocket when they are away from it.
+    const walkOn = (traveller: Traveller) => traveller.stay(240).ride(1).walkTo({ lat: 45.44, lon: 12.319 }).stay(240)
+    const plan = (request: PlanRequest) => [toWalk(request, bus.itinerary)]
+    expect(ids(playBus({ journey: betweenPlaces, start: '16:54:00', lead: walkOn, plan }))).toEqual(ids(played))
+    const events: GuidanceEvent[] = [{ type: 'hidden', atMs: at('17:10:00') }, { type: 'visible', atMs: at('17:16:00') }]
+    expect(ids(playBus({ journey: betweenPlaces, start: '16:54:00', lead: walkOn, plan, events })).slice(-2)).toEqual(['next_off', 'arrived'])
+  })
+
+  it('says when to leave for the stop where the plan starts, from where the traveller is', () => {
+    const startMs = at('16:49:00')
+    const traveller = new Traveller({ journey: bus, startMs }).stay(100).walk(0).ride(1).stay(60)
+    const options = { journey: betweenPlaces, traveller, startMs, untilMs: traveller.atMs, plan: () => [bus.itinerary] }
+    const played = play(options)
+    expect(ids(played)).toEqual(['leave_now', 'rerouted', ...WHOLE.slice(1)])
+    expect(describeScreen(play({ ...options, untilMs: at('16:49:30') }).state).details).toEqual(['Il bus 4L passa alle 16:58, la fermata è a 6 min a piedi.'])
+    // From another town nobody comes on foot.
+    const distort = () => ({ lat: 45.41, lon: 11.88, accuracyM: 5 })
+    expect(ids(play({ ...options, distort, untilMs: at('16:55:50') }))).toEqual([])
   })
 
   it('has one instruction on the screen at each moment', () => {
@@ -430,7 +467,9 @@ describe('late or lost', () => {
   it('moves on to the next departure when the bus cannot be caught, and proposes only what is much earlier', () => {
     const [better, same] = [at('17:12:00'), at('17:21:00')].map((arrivalMs) => ({ ...leavingAt('17:05:00', bus), arrival: new Date(arrivalMs).toISOString() }))
     const searches: PlanRequest[] = []
+    const places = { from_place: { feed_id: 'actv-aut', stop_id: '13' }, to_place: { feed_id: 'actv-aut', stop_id: '6084' } }
     const played = playBus({
+      journey: { ...bus, request: { ...bus.request, ...places } },
       start: '16:54:00',
       lead: (traveller) => traveller.walk(0, { mps: 1 }).stay(60),
       plan: (request) => {
@@ -442,6 +481,8 @@ describe('late or lost', () => {
     expect(find(played, 'missed').text).toBe('Non prendi il bus 4L delle 16:58. Il prossimo passa alle 17:08')
     expect(searches).toHaveLength(1)
     expect(searches[0]).toMatchObject({ to: bus.request.to, departure: formatRfc3339({ epochMs: find(played, 'missed').atMs, timeZone: 'Europe/Rome' }), leg_alternatives: true })
+    // From where the traveller is, to any stop of the place where they go.
+    expect(searches[0]).toMatchObject({ from_place: undefined, to_place: places.to_place })
     expect(played.state.proposals).toEqual([better])
   })
 
@@ -1063,10 +1104,10 @@ describe('a page that was not there', () => {
   })
 
   // Two seconds after the first good position.
-  const comeBackAt = (time: string, { hidden, isLost = true }: { hidden: string; isLost?: boolean }) => ({
+  const comeBackAt = (time: string, { hidden, lostS = 12 }: { hidden: string; lostS?: number }) => ({
     events: [{ type: 'hidden' as const, atMs: at(hidden) }, { type: 'visible' as const, atMs: at(time) }],
     // Indoors, or in a bus: the first positions are too coarse to be used.
-    distort: (position: LatLon & { accuracyM: number }, atMs: number) => (isLost && atMs >= at(time) && atMs < at(time) + 12_000 ? { ...position, accuracyM: 1200 } : position),
+    distort: (position: LatLon & { accuracyM: number }, atMs: number) => (atMs >= at(time) && atMs < at(time) + lostS * 1000 ? { ...position, accuracyM: 1200 } : position),
   })
 
   it('looks again where the traveller is once a position follows a guess by the clock', () => {
@@ -1074,6 +1115,10 @@ describe('a page that was not there', () => {
     const aboard = playTimetable({ lateS: 240, ...comeBackAt('16:57:30', { hidden: '16:36:00' }) })
     expect(phases(aboard)).toContain('walk')
     expect(ids(aboard).slice(-3)).toEqual(['next_off', 'off_here', 'arrived'])
+    // The same where the stop is the destination: nobody has arrived by a guess.
+    const toStop = playBus({ journey: betweenPlaces, start: '16:54:00', lead: (traveller) => traveller.stay(240).ride(1, { lateS: 300 }).stay(60), ...comeBackAt('17:13:30', { hidden: '17:00:00', lostS: 45 }) })
+    expect(phases(toStop)).toContain('walk')
+    expect(ids(toStop)).toEqual(['at_stop', 'arriving', 'next_off', 'last_stop', 'off_here', 'arrived'])
     // At the stop, after the time of the departure, and no bus comes.
     const waiting = playTimetable({ lead: (traveller) => traveller.stay(150).walk(0).stay(900), ...comeBackAt('16:38:00', { hidden: '16:36:00' }) })
     expect(ids(waiting)).toEqual(['leave_now', 'at_stop', 'arriving', 'gone'])

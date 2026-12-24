@@ -209,6 +209,8 @@ describe('fetchPlan', () => {
     const plan = await client.fetchPlan({
       request: {
         ...request,
+        from_place: { feed_id: 'actv-aut', stop_id: '6027' },
+        to_place: { feed_id: 'trenitalia', stop_id: '830002593' },
         departure: '2026-12-01T08:00:00',
         arrive_by: true,
         max_itineraries: 5,
@@ -225,6 +227,8 @@ describe('fetchPlan', () => {
     })
     expect(received[0]).toMatchObject({
       ...request,
+      fromPlace: { feedId: 'actv-aut', stopId: '6027' },
+      toPlace: { feedId: 'trenitalia', stopId: '830002593' },
       departure: '2026-12-01T08:00:00',
       arriveBy: true,
       maxItineraries: 5,

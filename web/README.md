@@ -52,7 +52,11 @@ TM_GEOCODER_URL=http://127.0.0.1:4000 npm run dev   # with addresses, see "Addre
    dragged; a third click starts a new pair. A right click (a long press on
    touch screens) opens a small menu at that point, "Parti da qui" / "Arriva
    qui", which sets exactly that slot and leaves the other one as it is (on a
-   network stop it opens the stop's popup, with the same two buttons).
+   network stop it opens the stop's popup, with the same two buttons). A stop or
+   station, found by name or chosen in its popup, goes into the request with its
+   coordinates and as a place (`from_place`, `to_place`): the journey starts or ends
+   at any of its stops, without a walk. An address, a point of the map, a dragged
+   pin and the ends of an example are only coordinates.
 2. "Parti alle" takes "Adesso" (the core's clock) or a date and time in the
    feed time zone; "Arriva entro" makes it the latest arrival. Below it, "Finestra di ricerca" sets `search_window_s` (3, 6 or
    12 hours, default 3 h) and "A piedi da e verso le fermate" sets
@@ -68,8 +72,9 @@ TM_GEOCODER_URL=http://127.0.0.1:4000 npm run dev   # with addresses, see "Addre
 3. Each card shows departure and arrival, total time, changes (and how many
    switch network: `2 cambi (1 di rete)`), walking distance and one chip per
    leg: walk minutes, or mode icon, operator (ACTV / MOM / Trenitalia) and
-   line name on the line colour. A walk between two networks is a dashed
-   amber "⇄ Cambio rete" chip. `+1` marks a time on the day after the
+   line name on the line colour. A walk of 0 m, at a stop where the journey starts
+   or ends, is not shown. A walk between two networks is a dashed amber
+   "⇄ Cambio rete" chip. `+1` marks a time on the day after the
    searched date, `−1` one on the day before.
    A line with real-time data carries the live mark and its delay in words:
    `+4 min`, `in orario`, `2 min in anticipo`, `corsa aggiunta`;
@@ -166,6 +171,9 @@ hours, have no "Avvia".
   behind the traveller starts with "Torna indietro". After three new walks in ten
   minutes the turns are only shown. The first turns after a ride are told with the
   stop, because they are over before it is sure that the traveller got off.
+- A plan that starts at a stop has no walk to it: when to leave counts from where
+  the traveller is, up to 2 km away. When it ends at a stop, whoever gets off there
+  has arrived, wherever they go next.
 - The chosen itinerary is the truth about the ride: whoever moves along the line
   of the planned ride is on it. The position of the phone says where the
   traveller is, the best known times say when the vehicles come. A trip without
@@ -187,10 +195,11 @@ hours, have no "Avvia".
 - On board, a change that gets tight is told once, in the last ten minutes before
   it. One that is lost, or whose ride is canceled, gives way to the next
   departure, or to other journeys. These start from the vehicle (`on_board`), and
-  the ride goes on when one is chosen. Two answers in a row must say so, and then
-  it stays said until the traveller is off: whether they are in time after all
-  shows on the way to the stop. A journey that was found disappears once its
-  first vehicle has left.
+  the ride goes on when one is chosen. The destination stays the place of the first
+  search, while the origin is where the traveller is. Two answers in a row must say
+  so, and then it stays said until the traveller is off: whether they are in time
+  after all shows on the way to the stop. A journey that was found disappears once
+  its first vehicle has left.
 - A train can go on as a trip of another feed or version, with the same number.
   Two such rides in a row are one ride: nobody is told to get off (`goesOn` in
   `src/guidance/state.ts`). A journey found from on board can begin on that other
@@ -321,7 +330,7 @@ delays, a canceled, an added trip and alerts for the lines near the current
 time (press "Adesso"; MOM has no real-time data), the search by name and the
 departures of every stop, live positions of the trips
 under way (in service hours), the limits on changes and modes, the walking
-speed, the other departures of a ride, `transfers`, `feed_id` / `agency_name`, per-graph
+speed, the ends that are places, the other departures of a ride, `transfers`, `feed_id` / `agency_name`, per-graph
 `timing`, a walk-only
 option up to 2 km, a `graph_out_of_range` warning, and the
 `outside_coverage`, `date_out_of_range` and `invalid_request` errors.

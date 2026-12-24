@@ -1,4 +1,4 @@
-import type { LatLon, MapStop, StopPlace } from '../api/contract.ts'
+import type { LatLon, MapStop, StopPlace, StopRef } from '../api/contract.ts'
 import type { FoundAddress } from '../api/geocoder.ts'
 import { formatPoint } from './format.ts'
 import { haversineMetres } from './geo.ts'
@@ -13,6 +13,8 @@ export interface Endpoint {
   detail: string
   /** `true` when `label` names a place, `false` for a bare map point. */
   isNamed: boolean
+  /** Set when a stop or a station was chosen: any of its stops is the end, and not only `point`. */
+  place?: StopRef
 }
 
 /** A named place of a sample trip (`sample-trips.ts`). */
@@ -47,12 +49,17 @@ export function toStopEndpoint(stop: MapStop): Endpoint {
     label: stop.name.trim() || `Fermata ${stop.stop_id}`,
     detail: `${getStopOperator(stop)} · ${stop.stop_id}`,
     isNamed: true,
+    place: toStopRef(stop),
   }
 }
 
 /** Endpoint found by name: `VENEZIA MESTRE`, `Venezia · Trenitalia`. */
 export function toPlaceEndpoint(place: StopPlace): Endpoint {
-  return { point: { lat: place.lat, lon: place.lon }, label: place.name, detail: formatPlaceDetail(place), isNamed: true }
+  return { point: { lat: place.lat, lon: place.lon }, label: place.name, detail: formatPlaceDetail(place), isNamed: true, place: toStopRef(place.stops[0]) }
+}
+
+function toStopRef({ feed_id, stop_id }: MapStop): StopRef {
+  return { feed_id, stop_id }
 }
 
 /** `Venezia · ACTV, Trenitalia`: the town of a place, as many have the same name, and who stops there. */

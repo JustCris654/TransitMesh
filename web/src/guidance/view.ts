@@ -19,6 +19,7 @@ import {
   getRideAlong,
   getRideIndex,
   getWalkLeft,
+  getWayThereS,
   hasSignal,
   isAboard,
   isAtExit,
@@ -93,7 +94,7 @@ function describeUnknown(s: GuidanceState): Parts {
 function describeReady(s: GuidanceState): Parts {
   const index = getRideIndex(s)
   const leftS = Math.max(0, (getLeaveMs(s) - s.nowMs) / 1000)
-  const walkS = s.itinerary.legs.slice(0, index).reduce((sum, leg) => sum + leg.duration_s, 0)
+  const walkS = getWayThereS(s)
   const spareS = (getDepartureMs(s, index) - s.nowMs) / 1000 - walkS
   const walk = walkS > 0 ? `, la fermata è a ${formatDuration(walkS)} a piedi` : ''
   const [turn] = getNextTurns(s)

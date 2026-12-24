@@ -1,4 +1,4 @@
-import type { Alert, Bbox, FeedSummary, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, LegAlternative, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingArea, SharingMode, SharingSystem, StopDeparture, StopPlace, StopsResponse, StopTimetable, TransitRoute, TripDetail, VehiclePosition, WalkStep } from '../contract.ts'
+import type { Alert, Bbox, FeedSummary, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, LegAlternative, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingArea, SharingMode, SharingSystem, StopDeparture, StopPlace, StopRef, StopsResponse, StopTimetable, TransitRoute, TripDetail, VehiclePosition, WalkStep } from '../contract.ts'
 import type { VehicleFilter } from '../client.ts'
 import { createApiError } from '../errors.ts'
 import { haversineMetres, isInsideBbox, lineLengthMetres, toLonLat } from '../../lib/geo.ts'
@@ -189,8 +189,7 @@ export function searchMockStops({ query, near, limit }: { query: string; near: L
     for (const stop of pattern.stops) {
       const nameWords = toWords(stop.name)
       if (!words.every((word) => nameWords.some((nameWord) => nameWord.startsWith(word)))) continue
-      // A platform code at the end does not make another place: `MESTRE CENTRO A1`.
-      const name = stop.name.replace(/ [A-Z]\d$/, '')
+      const name = getPlaceName(stop)
       const place = places.get(name) ?? { name, locality: 'Venezia', lat: stop.lat, lon: stop.lon, modes: [], stops: [] }
       if (!place.modes.includes(pattern.mode)) place.modes.push(pattern.mode)
       if (!place.stops.some(({ stop_id }) => stop_id === stop.stop_id)) place.stops.push({ ...stop, feed_id: pattern.feed_id })
@@ -201,6 +200,28 @@ export function searchMockStops({ query, near, limit }: { query: string; near: L
   const rank = (place: StopPlace) => (place.modes.includes('rail') ? 0 : 1)
   const distance = (place: StopPlace) => (near ? haversineMetres(near, place) : 0)
   return [...places.values()].sort((a, b) => rank(a) - rank(b) || (lines.get(b.name) ?? 0) - (lines.get(a.name) ?? 0) || distance(a) - distance(b) || compareText(a.name, b.name)).slice(0, limit)
+}
+
+/** A platform code at the end does not make another place: `MESTRE CENTRO A1`. */
+function getPlaceName({ name }: { name: string }) {
+  return name.replace(/ [A-Z]\d$/, '')
+}
+
+/** The places that a request names as its ends. */
+interface NamedPlaces {
+  from: StopRef | undefined
+  to: StopRef | undefined
+}
+
+function isOfPlace({ stop, place }: { stop: { name: string }; place: StopRef | undefined }) {
+  const patterns = Object.values(MOCK_PATTERNS).filter((pattern) => pattern.feed_id === place?.feed_id)
+  const named = patterns.flatMap((pattern) => pattern.stops).find(({ stop_id }) => stop_id === place?.stop_id)
+  return named !== undefined && getPlaceName(named) === getPlaceName(stop)
+}
+
+/** As the core: an end is where the `stop` of the ride there is, when that is a stop of the `place`. */
+function toEndAt({ end, place, stop }: { end: Place; place: StopRef | undefined; stop: Place }): Place {
+  return isOfPlace({ stop, place }) ? { ...end, lat: stop.lat, lon: stop.lon } : end
 }
 
 /** Words without case and accents; `S.LUCIA` is `santa lucia`. */
@@ -305,7 +326,7 @@ export function buildMockPlan({
 
   /** The answer to a departure at `fromS`: the first choices, and the runs after them. */
   const planFrom = (fromS: number) => {
-    const common = { nowS: Math.floor(nowMs / 1000), templates, origin, destination, startS: fromS, searchWindowS, maxAccessM }
+    const common = { nowS: Math.floor(nowMs / 1000), templates, origin, destination, named: { from: request.from_place, to: request.to_place }, startS: fromS, searchWindowS, maxAccessM }
     const walkOnly = buildWalkLeg({ from: origin, to: destination, departureS: fromS, walkMps })
     return {
       firstChoices: directM < MIN_TRANSIT_DIRECT_M ? [] : planTemplates({ ...common, walkMps, skippedTrips: 0 }),
@@ -432,6 +453,7 @@ function planTemplates({
   templates,
   origin,
   destination,
+  named,
   startS,
   searchWindowS,
   maxAccessM,
@@ -442,6 +464,7 @@ function planTemplates({
   templates: MockTemplate[]
   origin: Place
   destination: Place
+  named: NamedPlaces
   startS: number
   searchWindowS: number
   maxAccessM: number
@@ -450,7 +473,7 @@ function planTemplates({
   nowS: number
 }) {
   return templates.flatMap((template) => {
-    const itinerary = planTemplate({ template, origin, destination, startS, searchWindowS, maxAccessM, skippedTrips, walkMps, nowS })
+    const itinerary = planTemplate({ template, origin, destination, named, startS, searchWindowS, maxAccessM, skippedTrips, walkMps, nowS })
     return itinerary ? [itinerary] : []
   })
 }
@@ -459,6 +482,7 @@ function planTemplate({
   template,
   origin,
   destination,
+  named,
   startS,
   searchWindowS,
   maxAccessM,
@@ -469,6 +493,7 @@ function planTemplate({
   template: MockTemplate
   origin: Place
   destination: Place
+  named: NamedPlaces
   startS: number
   searchWindowS: number
   maxAccessM: number
@@ -476,14 +501,16 @@ function planTemplate({
   walkMps: number
   nowS: number
 }): Itinerary | null {
-  const rides = resolveRides({ template, origin, destination })
+  const rides = resolveRides({ template, origin, destination, named })
   if (!rides) return null
 
   const firstStop = toPlace(rides[0].pattern.stops[rides[0].boardIndex], rides[0].pattern.feed_id)
   const lastRide = rides[rides.length - 1]
   const lastStop = toPlace(lastRide.pattern.stops[lastRide.alightIndex], lastRide.pattern.feed_id)
-  const accessProbe = buildWalkLeg({ from: origin, to: firstStop, departureS: startS, walkMps })
-  const egressProbe = buildWalkLeg({ from: lastStop, to: destination, departureS: startS, walkMps })
+  const start = toEndAt({ end: origin, place: named.from, stop: firstStop })
+  const end = toEndAt({ end: destination, place: named.to, stop: lastStop })
+  const accessProbe = buildWalkLeg({ from: start, to: firstStop, departureS: startS, walkMps })
+  const egressProbe = buildWalkLeg({ from: lastStop, to: end, departureS: startS, walkMps })
   if (accessProbe.distance_m > maxAccessM || egressProbe.distance_m > maxAccessM) return null
 
   const transitAndTransfers: Leg[] = []
@@ -504,8 +531,8 @@ function planTemplate({
     transitAndTransfers.push(transferWalk)
     earliestS = toEpochS(transferWalk.arrival)
   }
-  const access = buildWalkLeg({ from: origin, to: firstStop, departureS: firstBoardS - accessProbe.duration_s, walkMps })
-  const egress = buildWalkLeg({ from: lastStop, to: destination, departureS: earliestS, walkMps })
+  const access = buildWalkLeg({ from: start, to: firstStop, departureS: firstBoardS - accessProbe.duration_s, walkMps })
+  const egress = buildWalkLeg({ from: lastStop, to: end, departureS: earliestS, walkMps })
   return toItinerary([access, ...transitAndTransfers, egress])
 }
 
@@ -515,6 +542,7 @@ function planShared({
   templates,
   origin,
   destination,
+  named,
   startS,
   searchWindowS,
   maxAccessM,
@@ -524,6 +552,7 @@ function planShared({
   templates: MockTemplate[]
   origin: Place
   destination: Place
+  named: NamedPlaces
   startS: number
   searchWindowS: number
   maxAccessM: number
@@ -531,16 +560,16 @@ function planShared({
 }): Itinerary[] {
   const direct = buildSharedLegs({ mode, from: origin, to: destination, departureS: startS, maxAccessM })
   const withTrain = templates.flatMap((template): Itinerary[] => {
-    const rides = resolveRides({ template, origin, destination })
+    const rides = resolveRides({ template, origin, destination, named })
     if (template.patterns.length > 1 || !rides || rides[0].pattern.mode !== 'rail') return []
-    const { pattern, boardIndex, alightIndex } = rides[0]
+    const { pattern, boardIndex } = rides[0]
     const station = toPlace(pattern.stops[boardIndex], pattern.feed_id)
     const probe = buildSharedLegs({ mode, from: origin, to: station, departureS: startS, maxAccessM })
     if (!probe) return []
     const train = buildRideLeg({ ride: rides[0], earliestS: toEpochS(probe[probe.length - 1].arrival), skippedTrips: 0, nowS })
     const slackS = toEpochS(train.departure) - toEpochS(probe[probe.length - 1].arrival)
     const access = buildSharedLegs({ mode, from: origin, to: station, departureS: startS + slackS, maxAccessM })
-    const egress = buildWalkLeg({ from: toPlace(pattern.stops[alightIndex], pattern.feed_id), to: destination, departureS: toEpochS(train.arrival) })
+    const egress = buildWalkLeg({ from: train.to, to: toEndAt({ end: destination, place: named.to, stop: train.to }), departureS: toEpochS(train.arrival) })
     if (!access || egress.distance_m > maxAccessM || toEpochS(train.departure) - startS > searchWindowS) return []
     return [toItinerary([...access, train, egress])]
   })
@@ -580,22 +609,24 @@ function buildSharedLegs({
   return egress.distance_m > maxAccessM ? null : [access, ride, egress]
 }
 
-/** Boarding/alighting stop per pattern: nearest to the endpoints, transfers as configured. */
+/** Boarding/alighting stop per pattern: of the places at the ends or nearest to them, transfers as configured. */
 function resolveRides({
   template,
   origin,
   destination,
+  named,
 }: {
   template: MockTemplate
   origin: LatLon
   destination: LatLon
+  named: NamedPlaces
 }): Ride[] | null {
   const rides = template.patterns.map((patternId, index): Ride => {
     const pattern = MOCK_PATTERNS[patternId]
     const isFirst = index === 0
     const isLast = index === template.patterns.length - 1
-    const boardIndex = isFirst ? nearestStopIndex({ pattern, point: origin }) : stopIndex({ pattern, stopId: template.transfers[index - 1].to })
-    const alightIndex = isLast ? nearestStopIndex({ pattern, point: destination }) : stopIndex({ pattern, stopId: template.transfers[index].from })
+    const boardIndex = isFirst ? endStopIndex({ pattern, point: origin, place: named.from }) : stopIndex({ pattern, stopId: template.transfers[index - 1].to })
+    const alightIndex = isLast ? endStopIndex({ pattern, point: destination, place: named.to }) : stopIndex({ pattern, stopId: template.transfers[index].from })
     return { pattern, boardIndex, alightIndex }
   })
   const isValid = rides.every((ride) => ride.boardIndex >= 0 && ride.alightIndex >= 0 && ride.boardIndex !== ride.alightIndex)
@@ -862,7 +893,9 @@ function sortItineraries(itineraries: Itinerary[]) {
   )
 }
 
-function nearestStopIndex({ pattern, point }: { pattern: MockPattern; point: LatLon }) {
+function endStopIndex({ pattern, point, place }: { pattern: MockPattern; point: LatLon; place: StopRef | undefined }) {
+  const ofPlace = pattern.stops.findIndex((stop) => isOfPlace({ stop, place }))
+  if (ofPlace >= 0) return ofPlace
   let best = -1
   let bestDistance = Infinity
   for (const [index, stop] of pattern.stops.entries()) {
