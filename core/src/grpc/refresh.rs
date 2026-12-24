@@ -121,7 +121,7 @@ impl Seen<'_> {
 }
 
 pub async fn refresh(
-    planner: &Planner,
+    planner: &Arc<Planner>,
     live: &Realtime,
     request: v1::RefreshItineraryRequest,
     now: DateTime<Utc>,
@@ -147,10 +147,8 @@ pub async fn refresh(
     let max_bicycle_s =
         on_board.map(|own| own.max_ride()).transpose().map_err(ApiError::invalid_request)?;
     // The way to a vehicle that waits leads there, also from a stop of the place.
-    let (end, to_place) = match own_vehicle.filter(|own| own.parked_at.is_some()) {
-        Some(own) => (destination.and_then(|to| way_from_parking(planner, &own, &to)), Vec::new()),
-        None => (destination.map(|to| (to, 0)), to_place),
-    };
+    let waiting = own_vehicle.filter(|own| own.parked_at.is_some());
+    let to_place = if waiting.is_some() { Vec::new() } else { to_place };
     let mut feeds: Vec<_> = rides.iter().filter_map(|r| graph_of(planner, r)).collect();
     feeds.sort_by_key(|g| g.idx);
     feeds.dedup_by_key(|g| g.idx);
@@ -161,14 +159,21 @@ pub async fn refresh(
         live.alerts.of(&feeds, ""),
     );
     let (vehicles, alerts) = (vehicles?, alerts?);
-    let journey = Journey {
+    let mut journey = Journey {
         avoid_modes,
         changes: planner.changes(walk_mps, max_bicycle_s),
-        end,
+        end: destination.map(|to| (to, 0)),
         to_place,
         ..Journey::new(planner, rides, &seen, ready_at.transpose()?, now.fixed_offset())
     };
     let others = journey.others(request.alternatives).await;
+    // The way on that vehicle takes long to find, and only the last ride needs it.
+    let has_last = others.as_ref().is_some_and(|o| o.of.contains(&(rides.len() - 1)));
+    if let (Some(own), Some(to), true) = (waiting, destination, has_last) {
+        let planner = planner.clone();
+        let way = tokio::task::spawn_blocking(move || way_from_parking(&planner, &own, &to));
+        journey.end = way.await.map_err(|e| ApiError::internal(e.to_string()))?;
+    }
     let found = (0..rides.len()).map(|i| journey.other_rides(others.as_ref()?, i));
     let mut found: Vec<_> = found.map(Option::unwrap_or_default).collect();
     if !request.alternatives {
