@@ -247,6 +247,9 @@ class RenewTest(unittest.TestCase):
             self.assertEqual(content(used), content(source))
             self.assertEqual(content(os.path.join(data, "previous/gtfs/x.zip")), first)
 
+            os.replace(os.path.join(data, "previous/gtfs/x.zip"), used)
+            self.assertEqual(renew("false"), (0, "unchanged: 1\n"), "an old file put back by hand stays")
+
             self.write_feed(source, day(-9), day(30), day(30))
             code, report = renew(touch)
             self.assertEqual(code, 1)
