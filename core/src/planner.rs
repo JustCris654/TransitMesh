@@ -31,6 +31,7 @@ use crate::graph_client::{CallStats, GraphClient, GraphError};
 use crate::graphs::{adjacency, graphs_in_corridor, select_graphs, CalendarCache, RegionalGraph};
 use crate::locality::Localities;
 use crate::osm::read_pbf;
+use crate::parking::{ParkingPlaces, Parkings};
 use crate::plan::{
     check_feed_date, check_own_vehicle, check_point, destination_place, is_worth_offering,
     itinerary, leg_route, origin_place, realtime_of, resolve_departure, stop_place, street_leg,
@@ -90,6 +91,10 @@ pub struct Planner {
     pub stop_places: Places,
     /// Finds stops by name.
     pub search: StopSearch,
+    /// Read once at startup and shared by every generation.
+    pub parking_places: Arc<ParkingPlaces>,
+    /// Those near a stop.
+    pub parkings: Parkings,
     /// In registry order (static graphs in configuration order, then
     /// registered ones in first-registration order); `graphs[g].idx == g`.
     pub graphs: Vec<RegionalGraph>,
@@ -551,6 +556,7 @@ impl Planner {
     pub fn build(
         street: Arc<StreetGraph>,
         localities: &Localities,
+        parking_places: Arc<ParkingPlaces>,
         graphs: Vec<GraphInput>,
         unavailable: Vec<String>,
         params: Params,
@@ -652,11 +658,15 @@ impl Planner {
             .collect();
         let tz = regional[0].tz;
         let stop_places = Places::new(&street, stops.snaps.clone());
+        let parkings =
+            Parkings::link(&street, &stops, &routes_of, &parking_places, params.walk_speed_mps);
         Ok(Planner {
             street,
             stops,
             stop_places,
             search,
+            parking_places,
+            parkings,
             graphs: regional,
             unavailable,
             coverage,
@@ -678,6 +688,7 @@ impl Planner {
         let osm_path = config.osm_path.clone();
         let street = tokio::task::spawn_blocking(move || load_street_graph(&osm_path));
         let boundaries_path = config.boundaries_path.clone();
+        let parking_path = config.parking_path.clone();
         let mut graphs = Vec::new();
         let mut unavailable = Vec::new();
         for g in fetch_static_graphs(&config.graphs, &params).await? {
@@ -690,7 +701,8 @@ impl Planner {
         let street = Arc::new(street.await.map_err(|e| e.to_string())??);
         tokio::task::spawn_blocking(move || {
             let localities = Localities::load(boundaries_path.as_deref());
-            Planner::build(street, &localities, graphs, unavailable, params)
+            let parking = Arc::new(ParkingPlaces::load(parking_path.as_deref()));
+            Planner::build(street, &localities, parking, graphs, unavailable, params)
         })
         .await
         .map_err(|e| e.to_string())?

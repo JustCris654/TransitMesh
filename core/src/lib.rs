@@ -14,6 +14,7 @@ pub mod grpc;
 pub mod locality;
 pub mod mock_graph;
 pub mod osm;
+pub mod parking;
 pub mod plan;
 pub mod planner;
 pub mod raptor;

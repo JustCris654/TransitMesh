@@ -16,6 +16,9 @@
 //! `fixtures/boundaries.osm.pbf` holds municipalities along the road of
 //! `stop_search.rs`; `fixtures/boundaries.osm` says how it is generated.
 //!
+//! `fixtures/parking.osm.pbf` holds parking places on the southern street of the
+//! grid and of the town; `fixtures/parking.osm` says how it is generated.
+//!
 //! `fixtures/quarter.osm.pbf` is generated from `fixtures/quarter.osm` in the
 //! same way: the few streets that `walk_steps.rs` draws.
 
@@ -38,6 +41,10 @@ pub fn fixture_path() -> PathBuf {
 
 pub fn boundaries_path() -> PathBuf {
     fixture_path().with_file_name("boundaries.osm.pbf")
+}
+
+pub fn parking_path() -> PathBuf {
+    fixture_path().with_file_name("parking.osm.pbf")
 }
 
 pub fn fixture_graph() -> StreetGraph {
