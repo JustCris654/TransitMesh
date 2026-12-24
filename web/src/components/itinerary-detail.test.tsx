@@ -84,22 +84,31 @@ describe('ItineraryDetail, other departures', () => {
   const other = (departure: string, arrival: string) => ({ ...second.alternatives[0], departure: `${departure}:00+01:00`, arrival: `${arrival}:00+01:00` })
   const ride = { departure: '2026-12-01T23:40:00+01:00', arrival: '2026-12-01T23:55:00+01:00' }
   const alternatives = [
-    { ...other('2026-12-01T23:36', '2026-12-01T23:58'), route: { ...second.route!, short_name: 'R 9' }, headsign: null, from: { ...second.from, name: 'Binario 4' } },
-    { ...other('2026-12-02T00:20', '2026-12-02T01:10'), keeps_connections: false },
-    other('2026-12-02T00:30', '2026-12-02T00:50'),
+    { ...other('2026-12-01T23:36', '2026-12-01T23:58'), route: { ...second.route!, short_name: 'R 9' }, headsign: null, from: { ...second.from, stop_id: '4', name: 'Binario 4' } },
+    { ...other('2026-12-02T00:20', '2026-12-02T01:10'), from: { ...second.from, stop_id: '5' }, keeps_connections: false },
+    { ...other('2026-12-02T00:30', '2026-12-02T00:50'), realtime_state: 'updated' as const, scheduled_departure: '2026-12-02T00:26:00+01:00' },
   ]
 
   it('lists them with their line, and says which one misses the connection', () => {
     const text = render({ ...ride, alternatives })
     expect(text).toContain('Altre partenze: 23:36, 00:20 (+1), 00:30 (+1)')
     expect(text).toContain('23:36 → 23:58 R 9 da Binario 4 00:20 (+1)')
+    expect(text.match(/In tempo reale: \+4 min/g)).toHaveLength(1)
     expect(text.match(/non arriva in tempo per il resto del viaggio/g)).toHaveLength(1 + first.alternatives.filter((ride) => !ride.keeps_connections).length)
     expect(text).not.toContain('Cambio stretto')
     expect(render({ alternatives: [] }).match(/Altre partenze/g)).toHaveLength(1)
   })
 
+  it('says where the bus of another stop leaves from, not the train of another platform', () => {
+    const [, next] = alternatives
+    expect(render({ ...ride, alternatives: [next], tight_change: true })).not.toContain('altra fermata')
+    const text = render({ ...ride, mode: 'bus', alternatives: [{ ...next, mode: 'bus' }], tight_change: true })
+    expect(text).toContain('la prossima corsa utile parte alle 00:20 (+1) da un&#x27;altra fermata.')
+    expect(text.match(/da un&#x27;altra fermata/g)).toHaveLength(2)
+  })
+
   it('warns of a tight change with the ride that arrives first after it', () => {
-    expect(render({ ...ride, alternatives, tight_change: true })).toContain('Cambio stretto: se lo perdi, la prossima corsa tra queste fermate parte alle 00:30 (+1).')
+    expect(render({ ...ride, alternatives, tight_change: true })).toContain('Cambio stretto: se lo perdi, la prossima corsa utile parte alle 00:30 (+1).')
     expect(render({ ...ride, alternatives: [alternatives[0]], tight_change: true })).toContain('Cambio stretto: se lo perdi, non risultano altre corse tra queste fermate.')
   })
 })
@@ -137,7 +146,7 @@ describe('ItineraryDetail, shared vehicles', () => {
   it('shows a vehicle taken in the street and left at the destination', () => {
     const [itinerary] = plan({ to: { lat: 45.4727, lon: 12.2735 }, sharing_modes: ['scooter'] }).filter(({ legs }) => legs[1]?.mode === 'scooter')
     const { text } = renderText(itinerary)
-    expect(text).toContain('Partenza → Mezzo condiviso')
+    expect(text).toContain('Partenza → Monopattino')
     expect(text).toContain('Prendi il mezzo in strada')
     expect(text).toMatch(/autonomia [\d,]+ km · 1 € \+ 0,25 €\/min/)
     expect(text).toContain("Lascia il mezzo dove l&#x27;operatore lo consente")

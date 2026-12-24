@@ -377,7 +377,6 @@ export function App() {
                 origin={endpoints.origin}
                 destination={endpoints.destination}
                 referenceDate={searchDate}
-                validity={validity}
                 isMock={apiClient.config.isMockEnabled}
                 onOpen={handleOpenItinerary}
                 onBack={() => setIsDetailOpen(false)}

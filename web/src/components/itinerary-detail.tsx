@@ -4,7 +4,9 @@ import type { Endpoint } from '../lib/endpoints.ts'
 import { canGuide } from '../lib/guided-journey.ts'
 import { formatClock, formatDistance, formatDuration, formatNetworkChangeWalk, formatStopCount, getDayOffset } from '../lib/format.ts'
 import {
+  describeOtherStop,
   describeTransitLeg,
+  getLegLabel,
   getLegOperator,
   getLineLabel,
   getNetworkChange,
@@ -42,7 +44,7 @@ export interface ItineraryDetailProps {
 
 /** Step-by-step list of the selected itinerary. */
 export function ItineraryDetail({ itinerary, origin, destination, referenceDate, onBack, onStart }: ItineraryDetailProps) {
-  const placeName = (place: Place) => getPlaceName({ place, origin, destination })
+  const placeName = (place: Place, neighbour: Leg) => getPlaceName({ place, neighbour, origin, destination })
   const legs = listShownLegs(itinerary.legs)
   const lastLeg = itinerary.legs[itinerary.legs.length - 1]
   const [openedMs] = useState(Date.now)
@@ -77,8 +79,8 @@ export function ItineraryDetail({ itinerary, origin, destination, referenceDate,
               <LegSteps
                 leg={leg}
                 change={getNetworkChange({ legs, index })}
-                fromName={placeName(leg.from)}
-                toName={placeName(leg.to)}
+                fromName={placeName(leg.from, previous ?? leg)}
+                toName={placeName(leg.to, legs[index + 1] ?? leg)}
               />
             </li>
           )
@@ -88,7 +90,7 @@ export function ItineraryDetail({ itinerary, origin, destination, referenceDate,
           <span className="step__dot step__dot--destination" aria-hidden="true" />
           <span className="step__body">
             <span>
-              <strong>Arrivo</strong> · {placeName(lastLeg.to)}
+              <strong>Arrivo</strong> · {placeName(lastLeg.to, lastLeg)}
             </span>
           </span>
         </li>
@@ -208,15 +210,16 @@ function Alternatives({ leg }: { leg: Leg }) {
       <ul>
         {leg.alternatives.map((other) => {
           const line = { feedId: other.feed_id, mode: other.mode, route: other.route }
+          const stop = describeOtherStop({ leg, other })
           return (
             <li key={`${other.trip_id}-${other.departure}`}>
               <span className="step__intermediate-time">
                 {clock(other.departure)} → {clock(other.arrival)}
               </span>
               <LineChip mode={other.mode} label={getLineLabel(line)} colors={resolveLineColors(line)} />
+              <LiveBadge status={getLiveStatus(getDepartureTime(other))} />
               {other.headsign && <span>direzione {other.headsign}</span>}
-              {/* Another stop of the same station. */}
-              {other.from.name !== leg.from.name && <span>da {other.from.name}</span>}
+              {stop && <span>{stop}</span>}
               {other.to.name !== leg.to.name && <span>fino a {other.to.name}</span>}
               {!other.keeps_connections && <em>non arriva in tempo per il resto del viaggio</em>}
             </li>
@@ -230,7 +233,9 @@ function Alternatives({ leg }: { leg: Leg }) {
 /** What a missed connection costs, as far as the core knows. */
 function describeTightChange(leg: Leg) {
   const next = getNextDeparture(leg)
-  return `Cambio stretto: se lo perdi, ${next ? `la prossima corsa tra queste fermate parte alle ${formatClockFrom({ from: leg.departure, time: next.departure })}` : 'non risultano altre corse tra queste fermate'}.`
+  if (!next) return 'Cambio stretto: se lo perdi, non risultano altre corse tra queste fermate.'
+  const stop = describeOtherStop({ leg, other: next })
+  return `Cambio stretto: se lo perdi, la prossima corsa utile parte alle ${formatClockFrom({ from: leg.departure, time: next.departure })}${stop ? ` ${stop}` : ''}.`
 }
 
 /** Of the later departures, the one that arrives first. */
@@ -304,11 +309,12 @@ function NetworkChangeBadge({ change }: { change: NetworkChange }) {
 
 /**
  * The core names request points `Origin`/`Destination`: show the name of
- * the chosen place or address, else "Partenza" / "Destinazione".
+ * the chosen place or address, else "Partenza" / "Destinazione". It has no name for a
+ * shared vehicle in the street: show the kind of vehicle, that of the `neighbour` leg.
  */
-function getPlaceName({ place, origin, destination }: { place: Place; origin: Endpoint | null; destination: Endpoint | null }) {
+function getPlaceName({ place, neighbour, origin, destination }: { place: Place; neighbour: Leg; origin: Endpoint | null; destination: Endpoint | null }) {
   if (place.stop_id !== null || place.station_id !== null) return place.name
   if (place.name === 'Origin') return origin?.isNamed ? origin.label : 'Partenza'
   if (place.name === 'Destination') return destination?.isNamed ? destination.label : 'Destinazione'
-  return place.name || 'Mezzo condiviso'
+  return place.name || getLegLabel(neighbour)
 }

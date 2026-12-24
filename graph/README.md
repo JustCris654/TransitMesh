@@ -215,7 +215,10 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
   no trip of a pattern overtakes another at any stop.
 - `src/query.rs`: one function per endpoint of the planner. Per pattern and service date,
   trip rows are cut with two binary searches (first departure `<= to`,
-  running max of last arrival `>= from`), then filtered by active service.
+  running max of last arrival `>= from`), then filtered by active service. Of
+  two trips that are at every stop at the same moment `is_copy` leaves one out
+  (contract 2.6), here and in the lists of departures: in Rome that is a quarter of
+  those between 3 and 6 in the morning.
 - `src/geometry.rs`: cuts the shape by `shape_dist_traveled` when the trip's
   stop times and the shape both have it and it leads within 500 m of every stop
   of the trip (in some feeds the two are in different units), else projects the

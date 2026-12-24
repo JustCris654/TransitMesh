@@ -123,16 +123,14 @@ function isPredictionKept({ track, nowMs, isAboard }: { track: Track; nowMs: num
 
 /** The ride replaced by another departure, until its own trip is known: the same stops, later. */
 export function takeAlternative({ leg, alternative }: { leg: Leg; alternative: LegAlternative }): Leg {
-  const { from, to, departure, arrival, route, trip_id, service_date, trip_short_name, from_index, to_index, headsign, mode, feed_id } = alternative
+  const { keeps_connections: _, ...ride } = alternative
+  const { departure } = ride
   const laterMs = Date.parse(departure) - Date.parse(leg.departure)
   const shift = (stopTime: string) => formatAtStop({ epochMs: Date.parse(stopTime) + laterMs, stopTime })
   return {
     ...leg,
-    ...{ from, to, departure, arrival, route, trip_id, service_date, trip_short_name, from_index, to_index, headsign, mode, feed_id },
+    ...ride,
     intermediate_stops: leg.intermediate_stops.map((stop) => ({ ...stop, arrival: shift(stop.arrival), departure: shift(stop.departure) })),
-    realtime_state: null,
-    scheduled_departure: null,
-    scheduled_arrival: null,
     alerts: [],
     alternatives: leg.alternatives.filter((other) => Date.parse(other.departure) > Date.parse(departure)),
     tight_change: false,

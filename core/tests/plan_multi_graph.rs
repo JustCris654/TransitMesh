@@ -101,6 +101,42 @@ fn nw_to_sw() -> String {
     body(grid(3, 0), grid(0, 0))
 }
 
+/// Without a timetable at one end nothing can be found: that is not an empty answer,
+/// although the graph at the other end has one.
+#[tokio::test]
+async fn a_date_without_a_timetable_at_one_end_is_an_error() {
+    let expire = |data: &mut MockGraphData, from: &str, to: &str| {
+        data.feed.valid_from = from.parse().unwrap();
+        data.feed.valid_to = to.parse().unwrap();
+    };
+    let bus = |data: &mut [MockGraphData; 3]| expire(&mut data[0], "2026-10-01", "2026-11-29");
+    // Only the days until the first of the two ends have a journey.
+    let both = |data: &mut [MockGraphData; 3]| {
+        bus(data);
+        expire(&mut data[1], "2026-10-15", "2026-11-20");
+    };
+    let mut request: serde_json::Value = serde_json::from_str(&nw_to_sw()).unwrap();
+    // Only the bus is that near to the origin, and only the train to the destination.
+    request["max_access_m"] = 100.into();
+    let only_rides = |p: &mut tm_core::Params| p.max_direct_walk_m = 100.0;
+    for ((_mocks, router), dates) in [
+        (ready_with(bus, only_rides).await, "2026-10-01..2026-11-29"),
+        (ready_with(both, only_rides).await, "2026-10-15..2026-11-20"),
+    ] {
+        for arrive_by in [false, true] {
+            request["arrive_by"] = arrive_by.into();
+            let (status, _, json) = send(&router, post_json("/plan", &request.to_string())).await;
+            let ErrorBody { error } = serde_json::from_value(json).unwrap();
+            assert_eq!((status, error.code), (StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::DateOutOfRange));
+            assert!(error.message.ends_with(&format!("validity {dates}")), "{}", error.message);
+        }
+    }
+    // The walk is an answer.
+    let (_mocks, router) = ready(bus).await;
+    let walk = plan(&router, &request.to_string()).await;
+    assert_eq!((walk.itineraries.len(), walk.warnings.len()), (1, 1));
+}
+
 #[tokio::test]
 async fn itinerary_changes_graph() {
     let (mocks, router) = ready(|_| {}).await;

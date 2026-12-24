@@ -268,7 +268,7 @@ When many graphs are active, the core avoids querying networks irrelevant to the
    $$d(O, s) + d(s, D) \le 1.5 \cdot d(O, D) + 2\text{ km}$$
    (Haversine distances; an ellipse with foci at $O$ and $D$).
 3. **`bridge` graphs:** a breadth-first search (**BFS**) over the graph adjacency structure starting from the `endpoint` graphs, adding each adjacent graph that has at least `2` stops in the corridor (`MIN_CORRIDOR_STOPS`) and continuing the traversal from bridge graphs too (supporting chains of multiple intermediate networks).
-4. Graphs whose validity range does not cover the requested date are excluded with a `graph_out_of_range` warning. Unselected graphs receive no HTTP calls.
+4. Graphs whose validity range does not cover the requested date are excluded with a `graph_out_of_range` warning. When they are all that one end of the journey has and nothing is found, the answer is the error `date_out_of_range`. Unselected graphs receive no HTTP calls.
 
 ### 5. Distributed RAPTOR with lazy loading (*Lazy Round-Driven RAPTOR*)
 

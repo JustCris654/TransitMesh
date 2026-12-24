@@ -33,11 +33,11 @@ use crate::locality::Localities;
 use crate::osm::read_pbf;
 use crate::plan::{
     check_feed_date, check_point, destination_place, is_worth_offering, itinerary, leg_route,
-    origin_place, resolve_departure, stop_place, street_leg, transit_leg, DirectWalk, Selection,
-    ServiceClock, MIN_GAIN_PER_CHANGE_S,
+    origin_place, realtime_of, resolve_departure, stop_place, street_leg, transit_leg, DirectWalk,
+    Selection, ServiceClock, MIN_GAIN_PER_CHANGE_S,
 };
 use crate::raptor::{
-    GoingOn, Journey, JourneyLeg, PatternStore, Ride, RunOnBoard, Search, StoredPattern,
+    GoingOn, Journey, JourneyLeg, PatternStore, Ride, RunOnBoard, Search,
 };
 use crate::ride::Places;
 use crate::same_train::drop_copies;
@@ -262,6 +262,9 @@ struct TransitResult {
     rounds: usize,
 }
 
+/// What the graphs say of the rides of an answer.
+pub(crate) type Segments = HashMap<(GraphIdx, TripSegmentRef), TripSegment>;
+
 /// Per-plan bookkeeping of the graphs: role, status, warnings, wall time.
 pub(crate) struct PlanGraphs {
     roles: Vec<Option<GraphRole>>,
@@ -269,6 +272,10 @@ pub(crate) struct PlanGraphs {
     warnings: Vec<PlanWarning>,
     /// First failure, answered as 502 when no graph of the plan is left.
     first_error: Option<GraphError>,
+    /// The graphs at an end of the journey where the date is in the validity of none:
+    /// there is no journey by public transport. Of two such ends the one whose
+    /// timetable ends first.
+    without_date: BTreeSet<GraphIdx>,
     wall: Duration,
 }
 
@@ -290,6 +297,7 @@ impl PlanGraphs {
             status: vec![None; n],
             warnings: Vec::new(),
             first_error: None,
+            without_date: BTreeSet::new(),
             wall: Duration::ZERO,
         }
     }
@@ -907,12 +915,20 @@ impl Planner {
         let fed = transit.as_mut().map_or(Vec::new(), |t| std::mem::take(&mut t.fed));
         let journeys: Vec<&Journey> =
             selection.journeys.iter().chain(fed.iter().map(|f| &f.journey)).collect();
-        let segments = match &transit {
+        let (others, segments) = match &transit {
             Some(t) => {
-                self.trip_segments(&t.store, &journeys, &mut pg, &mut stats)
-                    .await?
+                let alternatives = self.alternatives(&request, requested, &prepared, &t.store);
+                let others_of = |j: &&Journey| match request.leg_alternatives {
+                    true => alternatives.of(j),
+                    false => Vec::new(),
+                };
+                let others: Vec<Vec<Vec<Other>>> = journeys.iter().map(others_of).collect();
+                let shown = journeys.iter().flat_map(|j| &j.legs).filter_map(|l| t.store.ride(l));
+                let rides = shown.chain(others.iter().flatten().flatten().map(|o| o.ride));
+                let segments = self.trip_segments(&t.store, rides, &mut pg, &mut stats).await?;
+                (others, segments)
             }
-            None => HashMap::new(),
+            None => Default::default(),
         };
         let multi_graph = transit.as_ref().map_or(0, |t| {
             journeys
@@ -931,11 +947,16 @@ impl Planner {
                 transit.as_ref().map(|t| &t.store),
                 &selection,
                 &fed,
+                others,
                 &segments,
             )
         })
         .await
         .map_err(|e| ApiError::internal(e.to_string()))?;
+        if itineraries.is_empty() && !pg.without_date.is_empty() {
+            let graphs = pg.without_date.iter().map(|&g| &self.graphs[g as usize]);
+            check_feed_date(&departure, graphs.map(|g| &g.feed))?;
+        }
 
         let per_graph = stats.per_graph();
         let graphs: Vec<GraphTiming> = self
@@ -1156,7 +1177,8 @@ impl Planner {
     }
 
     /// Chooses the graphs of this plan (`crate::graphs`). Selected graphs
-    /// whose validity does not include `date` get `OutOfRange` and a warning.
+    /// whose validity does not include `date` get `OutOfRange` and a warning. When
+    /// they are all that one end has, nothing can be found.
     fn select(
         &self,
         p: &Prepared,
@@ -1169,13 +1191,13 @@ impl Planner {
         let first = p.on_board.as_ref().and_then(|b| self.stops.idx(b.graph, &b.first_stop().stop_id));
         let near = first.map_or(&[][..], |stop| &self.stops.transfers[stop as usize]);
         let access = if p.on_board.is_some() { near } else { &p.access };
-        let walks = access.iter().chain(&p.egress).map(|w| w.stop);
-        let endpoint: Vec<GraphIdx> = first
-            .into_iter()
-            .chain(walks)
-            .chain(p.feeders.iter().flat_map(Feeders::stops))
-            .map(|stop| self.stops.graph(stop))
-            .collect();
+        let graphs = |walks: &[StopWalk], fed: &Feeders| -> BTreeSet<GraphIdx> {
+            let stops = walks.iter().map(|w| w.stop).chain(fed.stops());
+            stops.map(|stop| self.stops.graph(stop)).collect()
+        };
+        let mut ends = [graphs(access, &p.feeders[0]), graphs(&p.egress, &p.feeders[1])];
+        ends[0].extend(first.map(|stop| self.stops.graph(stop)));
+        let endpoint = || ends.iter().flatten().copied();
         let corridor = graphs_in_corridor(
             &self.stops,
             &self.coverage,
@@ -1186,9 +1208,17 @@ impl Planner {
         );
         let all = vec![true; self.graphs.len()];
         let ignoring_dates =
-            select_graphs(endpoint.iter().copied(), &corridor, &self.adjacency, &all);
+            select_graphs(endpoint(), &corridor, &self.adjacency, &all);
         let valid: Vec<bool> = self.graphs.iter().map(|g| g.valid_on(date)).collect();
-        pg.roles = select_graphs(endpoint, &corridor, &self.adjacency, &valid);
+        let is_closed = |end: &&BTreeSet<GraphIdx>| {
+            !end.is_empty() && end.iter().all(|&g| !valid[g as usize])
+        };
+        let last_day = |end: &&BTreeSet<GraphIdx>| {
+            end.iter().map(|&g| self.graphs[g as usize].feed.valid_to).max()
+        };
+        let closed = ends.iter().filter(is_closed);
+        pg.without_date = closed.min_by_key(last_day).cloned().unwrap_or_default();
+        pg.roles = select_graphs(endpoint(), &corridor, &self.adjacency, &valid);
         for g in &self.graphs {
             let gi = g.idx as usize;
             if let (Some(role), false) = (ignoring_dates[gi], valid[gi]) {
@@ -1820,32 +1850,23 @@ impl Planner {
         pg.check_any_left()
     }
 
-    /// One `POST /v1/trip-segments` per graph for every ride of the chosen
-    /// journeys, graphs in parallel. A failing graph's legs fall back to
-    /// straight lines between stops (with a warning); 502 only if every
-    /// graph of the plan has failed.
-    async fn trip_segments(
+    /// One `POST /v1/trip-segments` per graph for `rides`, graphs in parallel. A
+    /// failing graph's legs fall back to straight lines between stops and to no
+    /// real-time data (with a warning); 502 only if every graph of the plan has
+    /// failed.
+    pub(crate) async fn trip_segments(
         &self,
         store: &PatternStore,
-        journeys: &[&Journey],
+        rides: impl IntoIterator<Item = Ride>,
         pg: &mut PlanGraphs,
         stats: &mut CallStats,
-    ) -> Result<HashMap<(GraphIdx, TripSegmentRef), TripSegment>, ApiError> {
+    ) -> Result<Segments, ApiError> {
         let mut refs: Vec<Vec<TripSegmentRef>> = vec![Vec::new(); self.graphs.len()];
-        for leg in journeys.iter().flat_map(|j| &j.legs) {
-            if let JourneyLeg::Ride {
-                pattern,
-                trip,
-                board_pos,
-                alight_pos,
-            } = *leg
-            {
-                let p = store.pattern(pattern);
-                let r = segment_ref(&p, trip as usize, board_pos, alight_pos);
-                let list = &mut refs[p.graph as usize];
-                if !list.contains(&r) {
-                    list.push(r);
-                }
+        for ride in rides {
+            let (graph, r) = segment_ref(store, &ride);
+            let list = &mut refs[graph as usize];
+            if !list.contains(&r) {
+                list.push(r);
             }
         }
         let mut tasks = Vec::new();
@@ -1901,7 +1922,8 @@ impl Planner {
         store: Option<&PatternStore>,
         selection: &Selection,
         fed: &[Fed],
-        segments: &HashMap<(GraphIdx, TripSegmentRef), TripSegment>,
+        others: Vec<Vec<Vec<Other>>>,
+        segments: &Segments,
     ) -> Vec<Itinerary> {
         let destination = destination_place(request.to);
         // No leg starts at the origin when it is a vehicle.
@@ -1926,23 +1948,9 @@ impl Planner {
             }
         }
         if let Some(store) = store {
-            let [earliest, latest] = match request.arrive_by {
-                false => [requested, ServiceTime::MAX / 2],
-                true => [ServiceTime::MIN / 2, requested],
-            };
-            let alternatives = Alternatives {
-                departures: Departures {
-                    linked: &self.stops,
-                    store,
-                    walk_mps: request.walk_speed_mps,
-                    latest,
-                },
-                change_s: self.params.min_transfer_s as ServiceTime,
-                access: &prepared.access,
-                egress: &prepared.egress,
-                earliest,
-            };
-            let assembled = |journey: &Journey, ends: &[Option<Rental>; 2]| {
+            let alternatives = self.alternatives(request, requested, &prepared, store);
+            let mut others = others.into_iter();
+            let mut assembled = |journey: &Journey, ends: &[Option<Rental>; 2]| {
                 let legs = self.journey_legs(
                     journey,
                     ends,
@@ -1953,7 +1961,7 @@ impl Planner {
                     &destination,
                     segments,
                     &alternatives,
-                    request.leg_alternatives,
+                    &others.next().unwrap_or_default(),
                     request.walk_steps,
                 );
                 let found = legs.and_then(itinerary);
@@ -1986,6 +1994,34 @@ impl Planner {
         itineraries
     }
 
+    /// What the alternatives of the rides of a plan depend on.
+    fn alternatives<'a>(
+        &'a self,
+        request: &PlanRequest,
+        requested: ServiceTime,
+        prepared: &'a Prepared,
+        store: &'a PatternStore,
+    ) -> Alternatives<'a> {
+        let [earliest, latest] = match request.arrive_by {
+            false => [requested, ServiceTime::MAX / 2],
+            true => [ServiceTime::MIN / 2, requested],
+        };
+        Alternatives {
+            departures: Departures {
+                linked: &self.stops,
+                places: &self.search,
+                store,
+                walk_mps: request.walk_speed_mps,
+                latest,
+            },
+            change_s: self.params.min_transfer_s as ServiceTime,
+            access: &prepared.access,
+            egress: &prepared.egress,
+            earliest,
+        }
+    }
+
+    /// `others` has the other departures of each leg, or nothing.
     #[allow(clippy::too_many_arguments)]
     fn journey_legs(
         &self,
@@ -1996,9 +2032,9 @@ impl Planner {
         prepared: &Prepared,
         origin: &Place,
         destination: &Place,
-        segments: &HashMap<(GraphIdx, TripSegmentRef), TripSegment>,
+        segments: &Segments,
         alternatives: &Alternatives,
-        lists_alternatives: bool,
+        others: &[Vec<Other>],
         lists_steps: bool,
     ) -> Option<Vec<Leg>> {
         let street = lists_steps.then_some(&*self.street);
@@ -2076,14 +2112,12 @@ impl Planner {
                         Some((self.stops.stops.get(s as usize)?, self.zone(s)))
                     };
                     let mut stops: Vec<_> = p.stops.iter().map(|&s| known(s)).collect();
-                    let is_on_board = p.stops[board_pos as usize] == self.stops.vehicle();
-                    if is_on_board {
+                    if p.stops[board_pos as usize] == self.stops.vehicle() {
                         let stop = self.stops.idx(p.graph, p.stop_id(board_pos as usize));
                         stops[board_pos as usize] = stop.and_then(known);
                     }
                     time = p.arrival(trip, alight_pos as usize);
-                    let r = segment_ref(&p, trip, board_pos, alight_pos);
-                    let segment = segments.get(&(p.graph, r)).cloned();
+                    let segment = segments.get(&segment_ref(store, &store.ride(leg)?)).cloned();
                     let mut leg = transit_leg(
                         self.graph_id(p.graph),
                         clock,
@@ -2097,11 +2131,9 @@ impl Planner {
                         self.graphs[p.graph as usize].tz,
                     )?;
                     leg.tight_change = alternatives.is_tight(journey, i);
-                    if lists_alternatives && !is_on_board {
-                        let others = alternatives.of(journey, i).into_iter();
-                        leg.alternatives =
-                            others.map(|other| self.leg_alternative(store, clock, other)).collect();
-                    }
+                    let others = others.get(i).into_iter().flatten();
+                    let listed = others.map(|o| self.leg_alternative(store, clock, o, segments));
+                    leg.alternatives = listed.collect();
                     leg
                 }
             };
@@ -2126,12 +2158,19 @@ impl Planner {
         &self,
         store: &PatternStore,
         clock: &ServiceClock,
-        other: Other,
+        other: &Other,
+        segments: &Segments,
     ) -> LegAlternative {
-        let Other { ride, keeps_connections, onward_s } = other;
+        let Other { ride, keeps_connections, onward_s } = *other;
         let (p, trip) = (store.pattern(ride.pattern), ride.trip as usize);
         let route = store.route(ride.pattern);
         let [from, to] = [ride.board_pos, ride.alight_pos].map(|pos| p.stops[pos as usize]);
+        let service_date = p.service_date(trip);
+        let own_clock = service_date.map(|d| ServiceClock::new(d, self.graphs[p.graph as usize].tz));
+        let zones = [from, to].map(|stop| self.zone(stop));
+        let segment = segments.get(&segment_ref(store, &ride));
+        let (realtime_state, [scheduled_departure, scheduled_arrival]) =
+            realtime_of(segment, own_clock, zones);
         LegAlternative {
             mode: route.as_ref().map_or(Mode::Bus, |r| r.mode),
             feed_id: self.graph_id(p.graph).to_string(),
@@ -2141,9 +2180,12 @@ impl Planner {
             arrival: clock.at(ride.arrival, self.zone(to)),
             route: leg_route(&p, route),
             trip_id: p.trip_id(trip).to_string(),
-            service_date: p.service_date(trip),
+            service_date,
             headsign: p.headsign(trip).map(str::to_string),
             trip_short_name: p.trip_short_name(trip).map(str::to_string),
+            realtime_state,
+            scheduled_departure,
+            scheduled_arrival,
             from_index: ride.board_pos,
             to_index: ride.alight_pos,
             walk_after_s: onward_s as u32,
@@ -2210,12 +2252,14 @@ fn sit_down(run: &mut Pattern, next: usize, there: ServiceTime) -> usize {
     next.saturating_sub(1)
 }
 
-/// Names a ride of the journeys in `POST /v1/trip-segments`.
-fn segment_ref(p: &StoredPattern, trip: usize, board_pos: u32, alight_pos: u32) -> TripSegmentRef {
-    TripSegmentRef {
+/// Names a ride in `POST /v1/trip-segments` of its graph.
+fn segment_ref(store: &PatternStore, ride: &Ride) -> (GraphIdx, TripSegmentRef) {
+    let (p, trip) = (store.pattern(ride.pattern), ride.trip as usize);
+    let named = TripSegmentRef {
         trip_id: p.trip_id(trip).to_string(),
         service_date: p.service_date(trip),
-        from_index: board_pos,
-        to_index: alight_pos,
-    }
+        from_index: ride.board_pos,
+        to_index: ride.alight_pos,
+    };
+    (p.graph, named)
 }
