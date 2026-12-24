@@ -1500,11 +1500,12 @@ because no timetable covers the date (`date_out_of_range`).
   it has one. `kind` is `bicycle_parking`; `park_and_ride`; `car_park`, a public car park
   beside a railway station that nobody marked as a park and ride; or `none_known`. A
   bicycle can be left at a `bicycle_parking` near any stop, and at a stop of trains, metros
-  or ferries also where none is mapped near it: that is `none_known`, at the position of
-  the stop, and the traveller has to find something to lock it to. A car can be left at a
-  `park_and_ride` near any stop and at a `car_park`. Places that are private or for
-  customers, except a `park_and_ride`, whose customers are the passengers, and those that
-  allow no more than some hours are not used. `covered`, `supervised`, `fee`, `capacity`
+  or ferries also where none is mapped near it: that is `none_known`, where the place is
+  the stop, with its name and its ids, and the traveller has to find something to lock it
+  to. A car can be left at a `park_and_ride` near any stop and at a `car_park`. Places that
+  are private or for customers, except a `park_and_ride`, whose customers are the
+  passengers, those along a street, and those that allow no more than some hours are not
+  used. `covered`, `supervised`, `fee`, `capacity`
   (all places, not the free ones) and `opening_hours` (in the syntax of OpenStreetMap)
   are `null` when they are not known, which is not a no. `parking_id` is opaque, and
   `null` for `none_known`. With `parked_at` the place has `parking` when the core knows
