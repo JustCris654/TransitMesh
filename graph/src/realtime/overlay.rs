@@ -13,7 +13,9 @@ use tm_contract::realtime::{self as wire, RealtimeState};
 use tm_contract::{Mode, ServiceTime};
 
 use super::alerts::Alerts;
-use super::{CallUpdate, Prediction, Snapshot, TripChange, TripRef, TripUpdate, Vehicle};
+use super::{
+    CallUpdate, Prediction, Snapshot, TripChange, TripRef, TripUpdate, Vehicle, MAX_AGE,
+};
 use crate::feed::{Feed, TripRec, DAY};
 
 /// A prediction farther than this from the timetable is a mistake of its
@@ -31,7 +33,7 @@ const POSITION_AGE_S: i64 = 180;
 
 /// One run of a trip as the real-time data has it, on the clock of its
 /// service date. Every list has one entry per stop.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Run {
     pub trip_id: String,
     pub date: NaiveDate,
@@ -77,6 +79,9 @@ pub struct Overlay {
     /// Per service date, one flag per trip of the feed: its run is not the one
     /// of the timetable.
     replaced: HashMap<NaiveDate, Vec<bool>>,
+    /// Runs that the sources do not have any more, as they were in the last state
+    /// with them. They are forgotten [`MAX_AGE`] after their end.
+    left_out: Vec<Run>,
     pub vehicles: Vec<wire::Vehicle>,
     pub alerts: Alerts,
 }
@@ -90,6 +95,7 @@ impl Overlay {
         version: u32,
         now: DateTime<Utc>,
     ) -> Overlay {
+        let before = before.first().map(Arc::as_ref);
         let clock = Clock {
             tz: feed.tz(),
             now,
@@ -135,6 +141,14 @@ impl Overlay {
                 None => unmatched += 1,
             }
         }
+        // They often come back after some minutes, without the stops passed meanwhile.
+        let known = before.iter().flat_map(|b| b.runs.iter().chain(&b.left_out));
+        let is_left_out = |run: &&Run| {
+            let end = clock.start_of(run.date) + run.arrivals.last().map_or(0, |&t| i64::from(t));
+            now.timestamp() - end <= MAX_AGE.as_secs() as i64
+                && !found.contains_key(&(run.date, run.trip_id.clone()))
+        };
+        let left_out = known.filter(is_left_out).cloned().collect();
         let runs: Vec<Run> = found.into_values().collect();
 
         let mut by_trip: HashMap<String, Vec<u32>> = HashMap::new();
@@ -209,6 +223,7 @@ impl Overlay {
             alighting_patterns,
             by_trip,
             replaced,
+            left_out,
             vehicles,
             alerts,
         }
@@ -225,6 +240,12 @@ impl Overlay {
         runs.iter()
             .map(|&r| &self.runs[r as usize])
             .find(|r| r.date == date)
+    }
+
+    /// The same, or as it was before the sources left it out.
+    fn last_known(&self, trip_id: &str, date: NaiveDate) -> Option<&Run> {
+        let is_it = |r: &&Run| r.date == date && r.trip_id == trip_id;
+        self.run(trip_id, date).or_else(|| self.left_out.iter().find(is_it))
     }
 
     /// Every run of one service date, by `trip_id`.
@@ -286,7 +307,7 @@ fn read_run(
     clock: &Clock,
     update: &TripUpdate,
     places: &HashMap<(u32, NaiveDate), Place>,
-    before: &[Arc<Overlay>],
+    before: Option<&Overlay>,
 ) -> Option<Run> {
     if update.change == TripChange::Added {
         return added_run(feed, clock, update);
@@ -305,9 +326,8 @@ fn read_run(
         TripChange::Canceled => cancel(&mut run),
         _ => {
             let place = places.get(&(trip, date)).copied();
-            // A source can leave a run out of one answer.
-            let mut known = before.iter().filter_map(|o| o.run(&run.trip_id, date));
-            let before = known.find(|b| b.trip == run.trip);
+            let before = before.and_then(|o| o.last_known(&run.trip_id, date));
+            let before = before.filter(|b| b.trip == run.trip);
             apply_calls(feed, clock, &mut run, &update.calls, place, before)
         }
     }

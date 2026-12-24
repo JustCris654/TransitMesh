@@ -379,21 +379,23 @@ async fn a_stop_that_was_passed_keeps_its_time() {
         }
     };
 
-    // It leaves A early, and B comes later in every answer. One of them does not
-    // have the run.
+    // It leaves A early, and B comes later in every answer. For ten minutes the source
+    // does not have the run.
     let (state, app) = graph();
     apply(&state, hm(7, 50), answer(&[(1, hm(7, 53)), (2, hm(7, 55))], Some(1)));
     apply(&state, hm(7, 54), answer(&[(2, hm(7, 56))], Some(2)));
     assert_eq!(departure(&app, 0).await, hm(7, 53));
-    apply(&state, hm(7, 55), Snapshot::default());
-    apply(&state, hm(7, 56), answer(&[(2, hm(7, 58))], Some(2)));
+    for now in [hm(7, 55), hm(8, 5)] {
+        apply(&state, now, Snapshot::default());
+    }
+    apply(&state, hm(8, 6), answer(&[(2, hm(8, 7))], Some(2)));
     assert_eq!(departure(&app, 0).await, hm(7, 53));
     // After midnight a source can put a time that has gone by a day too late.
-    apply(&state, hm(7, 57), answer(&[(2, hm(31, 57))], Some(2)));
+    apply(&state, hm(8, 7), answer(&[(2, hm(32, 6))], Some(2)));
     assert_eq!(departure(&app, 0).await, hm(7, 53));
     // The source brings the stop back: it was not passed.
-    apply(&state, hm(7, 58), answer(&[(1, hm(7, 59)), (2, hm(8, 1))], Some(1)));
-    assert_eq!(departure(&app, 0).await, hm(7, 59));
+    apply(&state, hm(8, 8), answer(&[(1, hm(8, 8)), (2, hm(8, 10))], Some(1)));
+    assert_eq!(departure(&app, 0).await, hm(8, 8));
 
     // The graph has just started: only the position tells that it has left A.
     let (state, app) = graph();

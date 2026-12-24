@@ -796,18 +796,19 @@ source, or while no source answers, every endpoint answers from it alone.
 - **Stops already passed.** A source leaves out the stops that the vehicle has
   passed, but also others: often it drops a stop when the predicted time has
   gone by, with the vehicle still on its way there. Once a run has left, a stop
-  before the first prediction therefore keeps the time that it had in the state
-  before, which is the last prediction of its own. The position of the vehicle,
-  if it is not more than 3 minutes old, limits it. A stop behind the vehicle is
-  never later than the moment of the state, also when the graph never saw a
-  prediction for it: no list of departures from now on has it. A stop after the
-  one where the vehicle is or heads for is never earlier than the moment of the
-  position, unless the next prediction is: it was not there yet. A ferry also
-  waits there for its planned departure. Before its planned departure a run has
-  left its first stop only when its position says so. A stop that the source
-  still predicts was not passed, whatever the position, unless the prediction is
-  later than one for a stop ahead of the vehicle: then it is out of date and
-  does not count.
+  before the first prediction therefore keeps the time that it had in the last
+  state with the run: the last prediction of its own. The position of the
+  vehicle, if it is not more than 3 minutes old, limits it. A stop behind the
+  vehicle is never later than the moment of the state, also when the graph never
+  saw a prediction for it: no list of departures from now on has it. A stop
+  after the one where the vehicle is or heads for is never earlier than the
+  moment of the position, unless the next prediction is: it was not there yet. A
+  ferry also waits there for its planned departure. Before its planned departure
+  a run has left its first stop only when its position says so. A stop that the
+  source still predicts was not passed, whatever the position, unless the
+  prediction is later than one for a stop ahead of the vehicle: then it is out
+  of date and does not count. A run that the sources no longer have is forgotten
+  5 minutes after its end.
 - **Versions.** Each new state has a `realtime_version`. The graph keeps the
   last two, so that all calls of one search see the same state: the core sends
   back the version of its first answer. The graph answers with the current state
