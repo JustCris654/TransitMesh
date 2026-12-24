@@ -22,7 +22,7 @@ use tm_contract::graph::{
 use tm_contract::http::{WireFormat, RKYV_MEDIA_TYPE, SCHEMA_HEADER};
 use tm_contract::mobility::{StopDetail, TripDetail, TripsQuery, TripsResponse};
 use tm_contract::wire::{encode, AlignedVec, ValidatedArchive, WireType, RKYV_SCHEMA};
-use tm_contract::{Bbox, ErrorBody, ErrorDetail, Health};
+use tm_contract::{ErrorBody, ErrorDetail};
 
 /// Largest response body read from a graph.
 const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
@@ -67,14 +67,6 @@ impl CallStats {
             e.1 += *d;
         }
         out
-    }
-
-    /// Calls of one endpoint to one graph.
-    pub fn count(&self, graph: &str, endpoint: &str) -> u32 {
-        self.per_call
-            .iter()
-            .filter(|(g, e, _)| g == graph && e == endpoint)
-            .count() as u32
     }
 
     /// `actv-aut:calendar=1.2 actv-aut:patterns-by-stops=3.4 ...`
@@ -213,30 +205,12 @@ impl GraphClient {
         self
     }
 
-    pub fn label(&self) -> &str {
-        &self.label
-    }
-
-    pub async fn health(&self, stats: &mut CallStats) -> Result<Health, GraphError> {
-        let path = "/health";
-        let reply = self.send(Method::GET, path, None::<&()>, stats).await?;
-        serde_json::from_slice(&reply.body).map_err(|e| self.bad_body(path, e))
-    }
-
     pub async fn feed(&self, stats: &mut CallStats) -> Result<FeedInfo, GraphError> {
         self.get("/v1/feed", stats).await
     }
 
-    pub async fn stops(
-        &self,
-        bbox: Option<Bbox>,
-        stats: &mut CallStats,
-    ) -> Result<StopsResponse, GraphError> {
-        let path = match bbox {
-            Some([a, b, c, d]) => format!("/v1/stops?bbox={a},{b},{c},{d}"),
-            None => "/v1/stops".into(),
-        };
-        self.get(&path, stats).await
+    pub async fn stops(&self, stats: &mut CallStats) -> Result<StopsResponse, GraphError> {
+        self.get("/v1/stops", stats).await
     }
 
     pub async fn routes(&self, stats: &mut CallStats) -> Result<RoutesResponse, GraphError> {
@@ -246,14 +220,10 @@ impl GraphClient {
     pub async fn calendar(
         &self,
         from: chrono::NaiveDate,
-        to: Option<chrono::NaiveDate>,
+        to: chrono::NaiveDate,
         stats: &mut CallStats,
     ) -> Result<CalendarResponse, GraphError> {
-        let path = match to {
-            Some(to) => format!("/v1/calendar?from={from}&to={to}"),
-            None => format!("/v1/calendar?from={from}"),
-        };
-        self.get(&path, stats).await
+        self.get(&format!("/v1/calendar?from={from}&to={to}"), stats).await
     }
 
     pub async fn patterns_by_stops(

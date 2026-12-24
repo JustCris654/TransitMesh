@@ -5,7 +5,7 @@ mod common;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use common::{fixture_path, parking_path, post_json, send};
+use common::{config, fixture_path, parking_path, post_json, send, spawn, town_path};
 use tm_contract::graph::Stop;
 use tm_contract::plan::{Parking, ParkingKind, Place};
 use tm_contract::Mode;
@@ -14,7 +14,7 @@ use tm_core::parking::{ParkingPlaces, Parkings, Spots};
 use tm_core::plan::stop_place;
 use tm_core::planner::load_street_graph;
 use tm_core::stops::{LinkParams, LinkedStops};
-use tm_core::{app, start, Config, GraphSpec, Planner, RegisterToken};
+use tm_core::{app, start, Planner, RegisterToken};
 
 fn places() -> ParkingPlaces {
     ParkingPlaces::load(Some(&parking_path()))
@@ -107,7 +107,7 @@ fn lines(spots: &Spots, stops: &LinkedStops) -> Vec<String> {
 
 /// The places linked to [`STOPS`]: for a bicycle, a kick scooter and a car.
 fn linked(places: &ParkingPlaces) -> [Vec<String>; 3] {
-    let street = load_street_graph(&fixture_path().with_file_name("town.osm.pbf")).unwrap();
+    let street = load_street_graph(&town_path()).unwrap();
     let stop = |(id, east_m, _): (&str, f64, Mode)| Stop {
         stop_id: id.into(),
         name: id.into(),
@@ -122,7 +122,7 @@ fn linked(places: &ParkingPlaces) -> [Vec<String>; 3] {
         max_cross_transfer_m: 1000.0,
         walk_speed_mps: 1.3,
     };
-    let stops = LinkedStops::link(&street, STOPS.map(stop).into(), params);
+    let stops = LinkedStops::link_graphs(&street, vec![STOPS.map(stop).into()], params);
     let modes = STOPS.map(|(_, _, mode)| vec![(mode, 0)]);
     let parkings = Parkings::link(&street, &stops, &modes, places, 1.3);
     [Mode::Bicycle, Mode::Scooter, Mode::Car].map(|mode| lines(parkings.of(mode), &stops))
@@ -169,10 +169,8 @@ fn without_a_file_bicycles_are_left_at_stations_only() {
 #[tokio::test]
 async fn a_new_graph_brings_places_to_its_stops() {
     let [bus, rail, _] = mock_graph::multi_fixture();
-    let bus = mock_graph::spawn(bus, "127.0.0.1:0").await.unwrap();
-    let rail = mock_graph::spawn(rail, "127.0.0.1:0").await.unwrap();
-    let mut config = Config::single("127.0.0.1:0", "http://unused", fixture_path());
-    config.graphs = vec![GraphSpec::required(Some("bus-a"), &bus.url())];
+    let (bus, rail) = (spawn(bus).await, spawn(rail).await);
+    let mut config = config(&[("bus-a", bus.url())], fixture_path());
     config.parking_path = Some(parking_path());
     config.register_token = RegisterToken::new("s3cret");
     let (state, _worker) = start(config);

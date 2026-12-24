@@ -1,10 +1,9 @@
 mod common;
 
 use axum::http::StatusCode;
-use common::{get, grid, post_json, ready_app, send};
+use common::{get, grid, loading_core, post_json, ready_app, send};
 use tm_contract::plan::{InfoResponse, PlanResponse, StopsResponse};
 use tm_contract::{ErrorBody, ErrorCode, Geometry, Mode};
-use tm_core::{app, AppState};
 
 fn plan_body(from: [f64; 2], to: [f64; 2], departure: Option<&str>) -> String {
     let mut body = serde_json::json!({
@@ -334,7 +333,7 @@ async fn stops_filter_by_graph_id() {
 
 #[tokio::test]
 async fn not_ready_while_loading() {
-    let router = app(AppState::loading());
+    let router = loading_core();
     let (status, _, json) = send(&router, get("/health")).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(json["status"], "loading");
@@ -351,7 +350,7 @@ async fn not_ready_while_loading() {
 
 #[tokio::test]
 async fn cors_preflight() {
-    let router = app(AppState::loading());
+    let router = loading_core();
     let request = axum::http::Request::builder()
         .method("OPTIONS")
         .uri("/plan")

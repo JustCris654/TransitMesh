@@ -5,7 +5,7 @@
 //! Simplification: every trip runs on every date of the feed validity except
 //! `no_service_dates`, with the same service-day times. Like the real graph,
 //! `/v1/patterns-by-stops` returns the trips of `date - 1`, `date` and
-//! `date + 1` shifted onto the reference date.
+//! `date + 1` shifted onto the reference date. `/v1/stops` has no `bbox`.
 //!
 //! Of the endpoints behind the mobility API (2.8 to 2.10, 2.14) only one trip is
 //! there, for the plans from on board: the test of the others
@@ -26,16 +26,17 @@ use chrono::NaiveDate;
 use tm_contract::graph::{
     CalendarQuery, CalendarResponse, FeedCounts, FeedInfo, Licence, Pattern, PatternTrip,
     PatternsByStopsRequest, PatternsByStopsResponse, Route, RoutesResponse, ServiceDay, Stop,
-    StopsQuery, StopsResponse, TripSegment, TripSegmentsRequest, TripSegmentsResponse,
+    StopsResponse, TripSegment, TripSegmentsRequest, TripSegmentsResponse,
     MAX_CALENDAR_DAYS, MAX_SEGMENTS_PER_REQUEST, MAX_STOP_IDS_PER_REQUEST, MAX_WINDOW_SECONDS,
 };
 use tm_contract::http::{WireBody, WireFormat, WireResponse, SCHEMA_HEADER};
 use tm_contract::mobility::{Trip, TripDetail, TripDetailQuery, TripStopTime};
 use tm_contract::realtime::RealtimeState;
 use tm_contract::{
-    parse_bbox, BicycleRule, BicycleState, ErrorBody, ErrorCode, Geometry, Health, HealthStatus,
-    Mode,
+    BicycleRule, BicycleState, ErrorBody, ErrorCode, Geometry, Health, HealthStatus, Mode,
 };
+
+use crate::geo::extent;
 
 /// What the fake graph serves.
 #[derive(Debug, Clone)]
@@ -83,8 +84,9 @@ impl MockGraphData {
         self
     }
 
-    /// Recomputes `feed.counts` and `feed.bbox` from the data.
-    pub fn with_derived_feed_fields(mut self) -> Self {
+    /// Puts the stops in the order of the graph API, and what they and the lines
+    /// say of the feed in `feed`.
+    fn with_derived_feed_fields(mut self) -> Self {
         self.stops.sort_by(|a, b| a.stop_id.cmp(&b.stop_id));
         self.feed.counts = FeedCounts {
             stops: self.stops.len() as u32,
@@ -92,17 +94,7 @@ impl MockGraphData {
             trips: self.patterns.iter().map(|p| p.trips.len() as u32).sum(),
             patterns: self.patterns.len() as u32,
         };
-        if !self.stops.is_empty() {
-            let fold = |f: fn(f64, f64) -> f64, init: f64, get: fn(&Stop) -> f64| {
-                self.stops.iter().map(get).fold(init, f)
-            };
-            self.feed.bbox = [
-                fold(f64::min, f64::INFINITY, |s| s.lon),
-                fold(f64::min, f64::INFINITY, |s| s.lat),
-                fold(f64::max, f64::NEG_INFINITY, |s| s.lon),
-                fold(f64::max, f64::NEG_INFINITY, |s| s.lat),
-            ];
-        }
+        self.feed.bbox = extent(self.stops.iter().map(|s| [s.lon, s.lat])).unwrap_or_default();
         self
     }
 }
@@ -170,7 +162,7 @@ pub async fn spawn(data: MockGraphData, bind: &str) -> std::io::Result<MockGraph
     let listener = tokio::net::TcpListener::bind(bind).await?;
     let addr = listener.local_addr()?;
     let state = MockState {
-        data: Arc::new(data),
+        data: Arc::new(data.with_derived_feed_fields()),
         calls: Arc::default(),
         down: Arc::default(),
         wire: Arc::default(),
@@ -263,26 +255,8 @@ async fn feed(State(s): State<MockState>, format: WireFormat) -> WireResponse<Fe
     WireResponse(format, s.data.feed.clone())
 }
 
-async fn stops(
-    State(s): State<MockState>,
-    format: WireFormat,
-    Query(q): Query<StopsQuery>,
-) -> Response {
-    let bbox = match q.bbox.as_deref().map(parse_bbox).transpose() {
-        Ok(b) => b,
-        Err(e) => return error(ErrorCode::InvalidRequest, e),
-    };
-    let stops: Vec<Stop> = s
-        .data
-        .stops
-        .iter()
-        .filter(|st| {
-            bbox.is_none_or(|b| {
-                st.lon >= b[0] && st.lat >= b[1] && st.lon <= b[2] && st.lat <= b[3]
-            })
-        })
-        .cloned()
-        .collect();
+async fn stops(State(s): State<MockState>, format: WireFormat) -> WireResponse<StopsResponse> {
+    let stops = s.data.stops.clone();
     let calls_at = |route: &Route, stop: &Stop| {
         let mut patterns = s.data.patterns.iter();
         patterns.any(|p| p.route_id == route.route_id && p.stop_ids.contains(&stop.stop_id))
@@ -295,7 +269,7 @@ async fn stops(
         })
         .collect();
     let stop_timezones = Vec::new();
-    WireResponse(format, StopsResponse { stops, stop_routes, stop_timezones }).into_response()
+    WireResponse(format, StopsResponse { stops, stop_routes, stop_timezones })
 }
 
 async fn routes(State(s): State<MockState>, format: WireFormat) -> WireResponse<RoutesResponse> {
@@ -561,7 +535,6 @@ pub fn data_with_stops(stops: Vec<Stop>) -> MockGraphData {
         delayed_paths: Vec::new(),
         bicycles: HashMap::new(),
     }
-    .with_derived_feed_fields()
 }
 
 fn stop(stop_id: &str, name: &str, lat: f64, lon: f64) -> Stop {
@@ -665,7 +638,6 @@ pub fn fixture() -> MockGraphData {
         ],
         ..data_with_stops(stops)
     }
-    .with_derived_feed_fields()
 }
 
 /// Three graphs over the same street grid, for multi-graph tests. Stop,
@@ -706,8 +678,7 @@ pub fn multi_fixture() -> [MockGraphData; 3] {
             stop("2", "Bus Sud Est", 45.4899, 12.2442),
         ])
     }
-    .with_feed_id("bus-a")
-    .with_derived_feed_fields();
+    .with_feed_id("bus-a");
     let rail = MockGraphData {
         routes: vec![Route {
             agency_name: Some("Rail B".into()),
@@ -725,8 +696,7 @@ pub fn multi_fixture() -> [MockGraphData; 3] {
             stop("2", "Stazione Sud Ovest", 45.4900, 12.2400),
         ])
     }
-    .with_feed_id("rail-b")
-    .with_derived_feed_fields();
+    .with_feed_id("rail-b");
     let far = MockGraphData {
         routes: vec![route("A", "F", "Lontano", "#00AA00")],
         patterns: vec![line(
@@ -739,7 +709,6 @@ pub fn multi_fixture() -> [MockGraphData; 3] {
             stop("2", "Lontano 2", 45.6100, 12.4100),
         ])
     }
-    .with_feed_id("far-c")
-    .with_derived_feed_fields();
+    .with_feed_id("far-c");
     [bus, rail, far]
 }

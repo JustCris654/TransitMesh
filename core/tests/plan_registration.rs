@@ -8,33 +8,25 @@ use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use common::{fixture_path, get, grid, post_json, send};
+use common::{connect, fixture_path, get, grid, post_json, send, spawn};
 use tm_contract::admin::{GraphSource, RegistryEntry, RegistryResponse, RegistryState};
 use tm_contract::plan::{InfoResponse, PlanResponse};
 use tm_contract::{ErrorBody, ErrorCode, Mode};
-use tm_core::mock_graph::{self, MockGraph, MockGraphData};
+use tm_core::mock_graph::{self, MockGraph};
 use tm_core::registry::NO_LINKED_STOPS;
-use tm_core::{app, start, AppState, Config, GraphSpec, RegisterToken};
+use tm_core::{app, start, Config, RegisterToken};
+use tm_proto::v1::mobility_service_client::MobilityServiceClient;
+use tm_proto::v1::{BoundingBox, ListPlacesInBboxRequest, SearchStopsRequest};
 use serde_json::Value;
 
 const TOKEN: &str = "s3cret";
 const VERSION: &str = "mock00000000";
 const DEP: &str = "2026-11-30T06:15:00+01:00";
 
-async fn spawn(data: MockGraphData) -> MockGraph {
-    mock_graph::spawn(data, "127.0.0.1:0").await.unwrap()
-}
-
-/// Static graphs `(id, mock, optional)`, registration on.
-fn config(statics: &[(&str, &MockGraph, bool)]) -> Config {
-    let mut config = Config::single("127.0.0.1:0", "http://unused", fixture_path());
-    config.graphs = statics
-        .iter()
-        .map(|(id, mock, optional)| GraphSpec {
-            optional: *optional,
-            ..GraphSpec::required(Some(id), &mock.url())
-        })
-        .collect();
+/// Static graphs, registration on.
+fn config(statics: &[(&str, &MockGraph)]) -> Config {
+    let graphs: Vec<_> = statics.iter().map(|(id, mock)| (*id, mock.url())).collect();
+    let mut config = common::config(&graphs, fixture_path());
     config.register_token = RegisterToken::new(TOKEN);
     config.params.graph_retry = Duration::from_millis(50);
     config
@@ -173,7 +165,7 @@ fn error_code(json: Value) -> ErrorCode {
 
 /// A core serving static bus-a (`graphs_version` 1).
 async fn core_with_bus(bus: &MockGraph) -> axum::Router {
-    let router = core(config(&[("bus-a", bus, false)]));
+    let router = core(config(&[("bus-a", bus)]));
     let r = wait_for(&router, "bus-a active", |r| {
         state_of(r, "bus-a") == Some(RegistryState::Active)
     })
@@ -350,9 +342,9 @@ async fn empty_static_list_becomes_ready_on_the_first_registration() {
 async fn admin_endpoints_do_not_exist_without_a_token() {
     let [bus, _, _] = mock_graph::multi_fixture();
     let bus = spawn(bus).await;
-    let mut config = config(&[("bus-a", &bus, false)]);
+    let mut config = config(&[("bus-a", &bus)]);
     config.register_token = None;
-    let router = app(AppState::for_config(&config));
+    let router = core(config);
     let (status, _, unknown) = send(&router, get("/no/such/path")).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let body = registration("rail-b", "http://127.0.0.1:1", VERSION);
@@ -371,7 +363,8 @@ async fn admin_endpoints_do_not_exist_without_a_token() {
 async fn wrong_or_missing_token_is_401() {
     let [bus, _, _] = mock_graph::multi_fixture();
     let bus = spawn(bus).await;
-    let router = app(AppState::for_config(&config(&[("bus-a", &bus, false)])));
+    bus.set_down(true);
+    let router = core(config(&[("bus-a", &bus)]));
     for token in [Some("wrong"), Some("s3cre"), None] {
         for request in [
             admin("GET", "/admin/graphs", token, None),
@@ -397,7 +390,7 @@ async fn wrong_or_missing_token_is_401() {
 async fn synchronous_checks() {
     let [bus, rail, _] = mock_graph::multi_fixture();
     let (bus, rail) = (spawn(bus).await, spawn(rail).await);
-    let router = app(AppState::for_config(&config(&[("bus-a", &bus, false)])));
+    let router = core(config(&[("bus-a", &bus)]));
     let post = |body: Value| admin("POST", "/admin/graphs", Some(TOKEN), Some(body));
 
     // 1. Body shape, feed_id, url: 400.
@@ -521,19 +514,32 @@ async fn optional_static_graph_missing_at_startup_attaches_by_registering() {
     let [bus, rail, _] = mock_graph::multi_fixture();
     let (bus, rail) = (spawn(bus).await, spawn(rail).await);
     rail.set_down(true);
-    let mut config = config(&[("bus-a", &bus, false), ("rail-b", &rail, true)]);
+    let mut config = config(&[("bus-a", &bus), ("rail-b", &rail)]);
+    config.graphs[1].optional = true;
     config.params.optional_graph_wait = Duration::from_millis(300);
+    let started = Instant::now();
     let router = core(config);
     let r = wait_for(&router, "first planner", |r| r.graphs_version == 1).await;
+    assert!(started.elapsed() < Duration::from_secs(5), "no longer than its wait");
     let e = entry(&r, "rail-b").unwrap();
     assert_eq!(
         (e.state, e.source),
         (RegistryState::Unavailable, GraphSource::Static)
     );
     assert!(e.error.is_some());
+    assert!(rail.call_count() >= 2, "retried");
     let info0 = info(&router).await;
     assert_eq!(info0.unavailable_graphs, ["rail-b"]);
     assert_eq!(feed_ids(&info0), ["bus-a"]);
+    assert!(!uses_rail(&plan(&router).await));
+    let mut client = MobilityServiceClient::new(connect(router.clone()).await);
+    let found = client.search_stops(SearchStopsRequest::default()).await.unwrap().into_inner();
+    assert_eq!(found.unavailable_feeds, ["rail-b"]);
+    let [min_lon, min_lat, max_lon, max_lat] = info0.bbox;
+    let bbox = Some(BoundingBox { min_lon, min_lat, max_lon, max_lat });
+    let area = ListPlacesInBboxRequest { bbox, ..Default::default() };
+    let found = client.list_places_in_bbox(area).await.unwrap().into_inner();
+    assert_eq!(found.unavailable_feeds, ["rail-b"]);
 
     rail.set_down(false);
     assert_eq!(
@@ -551,11 +557,42 @@ async fn optional_static_graph_missing_at_startup_attaches_by_registering() {
     assert!(uses_rail(&plan(&router).await));
 }
 
+/// A static graph does not register itself: the core sees by itself that it
+/// came back with another timetable.
+#[tokio::test]
+async fn static_graph_restarted_on_a_new_timetable_is_reloaded() {
+    let [bus, _, _] = mock_graph::multi_fixture();
+    let mut renewed = bus.clone();
+    renewed.feed.feed_version = "mock00000001".into();
+    renewed.feed.name = "The new timetable".into();
+    let bus = spawn(bus).await;
+    let mut config = config(&[("bus-a", &bus)]);
+    config.params.graph_check = Duration::from_millis(50);
+    let router = core(config);
+    wait_for(&router, "first planner", |r| r.graphs_version == 1).await;
+
+    let addr = bus.addr.to_string();
+    drop(bus);
+    let _renewed = loop {
+        // The port is free a moment after the old graph ends.
+        match mock_graph::spawn(renewed.clone(), &addr).await {
+            Ok(graph) => break graph,
+            Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+        }
+    };
+    let r = wait_for(&router, "the new timetable", |r| r.graphs_version == 2).await;
+    let e = entry(&r, "bus-a").unwrap();
+    assert_eq!(e.feed_version.as_deref(), Some("mock00000001"));
+    assert_eq!(info(&router).await.feeds[0].name, "The new timetable");
+    assert!(!plan(&router).await.itineraries.is_empty());
+}
+
 #[tokio::test]
 async fn wrong_static_feed_id_is_still_a_startup_error() {
     let [bus, _, _] = mock_graph::multi_fixture();
     let bus = spawn(bus).await;
-    let (_state, worker) = start(config(&[("rail-b", &bus, false)]));
-    let error = worker.await.unwrap().unwrap_err();
+    let (_state, worker) = start(config(&[("rail-b", &bus)]));
+    let ended = tokio::time::timeout(Duration::from_secs(15), worker).await;
+    let error = ended.expect("the core ends").unwrap().unwrap_err();
     assert!(error.contains("expected \"rail-b\""), "{error}");
 }
