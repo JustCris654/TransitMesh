@@ -1,6 +1,7 @@
 import type { Leg, Mode, RentalVehicle, SharingMode, SharingSystem } from '../api/contract.ts'
 import { formatDistance } from './format.ts'
 import { toAppUrl, toWebUrl } from './links.ts'
+import { readStored, writeStored } from './storage.ts'
 
 /** Shared vehicles: bicycles, kick scooters, mopeds and cars. */
 
@@ -36,20 +37,12 @@ const STORAGE_KEY = 'transitmesh.sharing-modes'
 
 /** The shared vehicles chosen at the last visit; none at the first one, or when the browser stores nothing. */
 export function loadSharingModes(): SharingMode[] {
-  try {
-    const stored = (localStorage.getItem(STORAGE_KEY) ?? '').split(',')
-    return SHARING_MODES.filter((mode) => stored.includes(mode))
-  } catch {
-    return []
-  }
+  const stored = (readStored(STORAGE_KEY) ?? '').split(',')
+  return SHARING_MODES.filter((mode) => stored.includes(mode))
 }
 
 export function saveSharingModes(modes: SharingMode[]) {
-  try {
-    localStorage.setItem(STORAGE_KEY, modes.join(','))
-  } catch {
-    // Storage can be off (private browsing): the choice then lasts for this visit.
-  }
+  writeStored(STORAGE_KEY, modes.join(','))
 }
 
 /** Which of the operator's links fits this device. */
