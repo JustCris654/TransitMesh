@@ -969,7 +969,8 @@ export type LegAlternative = Message<"transitmesh.v1.LegAlternative"> & {
    * `departure` is at least so long after they set out. That is at the `arrival` of
    * the ride before; for the first ride when they leave the origin, in a refresh at
    * `ready_at`; and now, when that is later. After a ride the list has only those
-   * that leave at least 60 seconds later still, the time to change vehicles.
+   * that leave at least 60 seconds later still, the time to change vehicles, or what
+   * is left of it for who is at the stop already.
    *
    * A ride whose arrival is over can still be in a refresh, because the vehicle may be
    * late. Who is on board of it, with an empty `ready_at`, gets off now at the
@@ -1510,7 +1511,9 @@ export type RideUpdate = Message<"transitmesh.v1.RideUpdate"> & {
    * last ride of the request, as in `Leg.alternatives`: those that the traveller can
    * still catch, by `LegAlternative.walk_before_s`. For a ride that has not begun,
    * also a canceled one. None when the ride before cannot be taken or is not known:
-   * when the traveller is there depends on what they take instead of that one.
+   * when the traveller is there depends on what they take instead of that one. When
+   * its change is VERDICT_LOST, those here are for who gets on it all the same: ask
+   * again with what the traveller takes instead.
    *
    * @generated from field: repeated transitmesh.v1.LegAlternative alternatives = 10;
    */
