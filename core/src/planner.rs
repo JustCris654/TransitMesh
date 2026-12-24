@@ -339,22 +339,6 @@ impl TransitResult {
     fn journeys(&self) -> impl Iterator<Item = &Journey> {
         self.selection.journeys.iter().chain(self.fed.iter().map(|f| &f.journey))
     }
-
-    /// Leaves out what has a ride that does not take a bicycle.
-    fn keep_with_bicycle(&mut self) {
-        let TransitResult { store, selection, others, segments, .. } = self;
-        let mut listed = std::mem::take(others).into_iter();
-        selection.journeys.retain(|journey| {
-            let listed = listed.next();
-            let mut rides = journey.legs.iter().filter_map(|leg| store.ride(leg));
-            let is_kept = rides.all(|ride| takes_bicycle(store, segments, &ride));
-            others.extend(listed.filter(|_| is_kept));
-            is_kept
-        });
-        for others in others.iter_mut().flatten() {
-            others.retain(|other| takes_bicycle(store, segments, &other.ride));
-        }
-    }
 }
 
 /// The search for the journeys with the own vehicle in one of its uses. It is apart from
@@ -383,9 +367,6 @@ impl OwnSearch {
         let Some(OwnSearch { prepared, found, pg, stats, .. }) = search else { return };
         if planner.describe(asked, prepared, found, pg, stats).await.is_err() {
             *found = None;
-        }
-        if let (Some(found), Some(_)) = (found, prepared.max_bicycle_s) {
-            found.keep_with_bicycle();
         }
     }
 }
@@ -2354,6 +2335,8 @@ impl Planner {
                         segment,
                         self.graphs[p.graph as usize].tz,
                     )?;
+                    // The graph was asked for such rides, also when it fails now.
+                    leg.bicycles |= prepared.max_bicycle_s.is_some();
                     leg.tight_change = alternatives.is_tight(journey, i);
                     let others = others.get(i).into_iter().flatten();
                     let listed = others.map(|o| self.leg_alternative(store, clock, o, segments));
@@ -2475,12 +2458,6 @@ fn sit_down(run: &mut Pattern, next: usize, there: ServiceTime) -> usize {
     }
     arrivals[next] = arrivals[next].max(there);
     next.saturating_sub(1)
-}
-
-/// Whether the graph says so of `ride`. One from before `bicycles` answers with all of its
-/// trips when it is asked for those that take one.
-pub(crate) fn takes_bicycle(store: &PatternStore, segments: &Segments, ride: &Ride) -> bool {
-    segments.get(&segment_ref(store, ride)).is_some_and(|segment| segment.bicycles)
 }
 
 /// Names a ride in `POST /v1/trip-segments` of its graph.

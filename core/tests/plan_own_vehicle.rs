@@ -433,29 +433,31 @@ async fn goes_from_graph_to_graph_by_bicycle() {
     assert_eq!(found, [expected]);
 }
 
-/// A graph from before `bicycles` answers with all of its trips, and says of each whether
-/// it takes a bicycle.
+/// A graph that found the ride and then fails is not asked again whether it takes the
+/// bicycle.
 #[tokio::test]
-async fn trusts_what_a_graph_says_of_the_ride() {
-    for ignores_bicycles in [false, true] {
-        let mut data = MockGraphData {
-            with_bicycles: ["T01".into()].into(),
-            ignores_bicycles,
-            ..mock_graph::fixture()
-        };
-        [data.stops[0].lon, data.stops[0].lat] = PARKING;
-        [data.stops[2].lon, data.stops[2].lat] = FAR_STOP;
-        let graph = common::spawn(data).await;
-        let stack = stack_of(config(&[("actv-aut", graph.url())], town_path())).await;
-        let request = PlanRequest {
-            departure: "2026-11-30T06:00:00".into(),
-            ..request(PARKING, FAR, "", own(Mode::Bicycle, &[OnBoard]))
-        };
-        let found = stack.used(request).await;
-        let expected = "on_board 06:10:00-06:17:00: walk 0, T01, bicycle 60+120+0";
-        assert_eq!(found.iter().map(text).collect::<Vec<_>>(), [expected]);
-        assert!(found[0].legs[1].alternatives.is_empty());
-    }
+async fn goes_on_board_without_a_word_of_the_ride() {
+    let mut data = MockGraphData {
+        with_bicycles: ["T01".into()].into(),
+        failing_paths: vec!["/v1/trip-segments".into()],
+        ..mock_graph::fixture()
+    };
+    [data.stops[0].lon, data.stops[0].lat] = PARKING;
+    [data.stops[2].lon, data.stops[2].lat] = FAR_STOP;
+    let mut closed = MockGraphData { failing_paths: Vec::new(), ..data.clone() };
+    closed.no_service_dates.push("2026-11-30".parse().unwrap());
+    closed.feed.feed_id = "closed".into();
+    let graphs = [common::spawn(data).await, common::spawn(closed).await];
+    let urls = [("actv-aut", graphs[0].url()), ("closed", graphs[1].url())];
+    let stack = stack_of(config(&urls, town_path())).await;
+    let request = PlanRequest {
+        departure: "2026-11-30T06:00:00".into(),
+        ..request(PARKING, FAR, "", own(Mode::Bicycle, &[OnBoard]))
+    };
+    let found = stack.used(request).await;
+    let expected = "on_board 06:10:00-06:17:00: walk 0, T01, bicycle 60+120+0";
+    assert_eq!(found.iter().map(text).collect::<Vec<_>>(), [expected]);
+    assert!(found[0].legs[1].bicycles);
 }
 
 #[tokio::test]

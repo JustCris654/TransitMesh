@@ -51,9 +51,6 @@ pub struct MockGraphData {
     pub delayed_paths: Vec<(String, Duration)>,
     /// The `trip_id`s of those that take a bicycle.
     pub with_bicycles: HashSet<String>,
-    /// Answers with all trips to who asks for those that take a bicycle, as a graph from
-    /// before `bicycles`.
-    pub ignores_bicycles: bool,
 }
 
 impl MockGraphData {
@@ -351,9 +348,7 @@ async fn patterns_by_stops(
                     })
                 })
                 .filter(|t| trip_overlaps(t, req.from_time, req.to_time))
-                .filter(|t| {
-                    !req.bicycles || data.ignores_bicycles || data.with_bicycles.contains(&t.trip_id)
-                })
+                .filter(|t| !req.bicycles || data.with_bicycles.contains(&t.trip_id))
                 .collect(),
             ..p.clone()
         })
@@ -530,7 +525,6 @@ pub fn data_with_stops(stops: Vec<Stop>) -> MockGraphData {
         failing_paths: Vec::new(),
         delayed_paths: Vec::new(),
         with_bicycles: HashSet::new(),
-        ignores_bicycles: false,
     }
 }
 
