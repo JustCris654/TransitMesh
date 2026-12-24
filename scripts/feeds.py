@@ -750,17 +750,23 @@ def edition_in_use(feed, args):
         return None
 
 
+def is_over(timetable, today):
+    """Whether nothing at all runs from today on: a network in its low season may
+    have only a few trips a day, on days after its last one."""
+    return max(timetable.trips, default=timetable.last) < today
+
+
 def decide(old, new, today):
     """What to do with a new edition: "renewed", "waiting" or "refused", and why.
 
     old is None when there is no timetable in use.
     """
-    if new.last < today:
+    if is_over(new, today):
         return "refused", f"it ended on {iso(new.last)}"
     if old is None:
         return "renewed", f"until {iso(new.last)}, {new.stops} stops"
     change = f"until {iso(new.last)} (was {iso(old.last)}), stops {old.stops} -> {new.stops}"
-    if old.last < today:
+    if is_over(old, today):
         # Whatever it lost, it is more than a timetable that is over.
         return "renewed", change
     if new.last < old.last:
@@ -860,7 +866,7 @@ def cmd_renew(args):
                 report["restart failed"].append(f"{feed['id']}: exit {code} of {command}")
         current = edition_in_use(feed, args)
         if current and current.last <= soon:
-            kind = "over" if current.last < today else "ends soon"
+            kind = "over" if is_over(current, today) else "ends soon"
             report[kind].append(f"{feed['id']}: last day {iso(current.last)}")
     unchanged = report.pop("unchanged", [])
     for kind in ("renewed", "waiting", "refused", "failed", "restart failed", "over", "ends soon"):

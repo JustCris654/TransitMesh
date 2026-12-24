@@ -166,6 +166,8 @@ class RenewTest(unittest.TestCase):
     def test_what_happens_to_a_new_edition(self):
         old = edition("20261201", "20270115")
         over = edition("20261001", "20261212")
+        low = edition("20261001", "20261212")
+        low.trips.update({"20261224": 4, "20270331": 4})
         cases = [
             # The one in use, the new one, what happens, a part of the reason.
             ("longer", old, edition("20261220", "20270601"), "renewed", "until 2027-06-01 (was 2027-01-15)"),
@@ -176,6 +178,7 @@ class RenewTest(unittest.TestCase):
             ("holidays first", old, edition("20261220", "20270601", thin_before="20270107", thin=37), "renewed", "100 -> 100"),
             ("old over, starts later", over, edition("20270107", "20270601"), "renewed", "was 2026-12-12"),
             ("old over, much smaller", over, edition("20261220", "20270601", 20, 20), "renewed", "100 -> 20"),
+            ("low season, much smaller", low, edition("20261220", "20270601", 20, 20), "refused", "stops 100 -> 20"),
             ("over as well", over, edition("20261101", "20261220"), "refused", "ended on 2026-12-20"),
             ("ends earlier", old, edition("20261220", "20270114"), "refused", "ends on 2027-01-14"),
             ("lost stops", old, edition("20261220", "20270601", stops=60), "refused", "stops 100 -> 60"),
