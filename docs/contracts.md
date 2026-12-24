@@ -794,7 +794,8 @@ source, or while no source answers, every endpoint answers from it alone.
   when the graph never saw a prediction for them: no list of departures from now
   on has them. Before its planned departure a run has left its first stop only
   when its position says so. A stop that the source still predicts was not
-  passed, whatever the position.
+  passed, whatever the position, unless the prediction is later than one for a
+  stop ahead of the vehicle: then it is out of date and does not count.
 - **Versions.** Each new state has a `realtime_version`. The graph keeps the
   last two, so that all calls of one search see the same state: the core sends
   back the version of its first answer. The graph answers with the current state
