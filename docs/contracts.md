@@ -802,7 +802,7 @@ source, or while no source answers, every endpoint answers from it alone.
   vehicle is never later than the moment of the state, also when the graph never
   saw a prediction for it: no list of departures from now on has it. A stop
   after the one where the vehicle is or heads for is never earlier than the
-  moment of the position, unless the next prediction is: it was not there yet. A
+  moment of the position, whatever the source predicts: it was not there yet. A
   ferry also waits there for its planned departure. Before its planned departure
   a run has left its first stop only when its position says so. A stop that the
   source still predicts was not passed, whatever the position, unless the
