@@ -11,6 +11,7 @@ pub mod geo;
 pub mod graph_client;
 pub mod graphs;
 pub mod grpc;
+pub mod limit;
 pub mod locality;
 pub mod mock_graph;
 pub mod osm;
@@ -54,6 +55,7 @@ pub use config::{
 };
 pub use error::ApiError;
 pub use fleets::Fleets;
+use limit::Searches;
 pub use planner::Planner;
 pub use registry::Registry;
 pub use sharing::Sharing;
@@ -78,6 +80,7 @@ struct Shared {
     /// `None`: the admin endpoints do not exist (404).
     token: Option<RegisterToken>,
     graph_timeout: Duration,
+    searches: Searches,
     /// Shared vehicles; without systems when `TM_SHARING_FILE` is not set.
     sharing: Sharing,
     /// The same linked to the streets, kept by [`fleets::run_worker`].
@@ -95,6 +98,7 @@ impl AppState {
                 wake: Notify::new(),
                 token: config.register_token.clone(),
                 graph_timeout: config.params.graph_timeout,
+                searches: Searches::new(config.params.max_searches),
                 sharing,
                 fleets: RwLock::default(),
             }),
@@ -154,6 +158,11 @@ impl AppState {
 
     pub(crate) fn graph_timeout(&self) -> Duration {
         self.inner.graph_timeout
+    }
+
+    /// Every search of `/plan` goes through here.
+    pub(crate) fn searches(&self) -> &Searches {
+        &self.inner.searches
     }
 
     /// Tells the rebuild worker the registry changed. Wake-ups sent while it
@@ -261,9 +270,11 @@ async fn stops(
 async fn plan(State(state): State<AppState>, body: Bytes) -> Result<Json<PlanResponse>, ApiError> {
     let request: PlanRequest = serde_json::from_slice(&body)
         .map_err(|e| ApiError::invalid_request(format!("invalid plan request: {e}")))?;
-    let planner = state.planner()?;
-    let plan = planner.plan(request, chrono::Utc::now(), state.fleets());
-    Ok(Json(plan.await?))
+    let search = async {
+        let planner = state.planner()?;
+        planner.plan(request, chrono::Utc::now(), state.fleets()).await
+    };
+    state.searches().run(search).await.map(Json)
 }
 
 /// `Access-Control-Allow-Origin: *` on every response, and preflight answers.
@@ -289,7 +300,7 @@ async fn cors(request: Request, next: Next) -> Response {
     );
     headers.insert(
         header::ACCESS_CONTROL_EXPOSE_HEADERS,
-        HeaderValue::from_static("grpc-status, grpc-message, tm-error-code"),
+        HeaderValue::from_static("grpc-status, grpc-message, tm-error-code, retry-after"),
     );
     response
 }
