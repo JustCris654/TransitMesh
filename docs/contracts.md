@@ -849,26 +849,36 @@ source, or while no source answers, every endpoint answers from it alone.
   minutes away from the timetable does not count: the trip has the timetable, and
   no vehicle.
 - **Place of the vehicle.** The position of the vehicle, if it is not more than
-  3 minutes old, limits every time, whatever the source predicts. Some sources
-  name the last stop until the vehicle is at the next one, others the next one
-  while it is still at the last, so the coordinates tell which of the two it has
-  left; less than 50 m from a stop it is there. Of a stop that the run serves
-  twice the source means the visit nearest in time, unless it gives the
-  `stop_sequence`. A position at or before a stop that is planned more than 20
-  minutes later does not count: sources name the last stop before the run has
-  begun, or one near by that comes much later in the trip. A stop behind the
-  vehicle is never later than the moment of the position, also when the graph
-  never saw a prediction for it: no list of departures from now on has it. The
-  vehicle does not leave the stop where it is, or come to one ahead, before that
-  moment. At its first stop, and a ferry at any stop, it leaves a minute after
-  it at the earliest: vehicles wait there. While it stays the stops after it
-  become as late, up to the next prediction. To the stop that it comes to next
-  it needs as much of the planned time as it has of the way, of which a minute
-  counts. A ferry also waits for its planned departure. Before its planned
-  departure a run has left its first stop only when the position names a later
-  one. Until then it leaves there at the planned time at the earliest, whatever
-  the source predicts, and the stops that the source has before the timetable
-  are as much later, up to the timetable.
+  3 minutes old, limits every time, whatever the source predicts. Of several
+  vehicles of a run the last one under way counts, and one at the first stop
+  only without another: it can have been left there. Some sources name the last
+  stop until the vehicle is at the next one, others the next one while it is
+  still at the last, so the coordinates tell which of the two it has left; less
+  than 50 m from a stop it is there. A source can also name a stop while its
+  vehicle is already past the one after it, or no stop of the trip. So from one
+  position to the next, up to 3 minutes later, the vehicle does not go back, and
+  the stop that it was on its way to is behind it when it was there or the
+  straight way between the two leads less than 50 m by it. Of a stop that the
+  run serves twice the source means the one next to the last place of the
+  vehicle, up to 3 stops from it, or else the visit nearest in time, unless it
+  gives a `stop_sequence` that has this stop. A position at or before a stop
+  that is planned more than 20 minutes later does not count: sources name the
+  last stop before the run has begun, or one near by that comes much later in
+  the trip. A stop behind the vehicle is never later than the moment of the
+  position, also when the graph never saw a prediction for it: no list of
+  departures from now on has it. The vehicle does not leave the stop where it
+  is, or come to one ahead, before that moment. At its first stop, and a ferry
+  at any stop, it leaves a minute after it at the earliest: vehicles wait there.
+  While it stays the stops after it become as late, up to the next prediction.
+  To the stop that it comes to next it needs as much of the planned time as it
+  has of the way, kept between a minute and the time that the straight way takes
+  at 17 m/s; to its first stop it needs the latter, but only while it comes
+  nearer: sources also have vehicles on a run that stand or drive elsewhere. It
+  then stands at the stop for 15 seconds at least. A ferry also waits for its
+  planned departure. Before its planned departure a run has left its first stop
+  only when the position names a later one. Until then it leaves there at the
+  planned time at the earliest, whatever the source predicts, and the stops that
+  the source has before the timetable are as much later, up to the timetable.
 - **Versions.** Each new state has a `realtime_version`. The graph keeps the
   last two, so that all calls of one search see the same state: the core sends
   back the version of its first answer. The graph answers with the current state
@@ -876,13 +886,19 @@ source, or while no source answers, every endpoint answers from it alone.
 - **Runs left out.** Sources lose a run for some minutes while its vehicle goes
   on, often when it is about to leave. It keeps its times and its states for 10
   minutes after the last answer that had it, also when its vehicle still sends
-  its position; then its trip has the timetable again. A new word about it, also
-  a cancellation, counts at once. When it comes back, up to 5 minutes after its
-  end, the stops that it has passed still have their times. An added run or a
-  cancellation that the sources do not have any more is taken back at once.
+  its position; then its trip has the timetable again. When its vehicle waited
+  at its first stop it is still there: up to 20 minutes after the planned
+  departure the run leaves in a minute, and the stops after it are as late. A
+  new word about it, also a cancellation, counts at once. When it comes back, up
+  to 5 minutes after its end, the stops that it has passed still have their
+  times. An added run or a cancellation is taken back at once by an answer of
+  its source without it.
 - **Age.** A source that stops answering, or whose data is old, counts for 5
-  more minutes. After that its runs are left out ones. When no source of the
-  graph answers any more, all trips have the timetable again.
+  more minutes. After that its predictions are those of runs left out, and when
+  no source of the graph answers any more these trips have the timetable again.
+  Its added runs and cancellations hold until the run is over: they do not get
+  old. The stops that a run skips do not hold: they go together with its
+  predictions.
 
 ### 2.12 `GET /v1/alerts`
 
