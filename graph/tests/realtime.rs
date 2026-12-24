@@ -860,6 +860,22 @@ async fn a_run_that_its_source_loses_keeps_its_times_for_a_while() {
     answer(hm(8, 56), vec![late]);
     apply(&state, hm(8, 57), Snapshot::default());
     assert_eq!(from_a().await, ["R1_0900 scheduled"]);
+
+    // Lost while it waits at its first stop, the bus is still there: until the source has
+    // given it up.
+    let known = seen(&[(1, hm(8, 13)), (2, hm(8, 23)), (3, hm(8, 33))], Some((1, 0.0)));
+    let lost = Snapshot::default();
+    let given_up = [(14, 15, &lost), (20, 21, &lost), (21, 21, &lost)];
+    // Or its position tells that it has left.
+    let gone = Snapshot { trips: vec![], ..seen(&[], Some((1, 0.5))) };
+    for later in [&given_up[..], &[(14, 15, &lost), (15, 15, &gone), (16, 15, &gone)]] {
+        let (state, app) = start(load_fixture());
+        for (now, departure, answer) in [&[(12, 13, &known)], later].concat() {
+            let at = MIDNIGHT + i64::from(hm(8, now));
+            apply(&state, hm(8, now), Snapshot { at, ..answer.clone() });
+            assert_eq!(departures(&app).await, [0, 10, 20].map(|way| hm(8, departure + way)));
+        }
+    }
 }
 
 /// A cancellation does not get old while its source is silent, whoever else answers.
