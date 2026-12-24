@@ -333,10 +333,15 @@ impl GraphClient {
         }
     }
 
+    /// The error of a call that counts as failed.
+    fn failure(&self, path: &str, message: String) -> GraphError {
+        self.counts[1].fetch_add(1, Relaxed);
+        self.error(path, message)
+    }
+
     /// The error for a 200 answer to `path` that breaks the contract.
     pub fn bad_body(&self, path: &str, error: impl fmt::Display) -> GraphError {
-        self.counts[1].fetch_add(1, Relaxed);
-        self.error(path, format!("invalid response body: {error}"))
+        self.failure(path, format!("invalid response body: {error}"))
     }
 
     /// One call: the 200 reply, or an error for anything else. A graph that
@@ -349,7 +354,7 @@ impl GraphClient {
         body: Option<&B>,
         stats: &mut CallStats,
     ) -> Result<Reply, GraphError> {
-        let fail = |message: String| self.error(path, message);
+        let fail = |message: String| self.failure(path, message);
         let mut binary = body.is_some() && self.speaks_rkyv.load(Relaxed);
         loop {
             let bytes = match body {
@@ -375,10 +380,6 @@ impl GraphClient {
             let outcome = tokio::time::timeout(self.timeout, self.exchange(request)).await;
             stats.record(&self.label, path, started.elapsed());
             self.counts[0].fetch_add(1, Relaxed);
-            // A 404 is an answer: the graph has no such trip.
-            if !matches!(&outcome, Ok(Ok((status, _))) if !status.is_server_error()) {
-                self.counts[1].fetch_add(1, Relaxed);
-            }
 
             let (status, reply) = match outcome {
                 Err(_) => return Err(fail(format!("timed out after {:?}", self.timeout))),
@@ -397,11 +398,13 @@ impl GraphClient {
                     Some(e) => format!("{:?}: {}", e.code, e.message),
                     None => String::from_utf8_lossy(&reply.body).chars().take(200).collect(),
                 };
-                return Err(GraphError {
-                    status: Some(status),
-                    answer,
-                    ..fail(format!("HTTP {status}: {detail}"))
-                });
+                let message = format!("HTTP {status}: {detail}");
+                // A client can ask for a trip that the graph does not have, and an
+                // older graph has no metrics.
+                let can_refuse = ["/v1/trips", "/v1/stops/", "/metrics"].iter().any(|p| path.starts_with(p));
+                let is_good = can_refuse && status.is_client_error() && answer.is_some();
+                let error = if is_good { self.error(path, message) } else { fail(message) };
+                return Err(GraphError { status: Some(status), answer, ..error });
             }
             if reply.format == WireFormat::Rkyv {
                 self.speaks_rkyv.store(true, Relaxed);
