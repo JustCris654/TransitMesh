@@ -29,8 +29,10 @@ const ERROR_CODES: readonly string[] = [
   'payload_too_large',
   'outside_coverage',
   'date_out_of_range',
+  'too_many_requests',
   'not_ready',
   'graph_unavailable',
+  'timeout',
   'internal',
 ] satisfies ErrorCode[]
 
@@ -54,12 +56,14 @@ const ERROR_TEXTS: Record<ClientErrorCode, { title: string; hint: string | null;
     hint: 'Scegli una data più vicina a oggi.',
     isRetryable: false,
   },
+  too_many_requests: { title: 'Troppe richieste in questo momento.', hint: 'Riprova tra poco.', isRetryable: true },
   not_ready: { title: 'Il servizio si sta avviando.', hint: 'Riprova tra qualche secondo.', isRetryable: true },
   graph_unavailable: {
     title: 'Orari del trasporto pubblico non disponibili al momento.',
     hint: 'Il servizio orari non risponde. Riprova tra poco.',
     isRetryable: true,
   },
+  timeout: { title: 'La ricerca ha richiesto troppo tempo.', hint: 'Riprova tra poco.', isRetryable: true },
   internal: { title: 'Errore interno del server.', hint: 'Riprova; se il problema continua, segnalalo.', isRetryable: true },
   network: {
     title: 'Impossibile contattare il server.',

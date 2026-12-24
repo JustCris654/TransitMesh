@@ -19,7 +19,10 @@ use serde_json::{json, Value};
 use tm_contract::graph::PatternsByStopsResponse;
 use tm_graph::{
     app,
-    realtime::{gtfs_rt::proto, poll},
+    realtime::{
+        gtfs_rt::{self, proto},
+        poll,
+    },
     AppState,
 };
 
@@ -301,4 +304,17 @@ async fn polls_a_server_and_answers_with_what_it_says() {
     assert_eq!(departures(&app).await, left);
     let (_, alerts) = get_json(&app, "/v1/alerts").await;
     assert_eq!(alerts["alerts"], json!([]));
+}
+
+#[test]
+fn an_empty_message_is_as_old_as_it_says() {
+    let now = Utc::now();
+    let (at, old) = (now.timestamp(), now.timestamp() - 3600);
+    let renewed_at = |published, entities| {
+        gtfs_rt::read(&message(published, entities), now).unwrap().renewed_at
+    };
+    assert_eq!(renewed_at(old, vec![]), old);
+    assert_eq!(renewed_at(at + 3600, vec![]), at);
+    assert_eq!(renewed_at(0, vec![]), at);
+    assert_eq!(renewed_at(old, vec![alert("closed", Default::default())]), at);
 }

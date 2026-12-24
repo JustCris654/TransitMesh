@@ -10,6 +10,7 @@ pub mod feed;
 pub mod geometry;
 pub mod gtfs;
 pub mod mobility;
+mod metrics;
 mod netex;
 pub mod query;
 pub mod realtime;

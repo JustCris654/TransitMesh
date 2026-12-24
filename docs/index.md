@@ -228,6 +228,6 @@ TransitMesh is a prototype.
 - Real time depends on the publisher. Of the feeds in the two catalogs only those of ACTV (Venice) and Rome have an open source for it.
 - Every change takes 60 seconds on top of the walk, whatever the station. `transfers.txt` and `levels.txt` of GTFS are not read, and neither is `frequencies.txt`.
 - A network that would help only through a long detour is not asked: see [the choice of the networks](internals/search.md#which-networks-are-asked).
-- The APIs have no accounts and no limit on requests. Put a proxy in front of a public one, see [Deploy](deploy.md#put-it-on-the-internet).
+- The APIs have no accounts and no limit for each client. Put a proxy in front of a public one, see [Deploy](deploy.md#put-it-on-the-internet).
 - When the clocks change, trips of the service day before or after can be an hour wrong in a plan.
 - The web app is only in Italian, and some of its texts suppose that the networks are Italian too.
