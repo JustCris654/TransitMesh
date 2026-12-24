@@ -748,15 +748,14 @@ describe('the next change', () => {
     expect(played.state.itinerary.legs[3].trip_id).toBe(change.itinerary.legs[3].alternatives[1].trip_id)
   })
 
-  it('that works again is told, and the ride is then announced as any other', () => {
+  it('that was lost, and is not after all: the ride is announced as any other', () => {
     const played = playBus({
       journey: withLeg(change, 3, { alternatives: [] }),
       lead: (traveller) => lead(300)(traveller).walk(2).ride(3, { lateS: 60 }),
       answer: (atMs) => late(atMs < at('17:10:00') ? 420 : 300)(atMs),
       plan: plan([]),
     })
-    expect(ids(played).filter((id) => id.startsWith('change') || id === 'arriving')).toEqual(['arriving', 'change_risk', 'change_lost', 'change_works', 'arriving'])
-    expect(find(played, 'change_works').text).toBe('Fai in tempo a prendere il battello 2 delle 17:22')
+    expect(ids(played).filter((id) => id.startsWith('change') || id === 'arriving')).toEqual(['arriving', 'change_risk', 'change_lost', 'arriving'])
   })
 
   it('with a ride that is canceled gives way to it too', () => {

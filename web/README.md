@@ -185,9 +185,10 @@ hours, have no "Avvia".
 - On board, a change that gets tight is told once, in the last ten minutes before
   it. One that is lost, or whose ride is canceled, gives way to the next
   departure, or to other journeys. These start from the vehicle (`on_board`), and
-  the ride goes on when one is chosen. Two answers in a row must say so, and one
-  is enough to say that the change works again. A journey that was found
-  disappears once its first vehicle has left.
+  the ride goes on when one is chosen. Two answers in a row must say so, and then
+  it stays said until the traveller is off: whether they are in time after all
+  shows on the way to the stop. A journey that was found disappears once its
+  first vehicle has left.
 - A train can go on as a trip of another feed or version, with the same number.
   Two such rides in a row are one ride: nobody is told to get off (`goesOn` in
   `src/guidance/state.ts`). A journey found from on board can begin on that other
