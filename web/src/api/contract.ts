@@ -125,7 +125,7 @@ export interface Leg {
   alerts: Alert[]
   /** Set for the ride on a shared vehicle. */
   rental: RentalVehicle | null
-  /** Other departures between the same two stops or stations, by departure; `[]` unless asked for. */
+  /** Other departures between the same two stops, or others of the same places, by departure; `[]` unless asked for. */
   alternatives: LegAlternative[]
   /** The change before this ride leaves little time, and the next departure is far. */
   tight_change: boolean

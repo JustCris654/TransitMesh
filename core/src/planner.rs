@@ -1951,6 +1951,7 @@ impl Planner {
         Alternatives {
             departures: Departures {
                 linked: &self.stops,
+                places: &self.search,
                 store,
                 walk_mps: request.walk_speed_mps,
                 latest,

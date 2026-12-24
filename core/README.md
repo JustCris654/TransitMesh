@@ -500,8 +500,8 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    With `arrive_by` steps 4 and 5 run in a mirror: back from the destination
    at the requested arrival, then forward from each departure found.
 6. With `leg_alternatives`, `alternatives.rs` lists for each ride the other trips
-   of the `PatternStore` between the same stops or stations, each train once ("One
-   train in several feeds" below). It also marks a `tight_change`, with or without
+   of the `PatternStore` between the stops of the same two places (`StopSearch`), each
+   train once ("One train in several feeds" below). It also marks a `tight_change`, with or without
    the option: only a change with little time to spare looks for the next
    departure.
 7. One `POST /v1/trip-segments` for the rides of the kept itineraries and those
@@ -557,7 +557,7 @@ train is worse than to show it twice.
   border from a train that splits on the way. Times are those of the timetable: a
   delay is often known to one feed only.
 - **Other departures of a ride** come from the feed of the ride, so only its
-  versions are compared. Both go between the same stations, and the number and the
+  versions are compared. Both go between the same places, and the number and the
   minute are enough.
 - **Itineraries** (`drop_copies`): the search does not know of the same train in
   two feeds, and offers both when the walk or a delay makes one leave later, or

@@ -437,8 +437,9 @@ export type Leg = Message<"transitmesh.v1.Leg"> & {
   serviceDate?: string | undefined;
 
   /**
-   * Transit legs, with `leg_alternatives`: other departures of any line between
-   * the two stops or their stations, by departure. Up to 3 that fit between the
+   * Transit legs, with `leg_alternatives`: other departures of any line of the feed
+   * between the two stops, or others of the same places (`StopPlace`: a pier, a
+   * platform, the other side of the road), by departure. Up to 3 that fit between the
    * legs before and after this one, and the next one after this leg's. A departure
    * is there once, and never when it is the one of this leg, also when the feed has
    * it as two trips.
@@ -839,7 +840,7 @@ export const WalkStep_NameSourceSchema: GenEnum<WalkStep_NameSource> = /*@__PURE
  */
 export type LegAlternative = Message<"transitmesh.v1.LegAlternative"> & {
   /**
-   * Can be another platform of the station than in the leg, as `to`.
+   * Can be another stop of the place than in the leg, as `to`: a client says which.
    *
    * @generated from field: transitmesh.v1.Place from = 1;
    */
@@ -912,8 +913,8 @@ export type LegAlternative = Message<"transitmesh.v1.LegAlternative"> & {
 
   /**
    * Seconds from `arrival` to the stop of the next ride, or to the destination:
-   * what `ItineraryRide.walk_after_s` is for who takes this one. At another
-   * platform it is not the walk after the leg.
+   * what `ItineraryRide.walk_after_s` is for who takes this one. From another
+   * stop it is not the walk after the leg.
    *
    * @generated from field: optional uint32 walk_after_s = 13;
    */
@@ -1252,8 +1253,8 @@ export type RefreshItineraryRequest = Message<"transitmesh.v1.RefreshItineraryRe
 
   /**
    * As in `PlanRequest`, and best the same as in the plan of the journey: the
-   * other departures are none of these modes, and the walks between the platforms
-   * of a station take as long as at this speed. The rides stay as they are.
+   * other departures are none of these modes, and the walks between the stops of a
+   * place take as long as at this speed. The rides stay as they are.
    *
    * @generated from field: repeated transitmesh.v1.Mode avoid_modes = 4;
    */
@@ -1441,9 +1442,8 @@ export type RideUpdate = Message<"transitmesh.v1.RideUpdate"> & {
   change?: Change | undefined;
 
   /**
-   * Other departures of any line between the two stops or their stations, up to
-   * two hours after the end of the last ride of the request, as in
-   * `Leg.alternatives`. For a ride that has not begun, also a canceled one, when it
+   * Other departures between the two places, up to two hours after the end of the
+   * last ride of the request, as in `Leg.alternatives`. For a ride that has not begun, also a canceled one, when it
    * is known from when the traveller can take another: from `ready_at` or now, the
    * later one, or after the ride before.
    *

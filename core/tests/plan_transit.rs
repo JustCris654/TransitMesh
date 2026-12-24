@@ -24,12 +24,15 @@ fn body(from: [f64; 2], to: [f64; 2], departure: &str, max: u8) -> String {
     .to_string()
 }
 
-/// The fixture with a line 3 from S1 to S5, which now is one station with S3.
-fn station_fixture() -> MockGraphData {
+/// The fixture with a line 3 from S1 to S5, which now has the name of S3 and is one
+/// place with it, as S2 is with S1.
+fn place_fixture() -> MockGraphData {
     let mut data = mock_graph::fixture();
     for stop in &mut data.stops {
-        if ["S3", "S5"].contains(&stop.stop_id.as_str()) {
-            stop.parent_station = Some("EAST".into());
+        match &*stop.stop_id {
+            "S2" => stop.name = "Fixture Nord".into(),
+            "S5" => stop.name = "Fixture Sud".into(),
+            _ => {}
         }
     }
     let mut line3 = data.patterns[0].clone();
@@ -53,7 +56,7 @@ fn station_fixture() -> MockGraphData {
 
 #[tokio::test]
 async fn alternatives_of_a_ride() {
-    let mut data = station_fixture();
+    let mut data = place_fixture();
     // Line 2 leaves S5 a minute later.
     for trip in &mut data.patterns[1].trips {
         for time in trip.arrivals.iter_mut().chain(&mut trip.departures) {
@@ -114,6 +117,15 @@ async fn alternatives_of_a_ride() {
         .iter()
         .flat_map(|i| &i.legs)
         .all(|l| l.alternatives.is_empty()));
+
+    // Nobody walks to S2 for a bus that comes by S1.
+    let mut request: serde_json::Value =
+        serde_json::from_str(&body(NEAR_S1, NEAR_S3, "2026-11-30T06:05:00+01:00", 3)).unwrap();
+    request["leg_alternatives"] = true.into();
+    let near = plan(&router, &request.to_string()).await;
+    let others: Vec<_> = transit(&near).iter().flat_map(|i| &i.legs[1].alternatives).collect();
+    assert!(others.len() > 3);
+    assert!(others.iter().all(|a| a.from.stop_id.as_deref() == Some("S1")), "{others:#?}");
 }
 
 #[tokio::test]
@@ -125,7 +137,7 @@ async fn a_tight_change_is_marked() {
     // Line 3 is at S5 at 06:25, 100 s before a line 2. Without the three after
     // it the next one is 40 minutes later.
     for (left_out, is_tight) in [(0, false), (3, true)] {
-        let mut data = station_fixture();
+        let mut data = place_fixture();
         data.patterns[1].trips.drain(3..3 + left_out);
         let (_mock, router) = ready_app_with(data).await;
         let plan = plan(&router, &request.to_string()).await;
@@ -158,7 +170,7 @@ async fn a_tight_change_is_marked() {
 
     // Ten minutes before the requested arrival. The line 2 after it leaves in time
     // too, and is there two hours later.
-    let mut data = station_fixture();
+    let mut data = place_fixture();
     let line2 = &mut data.patterns[1].trips;
     line2.truncate(4);
     (line2[3].arrivals[1], line2[3].departures[1]) = (31_000, 31_000);

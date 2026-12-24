@@ -84,8 +84,8 @@ describe('ItineraryDetail, other departures', () => {
   const other = (departure: string, arrival: string) => ({ ...second.alternatives[0], departure: `${departure}:00+01:00`, arrival: `${arrival}:00+01:00` })
   const ride = { departure: '2026-12-01T23:40:00+01:00', arrival: '2026-12-01T23:55:00+01:00' }
   const alternatives = [
-    { ...other('2026-12-01T23:36', '2026-12-01T23:58'), route: { ...second.route!, short_name: 'R 9' }, headsign: null, from: { ...second.from, name: 'Binario 4' } },
-    { ...other('2026-12-02T00:20', '2026-12-02T01:10'), keeps_connections: false },
+    { ...other('2026-12-01T23:36', '2026-12-01T23:58'), route: { ...second.route!, short_name: 'R 9' }, headsign: null, from: { ...second.from, stop_id: '4', name: 'Binario 4' } },
+    { ...other('2026-12-02T00:20', '2026-12-02T01:10'), from: { ...second.from, stop_id: '5' }, keeps_connections: false },
     { ...other('2026-12-02T00:30', '2026-12-02T00:50'), realtime_state: 'updated' as const, scheduled_departure: '2026-12-02T00:26:00+01:00' },
   ]
 
@@ -99,8 +99,16 @@ describe('ItineraryDetail, other departures', () => {
     expect(render({ alternatives: [] }).match(/Altre partenze/g)).toHaveLength(1)
   })
 
+  it('says where the bus of another stop leaves from, not the train of another platform', () => {
+    const [, next] = alternatives
+    expect(render({ ...ride, alternatives: [next], tight_change: true })).not.toContain('altra fermata')
+    const text = render({ ...ride, mode: 'bus', alternatives: [{ ...next, mode: 'bus' }], tight_change: true })
+    expect(text).toContain('la prossima corsa utile parte alle 00:20 (+1) da un&#x27;altra fermata.')
+    expect(text.match(/da un&#x27;altra fermata/g)).toHaveLength(2)
+  })
+
   it('warns of a tight change with the ride that arrives first after it', () => {
-    expect(render({ ...ride, alternatives, tight_change: true })).toContain('Cambio stretto: se lo perdi, la prossima corsa tra queste fermate parte alle 00:30 (+1).')
+    expect(render({ ...ride, alternatives, tight_change: true })).toContain('Cambio stretto: se lo perdi, la prossima corsa utile parte alle 00:30 (+1).')
     expect(render({ ...ride, alternatives: [alternatives[0]], tight_change: true })).toContain('Cambio stretto: se lo perdi, non risultano altre corse tra queste fermate.')
   })
 })
