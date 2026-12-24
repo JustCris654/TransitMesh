@@ -12,6 +12,7 @@ use common::{
 };
 use serde_json::{json, Value};
 use tm_contract::graph::{PatternTrip, PatternsByStopsResponse};
+use tm_contract::Mode;
 use tm_graph::{
     app,
     realtime::{
@@ -365,10 +366,11 @@ async fn a_stop_that_was_passed_keeps_its_time() {
             ..Snapshot::default()
         }
     };
-    let graph = || {
-        let state = AppState::ready(load_fixture());
+    let start = |feed| {
+        let state = AppState::ready(feed);
         (state.clone(), app(state))
     };
+    let graph = || start(load_fixture());
     let departure = |app: &Router, stop: usize| {
         let app = app.clone();
         async move {
@@ -377,21 +379,23 @@ async fn a_stop_that_was_passed_keeps_its_time() {
         }
     };
 
-    // It leaves A early, and B comes later in every answer. One of them does not
-    // have the run.
+    // It leaves A early, and B comes later in every answer. For ten minutes the source
+    // does not have the run.
     let (state, app) = graph();
     apply(&state, hm(7, 50), answer(&[(1, hm(7, 53)), (2, hm(7, 55))], Some(1)));
     apply(&state, hm(7, 54), answer(&[(2, hm(7, 56))], Some(2)));
     assert_eq!(departure(&app, 0).await, hm(7, 53));
-    apply(&state, hm(7, 55), Snapshot::default());
-    apply(&state, hm(7, 56), answer(&[(2, hm(7, 58))], Some(2)));
+    for now in [hm(7, 55), hm(8, 5)] {
+        apply(&state, now, Snapshot::default());
+    }
+    apply(&state, hm(8, 6), answer(&[(2, hm(8, 7))], Some(2)));
     assert_eq!(departure(&app, 0).await, hm(7, 53));
     // After midnight a source can put a time that has gone by a day too late.
-    apply(&state, hm(7, 57), answer(&[(2, hm(31, 57))], Some(2)));
+    apply(&state, hm(8, 7), answer(&[(2, hm(32, 6))], Some(2)));
     assert_eq!(departure(&app, 0).await, hm(7, 53));
     // The source brings the stop back: it was not passed.
-    apply(&state, hm(7, 58), answer(&[(1, hm(7, 59)), (2, hm(8, 1))], Some(1)));
-    assert_eq!(departure(&app, 0).await, hm(7, 59));
+    apply(&state, hm(8, 8), answer(&[(1, hm(8, 8)), (2, hm(8, 10))], Some(1)));
+    assert_eq!(departure(&app, 0).await, hm(8, 8));
 
     // The graph has just started: only the position tells that it has left A.
     let (state, app) = graph();
@@ -420,15 +424,21 @@ async fn a_stop_that_was_passed_keeps_its_time() {
     // In the end the source has only one delay for the run.
     let (state, app) = graph();
     apply(&state, hm(7, 52), answer(&[(1, hm(7, 53)), (2, hm(8, 3))], Some(1)));
-    let mut last = answer(&[], Some(3));
-    last.trips[0].calls = vec![CallUpdate {
-        arrival: Some(Prediction::Delay(-240)),
-        ..CallUpdate::default()
-    }];
-    apply(&state, hm(7, 55), last);
-    assert_eq!(departure(&app, 0).await, hm(7, 53));
-    assert_eq!(departure(&app, 1).await, hm(7, 55));
-    assert_eq!(departure(&app, 2).await, hm(8, 16));
+    let one_delay = |next| {
+        let mut answer = answer(&[], next);
+        answer.trips[0].calls = vec![CallUpdate {
+            arrival: Some(Prediction::Delay(-240)),
+            ..CallUpdate::default()
+        }];
+        answer
+    };
+    // Then its position is gone too.
+    for (now, next) in [(hm(7, 55), Some(3)), (hm(8, 17), None)] {
+        apply(&state, now, one_delay(next));
+        assert_eq!(departure(&app, 0).await, hm(7, 53));
+        assert_eq!(departure(&app, 1).await, hm(7, 55));
+        assert_eq!(departure(&app, 2).await, hm(8, 16));
+    }
 
     // The time predicted for A has gone by, but the bus still waits there.
     for next in [None, Some(1)] {
@@ -437,8 +447,29 @@ async fn a_stop_that_was_passed_keeps_its_time() {
         apply(&state, hm(7, 56), answer(&[(2, hm(8, 11))], next));
         assert_eq!(departure(&app, 0).await, hm(8, 0));
     }
-    // The same for B, with the bus on its way from A.
+    // The same for B, with a late bus on its way from A: it is not there before its
+    // position says so, and the time stays when it has passed.
     let (state, app) = graph();
+    apply(&state, hm(8, 11), answer(&[(2, hm(8, 12)), (3, hm(8, 22))], Some(1)));
+    // Whether the source still predicts it, in the past, or not.
+    for old in [&[(2, hm(8, 12))][..], &[]] {
+        let calls = [old, &[(3, hm(8, 23))]].concat();
+        apply(&state, hm(8, 13), answer(&calls, Some(1)));
+        let response = patterns(&app, all_day()).await;
+        assert_eq!(runs(&response, "R1_0800")[0].arrivals[1], hm(8, 13));
+    }
+    apply(&state, hm(8, 14), answer(&[(3, hm(8, 23))], Some(3)));
+    assert_eq!(departure(&app, 1).await, hm(8, 13));
+    // It left A when planned: that was a prediction too.
+    let (state, app) = graph();
+    apply(&state, hm(7, 59), answer(&[(1, hm(8, 0)), (2, hm(8, 10))], Some(1)));
+    apply(&state, hm(8, 1), answer(&[(2, hm(8, 10))], Some(2)));
+    let (_, trip) = get(&app, &format!("/v1/trips/R1_0800?date={DATE}")).await;
+    assert_eq!(trip["stop_times"][0]["realtime_state"], "updated");
+    // An early ferry waits at B.
+    let mut ferries = load_fixture();
+    ferries.routes.iter_mut().for_each(|r| r.mode = Mode::Ferry);
+    let (state, app) = start(ferries);
     apply(&state, hm(8, 4), answer(&[(2, hm(8, 5)), (3, hm(8, 21))], Some(1)));
     apply(&state, hm(8, 6), answer(&[(3, hm(8, 21))], Some(1)));
     assert_eq!(departure(&app, 1).await, hm(8, 10));
