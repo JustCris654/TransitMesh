@@ -17,12 +17,12 @@ Only data with an open licence and without credentials is in a catalog. The lice
 scripts/fetch-data.sh
 ```
 
-It downloads every timetable, cuts those that go beyond the area, downloads the streets, loads each feed once in `tm-graph` if there is a release build, and writes what it did to `data/fetch-report.txt`. Files that are there already are kept.
+It downloads every timetable, cuts those that go beyond the area, marks in some of them the lines that [take bicycles](#bicycles-on-board), downloads the streets, loads each feed once in `tm-graph` if there is a release build, and writes what it did to `data/fetch-report.txt`. Files that are there already are kept.
 
 | Setting | What it does |
 | --- | --- |
 | `CATALOG=feeds/italy.json` | The other catalog, or one of your own. It needs the feed `actv-aut`, whose stops give the area of a small street map. |
-| `FORCE=1` | Download and cut everything again, the streets too. |
+| `FORCE=1` | Download and prepare everything again, the streets too. |
 | `FEEDS=sta,actv-nav` | Only these timetables. |
 | `OSM_URL=...` | The streets from another place. The [mirror of openstreetmap.fr](https://download.openstreetmap.fr/extracts/europe/) has the same areas as Geofabrik. |
 | `SMOKE=0` | Do not load the feeds at the end. |
@@ -31,7 +31,7 @@ It downloads every timetable, cuts those that go beyond the area, downloads the 
 ## Add or remove a feed
 
 1. Edit the catalog. Each feed has an `id`, a `feed_name`, an `operator`, a `service` name and a `port` for Compose, the `url` and the `file` it is saved as, and the texts of its licence: `licence_name`, `licence_url`, `attribution`. Copy a neighbour. `"usage": "open"` is required, and `request_headers` are refused.
-2. Optional: `"clip": {"source_file": "data/gtfs/x_full.zip", "to": "extract"}` cuts a national timetable to the area, `"format": "netex"` says that the feed is NeTEx, which is used as published, `"optional": true` lets the stack start without the feed, and `realtime` lists open real-time sources in the form that [`--realtime`](configuration.md#real-time) takes.
+2. Optional: `"clip": {"source_file": "data/gtfs/x_full.zip", "to": "extract"}` cuts a national timetable to the area, `"format": "netex"` says that the feed is NeTEx, which is used as published, `"optional": true` lets the stack start without the feed, `bicycles` says which lines [take bicycles](#bicycles-on-board), and `realtime` lists open real-time sources in the form that [`--realtime`](configuration.md#real-time) takes.
 3. Write the Compose file again and check everything:
 
    ```bash
@@ -51,6 +51,24 @@ Do not edit the Compose files by hand.
 `scripts/clip-gtfs.py` keeps the stops inside the area and their stations. A trip that leaves the area and comes back keeps its stops inside, and the gap becomes one hop. Trips with fewer than two stops left are dropped, and so are the lines, services and shapes that nothing uses any more. The rest of the files is copied.
 
 For trains the script also puts the points of a line in order. In the national NeTEx file of Trenitalia many points between two stations are in the wrong order, so that a line runs back and forth. After the cut 22 of the 74,710 ways between two stations are still wrong. Most ways have no point between the stations at all and are straight on the map.
+
+## Bicycles on board
+
+A journey with a bicycle on board uses only the trips of which the timetable says that they take one, in `bikes_allowed` of GTFS, and most timetables say nothing. A feed in a catalog can therefore have rules, each with the page of the operator that it comes from:
+
+```json
+"bicycles": [
+  {
+    "routes": ["IC"],
+    "allowed": true,
+    "source_url": "https://www.trenitalia.com/it/intercity/comfort-a-bordo/trasporto-bici.html"
+  }
+]
+```
+
+When `scripts/feeds.py` prepares the feed, it writes them into `bikes_allowed` of `trips.txt`, also where the publisher says something else. `routes` are short names or ids of lines. Everything else in the feed stays as it is, and the file as published is kept too: `x_published.zip` next to `x.zip`, or the `source_file` of a cut.
+
+There is a rule only where the page clearly says yes or no for a bicycle that is not folded. A ticket, a reservation or few places are still a yes. "Only on some vehicles" or "only at some hours" is no rule, because the timetable does not tell these trips apart: this is why the regional trains of Trenitalia and Trenord have none. A NeTEx feed takes no rules.
 
 ## Things to know
 

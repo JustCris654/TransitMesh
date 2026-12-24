@@ -84,6 +84,15 @@
     "source_file": "data/gtfs/trenitalia_full.zip",
     "to": "extract"
    },
+   "bicycles": [
+    {
+     "routes": [
+      "IC"
+     ],
+     "allowed": true,
+     "source_url": "https://www.trenitalia.com/it/intercity/comfort-a-bordo/trasporto-bici.html"
+    }
+   ],
    "optional": false,
    "notes": "National Trenitalia feed (deryclem/trenitalia-gtfs, converted from the NAP NeTEx), clipped to the Italy polygon (drops stations abroad). Replaces the regional Trenitalia subsets published by Toscana, Liguria, Piemonte and Sardegna, which are skipped as duplicates. 1940 boarding stops, 1875 inside Italy, 26524 trips, service 2026-11-21..2027-12-11 (checked 2026-12-02)."
   },
@@ -108,6 +117,20 @@
    "attribution": "Dati trasporto pubblico: ACTV S.p.A. / Comune di Venezia",
    "feed_name": "ACTV navigazione (vaporetti)",
    "clip": null,
+   "bicycles": [
+    {
+     "routes": [
+      "11",
+      "12",
+      "13",
+      "14",
+      "15",
+      "17"
+     ],
+     "allowed": true,
+     "source_url": "https://avm.avmspa.it/it/content/servizi-di-mobilita-venezia-Bicicletta"
+    }
+   ],
    "optional": false,
    "notes": "Same publisher, catalogue page and licence as actv-aut (catalogue entry 'Servizio di navigazione e automobilistico in formato GTFS'). 152 boarding stops (approdi), all inside. Valid 2026-11-20..2026-12-23: short validity, ACTV replaces the file every few weeks, so it must be refreshed often. route_type 4 (ferry). Lagoon stops need the core to link piers to the walk network. Smoke test 2026-11-29 with the current target/release/tm-graph: loads, 0 dropped trips, load 0.4 s, 24 MB peak. Needs --name/--licence-name/--licence-url/--attribution from this catalog (unknown feed ids fall back to the ACTV texts)."
   },
@@ -152,6 +175,15 @@
    "attribution": "Dati trasporto pubblico: Trentino trasporti S.p.A. (CC BY 4.0)",
    "feed_name": "Trentino trasporti extraurbano (bus + Trento-Male railway)",
    "clip": null,
+   "bicycles": [
+    {
+     "routes": [
+      "R35"
+     ],
+     "allowed": true,
+     "source_url": "https://www.provincia.tn.it/Servizi/Trasporto-biciclette-sui-mezzi-pubblici"
+    }
+   ],
    "optional": false,
    "notes": "All stops are inside Italy, so no clip (the nord-est catalog clips the Lombardy stops). 2857 boarding stops, 3079 trips, service 2026-09-10..2027-06-25 (checked 2026-12-02)."
   },
@@ -178,6 +210,16 @@
     "source_file": "data/gtfs/sta_full.zip",
     "to": "extract"
    },
+   "bicycles": [
+    {
+     "routes": [
+      "134",
+      "161"
+     ],
+     "allowed": true,
+     "source_url": "https://www.altoadigemobilita.info/it/ticket/sistema-ticketing-e-convalida-dei-biglietti/trasporto-biciclette"
+    }
+   ],
    "optional": false,
    "notes": "Clipped to the Italy polygon (stops in Austria). Timetable year ends 2026-12-12: re-download after the 13 December change. 6326 boarding stops, 6166 inside Italy, 61359 trips, service 2025-12-14..2026-12-12 (checked 2026-12-02)."
   },
@@ -278,6 +320,15 @@
    "attribution": "Dati: Italo - Nuovo Trasporto Viaggiatori S.p.A. via NAP/CCISS, GTFS by deryclem/italo-gtfs (CC BY 4.0)",
    "feed_name": "Italo (high-speed rail)",
    "clip": null,
+   "bicycles": [
+    {
+     "routes": [
+      "Italo"
+     ],
+     "allowed": false,
+     "source_url": "https://www.italotreno.com/it/il-treno/bagaglio"
+    }
+   ],
    "optional": false,
    "notes": "Open conversion of the NAP NeTEx by the author of the Trenitalia feed (README badge CC BY 4.0). Weekly updates; calendar ends 2027-02-02. 63 boarding stops, 213 trips, service 2026-11-21..2027-02-02 (checked 2026-12-02)."
   },
@@ -325,6 +376,19 @@
    "attribution": "Dati: Comune di Milano / ATM S.p.A. (CC BY 4.0)",
    "feed_name": "ATM Milano",
    "clip": null,
+   "bicycles": [
+    {
+     "routes": [
+      "M1",
+      "M2",
+      "M3",
+      "M4",
+      "M5"
+     ],
+     "allowed": true,
+     "source_url": "https://www.atm.it/it/ViaggiaConNoi/Documents/BICI%20SUI%20MEZZI.pdf"
+    }
+   ],
    "optional": true,
    "notes": "4913 boarding stops, 137699 trips, service 2026-12-01..2027-01-04 (checked 2026-12-02)."
   },
@@ -456,6 +520,31 @@
    "attribution": "Dati: AMT Genova S.p.A. / Comune di Genova (CC BY 4.0)",
    "feed_name": "AMT Genova",
    "clip": null,
+   "bicycles": [
+    {
+     "routes": [
+      "FRI"
+     ],
+     "allowed": true,
+     "source_url": "https://www.amt.genova.it/amt/wp-content/uploads/2026/11/ZECCA-RIGHI-REGOLAMENTO.pdf"
+    },
+    {
+     "routes": [
+      "ANG",
+      "BRI",
+      "CAP",
+      "CRO",
+      "MGA",
+      "MON",
+      "MOT",
+      "NIN",
+      "QZI",
+      "SES"
+     ],
+     "allowed": true,
+     "source_url": "https://www.amt.genova.it/amt/wp-content/uploads/2026/11/ASCENSORI-REGOLAMENTO.pdf"
+    }
+   ],
    "optional": true,
    "notes": "Comune di Genova open data (Google_Transit resource, CC BY 4.0 on dati.gov.it). 2755 boarding stops, 70423 trips, service 2026-11-27..2027-01-16 (checked 2026-12-02)."
   },
@@ -563,6 +652,17 @@
    "attribution": "Dati: Roma Servizi per la Mobilita / Roma Capitale (CC BY 4.0)",
    "feed_name": "Roma (ATAC, Roma TPL)",
    "clip": null,
+   "bicycles": [
+    {
+     "routes": [
+      "MEB",
+      "MEB1",
+      "MEC"
+     ],
+     "allowed": true,
+     "source_url": "https://www.atac.roma.it/en/frequently-asked-questions/can-i-bring-a-bicycle-with-me-on-the-vehicles"
+    }
+   ],
    "optional": true,
    "notes": "Also published as the 'GTFS Statico' resource of the Roma Capitale dataset (CC BY 4.0). 8333 boarding stops, 178883 trips, service 2026-11-23..2027-01-06 (checked 2026-12-02)."
   },
@@ -776,6 +876,39 @@
    "attribution": "Dati: ARST S.p.A. / Regione Sardegna (CC BY 4.0)",
    "feed_name": "ARST Sardegna",
    "clip": null,
+   "bicycles": [
+    {
+     "routes": [
+      "9371",
+      "9372",
+      "9373",
+      "9374",
+      "9321",
+      "9381",
+      "832",
+      "833",
+      "830",
+      "831",
+      "829",
+      "9200",
+      "9201",
+      "4001",
+      "4002",
+      "4003",
+      "4004",
+      "4005",
+      "4006",
+      "4007",
+      "4008",
+      "4009",
+      "4010",
+      "4011",
+      "4012"
+     ],
+     "allowed": false,
+     "source_url": "https://www.arstspa.info/Carta_della_Mobilita_2026.pdf"
+    }
+   ],
    "optional": true,
    "notes": "3450 boarding stops, 5565 trips, service 2026-01-01..2026-12-31 (checked 2026-12-02)."
   },

@@ -7,7 +7,7 @@ The source code in this repository is released under the [GNU General Public Lic
 - **Source:** [OpenStreetMap](https://www.openstreetmap.org/) extracts (via [Geofabrik](https://download.geofabrik.de/) or compatible mirrors).
 - **Licence:** [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 - **Required attribution:** `© OpenStreetMap contributors` (reported automatically by the core in `GET /info` and shown on the map in the web app).
-- **Used for:** the streets, and the boundaries of the Italian municipalities (`data/osm/boundaries.osm.pbf`), cut out of the same extract by `scripts/fetch-data.sh`.
+- **Used for:** the streets, the boundaries of the Italian municipalities (`data/osm/boundaries.osm.pbf`) and the parking places for bicycles and cars (`data/osm/parking.osm.pbf`), all cut out of the same extract by `scripts/fetch-data.sh`.
 
 ## Public transport feeds (GTFS)
 
