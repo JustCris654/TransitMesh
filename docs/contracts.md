@@ -1470,12 +1470,17 @@ because no timetable covers the date (`date_out_of_range`).
   those of a shared vehicle.
 - `whole_way`: a leg from the origin to the destination, at the requested time. It is
   there when it is not longer than the limit (5) and saves at least 2 minutes next to the
-  walk. With `parked_at` there is a walk of at most `max_access_m` to the vehicle first.
+  walk. With `parked_at` there is a walk of at most `max_access_m` to the vehicle first,
+  and it is there also when it saves nothing.
 - `park`: a leg on the vehicle from the origin to a parking place, a walk to a stop near
   it, and public transport. With `parked_at` the other way round: public transport to a
   stop at most `max_access_m` on foot from the vehicle, that walk, and a leg on it to the
   destination. These are not compared with the itineraries without the vehicle: who comes
-  back for it does not leave it there to be home earlier. Without `parked_at` one is there
+  back for it does not leave it there to be home earlier. From an origin at most
+  `max_access_m` on foot from the vehicle one more itinerary, for a car too, has no public
+  transport: that walk, at the requested time, and the leg on it. It is left out when it is
+  there as `whole_way`, and so is every one by public transport that takes as long or
+  longer. Without `parked_at` one is there
   when it saves at least 5 minutes, by later departure plus earlier arrival, next to every
   itinerary of the answer without a vehicle, own or shared (2 more for each transfer it
   has more), and is 5 minutes shorter than the direct walk. A bicycle or a kick scooter
@@ -2326,7 +2331,8 @@ here: the JSON API has the three calls it had before the gRPC API, and no later 
   take as long as at this speed. `walk_after_s` and the rides stay as they are.
   A change is tight by what is left without these modes, as in a plan.
 - **Own vehicle.** `own_vehicle` has the rules of 3.3 with one use, the `vehicle_use` of
-  the journey: `park` or `on_board`, else 400, because the whole way has no rides. With
+  the journey: `park` or `on_board`, else 400, because the whole way has no rides (nor has
+  a way back on foot to a vehicle that is near: there is nothing to refresh). With
   `on_board` the other departures are rides that take the bicycle, and the ways between
   two stops and to `to` take as long as with it. With `park` and
   `parked_at` the `walk_after_s` of the other departures of the last ride is the walk to

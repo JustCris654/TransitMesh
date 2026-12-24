@@ -1000,7 +1000,7 @@ impl Planner {
             let walked = transit.as_ref().map_or(&[][..], |t| &t.selection.journeys);
             // The next departure is an answer only when nothing else is one.
             let is_answered = direct.is_some()
-                || own.whole_way_s(direct).is_some()
+                || own.without_transit(direct).is_some()
                 || walked.iter().any(|j| asked.is_in_window(j));
             for OwnSearch { vehicle_use, found, .. } in parked.iter_mut().chain(&mut carried) {
                 let Some(found) = found else { continue };
@@ -2135,8 +2135,8 @@ impl Planner {
         itineraries
     }
 
-    /// The itineraries with the traveller's vehicle: the whole way on it, and those of
-    /// the searches for its other uses.
+    /// The itineraries with the traveller's vehicle: the one without public transport, and
+    /// those of the searches.
     fn with_own_vehicle(
         &self,
         asked: &Asked,
@@ -2146,13 +2146,13 @@ impl Planner {
     ) -> Vec<Itinerary> {
         let Asked { ref request, ref clock, requested, .. } = *asked;
         let [origin, destination] = &asked.ends();
-        let whole_way = own.whole_way_s(asked.walk).and_then(|duration_s| {
+        let without_transit = own.without_transit(asked.walk).and_then(|(vehicle_use, duration_s)| {
             let start = requested - if request.arrive_by { duration_s as ServiceTime } else { 0 };
             let at = |after_s: u32| clock.at(start + after_s as ServiceTime, self.tz);
             let from = (prepared.origin.as_ref()?, origin.clone());
             let to = destination.clone();
-            let legs = own.whole_way_legs(self, from, to, at, request.walk_steps)?;
-            Some(Itinerary { vehicle_use: Some(VehicleUse::WholeWay), ..itinerary(legs)? })
+            let legs = own.legs_from(self, from, duration_s, to, at, request.walk_steps)?;
+            Some(Itinerary { vehicle_use: Some(vehicle_use), ..itinerary(legs)? })
         });
         let mut itineraries: Vec<Itinerary> = Vec::new();
         for (vehicle_use, prepared, found) in searches {
@@ -2172,7 +2172,7 @@ impl Planner {
             with_it.truncate(asked.cap);
             itineraries.append(&mut with_it);
         }
-        itineraries.extend(whole_way);
+        itineraries.extend(without_transit);
         itineraries
     }
 

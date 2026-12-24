@@ -545,6 +545,34 @@ async fn goes_the_whole_way() {
     assert!(stack.plan(way(200)).await.is_empty());
 }
 
+/// On foot to a vehicle that is near, and not by a train that takes longer. It does not
+/// matter that the traveller would be home earlier without it.
+#[tokio::test]
+async fn walks_to_a_vehicle_that_is_near() {
+    let stack = stack(|_| {}).await;
+    let back = |own, to| PlanRequest {
+        max_access_m: Some(1400),
+        search_window_s: Some(1800),
+        ..request(town(2.0, 8.0), to, "15:20", own)
+    };
+    let car = |col| parked(Mode::Car, &[Park], town(0.0, col));
+    let on_foot = "park 15:20:00-15:42:00: walk 847 @ node/1, car 120+353+0";
+    assert_eq!(stack.plan(back(car(8.2), home())).await, [on_foot]);
+    let farther = [
+        "park 15:20:00-15:45:04: walk 1001 @ node/1, car 120+383+0",
+        "park 15:30:00-15:51:19: walk 0, N1, walk 538 @ node/1, car 120+383+0",
+    ];
+    assert_eq!(stack.plan(back(car(8.6), home())).await, farther);
+
+    // Once, whatever was asked for.
+    for (uses, vehicle_use) in [(&[Park][..], "park"), (&[Park, WholeWay], "whole_way")] {
+        let bicycle = parked(Mode::Bicycle, uses, town(2.0, 7.0));
+        let found = stack.plan(back(bicycle, town(2.0, 8.2))).await;
+        let expected = format!("{vehicle_use} 15:20:00-15:29:48: walk 384 @ node/1, bicycle 60+144+0");
+        assert_eq!(found, [expected]);
+    }
+}
+
 /// A stop of the place at an end needs no walk; the way on the vehicle is that from or to
 /// the coordinates.
 #[tokio::test]

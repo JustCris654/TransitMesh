@@ -248,7 +248,8 @@ export const OwnVehicle_Use = {
   /**
    * It is left at a parking place near a stop, and the journey goes on by public
    * transport. With `parked_at` the other way round: public transport to a stop
-   * near the vehicle, and with it to `to`. For every vehicle.
+   * near the vehicle, and with it to `to`. When it is near `from`, one itinerary
+   * has no ride: on foot to it, and with it to `to`. For every vehicle.
    *
    * @generated from enum value: USE_PARK = 2;
    */
