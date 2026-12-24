@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Streets for rides on shared vehicles in tm-core tests. town.osm.pbf is generated from this file with osmium cat (see core/tests/common/mod.rs). -->
+<!-- Streets for rides on shared and own vehicles in tm-core tests. town.osm.pbf is generated from this file with osmium cat (see core/tests/common/mod.rs). -->
 <osm version="0.6" generator="hand">
   <node id="1" version="1" lat="45.4900" lon="12.2400"/>
   <node id="2" version="1" lat="45.4900" lon="12.2464"/>
@@ -37,6 +37,8 @@
   <node id="101" version="1" lat="45.4900" lon="12.5400"/>
   <node id="102" version="1" lat="45.4900" lon="12.5464"/>
   <node id="103" version="1" lat="45.4900" lon="12.5528"/>
+  <node id="104" version="1" lat="45.4945" lon="12.5528"/>
+  <node id="105" version="1" lat="45.4900" lon="12.9048"/>
   <way id="201" version="1">
     <nd ref="1"/>
     <nd ref="2"/>
@@ -149,6 +151,16 @@
     <nd ref="101"/>
     <nd ref="102"/>
     <nd ref="103"/>
+    <tag k="highway" v="residential"/>
+  </way>
+  <way id="216" version="1">
+    <nd ref="103"/>
+    <nd ref="104"/>
+    <tag k="highway" v="pedestrian"/>
+  </way>
+  <way id="217" version="1">
+    <nd ref="103"/>
+    <nd ref="105"/>
     <tag k="highway" v="residential"/>
   </way>
 </osm>

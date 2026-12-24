@@ -1,0 +1,540 @@
+//! Plans with a vehicle of the traveller's own, over real graph services, by gRPC and
+//! as JSON.
+
+mod common;
+
+use std::path::Path;
+
+use axum::http::StatusCode;
+use chrono::DateTime;
+use common::{load_feed, parking_path, post_json, send, serve, Trips};
+use serde_json::{json, Value};
+use tm_core::sharing::parse_catalog;
+use tm_core::{Config, GraphSpec};
+use tm_proto::v1::own_vehicle::Use::{self, Park, WholeWay};
+use tm_proto::v1::planner_service_client::PlannerServiceClient;
+use tm_proto::v1::*;
+use tonic::transport::{Channel, Endpoint};
+
+/// `[lon, lat]` in the streets of the fixture `town`, in blocks of 500 m.
+fn town(row: f64, col: f64) -> [f64; 2] {
+    [12.24 + 0.0064 * col, 45.49 + 0.0045 * row]
+}
+
+/// Those of the fixture `parking`. The station of the town is beside them.
+const PARKING: [f64; 2] = [12.243, 45.4901];
+/// The far end of the lines, and a place 500 m from it.
+const FAR_STOP: [f64; 2] = [12.5464, 45.49];
+const FAR: [f64; 2] = [12.5528, 45.49];
+
+/// 3.5 km from the station.
+fn home() -> [f64; 2] {
+    town(2.0, 5.5)
+}
+
+const TRAINS: Trips = &[
+    ("R,ALL,T1,,101,", &[("Centrale A1", "08:30:00"), ("Lontano", "08:45:00")]),
+    ("R,ALL,T2,,102,", &[("Centrale A2", "09:00:00"), ("Lontano", "09:15:00")]),
+    ("R,ALL,T3,,103,", &[("Centrale A1", "09:30:00"), ("Lontano", "09:45:00")]),
+    ("R,ALL,T4,,104,", &[("Centrale A1", "10:00:00"), ("Lontano", "10:15:00")]),
+    ("R,ALL,T5,,105,", &[("Centrale A1", "12:30:00"), ("Lontano", "12:45:00")]),
+    ("R,ALL,T6,,106,", &[("Centrale A1", "14:30:00"), ("Lontano", "14:45:00")]),
+    ("R,ALL,U1,,201,", &[("Lontano", "18:00:00"), ("Centrale A1", "18:15:00")]),
+    ("R,ALL,U2,,202,", &[("Lontano", "18:30:00"), ("Centrale A2", "18:45:00")]),
+    ("R,ALL,N1,,301,", &[("Nord", "15:30:00"), ("Est", "15:33:58")]),
+    ("R,ALL,N2,,302,", &[("Nord", "16:30:00"), ("Est", "16:33:59")]),
+    ("R,ALL,C1,,401,", &[("Centrale A1", "17:00:00"), ("Centro", "17:02:00")]),
+];
+
+/// From a stop close to home.
+const BUSES: Trips = &[
+    ("B,ALL,B1,,,", &[("Casa", "08:16:00"), ("Lontano bus", "09:20:00")]),
+    ("B,ALL,B2,,,", &[("Casa", "12:16:00"), ("Lontano bus", "12:49:59")]),
+    ("B,ALL,B3,,,", &[("Casa", "14:16:00"), ("Lontano bus", "14:50:00")]),
+    ("B,ALL,B4,,,", &[("Casa", "19:16:00"), ("Lontano bus", "20:00:00")]),
+];
+
+struct Stack {
+    client: PlannerServiceClient<Channel>,
+    router: axum::Router,
+}
+
+async fn stack(change: impl FnOnce(&mut Config)) -> Stack {
+    let stop = |id, [lon, lat]: [f64; 2]| (id, lat, lon);
+    let rail = [
+        stop("Centrale A1", [12.244, 45.49]),
+        stop("Centrale A2", [12.2445, 45.49]),
+        stop("Centro", town(0.0, 1.85)),
+        stop("Nord", town(2.0, 8.0)),
+        stop("Est", town(0.0, 10.0)),
+        stop("Lontano", FAR_STOP),
+    ];
+    let bus = [stop("Casa", town(2.0, 5.8)), stop("Lontano bus", FAR_STOP)];
+    let feeds = [
+        ("bus", load_feed("bus", &bus, &["B"], BUSES)),
+        ("rail", load_feed("rail", &rail, &["R"], TRAINS)),
+    ];
+    let streets = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/town.osm.pbf");
+    let mut config = Config::single("127.0.0.1:0", "http://unused", streets);
+    config.parking_path = Some(parking_path());
+    config.graphs.clear();
+    for (id, feed) in feeds {
+        let url = serve(tm_graph::app(tm_graph::AppState::ready(feed))).await;
+        config.graphs.push(GraphSpec::required(Some(id), &url));
+    }
+    change(&mut config);
+    let (core, _worker) = tm_core::start(config);
+    while core.current_planner().is_none() {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let router = tm_core::app(core);
+    let url = serve(router.clone()).await;
+    let channel = Endpoint::from_shared(url).unwrap().connect().await.unwrap();
+    Stack { client: PlannerServiceClient::new(channel), router }
+}
+
+fn point([lon, lat]: [f64; 2]) -> Option<LatLon> {
+    Some(LatLon { lat, lon })
+}
+
+fn request(from: [f64; 2], to: [f64; 2], time: &str, own_vehicle: OwnVehicle) -> PlanRequest {
+    PlanRequest {
+        from: point(from),
+        to: point(to),
+        departure: format!("2026-12-16T{time}:00"),
+        own_vehicle: Some(own_vehicle),
+        leg_alternatives: true,
+        walk_steps: true,
+        ..Default::default()
+    }
+}
+
+fn own(mode: Mode, uses: &[Use]) -> OwnVehicle {
+    let uses = uses.iter().map(|&u| u.into()).collect();
+    OwnVehicle { mode: mode.into(), uses, ..Default::default() }
+}
+
+fn parked(mode: Mode, uses: &[Use], at: [f64; 2]) -> OwnVehicle {
+    let parking_id = Some("node/1".into());
+    OwnVehicle { parked_at: point(at), parking_id, ..own(mode, uses) }
+}
+
+impl Stack {
+    /// The itineraries with the vehicle, after the checks that hold for every plan.
+    async fn used(&self, request: PlanRequest) -> Vec<Itinerary> {
+        let plan = self.client.clone().plan(request.clone()).await.unwrap().into_inner();
+        let is_used = |it: &Itinerary| it.vehicle_use() != Use::Unspecified;
+        plan.itineraries.iter().for_each(|it| check(it, &request));
+
+        // The JSON API says the same, and the others are those of a plan without the
+        // vehicle.
+        let mut asked = json(&request);
+        let (others, own): (Vec<Value>, Vec<Value>) =
+            self.json(&asked).await.into_iter().partition(|it| it["vehicle_use"].is_null());
+        asked.as_object_mut().unwrap().remove("own_vehicle");
+        let without = self.json(&asked).await;
+        assert_eq!(Value::from(others).to_string(), Value::from(without).to_string());
+        let used: Vec<Itinerary> = plan.itineraries.into_iter().filter(is_used).collect();
+        assert_eq!(used.len(), own.len());
+        for (it, json) in used.iter().zip(&own) {
+            assert_eq!(json["vehicle_use"], name(it.vehicle_use().as_str_name()));
+            for (leg, json) in it.legs.iter().zip(json["legs"].as_array().unwrap()) {
+                assert_eq!([&json["departure"], &json["arrival"]], [&leg.departure, &leg.arrival]);
+                assert_eq!(json["own_vehicle"], own_json(leg));
+                assert_eq!(json["to"]["parking"], parking_json(leg));
+            }
+        }
+        used
+    }
+
+    /// Their [`text`].
+    async fn plan(&self, request: PlanRequest) -> Vec<String> {
+        self.used(request).await.iter().map(text).collect()
+    }
+
+    async fn json(&self, body: &Value) -> Vec<Value> {
+        let (status, _, answer) = send(&self.router, post_json("/plan", &body.to_string())).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        answer["itineraries"].as_array().unwrap().clone()
+    }
+}
+
+/// `USE_WHOLE_WAY` as the JSON API has it, `whole_way`.
+fn name(name: &str) -> String {
+    name.split_once('_').unwrap().1.to_lowercase()
+}
+
+fn json(request: &PlanRequest) -> Value {
+    let point = |p: &Option<LatLon>| p.as_ref().map(|p| json!({ "lat": p.lat, "lon": p.lon }));
+    let stop = |s: &Option<StopRef>| {
+        s.as_ref().map(|s| json!({ "feed_id": s.feed_id, "stop_id": s.stop_id }))
+    };
+    let own = request.own_vehicle.as_ref().map(|own| {
+        json!({
+            "mode": name(own.mode().as_str_name()),
+            "uses": own.uses().map(|u| name(u.as_str_name())).collect::<Vec<_>>(),
+            "parked_at": point(&own.parked_at),
+            "parking_id": own.parking_id,
+            "max_ride_s": own.max_ride_s,
+        })
+    });
+    let modes = request.sharing_modes().map(|m| name(m.as_str_name()));
+    json!({
+        "from": point(&request.from),
+        "to": point(&request.to),
+        "from_place": stop(&request.from_place),
+        "to_place": stop(&request.to_place),
+        "departure": request.departure,
+        "arrive_by": request.arrive_by,
+        "search_window_s": request.search_window_s,
+        "max_access_m": request.max_access_m,
+        "walk_speed_mps": request.walk_speed_mps,
+        "sharing_modes": modes.collect::<Vec<_>>(),
+        "walk_steps": true,
+        "leg_alternatives": true,
+        "own_vehicle": own,
+    })
+}
+
+fn own_json(leg: &Leg) -> Value {
+    leg.own_vehicle.as_ref().map_or(Value::Null, |own| {
+        let pushed = own.pushed.iter().map(|s| [s.start_index, s.end_index]);
+        json!({ "take_s": own.take_s, "leave_s": own.leave_s, "pushed": pushed.collect::<Vec<_>>() })
+    })
+}
+
+fn parking_json(leg: &Leg) -> Value {
+    leg.to.as_ref().unwrap().parking.as_ref().map_or(Value::Null, |p| {
+        json!({
+            "parking_id": p.parking_id,
+            "kind": name(p.kind().as_str_name()),
+            "covered": p.covered,
+            "supervised": p.supervised,
+            "fee": p.fee,
+            "capacity": p.capacity,
+            "opening_hours": p.opening_hours,
+        })
+    })
+}
+
+/// What holds for every itinerary.
+fn check(it: &Itinerary, request: &PlanRequest) {
+    let time = |t: &str| DateTime::parse_from_rfc3339(t).unwrap();
+    let last = it.legs.last().unwrap();
+    assert_eq!((&it.departure, &it.arrival), (&it.legs[0].departure, &last.arrival));
+    for pair in it.legs.windows(2) {
+        assert_eq!(pair[0].to, pair[1].from);
+        assert!(time(&pair[0].arrival) <= time(&pair[1].departure), "{it:#?}");
+    }
+    for leg in &it.legs {
+        let seconds = (time(&leg.arrival) - time(&leg.departure)).num_seconds();
+        assert_eq!(seconds, i64::from(leg.duration_s));
+        // An own vehicle, a shared one, a ride or a walk.
+        let marks = [leg.own_vehicle.is_some(), leg.rental.is_some(), leg.trip_id.is_some()];
+        let is_walk = leg.mode() == Mode::Walk;
+        assert_eq!(marks.into_iter().filter(|m| *m).count(), !is_walk as usize, "{leg:#?}");
+        let is_own = leg.own_vehicle.is_some();
+        let vehicle = request.own_vehicle.as_ref().map(OwnVehicle::mode);
+        assert!(!is_own || Some(leg.mode()) == vehicle);
+        assert!(!is_own || it.legs.iter().all(|leg| leg.rental.is_none()));
+        let has_steps = is_walk || is_own && leg.mode() != Mode::Car;
+        assert_eq!(!leg.steps.is_empty(), has_steps, "{leg:#?}");
+        let steps_m: u32 = leg.steps.iter().map(|s| s.distance_m).sum();
+        assert!(!has_steps || steps_m == leg.distance_m, "{leg:#?}");
+    }
+    let walks = it.legs.iter().filter(|l| l.mode() == Mode::Walk);
+    assert_eq!(it.walk_distance_m, walks.map(|l| l.distance_m).sum::<u32>());
+}
+
+/// Use and time of an itinerary, then its legs: a ride by its trip, a walk by its
+/// seconds, a way on the vehicle by those before it moves, while and after. `@` is where
+/// it is left or waits.
+fn text(it: &Itinerary) -> String {
+    let legs = it.legs.iter().map(|leg| {
+        let text = match (&leg.trip_id, &leg.own_vehicle) {
+            (Some(trip), _) => trip.clone(),
+            (None, None) => format!("walk {}", leg.duration_s),
+            (None, Some(own)) => {
+                let moving_s = leg.duration_s - own.take_s - own.leave_s;
+                let mode = name(leg.mode().as_str_name());
+                format!("{mode} {}+{moving_s}+{}", own.take_s, own.leave_s)
+            }
+        };
+        let parking = leg.to.as_ref().unwrap().parking.as_ref();
+        let id = parking.map(|p| p.parking_id.clone().unwrap_or(name(p.kind().as_str_name())));
+        text + &id.map_or(String::new(), |id| format!(" @ {id}"))
+    });
+    let legs: Vec<String> = legs.collect();
+    let [departure, arrival] = [&it.departure, &it.arrival].map(|time| &time[11..19]);
+    let vehicle_use = name(it.vehicle_use().as_str_name());
+    format!("{vehicle_use} {departure}-{arrival}: {}", legs.join(", "))
+}
+
+/// Every vehicle to the train and back from it, whenever the traveller wants to leave or
+/// to arrive.
+#[tokio::test]
+async fn leaves_the_vehicle_at_a_parking_place() {
+    let stack = stack(|_| {}).await;
+    for (mode, there, home_again) in [
+        (Mode::Bicycle, ["08:13:39", "08:43:09", "09:13:39"], ["18:31:21", "19:01:51"]),
+        (Mode::Scooter, ["08:13:39", "08:43:09", "09:13:39"], ["18:31:21", "19:01:51"]),
+        (Mode::Car, ["08:15:55", "08:45:25", "09:15:55"], ["18:27:05", "18:57:35"]),
+    ] {
+        // Ways of 3.5 km, at 15 and at 24 km/h.
+        let (there_by, back_by) = match mode {
+            Mode::Car => ("car 60+536+180 @ node/4", "car 120+536+0".to_string()),
+            Mode::Bicycle => ("bicycle 0+852+60 @ node/1", "bicycle 60+852+0".to_string()),
+            _ => ("scooter 0+852+60 @ node/1", "scooter 60+852+0".to_string()),
+        };
+        let line = |departure: &str, arrival: &str, walk_s: u32, train: &str| {
+            format!("park {departure}-{arrival}: {there_by}, walk {walk_s}, {train}, walk 384")
+        };
+        let [first, second, third] = [
+            line(there[0], "08:51:24", 69, "T1"),
+            line(there[1], "09:21:24", 99, "T2"),
+            line(there[2], "09:51:24", 69, "T3"),
+        ];
+        let out = request(home(), FAR, "08:00", own(mode, &[Park]));
+        // There is a fourth train in the window.
+        assert_eq!(stack.plan(out.clone()).await, [first.clone(), second.clone(), third]);
+        let by = |time: &str, request| {
+            let departure = format!("2026-12-16T{time}:00");
+            PlanRequest { arrive_by: true, departure, ..request }
+        };
+        assert_eq!(stack.plan(by("09:30", out)).await, [second, first]);
+
+        let line = |departure: &str, arrival: &str, train: &str, walk_s: u32| {
+            format!("park {departure}-{arrival}: walk 384, {train}, walk {walk_s} @ node/1, {back_by}")
+        };
+        let first = line("17:53:36", home_again[0], "U1", 69);
+        let second = line("18:23:36", home_again[1], "U2", 99);
+        let back = request(FAR, home(), "17:50", parked(mode, &[Park], PARKING));
+        assert_eq!(stack.plan(back.clone()).await, [first.clone(), second.clone()]);
+        assert_eq!(stack.plan(by("19:30", back)).await, [second, first]);
+    }
+
+    // Who walks fast leaves the vehicle later.
+    let out = request(home(), FAR, "08:00", own(Mode::Bicycle, &[Park]));
+    let fast = stack.plan(PlanRequest { walk_speed_mps: Some(2.0), ..out }).await;
+    let expected = "park 08:14:03-08:49:10: bicycle 0+852+60 @ node/1, walk 45, T1, walk 250";
+    assert_eq!(fast[0], expected);
+}
+
+#[tokio::test]
+async fn knows_where_the_vehicle_waits() {
+    let stack = stack(|_| {}).await;
+    let back = |own| request(FAR, home(), "17:50", own);
+    let vehicle = parked(Mode::Bicycle, &[Park], [12.2431, 45.4901]);
+    let known = &stack.used(back(vehicle.clone())).await[0];
+    // At the position of the request, with what the map says of the place.
+    let place = known.legs[3].from.clone().unwrap();
+    assert_eq!((&*place.name, place.lon, place.lat), ("Velostazione", 12.2431, 45.4901));
+    assert_eq!(place.parking.unwrap().capacity, Some(120));
+    for parking_id in [Some("node/99".to_string()), None] {
+        let vehicle = OwnVehicle { parking_id, ..vehicle.clone() };
+        let unknown = &stack.used(back(vehicle)).await[0];
+        let place = unknown.legs[3].from.clone().unwrap();
+        assert_eq!((&*place.name, place.lon, place.parking), ("", 12.2431, None));
+        assert_eq!(unknown.arrival, known.arrival);
+    }
+
+    // 1.7 km from the station: too far to walk, unless the traveller says so.
+    let far = back(parked(Mode::Bicycle, &[Park], town(0.0, 4.0)));
+    assert!(stack.used(far.clone()).await.is_empty());
+    let far = PlanRequest { max_access_m: Some(2000), walk_speed_mps: Some(2.0), ..far };
+    let found = &stack.plan(far).await[0];
+    assert!(found.ends_with("walk 250, U1, walk 842 @ node/1, bicycle 60+420+0"), "{found}");
+    // Too long a way on it.
+    let short = OwnVehicle { max_ride_s: Some(800), ..vehicle };
+    assert!(stack.used(back(short)).await.is_empty());
+    let short = OwnVehicle { max_ride_s: Some(800), ..own(Mode::Bicycle, &[Park]) };
+    assert!(stack.used(request(home(), FAR, "08:00", short)).await.is_empty());
+}
+
+#[tokio::test]
+async fn is_worth_taking_out() {
+    let stack = stack(|_| {}).await;
+    let soon = |from, to, time, own| PlanRequest {
+        search_window_s: Some(1800),
+        ..request(from, to, time, own)
+    };
+    // The bus arrives 299 and 300 s after who takes the bicycle to the train.
+    let bicycle = own(Mode::Bicycle, &[Park]);
+    assert!(stack.plan(soon(home(), FAR, "12:10", bicycle.clone())).await.is_empty());
+    let found = stack.plan(soon(home(), FAR, "14:10", bicycle.clone())).await;
+    assert_eq!(found.len(), 1, "{found:?}");
+
+    // To a station without a known place, and by train for a bit less than 4 minutes.
+    // Next to the whole way, 13 minutes on the bicycle, this spares 10 minutes of travel
+    // and riding, and a second later one second less.
+    let est = town(0.0, 10.0);
+    let found = stack.used(soon(home(), est, "15:10", bicycle.clone())).await;
+    let expected = "park 15:23:00-15:33:58: bicycle 0+300+120 @ none_known, walk 0, N1, walk 0";
+    assert_eq!(found.iter().map(text).collect::<Vec<_>>(), [expected]);
+    let place = found[0].legs[0].to.as_ref().unwrap();
+    assert_eq!((&*place.name, place.stop_id(), place.feed_id()), ("Stop Nord", "Nord", "rail"));
+    assert!(stack.plan(soon(home(), est, "16:10", bicycle)).await.is_empty());
+
+    // The next train leaves in the morning. That is an answer only after the last bus.
+    let tonight = |time| soon(home(), FAR, time, own(Mode::Bicycle, &[Park]));
+    assert!(stack.plan(tonight("19:10")).await.is_empty());
+    assert!(stack.plan(tonight("19:20")).await[0].starts_with("park 08:13:39-08:51:24"));
+
+    // Of the way to the end of this train a car would do more than two thirds.
+    let car = own(Mode::Car, &[Park]);
+    for (col, is_there) in [(1.9, true), (1.8, false)] {
+        let found = stack.plan(soon(home(), town(0.0, col), "16:40", car.clone())).await;
+        assert_eq!(!found.is_empty(), is_there, "{found:?}");
+    }
+}
+
+#[tokio::test]
+async fn goes_the_whole_way() {
+    let stack = stack(|_| {}).await;
+    let whole = |mode| own(mode, &[WholeWay]);
+    for mode in [Mode::Bicycle, Mode::Scooter] {
+        let way = request(home(), PARKING, "08:00", own(mode, &[WholeWay, Park]));
+        let vehicle = name(mode.as_str_name());
+        let expected = format!("whole_way 08:00:00-08:14:12: {vehicle} 0+852+0");
+        assert_eq!(stack.plan(way.clone()).await, [expected]);
+        let expected = format!("whole_way 07:45:48-08:00:00: {vehicle} 0+852+0");
+        assert_eq!(stack.plan(PlanRequest { arrive_by: true, ..way }).await, [expected]);
+    }
+
+    // 210 m are walked nearly as fast.
+    for (cols, is_there) in [(0.42, false), (0.48, true)] {
+        let way = request(town(0.0, 0.0), town(0.0, cols), "08:00", whole(Mode::Bicycle));
+        assert_eq!(!stack.plan(way).await.is_empty(), is_there);
+    }
+    // 90 minutes on a bicycle, 45 on a kick scooter.
+    for (mode, km, is_there) in [
+        (Mode::Bicycle, 22.4, true),
+        (Mode::Bicycle, 22.6, false),
+        (Mode::Scooter, 11.2, true),
+        (Mode::Scooter, 11.3, false),
+    ] {
+        let to = [FAR[0] + 0.0064 * 2.0 * km, FAR[1]];
+        let found = stack.plan(request(FAR, to, "08:00", whole(mode))).await;
+        assert_eq!(!found.is_empty(), is_there, "{mode:?} {km} {found:?}");
+    }
+
+    // The last 500 m are for pedestrians.
+    let way = request([12.54, 45.49], [12.5528, 45.4945], "08:00", whole(Mode::Bicycle));
+    let found = stack.used(way.clone()).await;
+    let pushed = &found[0].legs[0].own_vehicle.as_ref().unwrap().pushed;
+    assert_eq!(pushed[..], [own_ride::Stretch { start_index: 2, end_index: 3 }]);
+    let line = &stack.json(&json(&way)).await;
+    let ridden = line.iter().find(|it| !it["vehicle_use"].is_null()).unwrap();
+    let points = ridden["legs"][0]["geometry"]["coordinates"].as_array().unwrap();
+    assert_eq!((points.len(), &points[2]), (4, &json!(FAR)));
+
+    // On foot to where it waits, if that is not too far.
+    let way = |max_access_m| PlanRequest {
+        max_access_m: Some(max_access_m),
+        ..request(town(0.0, 0.0), home(), "08:00", parked(Mode::Bicycle, &[WholeWay], PARKING))
+    };
+    let expected = "whole_way 08:00:00-08:18:21: walk 189 @ node/1, bicycle 60+852+0";
+    assert_eq!(stack.plan(way(300)).await, [expected]);
+    assert!(stack.plan(way(200)).await.is_empty());
+}
+
+/// A stop of the place at an end needs no walk; the way on the vehicle is that from or to
+/// the coordinates.
+#[tokio::test]
+async fn starts_and_ends_at_places() {
+    let stack = stack(|_| {}).await;
+    let stop = |id: &str| Some(StopRef { feed_id: "rail".into(), stop_id: id.into() });
+    let out = PlanRequest {
+        to_place: stop("Lontano"),
+        ..request(home(), FAR, "08:00", own(Mode::Bicycle, &[Park]))
+    };
+    let expected = "park 08:13:39-08:45:00: bicycle 0+852+60 @ node/1, walk 69, T1, walk 0";
+    assert_eq!(stack.plan(out).await[0], expected);
+    let back = PlanRequest {
+        from_place: stop("Lontano"),
+        ..request(FAR, home(), "17:50", parked(Mode::Bicycle, &[Park], PARKING))
+    };
+    let expected = "park 18:00:00-18:31:21: walk 0, U1, walk 69 @ node/1, bicycle 60+852+0";
+    assert_eq!(stack.plan(back).await[0], expected);
+}
+
+/// The other departures of a ride count the way with the vehicle.
+#[tokio::test]
+async fn knows_what_else_can_be_taken() {
+    let stack = stack(|_| {}).await;
+    let others = |leg: &Leg| -> Vec<String> {
+        let others = leg.alternatives.iter();
+        others.map(|o| format!("{} {} {}", o.trip_id, o.walk_before_s(), o.walk_after_s())).collect()
+    };
+    let out = stack.used(request(home(), FAR, "08:00", own(Mode::Bicycle, &[Park]))).await;
+    // T2 leaves from another platform.
+    assert_eq!(others(&out[0].legs[2]), ["T2 1011 384", "T3 981 384", "T4 981 384"]);
+
+    let back = request(FAR, home(), "17:50", parked(Mode::Bicycle, &[Park], PARKING));
+    let back = stack.used(back).await;
+    assert_eq!(others(&back[0].legs[1]), ["U2 384 1011"]);
+}
+
+#[tokio::test]
+async fn says_what_the_server_can_do() {
+    async fn uses(stack: Stack) -> Vec<(Mode, Vec<Use>)> {
+        let info = stack.client.clone().get_info(GetInfoRequest {}).await.unwrap().into_inner();
+        info.own_vehicles.iter().map(|own| (own.mode(), own.uses().collect())).collect()
+    }
+    let all = vec![WholeWay, Park];
+    let known = [(Mode::Bicycle, all.clone()), (Mode::Scooter, all), (Mode::Car, vec![Park])];
+    assert_eq!(uses(stack(|_| {}).await).await, known);
+    // Buses only, and nothing known about parking.
+    let bare = |config: &mut Config| {
+        config.graphs.truncate(1);
+        config.parking_path = None;
+    };
+    let known = [Mode::Bicycle, Mode::Scooter].map(|mode| (mode, vec![WholeWay]));
+    assert_eq!(uses(stack(bare).await).await, known);
+}
+
+/// Shared bicycles between two stations, one of them at the bus stop close to home. They
+/// change nothing about the own one, and the other way round.
+#[tokio::test]
+async fn stands_next_to_shared_vehicles() {
+    let stations = [("west", town(2.0, 3.1)), ("casa", town(2.0, 5.7))];
+    let of = |list: [Value; 2]| json!({ "stations": list });
+    let information = of(stations.map(|(id, [lon, lat])| {
+        json!({ "station_id": id, "name": id, "lat": lat, "lon": lon })
+    }));
+    let status = of(stations.map(|(id, _)| {
+        json!({ "station_id": id, "num_bikes_available": 9, "num_docks_available": 9,
+            "is_installed": true, "is_renting": true, "is_returning": true, "last_reported": 1797983100 })
+    }));
+    let document = |data: Value| {
+        let document = json!({ "last_updated": 1797983100, "ttl": 0, "version": "2.3", "data": data });
+        axum::routing::get(move || async move { axum::Json(document) })
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let feeds = ["station_information", "station_status"]
+        .map(|name| json!({ "name": name, "url": format!("{url}/{name}") }));
+    let operator = axum::Router::new()
+        .route("/gbfs", document(json!({ "en": { "feeds": feeds } })))
+        .route("/station_information", document(information))
+        .route("/station_status", document(status));
+    tokio::spawn(async { axum::serve(listener, operator).await });
+    let catalog = json!({ "systems": [{ "id": "bici", "name": "Bici", "url": format!("{url}/gbfs"),
+        "licence_name": "CC0 1.0", "licence_url": "https://example.org", "attribution": "Bici" }] });
+    let sharing = parse_catalog(&catalog.to_string()).unwrap();
+    let stack = stack(|config| config.sharing = sharing).await;
+
+    let alone = request(town(2.0, 3.0), FAR, "08:00", own(Mode::Bicycle, &[Park]));
+    let both = PlanRequest { sharing_modes: vec![Mode::Bicycle.into()], ..alone.clone() };
+    let has_shared = |its: &[Value]| its.iter().any(|it| it.to_string().contains("\"bici\""));
+    for _ in 0..500 {
+        if has_shared(&stack.json(&json(&both)).await) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(has_shared(&stack.json(&json(&both)).await), "a shared bicycle to the bus");
+    let expected = stack.plan(alone).await;
+    assert_eq!(expected.len(), 3);
+    assert_eq!(stack.plan(both).await, expected);
+}
