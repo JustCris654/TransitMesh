@@ -1,0 +1,29 @@
+{
+  "request": {},
+  "response": {
+    "systems": [
+      {
+        "systemId": "vertuose",
+        "name": "Vertuose",
+        "modes": [
+          "MODE_BICYCLE",
+          "MODE_SCOOTER"
+        ],
+        "licence": {
+          "name": "Licence Ouverte 2.0",
+          "url": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+          "attribution": "Vertuose, Grand Longwy"
+        },
+        "bbox": {
+          "minLon": 5.684076,
+          "minLat": 49.443971,
+          "maxLon": 5.930203,
+          "maxLat": 49.544013
+        },
+        "vehicleCount": 6,
+        "stationCount": 39,
+        "updatedAt": "2026-12-24T23:42:47Z"
+      }
+    ]
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "request": {
+    "bbox": {
+      "minLon": 5.755,
+      "minLat": 49.505,
+      "maxLon": 5.785,
+      "maxLat": 49.525
+    },
+    "pageSize": 2
+  },
+  "response": {
+    "places": [
+      {
+        "name": "Longwy, Gare",
+        "position": {
+          "lat": 49.512968,
+          "lon": 5.769383
+        },
+        "modes": [
+          "MODE_RAIL"
+        ],
+        "stops": [
+          {
+            "feedId": "luxembourg",
+            "stopId": "LU::Quay:400015601_MMCdT::",
+            "name": "Longwy, Gare",
+            "lat": 49.512968,
+            "lon": 5.769383,
+            "parentStationId": "LU::StopPlace:400000070_CdT::"
+          }
+        ],
+        "routeCount": 1
+      },
+      {
+        "name": "Longwy-Bas espace bus",
+        "position": {
+          "lat": 49.51363,
+          "lon": 5.76876
+        },
+        "modes": [
+          "MODE_BUS"
+        ],
+        "stops": [
+          {
+            "feedId": "longwy",
+            "stopId": "99215A",
+            "name": "Longwy-Bas espace bus",
+            "lat": 49.51363,
+            "lon": 5.76876,
+            "code": "99215A",
+            "parentStationId": "LB_69831174f3cb3"
+          },
+          {
+            "feedId": "luxembourg",
+            "stopId": "LU::Quay:400003501_MMCdT::",
+            "name": "Longwy, Bas/Espace Bus",
+            "lat": 49.513663,
+            "lon": 5.768826,
+            "parentStationId": "LU::StopPlace:400000030_CdT::"
+          }
+        ],
+        "routeCount": 22
+      }
+    ],
+    "nextPageToken": "bG9uZ3d5AGZhbHNlADIyADk5MjE1QQ"
+  }
+}

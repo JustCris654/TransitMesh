@@ -75,7 +75,7 @@ That makes several cores behind a load balancer simple, because any of them can 
 - `core/`: the core, with its street network, search and APIs. [README](../../core/README.md)
 - `graph/`: the graph, with the readers of GTFS, NeTEx, GTFS Realtime and SIRI. [README](../../graph/README.md)
 - `contract/`: the types of the calls between the two, and of the JSON API. The [contract](../contracts.md) describes them.
-- `proto/`: the [gRPC API](../contracts.md#36-grpc-api) for apps
+- `proto/`: the [gRPC API](../api.md) for apps
 - `web/`: the web app. [README](../../web/README.md)
 - `bench/`: the benchmark and its results. [README](../../bench/README.md)
 - `feeds/`, `scripts/`: the example with many networks. [README](../../feeds/README.md)

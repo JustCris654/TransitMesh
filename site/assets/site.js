@@ -21,6 +21,19 @@ for (const block of document.querySelectorAll('.code:is([data-lang="bash"], [dat
   block.append(button)
 }
 
+// The # next to a heading, and the name of a field, copy their address too.
+for (const link of document.querySelectorAll('.anchor, .field')) {
+  link.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(link.href)
+    } catch {
+      return // The address bar has it.
+    }
+    link.dataset.copied = 'Link copied'
+    setTimeout(() => delete link.dataset.copied, 1500)
+  })
+}
+
 // The index at the right marks the place where the reader is.
 const index = document.querySelector('.index')
 const places = [...(index?.querySelectorAll('a[href^="#"]') ?? [])]
@@ -47,16 +60,29 @@ if (index?.classList.contains('big')) {
   const field = index.querySelector('input')
   const button = document.querySelector('.index-button')
   const plain = (text) => text.toLowerCase().replaceAll(/[\s_]/g, '')
+  // `data-names` has the messages of an entry and their fields, `Message.field`.
+  const inside = (item, wanted) =>
+    (item.dataset.names ?? '').split(' ').filter((name) => wanted && plain(name.split('.').at(-1)).includes(wanted)).slice(0, 4)
   const filter = () => {
     const wanted = plain(field.value)
     let any = false
+    for (const hit of index.querySelectorAll('.hit')) hit.remove()
     for (const group of index.querySelectorAll('.group')) {
       const whole = plain(group.firstElementChild.textContent).includes(wanted)
       let some = whole
       for (const item of group.querySelectorAll('li')) {
-        const text = plain(item.textContent + (item.dataset.names ?? ''))
-        item.hidden = !whole && !text.includes(wanted)
+        const link = item.firstElementChild
+        const own = plain(link.textContent).includes(wanted)
+        const hits = own ? [] : inside(item, wanted)
+        item.hidden = !wanted ? item.classList.contains('type') : !(own || hits.length || (whole && !item.classList.contains('type')))
         some ||= !item.hidden
+        for (const name of hits) {
+          const hit = document.createElement('a')
+          hit.className = 'hit'
+          hit.href = `${link.getAttribute('href').split('#')[0]}#${name}`
+          hit.textContent = name.split('.').at(-1)
+          item.append(hit)
+        }
       }
       group.hidden = !some
       any ||= some

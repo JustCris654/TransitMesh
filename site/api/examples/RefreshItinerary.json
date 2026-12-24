@@ -1,0 +1,65 @@
+{
+  "request": {
+    "readyAt": "2027-01-12T08:03:00+01:00",
+    "rides": [
+      {
+        "feedId": "longwy",
+        "tripId": "ebc39ad1-bce6-43aa-bea3-f6c05ef5827b",
+        "serviceDate": "2027-01-12",
+        "fromIndex": 20,
+        "toIndex": 34,
+        "walkAfterS": 82
+      },
+      {
+        "feedId": "luxembourg",
+        "tripId": "LU::ServiceJourney:24990427_0::",
+        "serviceDate": "2027-01-12",
+        "fromIndex": 0,
+        "toIndex": 7
+      }
+    ]
+  },
+  "response": {
+    "rides": [
+      {
+        "state": "STATE_SCHEDULED",
+        "departure": "2027-01-12T08:06:00+01:00",
+        "arrival": "2027-01-12T08:25:00+01:00",
+        "stops": [
+          {
+            "stopId": "STP-2202R",
+            "arrival": "2027-01-12T08:06:00+01:00"
+          },
+          {
+            "stopId": "1505R",
+            "arrival": "2027-01-12T08:07:00+01:00"
+          }
+        ],
+        "change": {
+          "spareS": 180,
+          "verdict": "VERDICT_TIGHT"
+        }
+      },
+      {
+        "state": "STATE_SCHEDULED",
+        "departure": "2027-01-12T08:50:00+01:00",
+        "arrival": "2027-01-12T09:27:00+01:00",
+        "stops": [
+          {
+            "stopId": "LU::Quay:400015601_MMCdT::",
+            "arrival": "2027-01-12T08:50:00+01:00"
+          },
+          {
+            "stopId": "LU::Quay:400015401_MMCdT::",
+            "arrival": "2027-01-12T08:55:00+01:00"
+          }
+        ],
+        "change": {
+          "spareS": 1418,
+          "verdict": "VERDICT_SAFE"
+        }
+      }
+    ],
+    "arrival": "2027-01-12T09:27:00+01:00"
+  }
+}

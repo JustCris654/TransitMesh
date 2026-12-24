@@ -6,20 +6,19 @@ example below is checked against the Rust types by
 `contract/tests/doc_examples.rs`, so a change here without a matching type
 change fails `cargo test`.
 
-```
-web (React + MapLibre) ---gRPC-web---> core (Rust/Axum) -----HTTP----> graph (Rust/Axum)
-                                       owns OSM street map,            loads ONE feed,
-                                       stop linking, access/egress,    answers transit data
-                                       walking transfers, RAPTOR       questions only
-```
+![Clients talk to the core with gRPC, gRPC-web or JSON. The core talks to each graph over HTTP and asks it which lines stop somewhere](images/architecture.svg)
 
-- The graph has no street data and never searches.
-- The core never reads a feed; everything transit comes from the graphs.
+- A graph loads one feed and answers questions about its transit data. It has no
+  street data and never searches.
+- The core has the streets, links the stops, finds the walks and runs the search.
+  It never reads a feed; everything transit comes from the graphs.
+- Clients talk to the core only.
 - A graph can lay real-time data over its timetable (2.11).
 - The core plans over any number of graphs, one feed each. How it does so is in
   [The search](internals/search.md).
 
-[Examples](examples.md) has requests to a running core with their answers.
+[API for apps](api.md) is the place to start for whoever writes a client, and
+[Ask for journeys](examples.md) has requests with their answers.
 
 ## 1. Conventions (both APIs)
 

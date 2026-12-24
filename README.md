@@ -36,7 +36,7 @@ Then open <http://127.0.0.1:8080/>, which has a form for every method of the API
 It is on the [documentation site](https://justcris654.github.io/TransitMesh/), and here:
 
 - [Guide](docs/index.md): from nothing to a core with your own networks. Then [requests with their answers](docs/examples.md), [live data and vehicles](docs/more-data.md), [deployment](docs/deploy.md) and [configuration](docs/configuration.md).
-- [API](docs/contracts.md): the gRPC and the JSON API, for apps.
+- [API](docs/api.md): the gRPC and the JSON API, for apps.
 - [Architecture](docs/internals/index.md): how it works inside, and why.
 - [`AGENTS.md`](AGENTS.md): how to build, test and change it.
 
