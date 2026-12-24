@@ -815,8 +815,9 @@ source, or while no source answers, every endpoint answers from it alone.
   timetable, does not count: the run stays as it was.
 - **Boats on another run.** Sources put a boat on the run before or after its
   own, about an hour from it, while boats are hardly ever half an hour late. An
-  update with the next stop of a ferry more than 30 minutes away from the
-  timetable does not count: the trip has the timetable, and no vehicle.
+  update with the next stop of a ferry, or in the end the last one, more than 30
+  minutes away from the timetable does not count: the trip has the timetable, and
+  no vehicle.
 - **Place of the vehicle.** The position of the vehicle, if it is not more than
   3 minutes old, limits every time, whatever the source predicts. Some sources
   name the last stop until the vehicle is at the next one, others the next one

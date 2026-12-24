@@ -846,6 +846,9 @@ async fn a_boat_far_from_its_timetable_is_on_another_run() {
             let vehicle = &vehicles["vehicles"][0];
             assert_eq!(vehicle["trip_id"], if is_its_run { json!("R1_0800") } else { Value::Null });
         }
+        // Its last predicted time has gone by.
+        apply(&state, hm(8, 52), seen(&[(1, hm(8, 31)), (3, hm(8, 51))], None));
+        assert_eq!(departures(&app).await[2], if is_believed { hm(8, 51) } else { hm(8, 20) });
     }
 }
 
