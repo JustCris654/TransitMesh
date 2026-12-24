@@ -17,19 +17,24 @@ outer ring and in none of the holes.
   with their stop times.
 - routes, calendar, calendar_dates, shapes: only what kept trips reference.
   Shape points are cut to the area's bbox padded by 0.05 deg so stop projection on
-  the shape still works near the edge.
+  the shape still works near the edge. Stops that a conversion put at the wrong
+  place of a shape go back to theirs (see shape_order_fix).
 - Every other file (agency, feed_info, attributions, levels...) is copied.
 
 Standard library only. Prints a one-line summary on stdout.
 """
 
 import csv
+import math
 import re
 import io
 import sys
 import zipfile
+from collections import defaultdict
 
 SHAPE_PAD_DEG = 0.05
+# The order of a shape is wrong when another makes its line this much shorter.
+MIN_SHAPE_GAIN_KM = 1.0
 
 
 def read(z, name, keep=None):
@@ -58,6 +63,51 @@ def short_name_fix(route):
     if m:
         route["route_short_name"] = m.group(1)
     return route
+
+
+def point(row, prefix):
+    return float(row[prefix + "_lon"]), float(row[prefix + "_lat"])
+
+
+def km(a, b):
+    return math.hypot((a[0] - b[0]) * 111.32 * math.cos(math.radians(a[1])), (a[1] - b[1]) * 110.54)
+
+
+def line_km(rows):
+    line = [point(r, "shape_pt") for r in rows]
+    return sum(map(km, line, line[1:]))
+
+
+def shape_order_fix(rows, stops):
+    """Trenitalia's NeTEx conversion puts many stations some points too early in the
+    shape: the line goes to the station, back, and there again. `rows` are those of a
+    shape, `stops` the places (lon, lat) where a trip calls. Puts each stop where it
+    makes the line least longer, after the stop before it. None when the line gets no
+    shorter, or when it does not go from the first stop to the last by way of all."""
+    ends = [point(r, "shape_pt") for r in (rows[0], rows[-1])]
+    if ends != [stops[0], stops[-1]] or any(r.get("shape_dist_traveled") for r in rows):
+        return None
+    left = list(rows)
+    calls = []
+    for stop in stops[1:-1]:
+        call = next((r for r in left[1:-1] if point(r, "shape_pt") == stop), None)
+        if call is None:
+            return None
+        left.remove(call)
+        calls.append(call)
+    # Stops can only make it longer: this ends most shapes early.
+    longest = line_km(rows) - MIN_SHAPE_GAIN_KM
+    if line_km(left) > longest:
+        return None
+    at = 0
+    for call, stop in zip(calls, stops[1:-1]):
+        way = [point(r, "shape_pt") for r in left]
+        detour = [km(a, stop) + km(stop, b) - km(a, b) for a, b in zip(way, way[1:])]
+        at = min(range(at, len(detour)), key=detour.__getitem__) + 1
+        left.insert(at, call)
+    if line_km(left) > longest:
+        return None
+    return [{**r, "shape_pt_sequence": old["shape_pt_sequence"]} for r, old in zip(left, rows)]
 
 
 def inside(bbox, lon, lat):
@@ -231,12 +281,29 @@ def main():
                 write(out, name, fields, rows)
         shape_fields, shapes = read(z, "shapes.txt")
         if shape_fields is not None:
-            kept = [
-                r
-                for r in shapes
-                if r["shape_id"] in shapes_used
-                and inside(shape_bbox, float(r["shape_pt_lon"]), float(r["shape_pt_lat"]))
-            ]
+            # With the stops outside the area: they are points of the shape too.
+            place = {s["stop_id"]: point(s, "stop") for s in stops if s["stop_lon"]}
+            shape_of = {t["trip_id"]: t["shape_id"] for t in trips if t.get("shape_id")}
+            whole = defaultdict(list)
+            read(
+                z,
+                "stop_times.txt",
+                lambda r: r["trip_id"] in shape_of
+                and whole[r["trip_id"]].append((int(r["stop_sequence"]), r["stop_id"])),
+            )
+            ways = defaultdict(set)
+            for trip, rows in whole.items():
+                ways[shape_of[trip]].add(tuple(place.get(stop) for _, stop in sorted(rows)))
+            by_shape = defaultdict(list)
+            for r in shapes:
+                if r["shape_id"] in shapes_used:
+                    by_shape[r["shape_id"]].append(r)
+            kept = []
+            for shape, rows in by_shape.items():
+                rows.sort(key=lambda r: int(r["shape_pt_sequence"]))
+                fixes = (shape_order_fix(rows, way) for way in sorted(ways[shape], key=len, reverse=True))
+                rows = next(filter(None, fixes), rows)
+                kept += [r for r in rows if inside(shape_bbox, *point(r, "shape_pt"))]
             write(out, "shapes.txt", shape_fields, kept)
 
         handled = {
