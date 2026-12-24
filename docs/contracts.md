@@ -1459,8 +1459,8 @@ because no timetable covers the date (`date_out_of_range`).
   it, and public transport. With `parked_at` the other way round: public transport to a
   stop at most `max_access_m` on foot from the vehicle, that walk, and a leg on it to the
   destination. One is there when it saves at least 5 minutes, by later departure plus
-  earlier arrival, next to every itinerary without a vehicle, own or shared (2 more for
-  each transfer it has more), and is 5 minutes shorter than the direct walk. A bicycle or
+  earlier arrival, next to every itinerary of the answer without a vehicle, own or shared
+  (2 more for each transfer it has more), and is 5 minutes shorter than the direct walk. A bicycle or
   a kick scooter must also spare at least 10 minutes, of travel time and time on the
   vehicle together, next to the whole way on it, whether that was asked for or not. A car
   is left no nearer to the destination than a third of the distance between the two ends,
