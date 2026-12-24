@@ -1189,9 +1189,8 @@ SHARING_CATALOG = "feeds/sharing.json"
 def compose_settings(catalog):
     """Output name and data dir of the catalog's compose file.
 
-    feeds/catalog.json has no "compose" block and gets the defaults
-    (docker-compose.yml, data/); other catalogs (feeds/italy.json) name their
-    own file and data directory, so their downloads and fetch state never mix
+    feeds/catalog.json keeps the defaults (docker-compose.yml, data/); other
+    catalogs (feeds/italy.json) name their own file and data directory, so their downloads and fetch state never mix
     with the default ones.
     """
     c = catalog.get("compose") or {}
@@ -1203,6 +1202,8 @@ def compose_settings(catalog):
         # Compose project name, so this stack never takes over the default
         # stack's containers; None keeps the directory-based default.
         "project": c.get("project"),
+        # Areas closed to bicycles (TM_NO_BICYCLES_FILE); None closes nothing.
+        "no_bicycles_file": c.get("no_bicycles_file"),
     }
 
 
@@ -1315,6 +1316,9 @@ def compose_text(catalog, out_name=None, catalog_path=DEFAULT_CATALOG):
     w(f"      TM_BOUNDARIES_PATH: {yq(CORE_BOUNDARIES_PATH)}")
     w("      # Where an own vehicle can be left; without the file no car can.")
     w(f"      TM_PARKING_PATH: {yq(CORE_PARKING_PATH)}")
+    if cs["no_bicycles_file"]:
+        w("      # Areas where nobody may take a bicycle, not even pushed.")
+        w(f"      TM_NO_BICYCLES_FILE: {yq(cs['no_bicycles_file'])}")
     w("      # Shared vehicles, read live from public GBFS feeds; empty turns them off.")
     w(f"      TM_SHARING_FILE: {yq(SHARING_CATALOG)}")
     w("      # id=url per graph; id?=url marks a graph flagged optional in the catalog.")
@@ -1326,7 +1330,8 @@ def compose_text(catalog, out_name=None, catalog_path=DEFAULT_CATALOG):
         w(f"        {e}{',' if i < len(entries) - 1 else ''}")
     w("    volumes:")
     w(f"      - ./{data_dir}:/app/data:ro")
-    w(f"      - ./{SHARING_CATALOG}:/app/{SHARING_CATALOG}:ro")
+    for path in filter(None, (cs["no_bicycles_file"], SHARING_CATALOG)):
+        w(f"      - ./{path}:/app/{path}:ro")
     w("    depends_on:")
     for f in feeds:
         w(f"      {f['service']}:")

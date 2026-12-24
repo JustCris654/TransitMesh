@@ -16,6 +16,7 @@ The core is configured with environment variables, a graph with options or envir
 | `TM_SHARING_FILE` | off | JSON file with the systems of [shared vehicles](more-data.md#shared-bicycles-scooters-and-cars) to read. |
 | `TM_BOUNDARIES_PATH` | off | `.osm.pbf` file with the boundaries of municipalities, for the town next to the name of a stop. It reads only those of Italy. |
 | `TM_PARKING_PATH` | off | `.osm.pbf` file with the parking places for [bicycles and cars of the traveller](more-data.md#the-travellers-own-bicycle-or-car). |
+| `TM_NO_BICYCLES_FILE` | off | GeoJSON file with areas where nobody may take a bicycle or a kick scooter, not even pushed: see [below](#areas-without-bicycles). |
 | `TM_MAX_TRANSFERS` | `10` | Most changes in a journey, `0` to `10`. A request can ask for fewer. |
 | `TM_CROSS_TRANSFER_M` | `1000` | Longest walk between stops of two networks, `0` to `2000` metres. |
 | `TM_MAX_SEARCHES` | the processors | Journeys searched at once, `1` to `10000`. Four times as many wait in a queue, and beyond that the answer is an error that says when to try again. Other questions do not wait. |
@@ -58,6 +59,30 @@ A graph lays delays, cancellations, added trips, alerts and vehicle positions ov
 [Live data and vehicles](more-data.md#delays-and-alerts) has an example with two sources.
 
 A source must speak of the feed that the graph has loaded. The requests carry no key and no header of their own, so a source that asks for one cannot be read. What the reader understands of SIRI, with public endpoints to try, is in [SIRI real time](internals/siri.md).
+
+## Areas without bicycles
+
+The core follows the tags of OpenStreetMap. Where `bicycle=no` forbids riding, a traveller pushes the bicycle, as people do. Some places forbid that too, such as the old town of Venice, and there is a tag for it, `bicycle:pushing=no`. When the map does not have the tag yet, draw the area:
+
+1. Open [geojson.io](https://geojson.io) and draw one polygon for each area. Give it a `name`, and a `source` for whoever reads the file later.
+2. Save it as GeoJSON: a `FeatureCollection` of `Polygon`s without holes, each point as `[longitude, latitude]`.
+3. Start the core with `TM_NO_BICYCLES_FILE=my-areas.geojson`.
+
+```json
+{"type": "FeatureCollection", "features": [{
+  "type": "Feature",
+  "properties": {"name": "Old town", "source": "https://example.org/rules"},
+  "geometry": {"type": "Polygon", "coordinates": [[
+    [12.33, 45.43], [12.35, 45.43], [12.35, 45.44], [12.33, 45.44], [12.33, 45.43]
+  ]]}
+}]}
+```
+
+Every street that touches an area is closed to bicycles and kick scooters, the traveller's own and shared ones, also when they are pushed. People on foot and cars are not affected.
+
+At the start the core logs the names of the areas and how many streets it closed. It warns when there is none, which often means that longitude and latitude are swapped, and a file with a mistake stops the start and names the area. The file is read once: restart the core after a change.
+
+[`feeds/venice-no-bicycles.geojson`](../feeds/venice-no-bicycles.geojson) is a real one. The better place for such a rule is OpenStreetMap itself, where everybody gains from it.
 
 ## Web app
 

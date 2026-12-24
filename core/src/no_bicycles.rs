@@ -1,47 +1,111 @@
-//! Where nobody may take a bicycle or a kick scooter, not even pushed. The map does not
-//! say it: there `bicycle=no` is a street where nobody rides.
+//! Areas where nobody may take a bicycle or a kick scooter, not even pushed, and the
+//! map does not say so with `bicycle:pushing=no`.
 
-use crate::geo::ring_contains;
+use serde::Deserialize;
+use tm_contract::Bbox;
 
-/// The old town of Venezia with the Giudecca, San Michele and Murano, as a closed
-/// ring of `[lon, lat]`. By article 40 of the municipal regulation
-/// <https://www.comune.venezia.it/sites/comune.venezia.it/files/page/files/Regolamento%20SPU%20aggiornato%20delibera%206%20del%202024.pdf>
-/// it is free to take one to Piazzale Roma, to the Tronchetto and to the port, and to push
-/// it from Piazzale Roma over the Ponte della Costituzione to the station.
-const VENEZIA: &[[f64; 2]] = &[
-    [12.3150, 45.4450], [12.3170, 45.4441], [12.3185, 45.4433], [12.3212, 45.4419],
-    [12.3223, 45.4412], [12.3224, 45.4407], [12.3208, 45.4394], [12.3198, 45.4388],
-    [12.3198, 45.4371], [12.3183, 45.4371], [12.3174, 45.4375], [12.3160, 45.4367],
-    [12.3157, 45.4343], [12.3122, 45.4334], [12.3115, 45.4331], [12.3118, 45.4323],
-    [12.3186, 45.4322], [12.3186, 45.4300], [12.3060, 45.4300], [12.3060, 45.4220],
-    [12.3500, 45.4220], [12.3710, 45.4240], [12.3730, 45.4380], [12.3650, 45.4480],
-    [12.3650, 45.4660], [12.3400, 45.4660], [12.3150, 45.4450],
-];
+use crate::geo::{contains, extent, ring_contains};
 
-/// Burano, Mazzorbo and Torcello, by the same article.
-const BURANO: &[[f64; 2]] = &[
-    [12.3990, 45.4790], [12.4250, 45.4790], [12.4250, 45.5060], [12.3990, 45.5060],
-    [12.3990, 45.4790],
-];
+/// The areas of `TM_NO_BICYCLES_FILE`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NoBicycles(Vec<Area>);
 
-pub fn contains(point: [f64; 2]) -> bool {
-    let [lon, lat] = point;
-    // Most of the map is elsewhere.
-    (12.3..12.43).contains(&lon)
-        && (45.42..45.51).contains(&lat)
-        && [VENEZIA, BURANO].iter().any(|ring| ring_contains(ring, point))
+#[derive(Debug, Clone, PartialEq)]
+struct Area {
+    name: String,
+    bbox: Bbox,
+    /// Closed: the last point is the first one.
+    ring: Vec<[f64; 2]>,
+}
+
+#[derive(Deserialize)]
+struct Collection {
+    #[serde(rename = "type")]
+    kind: String,
+    features: Vec<Feature>,
+}
+
+#[derive(Deserialize)]
+struct Feature {
+    properties: Option<Properties>,
+    geometry: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+struct Properties {
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type")]
+enum Geometry {
+    Polygon { coordinates: [Vec<[f64; 2]>; 1] },
+}
+
+impl NoBicycles {
+    /// From a GeoJSON `FeatureCollection` of polygons without holes.
+    pub fn parse(raw: &str) -> Result<NoBicycles, String> {
+        let file: Collection = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+        if file.kind != "FeatureCollection" {
+            return Err(format!("a GeoJSON FeatureCollection is needed, not a {}", file.kind));
+        }
+        let area = |(i, feature): (usize, Feature)| {
+            let name = feature.properties.and_then(|p| p.name);
+            let name = name.unwrap_or_else(|| format!("area {}", i + 1));
+            let ring = match serde_json::from_value(feature.geometry) {
+                Ok(Geometry::Polygon { coordinates: [ring] }) => ring,
+                Err(e) => return Err(format!("{name}: one Polygon without holes is needed: {e}")),
+            };
+            if ring.len() < 4 || ring.first() != ring.last() {
+                return Err(format!("{name}: the ring has to end where it starts"));
+            }
+            let is_on_earth = |&[lon, lat]: &[f64; 2]| lon.abs() <= 180.0 && lat.abs() <= 90.0;
+            if !ring.iter().all(is_on_earth) {
+                return Err(format!("{name}: a point is [longitude, latitude] in degrees"));
+            }
+            let bbox = extent(ring.iter().copied()).expect("it has points");
+            Ok(Area { name, bbox, ring })
+        };
+        file.features.into_iter().enumerate().map(area).collect::<Result<_, _>>().map(NoBicycles)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn names(&self) -> String {
+        self.0.iter().map(|area| area.name.as_str()).collect::<Vec<_>>().join(", ")
+    }
+
+    pub fn contains(&self, point: [f64; 2]) -> bool {
+        let holds = |area: &Area| contains(area.bbox, point) && ring_contains(&area.ring, point);
+        self.0.iter().any(holds)
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::NoBicycles;
+
     #[test]
-    fn holds_the_old_town_and_not_the_way_to_its_station() {
-        let [san_marco, giudecca, murano, burano] =
-            [[12.3388, 45.4341], [12.328, 45.4265], [12.3535, 45.4575], [12.417, 45.4855]];
-        assert!([san_marco, giudecca, murano, burano].into_iter().all(super::contains));
-        let [piazzale_roma, station, tronchetto, lido, sant_erasmo] =
-            [[12.3185, 45.438], [12.321, 45.441], [12.305, 45.4415], [12.3685, 45.418], [12.4, 45.455]];
-        let open = [piazzale_roma, station, tronchetto, lido, sant_erasmo];
-        assert!(!open.into_iter().any(super::contains));
+    fn says_what_is_wrong_with_a_file() {
+        let file = |kind: &str, rings: &str| {
+            let geometry = format!(r#"{{"type": "{kind}", "coordinates": {rings}}}"#);
+            let feature = format!(r#"{{"properties": {{"name": "Old town"}}, "geometry": {geometry}}}"#);
+            NoBicycles::parse(&format!(r#"{{"type": "FeatureCollection", "features": [{feature}]}}"#))
+        };
+        let ring = "[[10, 46], [11, 46], [11, 47], [10, 46]]";
+        let areas = file("Polygon", &format!("[{ring}]")).unwrap();
+        assert!(areas.contains([10.9, 46.5]) && !areas.contains([10.1, 46.5]));
+        for (kind, rings) in [
+            ("Point", "[10, 46]".to_owned()),
+            ("Polygon", format!("[{ring}, {ring}]")),
+            ("Polygon", "[[[10, 46], [11, 46], [11, 47], [10, 47]]]".into()),
+            ("Polygon", "[[[46, 100], [46, 101], [47, 101], [46, 100]]]".into()),
+        ] {
+            let error = file(kind, &rings).unwrap_err();
+            assert!(error.starts_with("Old town: "), "{error}");
+        }
+        assert!(NoBicycles::parse(r#"{"type": "Feature", "features": []}"#).is_err());
     }
 }

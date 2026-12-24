@@ -107,6 +107,11 @@ fn lines(spots: &Spots, stops: &LinkedStops) -> Vec<String> {
 
 /// The places linked to [`STOPS`]: for a bicycle, a kick scooter and a car.
 fn linked(places: &ParkingPlaces) -> [Vec<String>; 3] {
+    linked_with(places, STOPS.map(|(_, _, mode)| mode), &[])
+}
+
+/// With these modes in place of those of [`STOPS`], and some of them one station.
+fn linked_with(places: &ParkingPlaces, modes: [Mode; 6], station: &[u32]) -> [Vec<String>; 3] {
     let street = load_street_graph(&town_path()).unwrap();
     let stop = |(id, east_m, _): (&str, f64, Mode)| Stop {
         stop_id: id.into(),
@@ -123,8 +128,9 @@ fn linked(places: &ParkingPlaces) -> [Vec<String>; 3] {
         walk_speed_mps: 1.3,
     };
     let stops = LinkedStops::link_graphs(&street, vec![STOPS.map(stop).into()], params);
-    let modes = STOPS.map(|(_, _, mode)| vec![(mode, 0)]);
-    let parkings = Parkings::link(&street, &stops, &modes, places, 1.3);
+    let modes = modes.map(|mode| vec![(mode, 0)]);
+    let station_of = |stop| station.contains(&stop).then(|| station[0]);
+    let parkings = Parkings::link(&street, &stops, &modes, station_of, places, 1.3);
     [Mode::Bicycle, Mode::Scooter, Mode::Car].map(|mode| lines(parkings.of(mode), &stops))
 }
 
@@ -133,11 +139,10 @@ fn links_each_kind_of_place_to_the_stops_within_its_walk() {
     let [bicycle, scooter, car] = linked(&places());
     let stations = ["far train 120 s: far train", "ferry 120 s: ferry"];
     let expected = [
-        "node/1 60 s: bus",
-        "node/2 60 s: bus",
-        "node/3 60 s: bus",
-        // The nearest place is more than 200 m away.
-        "train 120 s: train, bus, tram",
+        // 200 m to a bus, 300 m to a train.
+        "node/1 60 s: bus, train",
+        "node/2 60 s: bus, train",
+        "node/3 60 s: bus, train",
         stations[0],
         stations[1],
     ];
@@ -148,6 +153,22 @@ fn links_each_kind_of_place_to_the_stops_within_its_walk() {
         car,
         ["node/4 180 s: train", "relation/1 180 s: train", "way/1 180 s: bus, train, tram"]
     );
+}
+
+/// Each feed has its own point for a station, and only one of them is near the place.
+#[test]
+fn a_place_near_one_point_of_a_station_is_for_all_of_them() {
+    let modes = [Mode::Rail, Mode::Bus, Mode::Rail, Mode::Rail, Mode::Ferry, Mode::Bus];
+    let [bicycle, ..] = linked_with(&places(), modes, &[0, 2, 3]);
+    let expected = [
+        "node/1 60 s: bus, tram",
+        "node/2 60 s: bus, tram",
+        "node/3 60 s: bus, tram",
+        // More than 500 m away.
+        "far train 120 s: far train",
+        "ferry 120 s: ferry",
+    ];
+    assert_eq!(bicycle, expected);
 }
 
 #[test]

@@ -144,7 +144,7 @@ Times between core and graphs are `ServiceTime` (`i32` seconds) on the GTFS serv
 
 ### Data pipeline (`feeds/`, `scripts/`)
 
-`feeds/catalog.json` (north-east Italy, 10 feeds) and `feeds/italy.json` (44 feeds) are the single source for feed ids, ports, files, licence texts, real-time sources and clip settings. `feeds/sharing.json` lists the GBFS systems of the core, for every stack. `scripts/feeds.py` reads the feed catalogs for downloads and clipping (`scripts/fetch-data.sh`), for the feed list of `scripts/dev.sh`, and to generate both compose files. A feed with `"format": "netex"` is used as published, without clipping.
+`feeds/catalog.json` (north-east Italy, 10 feeds) and `feeds/italy.json` (44 feeds) are the single source for feed ids, ports, files, licence texts, real-time sources and clip settings. `feeds/sharing.json` lists the GBFS systems of the core, for every stack. `feeds/venice-no-bicycles.geojson` is the area closed to bicycles of both catalogs (`no_bicycles_file`): what holds for one place only goes into such a data file, or into OpenStreetMap, never into the code. `scripts/feeds.py` reads the feed catalogs for downloads and clipping (`scripts/fetch-data.sh`), for the feed list of `scripts/dev.sh`, and to generate both compose files. A feed with `"format": "netex"` is used as published, without clipping.
 
 `scripts/feeds.py` prepares a feed before the graph reads it: it clips it, and writes the `bicycles` rules of the catalog into `bikes_allowed` of `trips.txt`. The published file stays beside it (`x_published.zip`, or the `source_file` of a clipped feed). `scripts/fetch-data.sh` also cuts `data/osm/boundaries.osm.pbf` and `data/osm/parking.osm.pbf` out of the extract of OpenStreetMap.
 

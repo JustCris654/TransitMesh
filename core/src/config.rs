@@ -6,8 +6,8 @@
 //! `TM_REGISTER_TOKEN` turns on graph registration (`docs/contracts.md` 3.5)
 //! and then also allows an empty or all-optional static graph list.
 //! `TM_BOUNDARIES_PATH` names the boundaries of the towns, `TM_PARKING_PATH` the
-//! parking places, and `TM_SHARING_FILE` lists the sharing systems
-//! (`docs/contracts.md` 1.2).
+//! parking places, `TM_NO_BICYCLES_FILE` the areas without bicycles, and
+//! `TM_SHARING_FILE` lists the sharing systems (`docs/contracts.md` 1.2).
 
 use std::path::PathBuf;
 use std::thread::available_parallelism;
@@ -16,6 +16,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use tm_contract::plan::{DEFAULT_ACCESS_M, DEFAULT_SEARCH_WINDOW_S, DEFAULT_WALK_SPEED_MPS};
 
+use crate::no_bicycles::NoBicycles;
 use crate::sharing::{self, Polling, SystemSpec};
 
 pub const DEFAULT_ADDR: &str = "0.0.0.0:8080";
@@ -95,6 +96,8 @@ pub struct Config {
     pub boundaries_path: Option<PathBuf>,
     /// `TM_PARKING_PATH`: the parking places ([`crate::parking`]).
     pub parking_path: Option<PathBuf>,
+    /// `TM_NO_BICYCLES_FILE`: where nobody may take one. Empty when not set.
+    pub no_bicycles: NoBicycles,
     pub params: Params,
     /// `TM_REGISTER_TOKEN`: enables the `/admin/graphs` endpoints.
     pub register_token: Option<RegisterToken>,
@@ -121,8 +124,8 @@ impl Config {
     /// `TM_CORE_ADDR`, `TM_OSM_PATH`, `TM_BOUNDARIES_PATH`, `TM_PARKING_PATH`,
     /// the graphs (`TM_GRAPHS_FILE`, `TM_GRAPHS` or `TM_GRAPH_URL`),
     /// `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_MAX_SEARCHES`,
-    /// `TM_OPTIONAL_GRAPH_WAIT_S`, `TM_REGISTER_TOKEN`, `TM_SHARING_FILE` and
-    /// `TM_METRICS_ADDR`.
+    /// `TM_OPTIONAL_GRAPH_WAIT_S`, `TM_REGISTER_TOKEN`, `TM_NO_BICYCLES_FILE`,
+    /// `TM_SHARING_FILE` and `TM_METRICS_ADDR`.
     pub fn from_lookup(
         env: impl Fn(&str) -> Option<String>,
         read_file: impl Fn(&str) -> Result<String, String>,
@@ -157,6 +160,12 @@ impl Config {
             params.optional_graph_wait =
                 Duration::from_secs_f64(parse_num(&raw, "TM_OPTIONAL_GRAPH_WAIT_S", 0.0, 3600.0)?);
         }
+        let no_bicycles = match env("TM_NO_BICYCLES_FILE").filter(|path| !path.is_empty()) {
+            Some(path) => read_file(&path)
+                .and_then(|raw| NoBicycles::parse(&raw))
+                .map_err(|e| format!("TM_NO_BICYCLES_FILE {path}: {e}"))?,
+            None => NoBicycles::default(),
+        };
         let sharing = match env("TM_SHARING_FILE").filter(|path| !path.is_empty()) {
             Some(path) => read_file(&path)
                 .and_then(|raw| sharing::parse_catalog(&raw))
@@ -169,6 +178,7 @@ impl Config {
             osm_path: var("TM_OSM_PATH", DEFAULT_OSM_PATH).into(),
             boundaries_path: path("TM_BOUNDARIES_PATH"),
             parking_path: path("TM_PARKING_PATH"),
+            no_bicycles,
             params,
             register_token,
             sharing,
