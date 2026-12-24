@@ -126,7 +126,7 @@
         }
       ],
       "optional": false,
-      "notes": "Same publisher, catalogue page and licence as actv-aut (catalogue entry 'Servizio di navigazione e automobilistico in formato GTFS'). 152 boarding stops (approdi), all inside. Valid 2026-11-20..2026-12-23: short validity, ACTV replaces the file every few weeks, so it must be refreshed often. route_type 4 (ferry). Lagoon stops need the core to link piers to the walk network. Smoke test 2026-11-29 with the current target/release/tm-graph: loads, 0 dropped trips, load 0.4 s, 24 MB peak. Needs --name/--licence-name/--licence-url/--attribution from this catalog (unknown feed ids fall back to the ACTV texts)."
+      "notes": "Same publisher, catalogue page and licence as actv-aut (catalogue entry 'Servizio di navigazione e automobilistico in formato GTFS'). 152 boarding stops (approdi), all inside. Valid 2026-11-20..2026-12-23: short validity, ACTV replaces the file every few weeks, so it must be refreshed often. route_type 4 (ferry). Lagoon stops need the core to link piers to the walk network. Smoke test 2026-11-29 with the current target/release/tm-graph: loads, 0 dropped trips, load 0.4 s, 24 MB peak. Needs --name/--licence-name/--licence-url/--attribution from this catalog (unknown feed ids fall back to the ACTV texts). Bicycles: the operator lets none on or off line 11 at the stop Caroman, which no rule can say."
     },
     {
       "id": "tt-urbano",

@@ -70,6 +70,10 @@ When `scripts/feeds.py` prepares the feed, it writes them into `bikes_allowed` o
 
 There is a rule only where the page clearly says yes or no for a bicycle that is not folded. A ticket, a reservation or few places are still a yes. "Only on some vehicles" or "only at some hours" is no rule, because the timetable does not tell these trips apart: this is why the regional trains of Trenitalia and Trenord have none. A NeTEx feed takes no rules.
 
+A rule is for a whole line, as `bikes_allowed` is for a whole trip. The timetable cannot say that a bicycle may not get on or off at one stop, so a journey can do it where the operator forbids it: at Caroman, on line 11 of the ferries of Venice. When the publisher gives a line another name its rule is lost; the nightly [renewal](deploy.md#keep-the-timetables-fresh) then prints `no route` with the name.
+
+The credit of a feed with rules, as of one that is cut, ends with `, con modifiche` for the clients: [licences](data-licences.md#what-is-changed).
+
 ## Things to know
 
 - **Timetables end.** Some publishers post a new file every few weeks, such as the ferries of Venice and the buses of Tuscany. A date outside a timetable is reported as such. A command for every night [keeps them fresh](deploy.md#keep-the-timetables-fresh).
