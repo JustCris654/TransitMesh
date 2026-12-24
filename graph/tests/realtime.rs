@@ -459,9 +459,9 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
     for named in [1, 2] {
         let (state, app) = start(load_fixture());
         apply(&state, hm(8, 3), seen(&[(1, hm(8, 1)), (2, hm(8, 12))], Some((named, 0.0))));
-        assert_eq!(departures(&app).await[0], hm(8, 3));
+        assert_eq!(departures(&app).await[0], hm(8, 4));
         apply(&state, hm(8, 14), seen(&[(3, hm(8, 22))], Some((named + 1, 1.0))));
-        assert_eq!(departures(&app).await, [hm(8, 3), hm(8, 14), hm(8, 22)]);
+        assert_eq!(departures(&app).await, [hm(8, 4), hm(8, 14), hm(8, 22)]);
         let (_, trip) = get(&app, &format!("/v1/trips/R1_0800?date={DATE}")).await;
         assert_eq!(trip["stop_times"][1]["realtime_arrival"], hm(8, 12), "it is there");
     }
@@ -469,13 +469,21 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
     let (state, app) = start(load_fixture());
     apply(&state, hm(7, 55), seen(&[(1, hm(8, 0))], Some((1, 0.5))));
     assert_eq!(departures(&app).await[0], hm(8, 0));
-    // An early ferry waits at B for its planned departure.
+    // A bus that waits at its first stop is late at the others too, also at those that
+    // had a prediction.
+    let (state, app) = start(load_fixture());
+    apply(&state, hm(8, 1), seen(&[(2, hm(8, 12))], Some((1, 0.0))));
+    apply(&state, hm(8, 5), seen(&[], Some((1, 0.0))));
+    assert_eq!(departures(&app).await, [hm(8, 6), hm(8, 16), hm(8, 26)]);
+    // An early ferry waits at B for its planned departure, and a late one for a while.
     let mut ferries = load_fixture();
     ferries.routes.iter_mut().for_each(|r| r.mode = Mode::Ferry);
     let (state, app) = start(ferries);
     apply(&state, hm(8, 4), seen(&[(2, hm(8, 5)), (3, hm(8, 21))], Some((1, 0.5))));
-    apply(&state, hm(8, 6), seen(&[(3, hm(8, 21))], Some((2, 1.0))));
-    assert_eq!(departures(&app).await[1], hm(8, 10));
+    for (now, departure) in [(hm(8, 6), hm(8, 10)), (hm(8, 13), hm(8, 14))] {
+        apply(&state, now, seen(&[(3, hm(8, 21))], Some((2, 1.0))));
+        assert_eq!(departures(&app).await[1], departure);
+    }
 }
 
 /// `R1_LATE` leaves A at 24:30.
