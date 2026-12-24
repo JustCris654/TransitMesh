@@ -6,14 +6,14 @@ use std::future::pending;
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use common::{fixture_config, get, post_json, ready_app, ready_app_with, send};
+use common::{config, fixture_path, get, post_json, ready_app, ready_app_with, send, spawn, start_core};
 use http_body_util::BodyExt;
 use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
 use prost::Message;
 use serde_json::{json, Value};
 use tm_core::mock_graph::{self, MockGraph};
-use tm_core::{app, serve, AppState, GraphSpec, Planner};
+use tm_core::{app, serve};
 use tm_proto::v1::planner_service_client::PlannerServiceClient;
 use tm_proto::v1::{self, GetInfoRequest, GetInfoResponse, LatLon, PlanRequest};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -402,18 +402,10 @@ async fn warnings_and_statuses_are_those_of_the_json_api() {
     let [bus, rail, _] = mock_graph::multi_fixture();
     let mut old = rail.clone().with_feed_id("rail-old");
     old.feed.valid_to = old.feed.valid_from;
-    let mut mocks = Vec::new();
-    let mut config = fixture_config("http://unused".into());
-    config.graphs.clear();
-    for (id, data) in [("bus-a", bus), ("rail-b", rail), ("rail-old", old)] {
-        let mock = mock_graph::spawn(data, "127.0.0.1:0").await.unwrap();
-        config
-            .graphs
-            .push(GraphSpec::required(Some(id), &mock.url()));
-        mocks.push(mock);
-    }
-    let router = app(AppState::ready(Planner::load(&config).await.unwrap()));
-    mocks[1].set_down(true);
+    let [bus, rail, old] = [spawn(bus).await, spawn(rail).await, spawn(old).await];
+    let graphs = [("bus-a", bus.url()), ("rail-b", rail.url()), ("rail-old", old.url())];
+    let router = app(start_core(config(&graphs, fixture_path())).await);
+    rail.set_down(true);
 
     let channel = Endpoint::from_shared(listen(&router).await).unwrap();
     let mut client = PlannerServiceClient::new(channel.connect().await.unwrap());

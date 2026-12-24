@@ -85,53 +85,20 @@ struct Shared {
 }
 
 impl AppState {
-    fn new(
-        registry: Registry,
-        token: Option<RegisterToken>,
-        graph_timeout: Duration,
-        sharing: Sharing,
-    ) -> AppState {
+    /// A core that is still loading: the registry has the static graphs, and
+    /// [`start`] adds the rebuild worker that makes it ready.
+    fn new(config: &Config, sharing: Sharing) -> AppState {
         AppState {
             inner: Arc::new(Shared {
                 planner: RwLock::new(None),
-                registry: Mutex::new(registry),
+                registry: Mutex::new(Registry::new(&config.graphs)),
                 wake: Notify::new(),
-                token,
-                graph_timeout,
+                token: config.register_token.clone(),
+                graph_timeout: config.params.graph_timeout,
                 sharing,
                 fleets: RwLock::default(),
             }),
         }
-    }
-
-    /// No planner and no registration; nothing will make it ready.
-    pub fn loading() -> AppState {
-        let graph_timeout = Params::default().graph_timeout;
-        AppState::new(Registry::default(), None, graph_timeout, Sharing::default())
-    }
-
-    /// Serves `planner`, without registration (tests and tools).
-    pub fn ready(planner: Planner) -> AppState {
-        let state = AppState::loading();
-        state.set_planner(Some(Arc::new(planner)));
-        state
-    }
-
-    /// Loading state of a core started from `config`: the registry with the
-    /// static graphs, the admin endpoints when `TM_REGISTER_TOKEN` is set.
-    /// [`start`] adds the rebuild worker that makes it ready, and the shared
-    /// vehicles.
-    pub fn for_config(config: &Config) -> AppState {
-        AppState::with_sharing(config, Sharing::default())
-    }
-
-    fn with_sharing(config: &Config, sharing: Sharing) -> AppState {
-        AppState::new(
-            Registry::new(&config.graphs),
-            config.register_token.clone(),
-            config.params.graph_timeout,
-            sharing,
-        )
     }
 
     /// The shared vehicles; they do not depend on the planner.
@@ -212,7 +179,7 @@ impl AppState {
 /// sharing systems are polled by tasks of their own ([`sharing::start`]).
 pub fn start(config: Config) -> (AppState, tokio::task::JoinHandle<Result<(), String>>) {
     let sharing = sharing::start(config.sharing.clone(), config.sharing_polling);
-    let state = AppState::with_sharing(&config, sharing);
+    let state = AppState::new(&config, sharing);
     let worker = tokio::spawn(registry::run_worker(state.clone(), config));
     (state, worker)
 }

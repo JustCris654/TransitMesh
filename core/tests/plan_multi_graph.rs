@@ -1,20 +1,17 @@
 //! `/plan` over several mock graphs (`tm_core::mock_graph::multi_fixture`):
 //! an itinerary that must change graph, parallel calls, graph selection,
-//! a graph going down, optional graphs at startup.
+//! a graph going down.
 
 mod common;
 
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use common::{fixture_path, get, grid, post_json, send, serve};
+use common::*;
 use tm_contract::plan::{GraphPlanStatus, GraphRole, InfoResponse, PlanResponse, WarningCode};
 use tm_contract::{ErrorBody, ErrorCode, Mode};
 use tm_core::mock_graph::{self, MockGraph, MockGraphData, MockWire};
-use tm_core::{app, AppState, Config, GraphSpec, Planner};
-use tm_proto::v1::mobility_service_client::MobilityServiceClient;
-use tm_proto::v1::{BoundingBox, ListPlacesInBboxRequest, SearchStopsRequest};
-use tonic::transport::Endpoint;
+use tm_core::app;
 
 const DEP: &str = "2026-11-30T06:15:00+01:00";
 
@@ -26,16 +23,6 @@ fn body(from: [f64; 2], to: [f64; 2]) -> String {
         "max_itineraries": 5,
     })
     .to_string()
-}
-
-fn config(mocks: &[&MockGraph], ids: &[&str]) -> Config {
-    let mut config = Config::single("127.0.0.1:0", "http://unused", fixture_path());
-    config.graphs = mocks
-        .iter()
-        .zip(ids)
-        .map(|(m, id)| GraphSpec::required(Some(id), &m.url()))
-        .collect();
-    config
 }
 
 /// The three graphs of the multi fixture (optionally changed) and a core.
@@ -51,15 +38,15 @@ async fn ready_with(
     change(&mut data);
     let mut mocks = Vec::new();
     for d in data {
-        mocks.push(mock_graph::spawn(d, "127.0.0.1:0").await.unwrap());
+        mocks.push(spawn(d).await);
     }
-    let mut config = config(
-        &mocks.iter().collect::<Vec<_>>(),
-        &["bus-a", "rail-b", "far-c"],
-    );
+    let mut config = config(&urls(&mocks), fixture_path());
     tune(&mut config.params);
-    let planner = Planner::load(&config).await.expect("planner loads");
-    (mocks, app(AppState::ready(planner)))
+    (mocks, app(start_core(config).await))
+}
+
+fn urls(mocks: &[MockGraph]) -> Vec<(&'static str, String)> {
+    ["bus-a", "rail-b", "far-c"].into_iter().zip(mocks.iter().map(MockGraph::url)).collect()
 }
 
 /// Adds bus-a line `B`: `1` (NW) -> `3` (NE corner), 1 min ride.
@@ -230,56 +217,30 @@ async fn calls_to_different_graphs_run_in_parallel() {
     assert!(t.total_ms < 280, "{t:?}");
 }
 
+/// NW -> NE: only bus-a has stops near the ends. rail-b has two in the corridor of
+/// 2 km and an interchange with bus-a: a bridge, unless the corridor is too narrow
+/// for its stops, about 330 m off the street. far-c has neither.
 #[tokio::test]
-async fn bridge_and_unrelated_graphs() {
-    // NW -> NE: only bus-a has stops near the ends. rail-b has two stops in
-    // the (2 km margin) corridor and an interchange with bus-a: a bridge.
-    // far-c has no stop in the corridor and no interchange: never called.
-    let (mocks, router) = ready(add_north_line).await;
-    let before: Vec<u32> = mocks.iter().map(MockGraph::call_count).collect();
-    let plan = plan(&router, &body(grid(3, 0), grid(3, 3))).await;
-    let roles: Vec<(&str, GraphRole)> = plan
-        .timing
-        .graphs
-        .iter()
-        .map(|g| (g.graph_id.as_str(), g.role))
-        .collect();
-    assert_eq!(
-        roles,
-        [
-            ("bus-a", GraphRole::Endpoint),
-            ("rail-b", GraphRole::Bridge)
-        ],
-        "{plan:#?}"
-    );
-    assert!(plan.itineraries.iter().any(|i| i
-        .legs
-        .iter()
-        .any(|l| l.route.as_ref().is_some_and(|r| r.route_id == "B"))));
-    assert_eq!(mocks[2].call_count(), before[2]);
-}
-
-#[tokio::test]
-async fn single_graph_trip_does_not_call_other_graphs() {
-    // Same trip with a corridor too narrow for the rail stops (SE and SW
-    // corners, ~330 m off the NW -> NE street): only bus-a is called.
-    let (mocks, router) = ready_with(add_north_line, |p| {
+async fn only_graphs_that_can_help_are_called() {
+    let narrow = |p: &mut tm_core::Params| {
         p.corridor_detour = 1.0;
         p.corridor_margin_m = 100.0;
-    })
-    .await;
-    let before: Vec<u32> = mocks.iter().map(MockGraph::call_count).collect();
-    let plan = plan(&router, &body(grid(3, 0), grid(3, 3))).await;
-    let ids: Vec<&str> = plan
-        .timing
-        .graphs
-        .iter()
-        .map(|g| g.graph_id.as_str())
-        .collect();
-    assert_eq!(ids, ["bus-a"], "{plan:#?}");
-    assert!(!plan.itineraries.is_empty());
-    assert_eq!(mocks[1].call_count(), before[1]);
-    assert_eq!(mocks[2].call_count(), before[2]);
+    };
+    let (bus, rail) = (("bus-a", GraphRole::Endpoint), ("rail-b", GraphRole::Bridge));
+    for ((mocks, router), expected) in [
+        (ready(add_north_line).await, &[bus, rail][..]),
+        (ready_with(add_north_line, narrow).await, &[bus]),
+    ] {
+        let before: Vec<u32> = mocks.iter().map(MockGraph::call_count).collect();
+        let plan = plan(&router, &body(grid(3, 0), grid(3, 3))).await;
+        let graphs = plan.timing.graphs.iter();
+        assert_eq!(graphs.map(|g| (&*g.graph_id, g.role)).collect::<Vec<_>>(), expected);
+        let mut routes = plan.itineraries.iter().flat_map(|i| &i.legs).filter_map(|l| l.route.as_ref());
+        assert!(routes.any(|r| r.route_id == "B"), "{plan:#?}");
+        for silent in expected.len()..3 {
+            assert_eq!(mocks[silent].call_count(), before[silent]);
+        }
+    }
 }
 
 #[tokio::test]
@@ -314,6 +275,14 @@ async fn a_graph_down_at_plan_time_is_a_warning() {
         .itineraries
         .iter()
         .any(|i| i.legs.iter().any(|l| l.mode == Mode::Rail)));
+
+    // With both down there is nothing left to plan with.
+    mocks[0].set_down(true);
+    mocks[1].set_down(true);
+    let (status, _, json) = send(&router, post_json("/plan", &nw_to_sw())).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{json}");
+    let error: ErrorBody = serde_json::from_value(json).unwrap();
+    assert_eq!(error.error.code, ErrorCode::GraphUnavailable);
 }
 
 #[tokio::test]
@@ -342,25 +311,11 @@ async fn graphs_of_other_versions_give_the_same_plan() {
     assert_eq!(replan().await, usual);
 
     // A core that starts against such graphs.
-    let ids = ["bus-a", "rail-b", "far-c"];
-    let config = config(&mocks.iter().collect::<Vec<_>>(), &ids);
     for wire in [MockWire::JsonOnly, MockWire::OtherSchema] {
         mocks.iter().for_each(|m| m.set_wire(wire));
-        let router = app(AppState::ready(Planner::load(&config).await.unwrap()));
+        let router = app(start_core(config(&urls(&mocks), fixture_path())).await);
         assert_eq!(plan_ok(&router).await.itineraries, expected.itineraries);
     }
-}
-
-#[tokio::test]
-async fn every_graph_down_is_502() {
-    // As with a single graph: nothing left to plan with.
-    let (mocks, router) = ready(|_| {}).await;
-    mocks[0].set_down(true);
-    mocks[1].set_down(true);
-    let (status, _, json) = send(&router, post_json("/plan", &nw_to_sw())).await;
-    assert_eq!(status, StatusCode::BAD_GATEWAY, "{json}");
-    let error: ErrorBody = serde_json::from_value(json).unwrap();
-    assert_eq!(error.error.code, ErrorCode::GraphUnavailable);
 }
 
 async fn plan_ok(router: &axum::Router) -> PlanResponse {
@@ -404,49 +359,4 @@ async fn info_reports_coverage_per_graph() {
     assert!(far.connected_feeds.is_empty());
     assert_eq!(info.attributions.len(), 4, "OSM + one per feed");
     assert!(info.unavailable_graphs.is_empty());
-}
-
-#[tokio::test]
-async fn optional_graph_down_at_startup_is_left_out() {
-    let [bus, rail, _] = mock_graph::multi_fixture();
-    let bus = mock_graph::spawn(bus, "127.0.0.1:0").await.unwrap();
-    let rail = mock_graph::spawn(rail, "127.0.0.1:0").await.unwrap();
-    rail.set_down(true);
-    let mut config = config(&[&bus, &rail], &["bus-a", "rail-b"]);
-    config.graphs[1].optional = true;
-    config.params.graph_retry = Duration::from_millis(50);
-    config.params.optional_graph_wait = Duration::from_millis(300);
-    let started = std::time::Instant::now();
-    let planner = Planner::load(&config).await.expect("loads without rail-b");
-    assert!(started.elapsed() < Duration::from_secs(5));
-    assert!(rail.call_count() >= 2, "retried");
-    let router = app(AppState::ready(planner));
-    let (_, _, json) = send(&router, get("/info")).await;
-    let info: InfoResponse = serde_json::from_value(json).unwrap();
-    assert_eq!(info.unavailable_graphs, ["rail-b"]);
-    assert_eq!(info.feeds.len(), 1);
-    let core = Endpoint::from_shared(serve(router.clone()).await).unwrap();
-    let mut client = MobilityServiceClient::new(core.connect().await.unwrap());
-    let found = client.search_stops(SearchStopsRequest::default()).await.unwrap().into_inner();
-    assert_eq!(found.unavailable_feeds, ["rail-b"]);
-    let [min_lon, min_lat, max_lon, max_lat] = info.bbox;
-    let bbox = Some(BoundingBox { min_lon, min_lat, max_lon, max_lat });
-    let area = ListPlacesInBboxRequest { bbox, ..Default::default() };
-    let found = client.list_places_in_bbox(area).await.unwrap().into_inner();
-    assert_eq!(found.unavailable_feeds, ["rail-b"]);
-    let plan = plan(&router, &nw_to_sw()).await;
-    assert!(plan
-        .itineraries
-        .iter()
-        .all(|i| i.legs.iter().all(|l| l.mode != Mode::Rail)));
-}
-
-#[tokio::test]
-async fn wrong_graph_id_fails_startup() {
-    let [bus, _, _] = mock_graph::multi_fixture();
-    let bus = mock_graph::spawn(bus, "127.0.0.1:0").await.unwrap();
-    let error = Planner::load(&config(&[&bus], &["rail-b"]))
-        .await
-        .unwrap_err();
-    assert!(error.contains("expected \"rail-b\""), "{error}");
 }

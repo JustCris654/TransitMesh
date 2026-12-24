@@ -51,7 +51,7 @@ fn place_fixture() -> MockGraphData {
     let mut route3 = data.routes[0].clone();
     (route3.route_id, route3.short_name) = ("R3".into(), Some("3".into()));
     data.routes.push(route3);
-    data.with_derived_feed_fields()
+    data
 }
 
 #[tokio::test]

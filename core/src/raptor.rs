@@ -329,10 +329,6 @@ impl PatternStore {
         self.active[g as usize] = false;
     }
 
-    pub fn is_active(&self, g: GraphIdx) -> bool {
-        self.active[g as usize]
-    }
-
     /// Plan clock = graph clock + `offset` for graph `g`.
     pub fn set_offset(&mut self, g: GraphIdx, offset: ServiceTime) {
         self.offsets[g as usize] = offset;
@@ -751,10 +747,6 @@ impl Journey {
             .iter()
             .filter(|l| matches!(l, JourneyLeg::Ride { .. }))
             .count()
-    }
-
-    pub fn transfers(&self) -> usize {
-        self.rides().saturating_sub(1)
     }
 
     pub fn walk_distance_m(&self) -> f64 {
@@ -1364,9 +1356,9 @@ mod tests {
             .enumerate()
             .map(|(i, id)| stop(id, 45.0 + i as f64 * 0.01))
             .collect();
-        let mut linked = LinkedStops::link(
+        let mut linked = LinkedStops::link_graphs(
             &graph,
-            stops,
+            vec![stops],
             LinkParams {
                 stop_snap_radius_m: 500.0,
                 max_transfer_m: 500.0,
