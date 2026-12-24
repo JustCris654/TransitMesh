@@ -20,7 +20,7 @@ fn data(name: &str) -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
-/// Tuesday inside every feed's validity (see docs/interregional.md).
+/// Tuesday inside every feed's validity.
 const DATE: &str = "2026-12-01";
 
 fn stops_near(feed: &Feed, (lat, lon): (f64, f64), radius_m: f64) -> Vec<String> {

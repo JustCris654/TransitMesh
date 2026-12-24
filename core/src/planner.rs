@@ -1,5 +1,5 @@
 //! Loaded planner state and the `/plan` flow, over one or more regional
-//! graphs (`docs/interregional.md`).
+//! graphs (`docs/internals/search.md`).
 
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap};
@@ -791,7 +791,7 @@ impl Planner {
 
     /// `POST /plan`: direct walk plus a RAPTOR search over patterns
     /// fetched round by round from the graphs selected for this plan
-    /// (`docs/contracts.md` 3.3, `docs/interregional.md`).
+    /// (`docs/contracts.md` 3.3, `docs/internals/search.md`).
     pub async fn plan(
         self: Arc<Self>,
         request: PlanRequest,

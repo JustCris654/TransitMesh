@@ -1,5 +1,5 @@
 //! Core admin API: graph self-registration (`docs/contracts.md` section 3.5,
-//! design in `docs/graph-registration.md`).
+//! design in `docs/internals/hot-reload.md`).
 //!
 //! A graph that starts announces itself to the core with
 //! `POST /admin/graphs`; the core pulls the rest through the graph API,

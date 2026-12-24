@@ -758,7 +758,7 @@ def compose_text(catalog, out_name=None, catalog_path=DEFAULT_CATALOG):
     w("# The graph image is built once (by the first graph service); the other")
     w(f"# graph services only reference {GRAPH_IMAGE} (pull_policy: never).")
     w("# Static TM_GRAPHS is the source of truth; graph self-registration")
-    w("# (docs/graph-registration.md) is not enabled here.")
+    w("# (docs/internals/hot-reload.md) is not enabled here.")
     if cs["project"]:
         w(f"name: {cs['project']}")
         w("")

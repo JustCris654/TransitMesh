@@ -1,0 +1,634 @@
+/* Two sections, two signs: yellow as the list of departures for whoever uses
+   TransitMesh, blue as the name of a station for whoever wants to know how it is
+   built. Everything else is ink on paper. */
+
+@font-face {
+  font-family: Archivo;
+  src: url(archivo-latin.woff2) format('woff2');
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Archivo;
+  src: url(archivo-latin-ext.woff2) format('woff2');
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+1E00-1E9F, U+2020, U+20A0-20AB, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root {
+  color-scheme: light dark;
+  --yellow: #ffcc00;
+  --blue: #0b3d91;
+  --ink: light-dark(#10182a, #e6eaf2);
+  --quiet: light-dark(#4d586d, #a5b0c5);
+  --paper: light-dark(#ffffff, #121a29);
+  --shade: light-dark(#eef1f6, #1c2739);
+  --rule: light-dark(#cdd4e0, #35425a);
+  --link: light-dark(#0b3d91, #9dbdff);
+  --sign: var(--yellow);
+  --on-sign: #10182a;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+.built {
+  --sign: var(--blue);
+  --on-sign: #ffffff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-padding-top: 5rem;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  font: 400 1.0625rem/1.6 Archivo, 'Helvetica Neue', Arial, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+a {
+  color: var(--link);
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: 1px;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 3px solid light-dark(#0b3d91, #ffcc00);
+  outline-offset: 2px;
+}
+
+.skip {
+  position: absolute;
+  left: -100vw;
+  z-index: 3;
+  padding: 0.75rem 1rem;
+  color: #10182a;
+  background: #fff;
+}
+
+.skip:focus {
+  left: 0;
+}
+
+/* The sign on top */
+
+header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  color: var(--on-sign);
+  background: var(--sign);
+}
+
+.sign {
+  display: flex;
+  align-items: stretch;
+  gap: 2.5rem;
+  max-width: 82rem;
+  min-height: 3.75rem;
+  margin: 0 auto;
+  padding: 0 1.5rem;
+}
+
+.sign a {
+  display: flex;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+}
+
+.sign .name {
+  font-size: 1.375rem;
+  font-weight: 750;
+  font-stretch: 86%;
+}
+
+.tabs {
+  display: flex;
+  gap: 1.75rem;
+}
+
+.sign .tab {
+  border-block: 5px solid transparent;
+  font-weight: 550;
+}
+
+.sign a:hover {
+  text-decoration: underline;
+}
+
+.sign .tab[aria-current] {
+  border-bottom-color: currentColor;
+  font-weight: 700;
+}
+
+.sign .source {
+  margin-left: auto;
+}
+
+.sign :focus-visible {
+  outline-color: currentColor;
+  outline-offset: -4px;
+}
+
+/* Menu, text, contents */
+
+.page {
+  display: grid;
+  grid-template-columns: 13.5rem minmax(0, 44rem) 13rem;
+  gap: 3.5rem;
+  justify-content: space-between;
+  max-width: 82rem;
+  margin: 0 auto;
+  padding: 0 1.5rem;
+}
+
+.wide .page {
+  grid-template-columns: 13.5rem minmax(0, 1fr);
+}
+
+.wide .contents {
+  display: none;
+}
+
+.wide article > :not(.motion, .in-words) {
+  max-width: 44rem;
+}
+
+.menu,
+.contents {
+  position: sticky;
+  top: 3.75rem;
+  align-self: start;
+  max-height: calc(100vh - 3.75rem);
+  overflow-y: auto;
+  padding: 2.5rem 0 2rem;
+  font-size: 0.9688rem;
+  line-height: 1.35;
+}
+
+.menu summary {
+  display: none;
+}
+
+/* The pages of a section are stops on one line. */
+.menu ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.menu li {
+  position: relative;
+  margin: 0;
+}
+
+.menu li::before {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--line);
+}
+
+.menu li:first-child::before {
+  top: 50%;
+}
+
+.menu li:last-child::before {
+  bottom: 50%;
+}
+
+.menu {
+  --line: light-dark(#ffcc00, #ffcc00);
+}
+
+.built .menu {
+  --line: light-dark(#0b3d91, #6f97e8);
+}
+
+.menu a {
+  position: relative;
+  display: block;
+  padding: 0.5rem 0.25rem 0.5rem 2rem;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.menu a::before {
+  content: '';
+  position: absolute;
+  left: 1px;
+  top: calc(50% - 8px);
+  width: 16px;
+  height: 16px;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: var(--paper);
+}
+
+.menu a:hover {
+  text-decoration: underline;
+}
+
+.menu a[aria-current] {
+  font-weight: 700;
+}
+
+.menu a[aria-current]::before {
+  background: var(--ink);
+}
+
+.contents h2 {
+  margin: 0 0 0.6rem;
+  font-size: inherit;
+  font-weight: 700;
+}
+
+.contents ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.contents a {
+  display: block;
+  padding: 0.3rem 0;
+  color: var(--quiet);
+  text-decoration: none;
+}
+
+.contents a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+main {
+  min-width: 0;
+  padding: 2.5rem 0 4rem;
+}
+
+/* Text */
+
+h1,
+h2,
+h3 {
+  font-stretch: 84%;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+
+h1 {
+  margin: 0 0 1.5rem;
+  font-size: clamp(2.125rem, 1.4rem + 2.6vw, 3.25rem);
+  font-weight: 720;
+  letter-spacing: -0.012em;
+}
+
+h2 {
+  margin: 3.25rem 0 1rem;
+  font-size: 1.75rem;
+  font-weight: 700;
+}
+
+h3 {
+  margin: 2.25rem 0 0.75rem;
+  font-size: 1.3125rem;
+  font-weight: 680;
+}
+
+p,
+ul,
+ol,
+dl {
+  margin: 0 0 1.15rem;
+}
+
+ul,
+ol {
+  padding-left: 1.4rem;
+}
+
+li {
+  margin-bottom: 0.4rem;
+}
+
+.anchor {
+  color: var(--quiet);
+  font-weight: 400;
+  text-decoration: none;
+  opacity: 0;
+}
+
+:is(h2, h3, h4):hover .anchor,
+.anchor:focus-visible {
+  opacity: 1;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+article img[src$='.jpg'] {
+  border: 1px solid var(--rule);
+}
+
+code {
+  padding: 0.1em 0.3em;
+  font: 0.875em/1.5 var(--mono);
+  background: var(--shade);
+  overflow-wrap: anywhere;
+}
+
+.code {
+  position: relative;
+  margin: 0 0 1.4rem;
+}
+
+.code + .code {
+  margin-top: -0.9rem;
+}
+
+pre {
+  margin: 0;
+  padding: 1rem 1.15rem;
+  overflow-x: auto;
+  background: var(--shade);
+}
+
+pre code {
+  padding: 0;
+  font-size: 0.8438rem;
+  background: none;
+  overflow-wrap: normal;
+}
+
+/* What a command answers is set apart from what one types. */
+.code:is([data-lang='bash'], [data-lang='yaml'], [data-lang='nginx']) pre {
+  border-left: 5px solid var(--ink);
+}
+
+.comment {
+  color: var(--quiet);
+}
+
+.copy {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--rule);
+  font: 550 0.8125rem/1.4 Archivo, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .copy {
+    opacity: 0;
+  }
+
+  .code:hover .copy,
+  .copy:focus-visible {
+    opacity: 1;
+  }
+}
+
+.table {
+  margin: 0 0 1.5rem;
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  padding: 0.5rem 0.9rem 0.5rem 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  border-bottom: 2px solid var(--ink);
+  font-weight: 650;
+}
+
+td code {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+:is(th, td).right {
+  text-align: right;
+}
+
+/* A list of departures, as it hangs in a station. */
+.board {
+  margin: 2rem 0;
+  color: #10182a;
+  background: var(--yellow);
+}
+
+figure.board figcaption {
+  padding: 1rem 1.25rem 0.35rem;
+  font-size: 1.375rem;
+  font-weight: 750;
+  font-stretch: 84%;
+}
+
+.board .table {
+  margin: 0;
+}
+
+.board table {
+  font-weight: 550;
+  font-stretch: 88%;
+}
+
+.board :is(th, td) {
+  padding: 0.45rem 0.75rem;
+  border-color: #10182a;
+}
+
+.board :is(th, td):first-child {
+  padding-left: 1.25rem;
+}
+
+.board td {
+  border-bottom-width: 1px;
+}
+
+.board tr:last-child td {
+  border-bottom: 0;
+}
+
+.board td:first-child {
+  font-size: 1.1875rem;
+  font-weight: 750;
+  line-height: 1.2;
+}
+
+/* Below the text */
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 4rem;
+  padding-top: 1.25rem;
+  border-top: 5px solid var(--sign);
+}
+
+.steps a {
+  font-weight: 650;
+}
+
+.steps a:only-child[rel='next'] {
+  margin-left: auto;
+}
+
+.steps span {
+  font-weight: 400;
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
+  margin-top: 2.5rem;
+  font-size: 0.875rem;
+  color: var(--quiet);
+}
+
+@media (max-width: 75rem) {
+  .page {
+    grid-template-columns: 13.5rem minmax(0, 46rem);
+    justify-content: start;
+  }
+
+  .contents {
+    display: none;
+  }
+}
+
+@media (max-width: 56rem) {
+  header {
+    position: static;
+  }
+
+  .sign {
+    flex-wrap: wrap;
+    gap: 0 1.25rem;
+    padding: 0 1rem;
+  }
+
+  .sign .name {
+    width: 100%;
+    padding-top: 0.55rem;
+    font-size: 1.1875rem;
+  }
+
+  .sign .tab {
+    min-height: 2.75rem;
+    border-block-width: 4px;
+  }
+
+  html {
+    scroll-padding-top: 1rem;
+  }
+
+  .page,
+  .wide .page {
+    display: block;
+    padding: 0 1rem;
+  }
+
+  .menu {
+    position: static;
+    max-height: none;
+    padding: 0;
+    margin: 0 -1rem;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .menu summary {
+    display: list-item;
+    margin-left: 1rem;
+    padding: 0.75rem 0;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .menu ol {
+    padding: 0 1rem 0.75rem;
+  }
+
+  main {
+    padding-top: 1.75rem;
+  }
+
+  /* The list of departures reads better as one departure after the other. */
+  figure.board thead {
+    display: none;
+  }
+
+  figure.board :is(table, tbody) {
+    display: block;
+  }
+
+  figure.board tr {
+    display: grid;
+    grid-template-columns: 3.6rem 1fr 7.6rem;
+    gap: 0 0.5rem;
+    padding: 0.6rem 1rem;
+    border-bottom: 1px solid #10182a;
+  }
+
+  figure.board tr:last-child {
+    border-bottom: 0;
+  }
+
+  figure.board :is(td, td:first-child) {
+    padding: 0;
+    border: 0;
+  }
+
+  figure.board td:nth-child(1) { grid-area: 1 / 1; }
+  figure.board td:nth-child(2) { grid-area: 1 / 2; font-weight: 700; }
+  figure.board td:nth-child(3) { grid-area: 1 / 3; font-weight: 700; }
+  figure.board td:nth-child(4) { grid-area: 2 / 2; }
+  figure.board td:nth-child(5) { grid-area: 2 / 1; }
+  figure.board td:nth-child(6) { grid-area: 2 / 3; }
+  figure.board figcaption { padding: 0.9rem 1rem 0.2rem; }
+}
+
+@media print {
+  header, .menu, .contents, .steps, .copy, .motion { display: none; }
+  .page { display: block; }
+}

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 460" role="img" font-family="Archivo, 'Helvetica Neue', Arial, sans-serif">
+<rect width="880" height="460" fill="#0b3d91"/>
+<path d="M130 250V318" stroke="#fff" stroke-width="2"/>
+<path d="M337 250V318" stroke="#fff" stroke-width="2"/>
+<path d="M543 250V318" stroke="#fff" stroke-width="2"/>
+<path d="M750 250V318" stroke="#fff" stroke-width="2"/>
+<circle cx="130" cy="297" r="5" fill="#ffcc00" stroke="#ffcc00" stroke-width="2.5"/>
+<circle cx="337" cy="272" r="5" fill="#0b3d91" stroke="#fff" stroke-width="2.5"/>
+<circle cx="543" cy="297" r="5" fill="#ffcc00" stroke="#ffcc00" stroke-width="2.5"/>
+<circle cx="750" cy="272" r="5" fill="#0b3d91" stroke="#fff" stroke-width="2.5"/>
+<path d="M300 62V104" stroke="#fff" stroke-width="2"/>
+<path d="M580 62V104" stroke="#fff" stroke-width="2"/>
+<rect x="215" y="22" width="170" height="40" fill="#0b3d91" stroke="#fff" stroke-width="2"/>
+<text x="300" y="47" font-size="16" font-weight="600" fill="#fff" text-anchor="middle">Web app</text>
+<rect x="495" y="22" width="170" height="40" fill="#0b3d91" stroke="#fff" stroke-width="2"/>
+<text x="580" y="47" font-size="16" font-weight="600" fill="#fff" text-anchor="middle">Your app</text>
+<text x="440" y="88" font-size="13.5" font-weight="400" fill="#c9d8ff" text-anchor="middle">gRPC, gRPC-web, JSON</text>
+<rect x="40" y="104" width="800" height="146" fill="#062561" stroke="#fff" stroke-width="2"/>
+<text x="64" y="136" font-size="22" font-weight="700" fill="#fff" text-anchor="start">Core</text>
+<text x="121" y="136" font-size="14" font-weight="400" fill="#c9d8ff" text-anchor="start">tm-core, one process</text>
+<path d="M64 158h158" stroke="#ffcc00" stroke-width="3"/>
+<text x="64" y="183" font-size="17" font-weight="650" fill="#fff" text-anchor="start">Streets</text>
+<text x="64" y="205" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="start">OpenStreetMap: walks,</text>
+<text x="64" y="224" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="start">rides, directions</text>
+<path d="M262 158h158" stroke="#ffcc00" stroke-width="3"/>
+<text x="262" y="183" font-size="17" font-weight="650" fill="#fff" text-anchor="start">Stops</text>
+<text x="262" y="205" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="start">of all networks, and the</text>
+<text x="262" y="224" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="start">walks between them</text>
+<path d="M460 158h158" stroke="#ffcc00" stroke-width="3"/>
+<text x="460" y="183" font-size="17" font-weight="650" fill="#fff" text-anchor="start">Search</text>
+<text x="460" y="205" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="start">rounds over the lines</text>
+<text x="460" y="224" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="start">that the graphs send</text>
+<path d="M658 158h158" stroke="#ffcc00" stroke-width="3"/>
+<text x="658" y="183" font-size="17" font-weight="650" fill="#fff" text-anchor="start">Registry</text>
+<text x="658" y="205" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="start">networks that join,</text>
+<text x="658" y="224" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="start">change and leave</text>
+<rect x="40" y="318" width="180" height="74" fill="#062561" stroke="#fff" stroke-width="2"/>
+<text x="130" y="349" font-size="18" font-weight="700" fill="#fff" text-anchor="middle">Graph</text>
+<text x="130" y="373" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="middle">City buses, GTFS</text>
+<rect x="247" y="318" width="180" height="74" fill="#062561" stroke="#fff" stroke-width="2"/>
+<text x="337" y="349" font-size="18" font-weight="700" fill="#fff" text-anchor="middle">Graph</text>
+<text x="337" y="373" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="middle">Railway, NeTEx</text>
+<rect x="453" y="318" width="180" height="74" fill="#062561" stroke="#fff" stroke-width="2"/>
+<text x="543" y="349" font-size="18" font-weight="700" fill="#fff" text-anchor="middle">Graph</text>
+<text x="543" y="373" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="middle">Ferries, GTFS + real time</text>
+<rect x="660" y="318" width="180" height="74" fill="#0b3d91" stroke="#fff" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="750" y="349" font-size="18" font-weight="700" fill="#fff" text-anchor="middle">Graph</text>
+<text x="750" y="373" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="middle">The next one</text>
+<circle cx="222" cy="427" r="5" fill="#0b3d91" stroke="#fff" stroke-width="2.5"/>
+<text x="236" y="432" font-size="14" font-weight="400" fill="#fff" text-anchor="start">Which lines leave from these stops?</text>
+<circle cx="500" cy="427" r="5" fill="#ffcc00"/>
+<text x="514" y="432" font-size="14" font-weight="400" fill="#fff" text-anchor="start">Lines with their trips and times</text>
+</svg>

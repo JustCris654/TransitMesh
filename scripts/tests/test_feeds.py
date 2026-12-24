@@ -90,11 +90,15 @@ class UsageTest(unittest.TestCase):
         with open(os.path.join(REPO, rel), encoding="utf-8") as f:
             cat = json.load(f)
         self.assertEqual(len(cat["feeds"]), expected_count, rel)
+        with open(os.path.join(REPO, "docs", "data-licences.md"), encoding="utf-8") as f:
+            licences = f.read()
         self.assertLessEqual(set(cat.get("compose") or {}), {"file", "data_dir", "region", "project"}, rel)
         ids, ports, services, files = set(), set(), set(), set()
         for f in cat["feeds"]:
             feeds.check_feed(f)
             self.assertEqual(f.get("usage"), "open", f["id"])
+            self.assertIn(f"- `{f['id']}`: `{f['attribution']}`", licences)
+            self.assertIn(f["licence_url"], licences, f["id"])
             self.assertNotIn("request_headers", f, f["id"])
             self.assertNotIn("terms", f, f["id"])
             self.assertNotIn("terms_url", f, f["id"])

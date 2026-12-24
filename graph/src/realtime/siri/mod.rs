@@ -3,7 +3,7 @@
 //! SIRI sends journeys, vehicles and situations, and a server that knows its
 //! client sends only those that changed. [`Siri`] keeps the last word on each of
 //! them until it is over and gives out the whole as a [`Snapshot`]. It reads
-//! answers to requests (SIRI Lite); it does not subscribe. See `docs/siri.md`.
+//! answers to requests (SIRI Lite); it does not subscribe. See `docs/internals/siri.md`.
 
 mod document;
 mod mapping;

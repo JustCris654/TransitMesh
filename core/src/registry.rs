@@ -1,5 +1,5 @@
 //! The graph registry and the planner rebuild worker
-//! (`docs/graph-registration.md`, `docs/contracts.md` 3.5).
+//! (`docs/internals/hot-reload.md`, `docs/contracts.md` 3.5).
 //!
 //! The registry knows every graph, keyed by `feed_id`: static graphs from
 //! the configuration and graphs registered with `POST /admin/graphs`. Its
