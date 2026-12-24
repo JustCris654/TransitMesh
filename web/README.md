@@ -226,13 +226,13 @@ give the next state and the messages. All its thresholds are starting values and
 are in `src/guidance/settings.ts`. `src/guidance/session.ts` connects it to the
 phone (`src/device/`) and to the core: `RefreshItinerary` for all rides to come
 every 20 to 60 s, and `GetTrip` once for each, because only it has the line
-before and after the ride. A refresh sends no position, only since when the
-traveller is at the stop. Nothing is asked while the page is hidden, nor from
-half an hour after the end of the journey on. On a core without `RefreshItinerary`,
-`GetTrip` and `ListVehiclePositions` do the same, and other journeys start from
-the next stop. The tests of the engine move simulated travellers
-(`src/guidance/simulation.ts`), whose phone can give a position every 1 to 10
-seconds, with errors and pauses.
+before and after the ride. A refresh sends where the journey ends and since when
+the traveller is at the stop, but not where they are. Nothing is asked while the
+page is hidden, nor from half an hour after the end of the journey on. On a core
+without `RefreshItinerary`, `GetTrip` and `ListVehiclePositions` do the same, and
+other journeys start from the next stop. The tests of the engine move simulated
+travellers (`src/guidance/simulation.ts`), whose phone can give a position every 1
+to 10 seconds, with errors and pauses.
 
 "Registra il percorso per i test", before leaving, keeps every event with its
 positions in the IndexedDB of the browser. Nothing is sent: only the traveller

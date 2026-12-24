@@ -414,6 +414,9 @@ export interface ItineraryRide {
 export interface RefreshRequest {
   /** Those that are left, the one under way first. */
   rides: ItineraryRide[]
+  /** Where the journey ends, as in the plan. */
+  to: LatLon
+  to_place?: StopRef
   /** When the traveller can be, or was, at the first stop; `null` on board of the first ride. */
   ready_at: DateTimeString | null
   /** Also list the other departures of the rides that have not begun. */

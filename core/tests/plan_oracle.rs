@@ -1121,16 +1121,16 @@ fn alternatives(case: &Case) -> Result<(), String> {
                 continue;
             }
             let (from, to) = (node(&ride.from), node(&ride.to));
-            let ready = |stop| match i.checked_sub(1).map(|before| rides[before]) {
-                Some(last) => {
-                    let change_s = net.change_s(options, node(&last.to), stop)?;
-                    Some(last.arrival.timestamp() + change_s)
-                }
-                None => {
-                    let earliest = if case.arrive_by { i64::MIN / 2 } else { case.at };
-                    Some(earliest + case.access_s(&case.from, stop, from)?)
-                }
+            let last = i.checked_sub(1).map(|before| rides[before]);
+            let before_s = |stop| match last {
+                Some(last) => Some(net.change_s(options, node(&last.to), stop)? - CHANGE_S),
+                None => case.access_s(&case.from, stop, from),
             };
+            let start = match last {
+                Some(last) => last.arrival.timestamp() + CHANGE_S,
+                None => if case.arrive_by { i64::MIN / 2 } else { case.at },
+            };
+            let ready = |stop| Some(start + before_s(stop)?);
             let next = rides.get(i + 1);
             let onward_s = |stop| match next {
                 Some(next) => net.change_s(options, stop, node(&next.from)),
@@ -1172,7 +1172,8 @@ fn alternatives(case: &Case) -> Result<(), String> {
                 let Some(trip) = trips.iter().find(|t| (t.1, t.2, t.4, t.5) == listed) else {
                     return Err(format!("no such ride: {a:?} for {ride:?}"));
                 };
-                let is_wrong_walk = next.is_none() && trip.3 - arrival != i64::from(a.walk_after_s);
+                let is_wrong_walk = before_s(ends[0]) != Some(a.walk_before_s.into())
+                    || next.is_none() && trip.3 - arrival != i64::from(a.walk_after_s);
                 if a.keeps_connections != (trip.3 <= due) || is_wrong_walk {
                     return Err(format!("wrong alternative {a:?} of {ride:?}"));
                 }
