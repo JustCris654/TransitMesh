@@ -63,9 +63,10 @@ pub enum TripChange {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CallUpdate {
-    /// The `stop_sequence` or the stop, or both. Neither: the first stop, for
-    /// a source that has one delay for the whole trip. Both, when the stop is
-    /// another platform of the planned station: the run stops there instead.
+    /// The `stop_sequence` or the stop, or both. Neither, for a source that has
+    /// one delay for the whole trip: the stop where the vehicle is, or the first
+    /// one without a position. Both, when the stop is another platform of the
+    /// planned station: the run stops there instead.
     pub stop_sequence: Option<u32>,
     pub stop_id: Option<String>,
     /// Without any prediction, and not skipped: the timetable holds again from

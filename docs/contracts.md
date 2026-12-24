@@ -781,8 +781,10 @@ source, or while no source answers, every endpoint answers from it alone.
 - **Predictions.** A stop without a prediction has the delay of the last one
   before it, and gives way to the next prediction when that is earlier. The
   stops before the first prediction keep the timetable, except those already
-  passed. Times never go back along a run: a stop is never earlier than the one
-  before it. A prediction more than 12 h away from the timetable is ignored.
+  passed. A single delay for the whole run counts from the stop where the
+  vehicle is or heads for; without a position, from the first one. Times never
+  go back along a run: a stop is never earlier than the one before it. A
+  prediction more than 12 h away from the timetable is ignored.
 - **Stops already passed.** A source leaves out the stops that the vehicle has
   passed, but it can also leave out others, so the position of the vehicle
   decides. Of the stops before the first prediction, those up to the one where
