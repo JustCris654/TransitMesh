@@ -776,6 +776,71 @@ async fn an_added_run_of_the_evening_before_is_still_to_come() {
 }
 
 #[tokio::test]
+async fn a_run_that_two_trips_have_is_listed_once() {
+    // After midnight by the timetable of the evening before and by that of the day,
+    // and a second bus at 8.
+    let dir = copy_fixture("copies");
+    for (trip_id, start) in [("NIGHT", hm(28, 36)), ("MORNING", hm(4, 36)), ("R1_0800_BIS", hm(8, 0))] {
+        let append = |file: &str, line: String| {
+            let mut text = std::fs::read_to_string(dir.join(file)).unwrap();
+            text.push_str(&line);
+            std::fs::write(dir.join(file), text).unwrap();
+        };
+        append("trips.txt", format!("R1,WK,{trip_id},Charlie,0,SH1\n"));
+        for (stop, sequence, after) in [("A", 1, 0), ("B", 2, 600), ("C", 3, 1200)] {
+            let minutes = (start + after) / 60;
+            let time = format!("{:02}:{:02}:00", minutes / 60, minutes % 60);
+            append("stop_times.txt", format!("{trip_id},{time},{time},{stop},{sequence},\n"));
+        }
+    }
+    let feed = Feed::load(&dir, FeedMeta::actv("tiny"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    let state = AppState::ready(feed.unwrap());
+    let app = app(state.clone());
+
+    let night = |days: i32| (hm(4 + 24 * days, 0), hm(5 + 24 * days, 0));
+    let from_a = |(from, to)| board(&app, "A", from, to);
+    assert_eq!(from_a(night(0)).await, ["NIGHT scheduled"]);
+    // Nothing runs on a Sunday, so the Monday has only its own one.
+    assert_eq!(from_a(night(-2)).await, ["MORNING scheduled"]);
+    let eight = (hm(8, 0), hm(8, 4));
+    assert_eq!(from_a(eight).await, ["R1_0800 scheduled"]);
+    let response = patterns(&app, all_day()).await;
+    let dates: Vec<_> = runs(&response, "NIGHT").iter().map(|r| r.service_date).collect();
+    assert_eq!(dates, [date("2026-12-01"), date(DATE)]);
+    assert!(runs(&response, "MORNING").is_empty());
+    assert!(runs(&response, "R1_0800_BIS").is_empty());
+    assert_departures_are_those_of_the_stops(&app, DATE, MIDNIGHT, &["A", "B", "C"]).await;
+
+    // The one that real time knows stands for both, whichever it is.
+    let late = |trip_id, date| update(trip_id, Some(date), vec![call(1, Some(Prediction::Delay(180)))]);
+    for run in [("NIGHT", "2026-12-01"), ("MORNING", DATE)] {
+        apply(&state, hm(4, 30), Snapshot { trips: vec![late(run.0, run.1)], ..Snapshot::default() });
+        assert_eq!(from_a(night(0)).await, [format!("{} updated", run.0)]);
+        let response = patterns(&app, all_day()).await;
+        let found = ["NIGHT", "MORNING"].map(|id| runs(&response, id));
+        let mut times: Vec<_> = found.iter().flatten().map(|r| r.departures[0]).collect();
+        times.sort();
+        assert_eq!(times, [hm(4, 39), hm(28, 36)]);
+    }
+    // One bus of a day may run without the other.
+    let canceled = |trip_id, date| TripUpdate {
+        change: TripChange::Canceled,
+        ..update(trip_id, Some(date), vec![])
+    };
+    let trips = vec![canceled("NIGHT", "2026-12-01"), canceled("R1_0800", DATE)];
+    apply(&state, hm(4, 30), Snapshot { trips, ..Snapshot::default() });
+    assert_eq!(from_a(night(0)).await, ["NIGHT canceled"]);
+    assert_eq!(from_a(eight).await, ["R1_0800 canceled", "R1_0800_BIS scheduled"]);
+    // Or stop where the other does not.
+    let skip = CallUpdate { skipped: true, ..call(2, None) };
+    let trips = vec![update("R1_0800", Some(DATE), vec![skip])];
+    apply(&state, hm(4, 30), Snapshot { trips, ..Snapshot::default() });
+    let from_b = board(&app, "B", hm(8, 10), hm(8, 14)).await;
+    assert_eq!(from_b, ["R1_0800 canceled", "R1_0800_BIS scheduled"]);
+}
+
+#[tokio::test]
 async fn departures_have_the_number_of_a_train() {
     // The same trips as a train, a regional train of Trenord and a metro.
     for (route_type, name, number) in [

@@ -9,11 +9,11 @@ export interface Validity {
 const DATE_PREFIX = /^\d{4}-\d{2}-\d{2}/
 
 /**
- * Dates the core accepts: with several graphs `Plan` only refuses a date
- * outside every feed (`date_out_of_range`), so this is the span from the
- * earliest `valid_from` to the latest `valid_to`. `null` without feeds.
- * A feed without a timetable on a date inside the span is only left out of
- * the plan, see `getFeedsWithoutTimetable`.
+ * The dates on which one of the feeds can have a timetable: the span from the
+ * earliest `valid_from` to the latest `valid_to`. `null` without feeds. `Plan`
+ * refuses a date outside that of all feeds (`date_out_of_range`), or of all that are
+ * at one end of a journey that it does not find. Any other feed without a timetable
+ * is only left out of the plan, see `getFeedsWithoutTimetable`.
  */
 export function getFeedValidity(feeds: Pick<FeedSummary, 'valid_from' | 'valid_to'>[] | undefined): Validity | null {
   if (!feeds || feeds.length === 0) return null

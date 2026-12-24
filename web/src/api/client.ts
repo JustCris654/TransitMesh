@@ -636,6 +636,9 @@ function toLegAlternative(alternative: planner.LegAlternative): LegAlternative {
     from_index: hasIndexes ? alternative.fromIndex : null,
     to_index: hasIndexes ? alternative.toIndex : null,
     headsign: alternative.headsign ?? null,
+    realtime_state: REALTIME_STATES[alternative.realtimeState] ?? null,
+    scheduled_departure: alternative.scheduledDeparture ?? null,
+    scheduled_arrival: alternative.scheduledArrival ?? null,
     keeps_connections: alternative.keepsConnections,
   }
 }
