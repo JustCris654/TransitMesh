@@ -382,7 +382,14 @@ with those trips of the pattern that
    span `[departures[0], arrivals[last]]` that intersects `[from_time, to_time]`.
 
 A trip can appear at most once per service date; trips of different service
-dates are distinct entries (`service_date` tells them apart). Trip selection is
+dates are distinct entries (`service_date` tells them apart). Two trips of one
+pattern that are at every stop at the same moment are one departure for a
+traveller, and only one is there: some feeds have the runs after midnight in the
+timetable of the evening before (28:36) and again in that of the day (04:36), and
+some have two vehicles of a line that go together. It is the one that real time
+knows, then the one of the earliest service date, then the first by `trip_id`. Two
+trains with different numbers stay two, and so do two runs of one service date of
+which one is canceled or skips a stop. Trip selection is
 per pattern, not per requested stop, so a pattern fetched in round 1 is valid
 for every later round of the same search. Patterns with no selected trips are
 omitted. Each pattern lists its full stop sequence; `arrivals` and
@@ -696,8 +703,10 @@ of a station or entrance: 404.
   take passengers at the stop, so not those that end there, also when real time
   cuts them short. Times are graph times of `date`, sorted by `departure`, then
   `trip_id`. A trip that passes twice is listed twice, but one that has the stop
-  several times in a row stands there and is listed once, when it leaves. Empty on
-  a date without service.
+  several times in a row stands there and is listed once, when it leaves. Of two
+  trips that are one departure only one is listed (2.6): a run that `date` has at
+  04:36 and the day before at 28:36 is in the list of the day before. Empty on a
+  date without service.
 - `trip_short_name`: the number of the train (`route_type` 2 or 100 to 199),
   without the line that some feeds write before it (`RE_80 - 25528`).
   `null` for any other vehicle, metro included, where the feeds have codes of the
@@ -1217,9 +1226,11 @@ for.
   there, with `keeps_connections: false` when it is too late for the rest of the
   itinerary: it tells what a missed connection costs. `walk_after_s` are the
   seconds from its arrival to the stop of the next ride, or to the destination: at
-  another platform not those of the leg. A train that the feed has in more than
-  one version is there once, and never when it is the train of the leg: versions
-  have the same `trip_short_name` and leave within 2 minutes of each other. All of
+  another platform not those of the leg. A departure is there once, and never when
+  it is the one of the leg: two trips are one departure when they are of the same
+  line (`route_id`) and at the same two stops at the same times, or when they are
+  versions of one train, with the same `trip_short_name` and less than 2 minutes
+  between them. All of
   them are trips that the search has looked at, at their best known times and
   without canceled ones, so a leg near the end of these can have no later
   departure.
@@ -1716,6 +1727,9 @@ entry for each feed that is missing, and for each feed whose timetable does not
 cover the day of `from`. Such a feed is still asked: the last night goes on into
 the next day. A stop that is repeated in its request has departures only at its
 first place.
+
+A departure that a feed has as two trips is listed once in `ListDepartures` and
+`GetStop`, by the rules of 2.6.
 
 **A train is listed once** in `ListDepartures`, also when several feeds have it, or
 one feed has it in several versions. Two departures are one train when all of this

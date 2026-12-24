@@ -20,6 +20,7 @@ use crate::{
         Source,
     },
     netex,
+    query::rows_departing_by,
 };
 
 /// Seconds in a service day; the date ± 1 shift of the contract.
@@ -115,6 +116,8 @@ pub struct TripRec {
     pub first_sequence: u32,
     /// `stop_sequence` per stop, only when they do not count up by one.
     pub stop_sequences: Option<Box<[u32]>>,
+    /// Whether [`PatternRec::copies`] has any for this trip.
+    pub has_copies: bool,
 }
 
 impl TripRec {
@@ -186,6 +189,27 @@ impl PatternRec {
 
     pub fn last_arrival(&self, row: usize) -> i32 {
         self.arrivals[(row + 1) * self.stops.len() - 1]
+    }
+
+    /// The other rows with the times of `row` at every stop, maybe on the clock of a
+    /// service date next to its own, and how many days later they are: 28:36 is also
+    /// 04:36 of the next day.
+    pub fn copies(&self, row: usize) -> impl Iterator<Item = (usize, i32)> + '_ {
+        DAY_SHIFTS.into_iter().flat_map(move |shift| {
+            let start = self.first_departure(row) + shift;
+            let first = rows_departing_by(self, 0, i64::from(start) - 1);
+            let is_same = move |own: &[i32], other: &[i32]| {
+                own.iter().zip(other).all(|(own, other)| own + shift == *other)
+            };
+            (first..self.trips.len())
+                .take_while(move |&other| self.first_departure(other) == start)
+                .filter(move |&other| {
+                    other != row
+                        && is_same(self.departures(row), self.departures(other))
+                        && is_same(self.arrivals(row), self.arrivals(other))
+                })
+                .map(move |other| (other, shift / DAY))
+        })
     }
 }
 
@@ -1098,6 +1122,7 @@ fn build_feed(
                 stop_dists: t.dists,
                 first_sequence: t.first_sequence,
                 stop_sequences: t.sequences,
+                has_copies: patterns[pattern as usize].copies(row as usize).next().is_some(),
             }
         })
         .collect();
