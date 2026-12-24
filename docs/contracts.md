@@ -1848,20 +1848,21 @@ here: the JSON API has the three calls it had before the gRPC API, and no later 
   is `ready_at`, or the best known arrival of the ride before plus the walk. A
   canceled or missed ride has them too. When the ride before it cannot be taken or is
   not known there are none: when the traveller is there depends on what they take
-  instead of that one. When the ride after it cannot be taken or is not known, none of
-  them has `keeps_connections`.
+  instead of that one. When its change is lost, they are for who gets on it all the
+  same: ask again with what the traveller takes instead. When the ride after it cannot
+  be taken or is not known, none of them has `keeps_connections`.
 - **Catching one.** `walk_before_s` counts from where the ride before ends, but for
   the first ride from the stop of that ride, where the traveller is at `ready_at`:
   the core does not know the origin. So one rule holds here and in a plan: the
   traveller catches a departure that leaves at least `walk_before_s` after they set
   out. That is at the `arrival` of the ride before; for the first ride when they
   leave the origin, here at `ready_at`; and now, when that is later. After a ride
-  the list has only those that also leave the time to change vehicles (5). When the
-  arrival of the ride before is over, who is on board of it (`ready_at` is empty) gets
-  off now at the earliest. Else the traveller is on the way to the stop of this ride or
-  waits there: `walk_before_s` is then what is left of that way, and to another stop the
-  walk on from there, or back to where the ride before ends and from there, whichever is
-  shorter.
+  the list has only those that also leave the time to change vehicles (5), or what is
+  left of it for who is at the stop already. When the arrival of the ride before is
+  over, who is on board of it (`ready_at` is empty) gets off now at the earliest. Else
+  the traveller is on the way to the stop of this ride or waits there: `walk_before_s`
+  is then what is left of that way, and to another stop the walk on from there, or back
+  to where the ride before ends and from there, whichever is shorter.
 - **Destination.** `to` and `to_place` have the rules of 3.3 and are optional, each
   without the other too. With them the `walk_after_s` of an alternative to the last
   ride that ends at another stop is the walk from there to the destination, and 0 at a
