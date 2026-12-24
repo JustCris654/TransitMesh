@@ -71,7 +71,7 @@ export function describeRental({ range_m: rangeM, price }: Pick<RentalVehicle, '
   return [rangeM === null ? null : `autonomia ${formatDistance(rangeM)}`, price].filter(Boolean).join(' · ')
 }
 
-const RIDE_LABELS: Record<SharingMode, string> = {
+export const RIDE_LABELS: Record<SharingMode, string> = {
   bicycle: 'in bici',
   scooter: 'in monopattino',
   moped: 'in scooter',

@@ -19,6 +19,7 @@ import {
   resolveLineColors,
   type NetworkChange,
 } from '../lib/legs.ts'
+import type { ParkedVehicle } from '../lib/own-vehicle-choice.ts'
 import { BICYCLE_STATE_LABELS, getParkingLabel } from '../lib/own-vehicle.ts'
 import { getArrivalTime, getDepartureTime, getLiveStatus } from '../lib/realtime.ts'
 import { describeRental } from '../lib/sharing.ts'
@@ -42,10 +43,12 @@ export interface ItineraryDetailProps {
   onBack: () => void
   /** Start the guidance. */
   onStart: (itinerary: Itinerary) => void
+  /** Look for the way back to the own vehicle, where this itinerary leaves it. */
+  onGoBack: (parked: ParkedVehicle) => void
 }
 
 /** Step-by-step list of the selected itinerary. */
-export function ItineraryDetail({ itinerary, origin, destination, referenceDate, onBack, onStart }: ItineraryDetailProps) {
+export function ItineraryDetail({ itinerary, origin, destination, referenceDate, onBack, onStart, onGoBack }: ItineraryDetailProps) {
   const placeName = (place: Place, neighbour: Leg) => getPlaceName({ place, neighbour, origin, destination })
   const legs = listShownLegs(itinerary.legs)
   const lastLeg = itinerary.legs[itinerary.legs.length - 1]
@@ -84,6 +87,7 @@ export function ItineraryDetail({ itinerary, origin, destination, referenceDate,
                 fromName={placeName(leg.from, previous ?? leg)}
                 toName={placeName(leg.to, legs[index + 1] ?? leg)}
                 isWithBicycle={itinerary.vehicle_use === 'on_board'}
+                onGoBack={onGoBack}
               />
             </li>
           )
@@ -109,10 +113,11 @@ interface LegStepsProps {
   toName: string
   /** The traveller has it with them on the whole journey, in hand where they walk. */
   isWithBicycle: boolean
+  onGoBack: (parked: ParkedVehicle) => void
 }
 
-function LegSteps({ leg, change, fromName, toName, isWithBicycle }: LegStepsProps) {
-  if (leg.own_vehicle) return <OwnLegStep leg={leg} fromName={fromName} toName={toName} />
+function LegSteps({ leg, change, fromName, toName, isWithBicycle, onGoBack }: LegStepsProps) {
+  if (leg.own_vehicle) return <OwnLegStep leg={leg} fromName={fromName} toName={toName} onGoBack={onGoBack} />
   if (isSharedLeg(leg)) return <SharedLegStep leg={leg} />
   if (leg.mode === 'walk')
     return (
