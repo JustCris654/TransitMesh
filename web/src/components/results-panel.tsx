@@ -2,7 +2,6 @@ import type { Itinerary, PlanWarning, Timing } from '../api/contract.ts'
 import { describeError } from '../api/errors.ts'
 import type { MoreState, PlanState } from '../hooks/use-plan.ts'
 import type { Endpoint } from '../lib/endpoints.ts'
-import type { Validity } from '../lib/feeds.ts'
 import { formatGraphTimings, formatTiming, formatWeekdayDate } from '../lib/format.ts'
 import type { Direction } from '../lib/more-itineraries.ts'
 import { describeWarning } from '../lib/networks.ts'
@@ -20,8 +19,6 @@ export interface ResultsPanelProps {
   destination: Endpoint | null
   /** Service date (`YYYY-MM-DD`) the current search started from. */
   referenceDate: string | null
-  /** Dates with a timetable, from `GetInfo`. */
-  validity: Validity | null
   isMock: boolean
   /** Select an itinerary and show its steps. */
   onOpen: (key: string) => void
@@ -41,7 +38,6 @@ export function ResultsPanel({
   origin,
   destination,
   referenceDate,
-  validity,
   isMock,
   onOpen,
   onBack,
@@ -66,7 +62,7 @@ export function ResultsPanel({
     )
 
   if (planState.status === 'error') {
-    const { title, hint, technical, isRetryable } = describeError({ error: planState.error, validity })
+    const { title, hint, technical, isRetryable } = describeError({ error: planState.error })
     return (
       <div className="results__error" role="alert">
         <strong>{title}</strong>

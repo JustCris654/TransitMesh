@@ -281,11 +281,16 @@ describe('buildMockPlan, interregional', () => {
     expect(back.some((itinerary) => chain(itinerary) === 'rail:trenitalia-veneto')).toBe(true)
   })
 
-  it('leaves out a graph outside its validity, with a warning', () => {
+  it('leaves out a graph outside its validity, with a warning, and refuses a date that no graph at one end has', () => {
     // 2027-03-01: ACTV ended on 2027-01-15, MOM and Trenitalia still run.
-    const { itineraries, timing, warnings } = plan({ from: centro.point, to: treviso.point, departure: '2027-03-01T08:00:00' })
+    const march = { to: treviso.point, departure: '2027-03-01T08:00:00' }
+    expect(() => plan({ ...march, from: centro.point })).toThrow(
+      expect.objectContaining({ code: 'date_out_of_range', message: expect.stringMatching(/validity 2026-11-16\.\.2027-01-15$/) }),
+    )
+    const { itineraries, timing, warnings } = plan({ ...march, from: stazione.point })
     expect(warnings).toEqual([expect.objectContaining({ code: 'graph_out_of_range', graph_id: 'actv-aut' })])
     expect(timing.graphs.find((graph) => graph.graph_id === 'actv-aut')).toMatchObject({ status: 'out_of_range', calls: 0 })
+    expect(itineraries.length).toBeGreaterThan(0)
     expect(itineraries.flatMap((itinerary) => itinerary.legs).some((leg) => leg.feed_id === 'actv-aut')).toBe(false)
   })
 })

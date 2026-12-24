@@ -134,13 +134,13 @@ plan or a stop list mentions a `feed_id` not yet in `GetInfo` (for example a
 graph registered after startup), the app calls `GetInfo` again once and
 updates credits, legend and timetable validity.
 
-Dates: `Plan` only refuses a date outside every feed; inside that span a
-feed without a timetable is left out, and the form says which ("Per questa
-data mancano gli orari di MOM").
+Dates: `Plan` refuses a date outside every feed, or outside all those at one end
+of a journey that it does not find; any other feed without a timetable is left out,
+and the form says which ("Per questa data mancano gli orari di MOM").
 
 Errors are shown in Italian with a hint and, where a retry can help, a
 "Riprova" button; the raw server message stays under "Dettagli tecnici".
-`date_out_of_range` names the dates that have a timetable (from `GetInfo`),
+`date_out_of_range` names the dates that have a timetable (from the message),
 `outside_coverage` says which end is off the street network. While `GetInfo`
 does not answer (core still starting) the app retries it every 5 s.
 

@@ -54,8 +54,8 @@ fn parse_departure(raw: &str, tz: Tz) -> Option<DateTime<Tz>> {
 }
 
 /// 422 `date_out_of_range` unless the local departure date is in the
-/// validity of at least one feed (graphs out of their validity are left out
-/// of the plan with a warning).
+/// validity of at least one of `feeds`: all of them before a search, those at one
+/// end of the journey when nothing was found.
 pub fn check_feed_date<'a>(
     departure: &DateTime<Tz>,
     feeds: impl IntoIterator<Item = &'a FeedInfo>,
