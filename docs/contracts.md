@@ -2068,7 +2068,7 @@ graph.
 | Longest walk to one, and from its station | 10 min, car 15 min |
 | Longest way to the first stop or from the last one with one, everything included | 15 min |
 | Graph call timeout | 5 s |
-| Searches of `/plan` at once | the number of processors, `TM_MAX_SEARCHES`, and four times as many in the queue. One that waits more than 250 ms for a graph does not count |
+| Searches of `/plan` at once | the number of processors, `TM_MAX_SEARCHES`, and four times as many in the queue. One that waits more than 20 ms for a graph does not count |
 | Snap radius for origin/destination | 500 m |
 
 ## 6. Out of scope
