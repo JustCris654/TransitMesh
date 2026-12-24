@@ -347,6 +347,11 @@ graphs answer in parallel, so adding graphs adds little wall time.
 - The clip script strips the converter's `0083_` prefix from Trenitalia route
   names (`RV`, `REG`, `FR`); the train number is in `trip_short_name`.
   The clipped feed also keeps a few Trenitalia replacement bus trips.
+- The conversion puts the stations of half the Trenitalia lines some points
+  too early in `shapes.txt`: 9 406 of 74 710 ways between two stations went
+  back and forth, some for hundreds of kilometres. The clip script puts them
+  where the line is shortest, which leaves 22. Most of the ways have no point
+  between the two stations, so on the map they are straight.
 - Interchange walks are plain walks: no station-specific minimum change
   times, no GTFS `transfers.txt`, no platform levels (`levels.txt` is
   ignored).
