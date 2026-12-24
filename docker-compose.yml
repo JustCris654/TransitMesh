@@ -74,7 +74,7 @@ services:
       TM_FEED_NAME: "Trenitalia (rail, clipped to the nord-est extract)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
-      TM_FEED_ATTRIBUTION: "Dati ferroviari: Trenitalia S.p.A. / CCISS MMTIS, GTFS by deryclem/trenitalia-gtfs (CC BY 4.0)"
+      TM_FEED_ATTRIBUTION: "Dati ferroviari: Trenitalia S.p.A. / CCISS MMTIS, GTFS by deryclem/trenitalia-gtfs (CC BY 4.0), con modifiche"
     ports:
       - "8083:8083"
     healthcheck:
@@ -93,7 +93,7 @@ services:
       TM_FEED_NAME: "ACTV navigazione (vaporetti)"
       TM_FEED_LICENCE_NAME: "IODL 2.0 / CC BY (Comune di Venezia open data regulation, art. 6)"
       TM_FEED_LICENCE_URL: "https://actv.avmspa.it/sites/default/files/Regolamento%20COdiVE_open_data.pdf"
-      TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: ACTV S.p.A. / Comune di Venezia"
+      TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: ACTV S.p.A. / Comune di Venezia, con modifiche"
       TM_REALTIME: "gtfs-rt=https://tpl.actv.it/nav/GTFSRT/tripUpdates,gtfs-rt=https://tpl.actv.it/nav/GTFSRT/vehiclePositions"
     ports:
       - "8084:8084"
@@ -132,7 +132,7 @@ services:
       TM_FEED_NAME: "Trentino trasporti extraurbano (bus + Trento-Male railway)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
-      TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: Trentino trasporti S.p.A. (CC BY 4.0)"
+      TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: Trentino trasporti S.p.A. (CC BY 4.0), con modifiche"
     ports:
       - "8086:8086"
     healthcheck:
@@ -151,7 +151,7 @@ services:
       TM_FEED_NAME: "Alto Adige / Suedtirol public transport (STA)"
       TM_FEED_LICENCE_NAME: "CC0 1.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/publicdomain/zero/1.0/"
-      TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: STA - Strutture Trasporto Alto Adige, via Open Data Hub (CC0)"
+      TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: STA - Strutture Trasporto Alto Adige, via Open Data Hub (CC0), con modifiche"
     ports:
       - "8087:8087"
     healthcheck:
@@ -170,7 +170,7 @@ services:
       TM_FEED_NAME: "TPER Bologna (bus)"
       TM_FEED_LICENCE_NAME: "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/3.0/it/"
-      TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)"
+      TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT), con modifiche"
     ports:
       - "8088:8088"
     healthcheck:
@@ -189,7 +189,7 @@ services:
       TM_FEED_NAME: "TPER Ferrara (bus)"
       TM_FEED_LICENCE_NAME: "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/3.0/it/"
-      TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)"
+      TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT), con modifiche"
     ports:
       - "8089:8089"
     healthcheck:
@@ -230,6 +230,10 @@ services:
       TM_OSM_PATH: "data/osm/region-walk.osm.pbf"
       # Municipalities, for the town of every place; without the file there is none.
       TM_BOUNDARIES_PATH: "data/osm/boundaries.osm.pbf"
+      # Where an own vehicle can be left; without the file no car can.
+      TM_PARKING_PATH: "data/osm/parking.osm.pbf"
+      # Areas where nobody may take a bicycle, not even pushed.
+      TM_NO_BICYCLES_FILE: "feeds/venice-no-bicycles.geojson"
       # Shared vehicles, read live from public GBFS feeds; empty turns them off.
       TM_SHARING_FILE: "feeds/sharing.json"
       # id=url per graph; id?=url marks a graph flagged optional in the catalog.
@@ -246,6 +250,7 @@ services:
         tper-mx=http://graph-tpermx:8090
     volumes:
       - ./data:/app/data:ro
+      - ./feeds/venice-no-bicycles.geojson:/app/feeds/venice-no-bicycles.geojson:ro
       - ./feeds/sharing.json:/app/feeds/sharing.json:ro
     depends_on:
       graph-actv:

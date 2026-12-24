@@ -19,6 +19,8 @@ import {
   resolveLineColors,
   type NetworkChange,
 } from '../lib/legs.ts'
+import type { ParkedVehicle } from '../lib/own-vehicle-choice.ts'
+import { getParkingLabel } from '../lib/own-vehicle.ts'
 import { getArrivalTime, getDepartureTime, getLiveStatus } from '../lib/realtime.ts'
 import { describeRental } from '../lib/sharing.ts'
 import { AlertList } from './alert-list.tsx'
@@ -27,6 +29,7 @@ import { LegChip, LegChips, LineChip } from './leg-chips.tsx'
 import { LiveBadge } from './live-badge.tsx'
 import { LiveClock } from './live-clock.tsx'
 import { ModeIcon } from './mode-icon.tsx'
+import { OwnLegStep } from './own-vehicle-steps.tsx'
 import { RentalLink } from './rental-link.tsx'
 
 const MIN_WAIT_SHOWN_S = 60
@@ -40,10 +43,12 @@ export interface ItineraryDetailProps {
   onBack: () => void
   /** Start the guidance. */
   onStart: (itinerary: Itinerary) => void
+  /** Look for the way back to the own vehicle, where this itinerary leaves it. */
+  onGoBack: (parked: ParkedVehicle) => void
 }
 
 /** Step-by-step list of the selected itinerary. */
-export function ItineraryDetail({ itinerary, origin, destination, referenceDate, onBack, onStart }: ItineraryDetailProps) {
+export function ItineraryDetail({ itinerary, origin, destination, referenceDate, onBack, onStart, onGoBack }: ItineraryDetailProps) {
   const placeName = (place: Place, neighbour: Leg) => getPlaceName({ place, neighbour, origin, destination })
   const legs = listShownLegs(itinerary.legs)
   const lastLeg = itinerary.legs[itinerary.legs.length - 1]
@@ -78,9 +83,12 @@ export function ItineraryDetail({ itinerary, origin, destination, referenceDate,
               )}
               <LegSteps
                 leg={leg}
+                next={legs[index + 1]}
                 change={getNetworkChange({ legs, index })}
                 fromName={placeName(leg.from, previous ?? leg)}
                 toName={placeName(leg.to, legs[index + 1] ?? leg)}
+                isWithBicycle={itinerary.vehicle_use === 'on_board'}
+                onGoBack={onGoBack}
               />
             </li>
           )
@@ -99,7 +107,19 @@ export function ItineraryDetail({ itinerary, origin, destination, referenceDate,
   )
 }
 
-function LegSteps({ leg, change, fromName, toName }: { leg: Leg; change: NetworkChange | null; fromName: string; toName: string }) {
+interface LegStepsProps {
+  leg: Leg
+  next: Leg | undefined
+  change: NetworkChange | null
+  fromName: string
+  toName: string
+  /** The traveller has it with them on the whole journey, in hand where they walk. */
+  isWithBicycle: boolean
+  onGoBack: (parked: ParkedVehicle) => void
+}
+
+function LegSteps({ leg, next, change, fromName, toName, isWithBicycle, onGoBack }: LegStepsProps) {
+  if (leg.own_vehicle) return <OwnLegStep leg={leg} next={next} fromName={fromName} toName={toName} onGoBack={onGoBack} />
   if (isSharedLeg(leg)) return <SharedLegStep leg={leg} />
   if (leg.mode === 'walk')
     return (
@@ -116,6 +136,7 @@ function LegSteps({ leg, change, fromName, toName }: { leg: Leg; change: Network
               {MODE_LABELS.walk} {formatDistance(leg.distance_m)} · {formatDuration(leg.duration_s)}
             </span>
           )}
+          {isWithBicycle && <span className="step__sub">Con la bici a mano</span>}
           <span className="step__sub">{getWalkDescription({ leg, fromName, toName })}</span>
         </span>
       </div>
@@ -148,6 +169,7 @@ function LegSteps({ leg, change, fromName, toName }: { leg: Leg; change: Network
           </span>
         )}
         {leg.tight_change && <span className="step__tight-change">{describeTightChange(leg)}</span>}
+        {leg.bicycles && <span className="step__sub">Bici ammessa</span>}
         <span className="step__stop">
           Sali a <strong>{fromName}</strong>
         </span>
@@ -310,11 +332,12 @@ function NetworkChangeBadge({ change }: { change: NetworkChange }) {
 /**
  * The core names request points `Origin`/`Destination`: show the name of
  * the chosen place or address, else "Partenza" / "Destinazione". It has no name for a
- * shared vehicle in the street: show the kind of vehicle, that of the `neighbour` leg.
+ * vehicle in the street: show its kind, that of the `neighbour` leg. Some parking places
+ * have none either.
  */
 function getPlaceName({ place, neighbour, origin, destination }: { place: Place; neighbour: Leg; origin: Endpoint | null; destination: Endpoint | null }) {
   if (place.stop_id !== null || place.station_id !== null) return place.name
   if (place.name === 'Origin') return origin?.isNamed ? origin.label : 'Partenza'
   if (place.name === 'Destination') return destination?.isNamed ? destination.label : 'Destinazione'
-  return place.name || getLegLabel(neighbour)
+  return place.name || (place.parking ? getParkingLabel(place.parking) : getLegLabel(neighbour))
 }

@@ -74,6 +74,9 @@ pub struct TripDetail {
     /// the run on the requested date, or now without a date.
     #[serde(default)]
     pub alerts: Vec<Alert>,
+    /// As in `graph::TripSegment`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bicycles: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

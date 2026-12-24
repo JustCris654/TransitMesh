@@ -1,10 +1,12 @@
-import type { Itinerary, PlanWarning, Timing } from '../api/contract.ts'
+import type { Itinerary, OwnVehicle, PlanWarning, Timing } from '../api/contract.ts'
 import { describeError } from '../api/errors.ts'
 import type { MoreState, PlanState } from '../hooks/use-plan.ts'
 import type { Endpoint } from '../lib/endpoints.ts'
 import { formatGraphTimings, formatTiming, formatWeekdayDate } from '../lib/format.ts'
 import type { Direction } from '../lib/more-itineraries.ts'
 import { describeWarning } from '../lib/networks.ts'
+import { MAX_RIDE_MAX_S, type ParkedVehicle } from '../lib/own-vehicle-choice.ts'
+import { OWN_VEHICLE_WORDS } from '../lib/own-vehicle.ts'
 import { describeEmptyResultsHint } from '../lib/search-options.ts'
 import { ItineraryDetail } from './itinerary-detail.tsx'
 import { ItineraryList } from './itinerary-list.tsx'
@@ -26,6 +28,8 @@ export interface ResultsPanelProps {
   onRetry: () => void
   /** Start the guidance of an itinerary. */
   onStart: (itinerary: Itinerary) => void
+  /** Look for the way back to the own vehicle, where an itinerary leaves it. */
+  onGoBack: (parked: ParkedVehicle) => void
   /** Look for itineraries before or after those in the list. */
   onMore: (direction: Direction) => void
 }
@@ -43,6 +47,7 @@ export function ResultsPanel({
   onBack,
   onRetry,
   onStart,
+  onGoBack,
   onMore,
 }: ResultsPanelProps) {
   if (planState.status === 'idle')
@@ -93,6 +98,7 @@ export function ResultsPanel({
           referenceDate={referenceDate}
           onBack={onBack}
           onStart={onStart}
+          onGoBack={onGoBack}
         />
         <Warnings warnings={warnings} />
         <TimingNote timing={timing} isMock={isMock} />
@@ -118,6 +124,7 @@ export function ResultsPanel({
       </>
     )
 
+  const { own_vehicle: ownVehicle } = planState.request
   const dateLabel = referenceDate ? formatWeekdayDate(referenceDate) : ''
   return (
     <>
@@ -125,12 +132,19 @@ export function ResultsPanel({
         {itineraries.length === 1 ? '1 itinerario' : `${itineraries.length} itinerari`}
         {dateLabel && <span className="results__date"> · {dateLabel}</span>}
       </h2>
+      {ownVehicle && itineraries.every(({ vehicle_use }) => vehicle_use === null) && <p className="results__hint">{describeMissingOwn(ownVehicle)}</p>}
       <ItineraryList itineraries={itineraries} selectedItinerary={selectedItinerary} referenceDate={referenceDate} onOpen={onOpen} />
       <MoreItineraries more={planState.more} onMore={onMore} />
       <Warnings warnings={warnings} />
       <TimingNote timing={timing} isMock={isMock} />
     </>
   )
+}
+
+/** A longer way to a stop is of use only on the way out, and a car often has none that is worth it. */
+function describeMissingOwn({ mode, uses, parked_at, max_ride_s = 0 }: OwnVehicle) {
+  const isShort = mode !== 'car' && !parked_at && uses.some((use) => use !== 'whole_way') && max_ride_s < MAX_RIDE_MAX_S
+  return `Nessun itinerario con ${OWN_VEHICLE_WORDS[mode].the}${isShort ? ': prova con un tempo massimo più lungo' : ''}.`
 }
 
 const MORE_BUTTONS: [Direction, string, string][] = [

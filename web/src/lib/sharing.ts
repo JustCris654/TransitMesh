@@ -64,15 +64,15 @@ export function describeRental({ range_m: rangeM, price }: Pick<RentalVehicle, '
   return [rangeM === null ? null : `autonomia ${formatDistance(rangeM)}`, price].filter(Boolean).join(' · ')
 }
 
-const RIDE_LABELS: Record<SharingMode, string> = {
+export const RIDE_LABELS: Record<SharingMode, string> = {
   bicycle: 'in bici',
   scooter: 'in monopattino',
   moped: 'in scooter',
   car: 'in auto',
 }
 
-/** Distance ridden per shared mode: `['1,4 km in bici']`. */
-export function describeSharedRides(legs: Leg[]) {
+/** Distance on each shared vehicle, or on the own one: `['1,4 km in bici']`. No itinerary has both. */
+export function describeRides(legs: Leg[]) {
   return SHARING_MODES.flatMap((mode) => {
     const metres = legs.reduce((sum, leg) => (leg.mode === mode ? sum + leg.distance_m : sum), 0)
     return metres > 0 ? [`${formatDistance(metres)} ${RIDE_LABELS[mode]}`] : []

@@ -13,6 +13,7 @@ use tm_contract::Bbox;
 
 use crate::access::{Access, Profile, Use};
 use crate::geo::{haversine_m, project_on_segment, round_e7, LocalProjection};
+use crate::no_bicycles::NoBicycles;
 use crate::osm::{PointE7, RawOsm, MISSING};
 use crate::sidewalks;
 use crate::way::{Kind, Names, Way};
@@ -130,6 +131,7 @@ pub struct StreetGraph {
     meetings: [HashSet<(u8, u32)>; 2],
     grid: Grid,
     bbox: Bbox,
+    pub no_bicycles: NoBicycles,
 }
 
 /// Size figures for logs and `/info`-style reporting.
@@ -172,6 +174,7 @@ impl StreetGraph {
             names,
             marks,
             bbox,
+            no_bicycles,
         } = raw;
         // A node is a vertex when a way ends or turns back there, or it is used
         // twice.
@@ -207,6 +210,25 @@ impl StreetGraph {
         drop((vertices, uses));
 
         let mut pieces = split_ways(&refs, &way_ends, &way_access, &way_info, &vertex_of);
+        if !no_bicycles.is_empty() {
+            let is_inside = |step: &[u32]| {
+                let [from, to] = [step[0], step[1]].map(|i| degrees(point(i)));
+                let middle = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
+                [from, middle, to].into_iter().any(|p| no_bicycles.contains(p))
+            };
+            let close = |piece: &mut Piece| {
+                let (first, last) = (piece.first.min(piece.last), piece.first.max(piece.last));
+                let is_closed = refs[first as usize..=last as usize].windows(2).any(is_inside);
+                is_closed.then(|| piece.access = piece.access.without_cycling())
+            };
+            let streets = pieces.par_iter_mut().filter_map(close).count();
+            let areas = no_bicycles.names();
+            if streets == 0 {
+                tracing::warn!(areas, "no street is in the areas of TM_NO_BICYCLES_FILE");
+            } else {
+                tracing::info!(areas, streets, "streets without bicycles, by TM_NO_BICYCLES_FILE");
+            }
+        }
         let mut marks: Vec<(u32, Kind)> = marks
             .into_iter()
             .map(|(i, kind)| (vertex_of[i as usize], kind))
@@ -287,6 +309,7 @@ impl StreetGraph {
             meetings,
             grid: Grid::new(extent),
             bbox: bbox.unwrap_or(extent),
+            no_bicycles,
         };
         graph.index_edges();
         graph.name_sidewalks();

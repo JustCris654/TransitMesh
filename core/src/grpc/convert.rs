@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, Datelike, FixedOffset, SecondsFormat, TimeZone};
 use chrono_tz::Tz;
-use tm_contract::plan::{self, GraphPlanStatus, GraphRole, WarningCode};
+use tm_contract::plan::{self, GraphPlanStatus, GraphRole, ParkingKind, VehicleUse, WarningCode};
 use tm_contract::realtime::{Alert, Effect, RealtimeState, Vehicle};
 use tm_contract::{Bbox, Geometry, LatLon, Mode};
 use tm_proto::v1;
@@ -62,12 +62,46 @@ pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
         search_window_s: r.search_window_s,
         max_access_m: r.max_access_m,
         sharing_modes,
+        own_vehicle: r.own_vehicle.map(own_vehicle).transpose()?,
         max_transfers: r.max_transfers,
         avoid_modes: avoid_modes(&r.avoid_modes)?,
         walk_speed_mps: r.walk_speed_mps,
         leg_alternatives: r.leg_alternatives,
         walk_steps: r.walk_steps,
     })
+}
+
+/// Whether the vehicle can be used so is checked by [`crate::plan::check_own_vehicle`].
+pub fn own_vehicle(own: v1::OwnVehicle) -> Result<plan::OwnVehicle, ApiError> {
+    use v1::own_vehicle::Use;
+    let known = [Mode::Bicycle, Mode::Scooter, Mode::Car];
+    let known = known.into_iter().find(|&m| mode(m) as i32 == own.mode);
+    let used = |&u: &i32| match Use::try_from(u) {
+        Ok(Use::WholeWay) => Ok(VehicleUse::WholeWay),
+        Ok(Use::Park) => Ok(VehicleUse::Park),
+        Ok(Use::OnBoard) => Ok(VehicleUse::OnBoard),
+        _ => Err(ApiError::invalid_request(format!("own_vehicle.uses has the unknown value {u}"))),
+    };
+    Ok(plan::OwnVehicle {
+        mode: known.ok_or_else(|| {
+            let message = "own_vehicle.mode must be MODE_BICYCLE, MODE_SCOOTER or MODE_CAR";
+            ApiError::invalid_request(message)
+        })?,
+        uses: own.uses.iter().map(used).collect::<Result<_, _>>()?,
+        parked_at: own.parked_at.map(|p| LatLon { lat: p.lat, lon: p.lon }),
+        parking_id: own.parking_id,
+        max_ride_s: own.max_ride_s,
+    })
+}
+
+fn vehicle_use(u: VehicleUse) -> i32 {
+    use v1::own_vehicle::Use;
+    let u = match u {
+        VehicleUse::WholeWay => Use::WholeWay,
+        VehicleUse::Park => Use::Park,
+        VehicleUse::OnBoard => Use::OnBoard,
+    };
+    u as i32
 }
 
 pub fn stop_ref(v1::StopRef { feed_id, stop_id }: v1::StopRef) -> plan::StopRef {
@@ -99,6 +133,7 @@ pub fn plan_response(r: plan::PlanResponse, planner: &Planner) -> v1::PlanRespon
                 duration_s: i.duration_s,
                 transfers: i.transfers,
                 walk_distance_m: i.walk_distance_m,
+                vehicle_use: i.vehicle_use.map_or(0, vehicle_use),
                 legs: i.legs.into_iter().map(|l| leg(l, planner)).collect(),
             })
             .collect(),
@@ -139,10 +174,19 @@ pub fn info_response(r: plan::InfoResponse) -> v1::GetInfoResponse {
                 stop_count: f.stop_count,
                 modes: f.modes.into_iter().map(|m| mode(m) as i32).collect(),
                 connected_feeds: f.connected_feeds,
+                bicycles: f.bicycles,
             })
             .collect(),
         attributions: r.attributions,
         unavailable_feeds: r.unavailable_graphs,
+        own_vehicles: r
+            .own_vehicles
+            .into_iter()
+            .map(|o| v1::OwnVehicleUses {
+                mode: mode(o.mode) as i32,
+                uses: o.uses.into_iter().map(vehicle_use).collect(),
+            })
+            .collect(),
     }
 }
 
@@ -345,6 +389,19 @@ fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
         from_index: l.from_index,
         to_index: l.to_index,
         geometry_follows_line: l.geometry_follows_line,
+        own_vehicle: l.own_vehicle.map(own_ride),
+        bicycles: l.bicycles,
+    }
+}
+
+fn own_ride(r: plan::OwnRide) -> v1::OwnRide {
+    let stretch = |[start_index, end_index]: [u32; 2]| {
+        v1::own_ride::Stretch { start_index, end_index }
+    };
+    v1::OwnRide {
+        take_s: r.take_s,
+        leave_s: r.leave_s,
+        pushed: r.pushed.into_iter().map(stretch).collect(),
     }
 }
 
@@ -418,6 +475,25 @@ fn place(p: plan::Place) -> v1::Place {
         feed_id: p.feed_id,
         stop_id: p.stop_id,
         station_id: p.station_id,
+        parking: p.parking.map(parking),
+    }
+}
+
+fn parking(p: plan::Parking) -> v1::Parking {
+    use v1::parking::Kind;
+    v1::Parking {
+        parking_id: p.parking_id,
+        kind: match p.kind {
+            ParkingKind::BicycleParking => Kind::BicycleParking,
+            ParkingKind::ParkAndRide => Kind::ParkAndRide,
+            ParkingKind::CarPark => Kind::CarPark,
+            ParkingKind::NoneKnown => Kind::NoneKnown,
+        } as i32,
+        covered: p.covered,
+        supervised: p.supervised,
+        fee: p.fee,
+        capacity: p.capacity,
+        opening_hours: p.opening_hours,
     }
 }
 

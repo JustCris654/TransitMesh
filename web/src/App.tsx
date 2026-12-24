@@ -1,7 +1,7 @@
 import type { MapLibreMap } from 'maplibre-gl'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { apiClient } from './api/client.ts'
-import type { Itinerary, LatLon, MapStop, PlanRequest, PlanResponse, SharingMode, TransitMode } from './api/contract.ts'
+import type { Itinerary, LatLon, MapStop, OwnVehicleUses, PlanRequest, PlanResponse, SharingMode, TransitMode } from './api/contract.ts'
 import { geocoder } from './api/geocoder.ts'
 import { CoverageLegend } from './components/coverage-legend.tsx'
 import { Credits } from './components/credits.tsx'
@@ -32,16 +32,18 @@ import {
   getCredits,
   getRegionBbox,
 } from './lib/networks.ts'
+import { loadOwnVehicle, saveOwnVehicle, toOwnVehicle, type OwnVehicleChoice, type ParkedVehicle } from './lib/own-vehicle-choice.ts'
 import { getAvailableTrips, type SampleTrip } from './lib/sample-trips.ts'
 import { ANY_TRANSFERS, DEFAULT_MAX_ACCESS_M, DEFAULT_SEARCH_WINDOW_S, DEFAULT_WALK_SPEED_MPS, TRANSIT_MODES } from './lib/search-options.ts'
 import { getAvailableSharingModes, loadSharingModes, saveSharingModes } from './lib/sharing.ts'
-import { toDatePart, toDateTimeInputValue, toDepartureParam } from './lib/time.ts'
+import { toDatePart, toDateTimeInputValue, toDepartureParam, toServiceDate } from './lib/time.ts'
 
 /** The contract allows 3 to 5 (`max_itineraries`, an upper bound); ask for the most. */
 const MAX_ITINERARIES = 5
 
 const NO_GRAPHS: string[] = []
 const NO_POINTS: LatLon[] = []
+const NO_VEHICLES: OwnVehicleUses[] = []
 
 /** "Arriva entro" now would find only journeys of the past: suggest an hour from now. */
 const ARRIVE_BY_LEAD_MS = 3_600_000
@@ -78,6 +80,7 @@ export function App() {
   const [avoidModes, setAvoidModes] = useState<TransitMode[]>([])
   const sharingSystems = useSharingSystems()
   const [sharingModes, setSharingModes] = useState(loadSharingModes)
+  const [ownVehicle, setOwnVehicle] = useState(() => loadOwnVehicle(toServiceDate({ epochMs: Date.now(), timeZone })))
   /** Service date (`YYYY-MM-DD`) of the last search, the base of the `+1` day marks. */
   const [searchDate, setSearchDate] = useState<string | null>(null)
   const [isCoverageVisible, setIsCoverageVisible] = useState(true)
@@ -103,6 +106,7 @@ export function App() {
   const availableSharingModes = useMemo(() => getAvailableSharingModes(sharingSystems), [sharingSystems])
   const sampleTrips = useMemo(() => getAvailableTrips(info?.bbox ?? null), [info])
   const unavailableGraphs = info?.unavailable_graphs ?? NO_GRAPHS
+  const ownVehicles = info?.own_vehicles ?? NO_VEHICLES
   const visibleStopFeeds = useMemo(
     () => getVisibleStopFeeds({ feedIds: coverage.map((entry) => entry.feedId), isStopsVisible, hiddenFeedIds: hiddenStopFeeds }),
     [coverage, isStopsVisible, hiddenStopFeeds],
@@ -208,6 +212,18 @@ export function App() {
     saveSharingModes(modes)
   }
 
+  function handleOwnVehicleChange(choice: OwnVehicleChoice) {
+    setOwnVehicle(choice)
+    saveOwnVehicle(choice)
+  }
+
+  /** «Torna a riprenderla»: the form asks for the way back, and only the time is left to choose. */
+  function handleGoBack(parked: ParkedVehicle) {
+    handleOwnVehicleChange({ ...ownVehicle, mode: parked.mode, parked, isParked: true })
+    handleSwap()
+    resultsRef.current?.parentElement?.scrollTo({ top: 0 })
+  }
+
   function handleOpenItinerary(key: string) {
     setSelectedKey(key)
     setIsDetailOpen(true)
@@ -239,6 +255,7 @@ export function App() {
       search_window_s: searchWindowS,
       max_access_m: maxAccessM,
       sharing_modes: sharingModes.filter((mode) => availableSharingModes.includes(mode)),
+      own_vehicle: toOwnVehicle({ choice: ownVehicle, ownVehicles }),
       max_transfers: maxTransfers === ANY_TRANSFERS ? undefined : maxTransfers,
       avoid_modes: avoidModes,
       // The normal pace is the core's own.
@@ -249,7 +266,8 @@ export function App() {
   }
 
   function handleStart(itinerary: Itinerary) {
-    if (planState.status === 'success') guidance.start({ itinerary, request: planState.request, timeZone, isResumed: false })
+    // Who is guided left without their vehicle, and new searches start from where they are.
+    if (planState.status === 'success') guidance.start({ itinerary, request: { ...planState.request, own_vehicle: undefined }, timeZone, isResumed: false })
   }
 
   function handleRetry() {
@@ -335,6 +353,8 @@ export function App() {
               avoidModes={avoidModes}
               availableSharingModes={availableSharingModes}
               sharingModes={sharingModes}
+              ownVehicles={ownVehicles}
+              ownVehicle={ownVehicle}
               isSearching={planState.status === 'loading'}
               sampleTrips={sampleTrips}
               feeds={feeds}
@@ -357,6 +377,7 @@ export function App() {
               onWalkSpeedChange={setWalkSpeedMps}
               onAvoidModesChange={setAvoidModes}
               onSharingModesChange={handleSharingModesChange}
+              onOwnVehicleChange={handleOwnVehicleChange}
               onSubmit={handleSubmit}
             />
             <section ref={resultsRef} className="results" aria-live="polite">
@@ -372,6 +393,7 @@ export function App() {
                 onBack={() => setIsDetailOpen(false)}
                 onRetry={handleRetry}
                 onStart={handleStart}
+                onGoBack={handleGoBack}
               onMore={(direction) => void searchMore({ current: planState, direction, timeZone })}
               />
             </section>

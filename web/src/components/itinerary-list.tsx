@@ -1,8 +1,9 @@
 import type { Itinerary } from '../api/contract.ts'
 import { formatChanges, formatClock, formatDistance, formatDuration, getDayOffset } from '../lib/format.ts'
 import { countNetworkChanges, getItineraryKey, isTransitLeg } from '../lib/legs.ts'
+import { NO_TRAFFIC } from '../lib/own-vehicle.ts'
 import { collectAlerts } from '../lib/realtime.ts'
-import { describeSharedRides } from '../lib/sharing.ts'
+import { describeRides } from '../lib/sharing.ts'
 import { LegChips } from './leg-chips.tsx'
 
 /** Clickable itinerary cards: times, total duration, changes, walking and leg chips. */
@@ -72,11 +73,20 @@ export function ItinerarySummary({ itinerary, referenceDate }: { itinerary: Itin
 /** `1 cambio · 2,1 km in bici · 300 m a piedi`, or `solo a piedi · 1,2 km`. */
 function describeItinerary(itinerary: Itinerary) {
   const walk = formatDistance(itinerary.walk_distance_m)
-  const rides = describeSharedRides(itinerary.legs)
+  const rides = describeRides(itinerary.legs)
   const hasTransit = itinerary.legs.some(isTransitLeg)
   if (!hasTransit && rides.length === 0) return `solo a piedi · ${walk}`
   const changes = formatChanges({ transfers: itinerary.transfers, networkChanges: countNetworkChanges(itinerary) })
-  return [...(hasTransit ? [changes] : []), ...rides, `${walk} a piedi`].join(' · ')
+  const isByOwnCar = itinerary.legs.some((leg) => leg.own_vehicle && leg.mode === 'car')
+  return [
+    ...(hasTransit ? [changes] : []),
+    // The chips can be those of an itinerary that leaves it at the station.
+    ...(itinerary.vehicle_use === 'on_board' ? ['bici a bordo'] : []),
+    ...rides,
+    // With the own vehicle there is often no walk at all.
+    ...(itinerary.walk_distance_m > 0 || itinerary.vehicle_use === null ? [`${walk} a piedi`] : []),
+    ...(isByOwnCar ? [NO_TRAFFIC] : []),
+  ].join(' · ')
 }
 
 function DayOffset({ days }: { days: number }) {

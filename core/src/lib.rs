@@ -3,6 +3,7 @@
 pub mod access;
 pub mod admin;
 pub mod alternatives;
+pub mod bicycles;
 pub mod config;
 mod docs;
 pub mod error;
@@ -15,7 +16,10 @@ pub mod limit;
 pub mod locality;
 pub mod metrics;
 pub mod mock_graph;
+pub mod no_bicycles;
 pub mod osm;
+pub mod own;
+pub mod parking;
 pub mod plan;
 pub mod planner;
 pub mod raptor;

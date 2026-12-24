@@ -49,6 +49,7 @@ from there on. Ids pass through unchanged:
 | `headsign` | `DestinationDisplay` of the journey, of the first stop of the pattern or of the pattern, else the name of the last stop |
 | `short_name` (trains) | `PublicCode` of the journey, else a numeric `PrivateCode` or `Name` |
 | `direction_id` | `DirectionType` of the journey, pattern or `Route`: outbound 0, inbound 1 |
+| bicycles on board | `LuggageCarriageFacilityList` of a `ServiceFacilitySet` in the `facilities` of the journey, else of its `Line`; the set can be elsewhere (`ServiceFacilitySetRef`). Yes with `cyclesAllowed` or a value that begins with it, no with `noCycles` or nothing |
 | shape | the `LineString`s of the `ServiceLink`s between the stops, straight lines where one has none |
 
 Of an object that comes more than once, the highest `version` counts; a journey
@@ -71,7 +72,7 @@ weekdays, holidays included), and is counted in the log.
 Not read: `FlexibleLine`s (on demand, no fixed times), `TemplateServiceJourney`
 (counted in the log), `HeadwayJourneyGroup` and `Call`s (none of the datasets
 below has them), validity conditions of frames and objects, interchanges, fares
-and facilities.
+and the other facilities.
 
 Medians of 5 runs on an Apple M4 Max that was also running other builds. The XML
 of the Norwegian operators includes the stop registry, 400 MB in one file, which
@@ -175,7 +176,8 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
   running max of last arrival `>= from`), then filtered by active service. Of
   two trips that are at every stop at the same moment `is_copy` leaves one out
   (contract 2.6), here and in the lists of departures: in Rome that is a quarter of
-  those between 3 and 6 in the morning.
+  those between 3 and 6 in the morning. In a request with a bicycle, no trip that takes
+  it gives way to one that does not.
 - `src/geometry.rs`: cuts the shape by `shape_dist_traveled` when the trip's
   stop times and the shape both have it and it leads within 500 m of every stop
   of the trip (in some feeds the two are in different units), else projects the

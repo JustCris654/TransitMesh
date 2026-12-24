@@ -40,8 +40,9 @@ use crate::config::{Config, GraphSpec, Params};
 use crate::fleets;
 use crate::graph_client::{CallStats, GraphClient};
 use crate::locality::Localities;
+use crate::parking::ParkingPlaces;
 use crate::planner::{
-    fetch_graph_snapshot, fetch_static_graphs, load_street_graph, GraphInput, GraphSnapshot,
+    fetch_graph_snapshot, fetch_static_graphs, load_streets, GraphInput, GraphSnapshot,
     Planner,
 };
 use crate::stops::GraphIdx;
@@ -584,13 +585,17 @@ pub async fn run_worker(state: AppState, config: Config) -> Result<(), String> {
     let started = Instant::now();
     let params = config.params;
     let osm_path = config.osm_path.clone();
-    let street = tokio::task::spawn_blocking(move || load_street_graph(&osm_path));
+    let no_bicycles = config.no_bicycles.clone();
+    let street = tokio::task::spawn_blocking(move || load_streets(&osm_path, no_bicycles));
     let boundaries_path = config.boundaries_path.clone();
     let localities =
         tokio::task::spawn_blocking(move || Localities::load(boundaries_path.as_deref()));
+    let parking_path = config.parking_path.clone();
+    let parking = tokio::task::spawn_blocking(move || ParkingPlaces::load(parking_path.as_deref()));
     let statics = fetch_static_graphs(&config.graphs, &params).await?;
     let street = Arc::new(street.await.map_err(|e| e.to_string())??);
     let localities = Arc::new(localities.await.map_err(|e| e.to_string())?);
+    let parking = Arc::new(parking.await.map_err(|e| e.to_string())?);
     if !config.sharing.is_empty() {
         let worker = fleets::run_worker(state.clone(), street.clone(), params.walk_speed_mps);
         tokio::spawn(worker);
@@ -617,6 +622,7 @@ pub async fn run_worker(state: AppState, config: Config) -> Result<(), String> {
         state,
         street,
         localities,
+        parking,
         params,
         built: None,
         started: Some(started),
@@ -665,6 +671,7 @@ struct Worker {
     state: AppState,
     street: Arc<StreetGraph>,
     localities: Arc<Localities>,
+    parking: Arc<ParkingPlaces>,
     params: Params,
     /// What the serving planner was built from (`None` before the first
     /// build).
@@ -729,10 +736,10 @@ impl Worker {
         };
         let (street, params, unavailable) =
             (self.street.clone(), self.params, plan.unavailable.clone());
-        let localities = self.localities.clone();
+        let (localities, parking) = (self.localities.clone(), self.parking.clone());
         let build_started = Instant::now();
         let result = tokio::task::spawn_blocking(move || {
-            Planner::build(street, &localities, inputs, unavailable, params)
+            Planner::build(street, &localities, parking, inputs, unavailable, params)
         })
         .await
         .map_err(|e| e.to_string())

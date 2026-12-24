@@ -6,13 +6,13 @@ use std::future::pending;
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use common::{config, fixture_path, get, post_json, ready_app, ready_app_with, send, spawn, start_core};
+use common::{config, fixture_path, get, post_json, ready_app_with, send, spawn, start_core};
 use http_body_util::BodyExt;
 use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
 use prost::Message;
 use serde_json::{json, Value};
-use tm_core::mock_graph::{self, MockGraph};
+use tm_core::mock_graph::{self, MockGraph, MockGraphData};
 use tm_core::{app, serve};
 use tm_proto::v1::planner_service_client::PlannerServiceClient;
 use tm_proto::v1::{self, GetInfoRequest, GetInfoResponse, LatLon, PlanRequest};
@@ -24,7 +24,9 @@ use tonic::Code;
 
 /// The core on a free port over a mock graph, with its router for JSON requests.
 async fn start() -> (MockGraph, String, axum::Router) {
-    let (mock, router) = ready_app().await;
+    // One bus takes a bicycle.
+    let data = MockGraphData { with_bicycles: ["T13".into()].into(), ..mock_graph::fixture() };
+    let (mock, router) = ready_app_with(data).await;
     let url = listen(&router).await;
     (mock, url, router)
 }
@@ -118,6 +120,9 @@ fn leg_json(leg: &v1::Leg) -> Value {
         json["from_index"] = from.into();
         json["to_index"] = to.into();
     }
+    if leg.bicycles {
+        json["bicycles"] = true.into();
+    }
     json
 }
 
@@ -140,6 +145,7 @@ async fn native_client_gets_the_plan_of_the_json_api() {
     let legs: Vec<_> = plan.itineraries.iter().flat_map(|i| &i.legs).collect();
     let rides: Vec<_> = legs.iter().filter_map(|l| l.route.as_ref()).collect();
     assert!(!rides.is_empty());
+    assert_eq!(legs.iter().filter(|l| l.bicycles).count(), 1);
     assert!(rides
         .iter()
         .all(|r| r.feed_id == "actv-aut" && r.route_type == 3));
@@ -204,6 +210,7 @@ async fn native_client_gets_the_plan_of_the_json_api() {
         json!(info.feeds[0].valid_from),
         expected["feeds"][0]["valid_from"]
     );
+    assert_eq!(json!(info.feeds[0].bicycles), expected["feeds"][0]["bicycles"]);
 
     // The only lines here are buses: a slow walk is all that is left.
     let no_buses = PlanRequest {
@@ -251,6 +258,18 @@ async fn native_client_gets_the_plan_of_the_json_api() {
             PlanRequest {
                 departure: String::new(),
                 arrive_by: true,
+                ..request(near, near)
+            },
+            Code::InvalidArgument,
+            "invalid_request",
+        ),
+        (
+            PlanRequest {
+                own_vehicle: Some(v1::OwnVehicle {
+                    mode: v1::Mode::Moped as i32,
+                    uses: vec![v1::own_vehicle::Use::Park as i32],
+                    ..Default::default()
+                }),
                 ..request(near, near)
             },
             Code::InvalidArgument,

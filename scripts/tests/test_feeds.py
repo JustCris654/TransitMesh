@@ -37,6 +37,27 @@ def feed(id_, **kw):
     return f
 
 
+def rule(routes, allowed):
+    """A rule for bicycles."""
+    return {"routes": routes, "allowed": allowed, "source_url": "https://x.example/bici"}
+
+
+def fetch(tmp, one):
+    """Runs the download step on a catalog with one feed; returns the report."""
+    texts = ("service", "operator", "feed_name", "licence_name", "licence_url", "attribution")
+    catalog, report = os.path.join(tmp, "catalog.json"), os.path.join(tmp, "report.txt")
+    with open(catalog, "w", encoding="utf-8") as f:
+        json.dump({"feeds": [{**one, **{k: k for k in texts}}]}, f)
+    cmd = ["--catalog", catalog, "--data-dir", tmp, "gtfs", "--report", report]
+    run = subprocess.run(
+        [sys.executable, os.path.join(SCRIPTS, "feeds.py"), *cmd], capture_output=True, text=True
+    )
+    if run.returncode != 0:
+        raise RuntimeError(run.stderr)
+    with open(report, encoding="utf-8") as f:
+        return f.read()
+
+
 class UsageTest(unittest.TestCase):
     def test_open_usage_required(self):
         feeds.check_feed(feed("a", usage="open"))
@@ -65,6 +86,19 @@ class UsageTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 feeds.check_feed(feed("b", realtime=[bad]))
 
+    def test_rules_for_bicycles_are_checked(self):
+        feeds.check_feed(feed("a", bicycles=[rule(["IC"], True)]))
+        good = rule(["IC"], True)
+        bad = [{**good, **change} for change in (
+            {"routes": []}, {"routes": "IC"}, {"allowed": "yes"}, {"source_url": "http://x.example"}, {"mode": "rail"}
+        )]
+        del good["source_url"]
+        for one in (*bad, good):
+            with self.subTest(one), self.assertRaises(SystemExit):
+                feeds.check_feed(feed("b", bicycles=[one]))
+        with self.assertRaises(SystemExit):
+            feeds.check_feed(feed("b", format="netex", bicycles=[rule(["IC"], True)]))
+
     def test_selected_filters_by_id(self):
         cat = {"feeds": [feed("a"), feed("b"), feed("c")]}
         self.assertEqual([f["id"] for f in feeds.selected(cat)], ["a", "b", "c"])
@@ -90,13 +124,36 @@ class UsageTest(unittest.TestCase):
                 self.assertRegex(s[key], r"^https://[^@?]+$", s["id"])
             self.assertIn(f"- `{s['id']}`: `{s['attribution']}`", licences)
 
+    def test_venice_is_closed_to_bicycles_and_the_ways_to_it_are_open(self):
+        with open(os.path.join(REPO, "feeds", "venice-no-bicycles.geojson"), encoding="utf-8") as f:
+            rings = [a["geometry"]["coordinates"][0] for a in json.load(f)["features"]]
+
+        def closed(x, y):
+            return any(
+                sum((ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay)
+                    for (ax, ay), (bx, by) in zip(ring, ring[1:])) % 2
+                for ring in rings)
+
+        for name, lon, lat, expected in (
+            ("San Marco", 12.3388, 45.4341, True),
+            ("Giudecca", 12.328, 45.4265, True),
+            ("Murano", 12.3535, 45.4575, True),
+            ("Burano", 12.417, 45.4855, True),
+            ("Piazzale Roma", 12.3185, 45.438, False),
+            ("Santa Lucia station", 12.321, 45.441, False),
+            ("Tronchetto", 12.305, 45.4415, False),
+            ("Lido", 12.3685, 45.418, False),
+            ("Sant'Erasmo", 12.4, 45.455, False),
+        ):
+            self.assertEqual(closed(lon, lat), expected, name)
+
     def check_catalog(self, rel, expected_count):
         with open(os.path.join(REPO, rel), encoding="utf-8") as f:
             cat = json.load(f)
         self.assertEqual(len(cat["feeds"]), expected_count, rel)
         with open(os.path.join(REPO, "docs", "data-licences.md"), encoding="utf-8") as f:
             licences = f.read()
-        self.assertLessEqual(set(cat.get("compose") or {}), {"file", "data_dir", "region", "project"}, rel)
+        self.assertLessEqual(set(cat.get("compose") or {}), {"file", "data_dir", "region", "project", "no_bicycles_file"}, rel)
         ids, ports, services, files = set(), set(), set(), set()
         for f in cat["feeds"]:
             feeds.check_feed(f)
@@ -120,29 +177,13 @@ class UsageTest(unittest.TestCase):
 
 
 class NetexTest(unittest.TestCase):
-    def fetch(self, tmp, url):
-        """Runs the download step on a catalog with one NeTEx feed; returns the report."""
-        texts = ("service", "operator", "feed_name", "licence_name", "licence_url", "attribution")
-        one = feed("nx", format="netex", url=url, **{k: k for k in texts})
-        catalog, report = os.path.join(tmp, "catalog.json"), os.path.join(tmp, "report.txt")
-        with open(catalog, "w", encoding="utf-8") as f:
-            json.dump({"feeds": [one]}, f)
-        cmd = ["--catalog", catalog, "--data-dir", tmp, "gtfs", "--report", report]
-        run = subprocess.run(
-            [sys.executable, os.path.join(SCRIPTS, "feeds.py"), *cmd], capture_output=True, text=True
-        )
-        if run.returncode != 0:
-            raise RuntimeError(run.stderr)
-        with open(report, encoding="utf-8") as f:
-            return f.read()
-
     def test_netex_feed_is_used_as_published(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = os.path.join(tmp, "source.zip")
             with zipfile.ZipFile(source, "w") as z:
                 z.write(os.path.join(REPO, "graph/tests/fixtures/tiny-netex/shared.xml"), "a/b.xml")
-            report = self.fetch(tmp, f"file://{source}")
-            self.assertIn("clip: none (file used as published)", report)
+            report = fetch(tmp, feed("nx", format="netex", url=f"file://{source}"))
+            self.assertIn("prepared: none (file used as published)", report)
             with open(source, "rb") as a, open(os.path.join(tmp, "gtfs/nx.zip"), "rb") as b:
                 self.assertEqual(a.read(), b.read())
 
@@ -152,8 +193,58 @@ class NetexTest(unittest.TestCase):
             with open(page, "w", encoding="utf-8") as f:
                 f.write("<html>Not found</html>")
             with self.assertRaisesRegex(RuntimeError, "is not NeTEx"):
-                self.fetch(tmp, f"file://{page}")
+                fetch(tmp, feed("nx", format="netex", url=f"file://{page}"))
             self.assertFalse(os.path.exists(os.path.join(tmp, "gtfs/nx.zip")))
+
+
+class BicyclesTest(unittest.TestCase):
+    FILES = {
+        "stops.txt": "stop_id,stop_lat,stop_lon\na,45,12\nb,45.1,12\n",
+        "routes.txt": "route_id,route_short_name\nr1,1\nr2,IC\nr3,X\nr4,Y\n",
+        # A byte order mark, a comma in a name and an answer of the publisher.
+        "trips.txt": "\ufeffroute_id,service_id,trip_id,bikes_allowed,trip_headsign\n"
+        'r1,s,1,,"A, B"\nr2,s,2,,C\nr3,s,3,1,D\nr4,s,4,1,E\n',
+        "stop_times.txt": "trip_id,stop_id,stop_sequence\n"
+        + "".join(f"{trip},a,1\n{trip},b,2\n" for trip in range(1, 5)),
+    }
+    RULES = [rule(["r1", "IC", "gone"], True), rule(["X"], False)]
+
+    def check(self, **clip):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, used = os.path.join(tmp, "source.zip"), os.path.join(tmp, "gtfs/x.zip")
+
+            def publish(headsign):
+                with zipfile.ZipFile(source, "w") as z:
+                    for name, text in self.FILES.items():
+                        z.writestr(name, text.replace(",E", headsign))
+                with open(source, "rb") as f:
+                    return f.read()
+
+            def bicycles(**kw):
+                report = fetch(tmp, feed("x", url=f"file://{source}", **kw, **clip))
+                with zipfile.ZipFile(used) as z:
+                    trips = feeds.read_csv(z, "trips.txt")
+                    self.assertEqual(sorted(z.namelist()), sorted(self.FILES))
+                self.assertEqual([t["trip_headsign"] for t in trips], ["A, B", "C", "D", "E"])
+                return [t["bikes_allowed"] for t in trips], report
+
+            original = publish(",E")
+            self.assertEqual(bicycles()[0], ["", "", "1", "1"])
+            publish(",another edition")  # and nobody asked for it
+            found, report = bicycles(bicycles=self.RULES)
+            self.assertEqual(found, ["1", "1", "2", "1"])
+            self.assertIn("bicycles on 3 of 4 trips (published: 2), no route gone", report)
+            published = "x_full.zip" if clip else "x_published.zip"
+            with open(os.path.join(tmp, "gtfs", published), "rb") as f:
+                self.assertEqual(f.read(), original)
+            self.assertEqual(bicycles(bicycles=[rule(["IC"], True)])[0], ["", "1", "1", "1"], "other rules")
+            self.assertEqual(bicycles()[0], ["", "", "1", "1"], "no rules any more")
+
+    def test_rules_go_into_the_file_in_use(self):
+        self.check()
+
+    def test_rules_go_into_a_clipped_file(self):
+        self.check(clip={"source_file": "data/gtfs/x_full.zip", "to": "bbox", "bbox": [11, 44, 13, 46]})
 
 
 def edition(first, last, stops=100, trips=100, thin_before="", thin=10):
@@ -197,7 +288,9 @@ class RenewTest(unittest.TestCase):
         """A GTFS with 40 trips a day and one more on last_trip_day, by default the last."""
         with zipfile.ZipFile(path, "w") as z:
             z.writestr("stops.txt", "stop_id,stop_lat,stop_lon\na,45,12\n")
-            z.writestr("trips.txt", "trip_id,service_id\n" + "".join(f"{n},all\n" for n in range(40)) + "x,one\n")
+            z.writestr("routes.txt", "route_id\nr\n")
+            trips = "".join(f"{n},all,r\n" for n in range(40)) + "x,one,r\n"
+            z.writestr("trips.txt", "trip_id,service_id,route_id\n" + trips)
             days = ",".join(feeds.WEEKDAYS)
             z.writestr(
                 "calendar.txt",
@@ -248,6 +341,38 @@ class RenewTest(unittest.TestCase):
             self.assertEqual(renew("20261231"), ["waiting"])
             self.assertEqual(renew("20270116"), ["renewed"])
             self.assertEqual(content(used), later)
+
+    def test_other_rules_for_bicycles_prepare_the_edition_in_use_again(self):
+        with tempfile.TemporaryDirectory() as data:
+            source, used = os.path.join(data, "source.zip"), os.path.join(data, "gtfs/x.zip")
+            args = argparse.Namespace(data_dir=data, binary="none", restart="true")
+            states = {os.path.join(data, name): {"outputs": {}} for name in ("", "next", "waiting")}
+            os.makedirs(os.path.join(data, "next"))
+
+            def renew(*rules):
+                states[os.path.join(data, "")]["restart"] = []
+                one = feed("x", url=f"file://{source}", bicycles=list(rules))
+                verdicts = [verdict for verdict, _ in feeds.renew_feed(one, args, states, "", "20261224")]
+                with zipfile.ZipFile(used) as z:
+                    allowed = {t.get("bikes_allowed") for t in feeds.read_csv(z, "trips.txt")}
+                return verdicts, allowed, states[os.path.join(data, "")]["restart"]
+
+            self.write_feed(source, "20261201", "20270110")
+            self.assertEqual(renew(), (["renewed"], {None}, ["x"]))
+            self.assertEqual(renew(rule(["r"], True)), (["renewed"], {"1"}, ["x"]))
+            self.assertEqual(renew(rule(["r"], True)), ([], {"1"}, []), "nothing changed")
+            with open(used, "rb") as f:
+                old = f.read()
+            self.write_feed(source, "20261201", "20261202")
+            for verdicts in (["refused", "renewed"], ["refused"]):
+                pending = ["x"] if "renewed" in verdicts else []
+                self.assertEqual(renew(rule(["r", "gone"], False)), (verdicts, {"2"}, pending))
+            self.assertEqual(renew(), (["refused", "renewed"], {None}, ["x"]))
+            self.assertFalse(os.path.exists(os.path.join(data, "gtfs/x_published.zip")))
+            self.assertEqual(renew(rule(["r"], False)), (["refused", "renewed"], {"2"}, ["x"]))
+            with open(used, "wb") as f:
+                f.write(old)
+            self.assertEqual(renew(rule(["r", "gone"], False)), (["refused"], {"1"}, []), "put back by hand")
 
     def test_the_new_file_takes_the_place_of_the_old_one(self):
         texts = ("operator", "feed_name", "licence_name", "licence_url", "attribution")

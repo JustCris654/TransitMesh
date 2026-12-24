@@ -64,6 +64,11 @@ impl RegionalGraph {
     pub fn valid_on(&self, date: NaiveDate) -> bool {
         (self.feed.valid_from..=self.feed.valid_to).contains(&date)
     }
+
+    /// Whether any of its trips takes a bicycle.
+    pub fn takes_bicycles(&self) -> bool {
+        self.routes.values().any(|route| route.bicycles)
+    }
 }
 
 /// Undirected graph adjacency from the interchange transfers.

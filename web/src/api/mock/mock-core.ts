@@ -1,7 +1,8 @@
-import type { Alert, Bbox, FeedSummary, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, LegAlternative, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingArea, SharingMode, SharingSystem, StopDeparture, StopPlace, StopRef, StopsResponse, StopTimetable, TransitRoute, TripDetail, VehiclePosition, WalkStep } from '../contract.ts'
+import type { Alert, Bbox, FeedSummary, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, LegAlternative, MapStop, OwnVehicle, Place, PlanRequest, PlanResponse, PlanWarning, SharingArea, SharingMode, SharingSystem, StopDeparture, StopPlace, StopRef, StopsResponse, StopTimetable, TransitRoute, TripDetail, VehiclePosition, VehicleUse, WalkStep } from '../contract.ts'
 import type { VehicleFilter } from '../client.ts'
 import { createApiError } from '../errors.ts'
 import { haversineMetres, isInsideBbox, lineLengthMetres, toLonLat } from '../../lib/geo.ts'
+import { DEFAULT_MAX_RIDE_S, MAX_RIDE_MAX_S } from '../../lib/own-vehicle-choice.ts'
 import {
   DEFAULT_MAX_ACCESS_M,
   DEFAULT_SEARCH_WINDOW_S,
@@ -15,6 +16,7 @@ import {
 } from '../../lib/search-options.ts'
 import { formatRfc3339, getZoneOffsetMinutes, parseDeparture, toServiceDate } from '../../lib/time.ts'
 import { MOCK_ALERTS, MOCK_CLOSED_STOP_ID, MOCK_INFO, MOCK_PATTERNS, MOCK_TEMPLATES, MOCK_TIME_ZONE, type MockPattern, type MockStop, type MockTemplate } from './mock-network.ts'
+import { findParkingPlace, toParkedPlace } from './mock-parking.ts'
 import { findMockRental, MOCK_STATIONS, MOCK_SYSTEMS, MOCK_VEHICLES } from './mock-sharing.ts'
 
 /**
@@ -25,7 +27,9 @@ import { findMockRental, MOCK_STATIONS, MOCK_SYSTEMS, MOCK_VEHICLES } from './mo
  * `graph_out_of_range` warning) for any origin/destination. Mestre centro to
  * Treviso centro gives the interregional fixture: bus ACTV, train, bus MOM.
  * Trips near `nowMs` have the real-time data of their line. With `sharing_modes` it adds rides on the vehicles of `mock-sharing.ts`: for
- * the whole way, and from Mestre to the station and on by train. With
+ * the whole way, and from Mestre to the station and on by train. With `own_vehicle` it
+ * adds one itinerary for each use where a line of trains does the rest; its places to park
+ * are in `mock-parking.ts`, and one of the two lines takes bicycles. With
  * `leg_alternatives` each ride lists the other trips between its two stops, with
  * `walk_steps` each walk its two corners. It has no `RefreshItinerary`.
  */
@@ -40,6 +44,9 @@ const RIDES: Record<SharingMode, { speedMps: number; maxM: number }> = {
   moped: { speedMps: 6.5, maxM: 15000 },
   car: { speedMps: 7, maxM: 40000 },
 }
+
+/** As the core. */
+const MAX_WHOLE_WAY_S = { bicycle: 5400, scooter: 2700, car: 0 }
 
 interface Ride {
   pattern: MockPattern
@@ -320,8 +327,8 @@ export function buildMockPlan({
   })
 
   const startS = Math.ceil(departureMs / 1000)
-  const origin: Place = { name: 'Origin', lat: request.from.lat, lon: request.from.lon, stop_id: null, feed_id: null, station_id: null }
-  const destination: Place = { name: 'Destination', lat: request.to.lat, lon: request.to.lon, stop_id: null, feed_id: null, station_id: null }
+  const origin: Place = { name: 'Origin', lat: request.from.lat, lon: request.from.lon, stop_id: null, feed_id: null, station_id: null, parking: null }
+  const destination: Place = { name: 'Destination', lat: request.to.lat, lon: request.to.lon, stop_id: null, feed_id: null, station_id: null, parking: null }
   const directM = haversineMetres(origin, destination)
 
   /** The answer to a departure at `fromS`: the first choices, and the runs after them. */
@@ -333,16 +340,19 @@ export function buildMockPlan({
       laterChoices: directM < MIN_TRANSIT_DIRECT_M ? [] : planTemplates({ ...common, walkMps, skippedTrips: 1 }),
       walkChoices: walkOnly.distance_m <= MAX_DIRECT_WALK_M ? [toItinerary([walkOnly])] : [],
       sharedChoices: (request.sharing_modes ?? []).flatMap((mode) => planShared({ mode, ...common })),
+      ownChoices: request.own_vehicle ? planOwn({ own: request.own_vehicle, ...common }) : [],
     }
   }
   if (request.arrive_by) {
-    const itineraries = planBackwards({ planFrom, deadlineS: startS, searchWindowS }).slice(0, maxItineraries)
-    return toPlanResponse(sortItineraries(itineraries))
+    const itineraries = planBackwards({ planFrom, deadlineS: startS, searchWindowS })
+    // Each use of the own vehicle comes on top of the others, the whole way once.
+    const pick = (use: VehicleUse | null, count = maxItineraries) => itineraries.filter(({ vehicle_use }) => vehicle_use === use).slice(0, count)
+    return toPlanResponse(sortItineraries([...pick(null), ...pick('whole_way', 1), ...pick('park'), ...pick('on_board')]))
   }
-  const { firstChoices, laterChoices, walkChoices, sharedChoices } = planFrom(startS)
+  const { firstChoices, laterChoices, walkChoices, sharedChoices, ownChoices } = planFrom(startS)
   const picked = sortItineraries([...firstChoices, ...walkChoices, ...sharedChoices]).slice(0, maxItineraries)
   const fill = sortItineraries(laterChoices).slice(0, maxItineraries - picked.length)
-  return toPlanResponse(sortItineraries([...picked, ...fill]))
+  return toPlanResponse(sortItineraries([...picked, ...fill, ...ownChoices]))
 
   function toPlanResponse(found: Itinerary[]): PlanResponse {
     // Without a timetable at one end nothing can be found.
@@ -395,7 +405,7 @@ function planBackwards({
   const byRides = new Map<string, Itinerary>()
   for (let fromS = deadlineS - BACKWARDS_STEP_S; fromS >= deadlineS - searchWindowS; fromS -= BACKWARDS_STEP_S) {
     for (const itinerary of Object.values(planFrom(fromS)).flat()) {
-      const rides = itinerary.legs.map((leg) => leg.trip_id ?? leg.mode).join('|')
+      const rides = [itinerary.vehicle_use, ...itinerary.legs.map((leg) => leg.trip_id ?? leg.mode)].join('|')
       if (toEpochS(itinerary.arrival) <= deadlineS && !byRides.has(rides)) byRides.set(rides, itinerary)
     }
   }
@@ -559,21 +569,145 @@ function planShared({
   nowS: number
 }): Itinerary[] {
   const direct = buildSharedLegs({ mode, from: origin, to: destination, departureS: startS, maxAccessM })
-  const withTrain = templates.flatMap((template): Itinerary[] => {
+  const withTrain = planTrains({
+    templates,
+    origin,
+    destination,
+    named,
+    startS,
+    searchWindowS,
+    nowS,
+    toStation: (station, departureS) => buildSharedLegs({ mode, from: origin, to: station, departureS, maxAccessM }),
+    fromStation: (station, departureS) => {
+      const walk = buildWalkLeg({ from: station, to: toEndAt({ end: destination, place: named.to, stop: station }), departureS })
+      return walk.distance_m > maxAccessM ? null : [walk]
+    },
+  })
+  return [...(direct ? [direct] : []), ...withTrain].map((legs) => toItinerary(legs))
+}
+
+/** The ways to a station, or from it, that leaves at `departureS`; `null` when they are too long. */
+type BuildWays = (station: Place, departureS: number) => Leg[] | null
+
+/** Where a line of trains alone does the rest: the next one, with the given ways to it and from it. */
+function planTrains({
+  templates,
+  origin,
+  destination,
+  named,
+  startS,
+  searchWindowS,
+  nowS,
+  toStation,
+  fromStation,
+}: {
+  templates: MockTemplate[]
+  origin: Place
+  destination: Place
+  named: NamedPlaces
+  startS: number
+  searchWindowS: number
+  nowS: number
+  toStation: BuildWays
+  fromStation: BuildWays
+}): Leg[][] {
+  return templates.flatMap((template): Leg[][] => {
     const rides = resolveRides({ template, origin, destination, named })
     if (template.patterns.length > 1 || !rides || rides[0].pattern.mode !== 'rail') return []
     const { pattern, boardIndex } = rides[0]
     const station = toPlace(pattern.stops[boardIndex], pattern.feed_id)
-    const probe = buildSharedLegs({ mode, from: origin, to: station, departureS: startS, maxAccessM })
+    const probe = toStation(station, startS)
     if (!probe) return []
-    const train = buildRideLeg({ ride: rides[0], earliestS: toEpochS(probe[probe.length - 1].arrival), skippedTrips: 0, nowS })
-    const slackS = toEpochS(train.departure) - toEpochS(probe[probe.length - 1].arrival)
-    const access = buildSharedLegs({ mode, from: origin, to: station, departureS: startS + slackS, maxAccessM })
-    const egress = buildWalkLeg({ from: train.to, to: toEndAt({ end: destination, place: named.to, stop: train.to }), departureS: toEpochS(train.arrival) })
-    if (!access || egress.distance_m > maxAccessM || toEpochS(train.departure) - startS > searchWindowS) return []
-    return [toItinerary([...access, train, egress])]
+    const readyS = toEpochS(probe[probe.length - 1].arrival)
+    const train = buildRideLeg({ ride: rides[0], earliestS: readyS, skippedTrips: 0, nowS })
+    const access = toStation(station, startS + toEpochS(train.departure) - readyS)
+    const egress = fromStation(train.to, toEpochS(train.arrival))
+    if (!access || !egress || toEpochS(train.departure) - startS > searchWindowS) return []
+    return [[...access, train, ...egress]]
   })
-  return [...(direct ? [toItinerary(direct)] : []), ...withTrain]
+}
+
+/** One itinerary for each use of the own vehicle, or none. */
+function planOwn({
+  own: { mode, uses, parked_at, parking_id, max_ride_s = parked_at ? MAX_RIDE_MAX_S : DEFAULT_MAX_RIDE_S[mode] },
+  origin,
+  destination,
+  named,
+  startS,
+  maxAccessM,
+  ...common
+}: {
+  own: OwnVehicle
+  templates: MockTemplate[]
+  origin: Place
+  destination: Place
+  named: NamedPlaces
+  startS: number
+  searchWindowS: number
+  maxAccessM: number
+  nowS: number
+}): Itinerary[] {
+  if (haversineMetres(origin, destination) < MIN_TRANSIT_DIRECT_M) return []
+  const parked = parked_at ? toParkedPlace({ at: parked_at, parkingId: parking_id }) : null
+  const setOffS = (parked ? 60 : 0) + (mode === 'car' ? 60 : 0)
+  const ride = (from: Place, to: Place, departureS: number, standS: [number, number], maxS = max_ride_s): [Leg] | null => {
+    const leg = buildOwnLeg({ mode, from, to, departureS, standS })
+    return leg.duration_s - standS[0] - standS[1] > maxS ? null : [leg]
+  }
+  const walk = (from: Place, to: Place, departureS: number): [Leg] | null => {
+    const leg = buildWalkLeg({ from, to, departureS })
+    return leg.distance_m > maxAccessM ? null : [leg]
+  }
+  /** On foot to the vehicle that waits, and on it to the destination. */
+  const fromParked = (from: Place, departureS: number, maxS?: number) => {
+    const toIt = parked && walk(from, parked, departureS)
+    const onIt = toIt && ride(toIt[0].to, destination, toEpochS(toIt[0].arrival), [setOffS, 0], maxS)
+    return onIt && [...toIt, ...onIt]
+  }
+
+  const found: Itinerary[] = []
+  if (uses.includes('whole_way')) {
+    const maxS = MAX_WHOLE_WAY_S[mode]
+    const legs = parked ? fromParked(origin, startS, maxS) : ride(origin, destination, startS, [setOffS, 0], maxS)
+    if (legs) found.push(toItinerary(legs, 'whole_way'))
+  }
+  const trains = { origin, destination, named, startS, ...common }
+  if (uses.includes('park')) {
+    const leaveIt: BuildWays = (station, departureS) => {
+      const place = findParkingPlace({ mode, station })
+      const way = place && ride(origin, place, departureS, [setOffS, mode === 'car' ? 180 : place.parking?.kind === 'none_known' ? 120 : 60])
+      return way && [...way, buildWalkLeg({ from: way[0].to, to: station, departureS: toEpochS(way[0].arrival) })]
+    }
+    const ways = parked
+      ? // The train is the one to the station of the vehicle.
+        planTrains({
+          ...trains,
+          destination: parked,
+          named: { ...named, to: undefined },
+          toStation: (station, departureS) => walk(toEndAt({ end: origin, place: named.from, stop: station }), station, departureS),
+          fromStation: (station, departureS) => fromParked(station, departureS),
+        })
+      : planTrains({ ...trains, toStation: leaveIt, fromStation: (station, departureS) => walk(station, toEndAt({ end: destination, place: named.to, stop: station }), departureS) })
+    found.push(...ways.map((legs) => toItinerary(legs, 'park')))
+  }
+  if (uses.includes('on_board')) {
+    const ways = planTrains({
+      ...trains,
+      templates: common.templates.filter(({ patterns }) => MOCK_PATTERNS[patterns[0]].bicycles),
+      toStation: (station, departureS) => ride(origin, station, departureS, [0, 60]),
+      fromStation: (station, departureS) => ride(station, destination, departureS, [60, 0]),
+    })
+    found.push(...ways.map((legs) => toItinerary(legs, 'on_board')))
+  }
+  return found
+}
+
+/** Nobody rides the last stretch to a station. */
+function buildOwnLeg({ mode, from, to, departureS, standS: [take_s, leave_s] }: { mode: OwnVehicle['mode']; from: Place; to: Place; departureS: number; standS: [number, number] }): Leg {
+  const path = buildWalkLeg({ from, to, departureS })
+  const duration = Math.round(path.distance_m / RIDES[mode].speedMps) + take_s + leave_s
+  const isPushed = mode !== 'car' && to.stop_id !== null && path.geometry.coordinates.length === 4
+  return { ...path, mode, arrival: formatTime(departureS + duration), duration_s: duration, own_vehicle: { take_s, leave_s, pushed: isPushed ? [[2, 3]] : [] } }
 }
 
 /** Walk to the vehicle, ride and, from the station where it is returned, walk on. */
@@ -595,9 +729,9 @@ function buildSharedLegs({
   const directM = haversineMetres(from, to)
   if (!found || directM < MIN_TRANSIT_DIRECT_M || directM > maxM) return null
   const { rental, pickUp, dropOff } = found
-  const start: Place = { name: pickUp.station?.name ?? '', lat: pickUp.lat, lon: pickUp.lon, stop_id: null, feed_id: null, station_id: pickUp.station?.station_id ?? null }
+  const start: Place = { name: pickUp.station?.name ?? '', lat: pickUp.lat, lon: pickUp.lon, stop_id: null, feed_id: null, station_id: pickUp.station?.station_id ?? null, parking: null }
   const end: Place = dropOff
-    ? { name: dropOff.name, lat: dropOff.lat, lon: dropOff.lon, stop_id: null, feed_id: null, station_id: dropOff.station_id }
+    ? { name: dropOff.name, lat: dropOff.lat, lon: dropOff.lon, stop_id: null, feed_id: null, station_id: dropOff.station_id, parking: null }
     : to
   const access = buildWalkLeg({ from, to: start, departureS })
   if (access.distance_m > maxAccessM) return null
@@ -685,6 +819,8 @@ function buildRideLeg({ ride, earliestS, skippedTrips, nowS }: { ride: Ride; ear
     scheduled_arrival: hasSchedule ? formatTime(tripStartS + offsets[alight]) : null,
     alerts: findMockAlerts({ feedId: pattern.feed_id, routeId: pattern.route.route_id, stopIds: [stops[board].stop_id, stops[alight].stop_id], nowS }),
     rental: null,
+    own_vehicle: null,
+    bicycles: pattern.bicycles ?? false,
     alternatives: [],
     tight_change: false,
     steps: [],
@@ -836,6 +972,8 @@ function buildWalkLeg({ from, to, departureS, walkMps = DEFAULT_WALK_SPEED_MPS }
     scheduled_arrival: null,
     alerts: [],
     rental: null,
+    own_vehicle: null,
+    bicycles: false,
     alternatives: [],
     tight_change: false,
     steps: [],
@@ -844,7 +982,7 @@ function buildWalkLeg({ from, to, departureS, walkMps = DEFAULT_WALK_SPEED_MPS }
 
 /** The two corners of `walkPath`, in streets with names of fantasy. */
 function addSteps(leg: Leg): Leg {
-  if (leg.mode !== 'walk') return leg
+  if (leg.mode !== 'walk' && (!leg.own_vehicle || leg.mode === 'car')) return leg
   const { coordinates } = leg.geometry
   const isNorth = leg.to.lat > leg.from.lat
   const isEast = leg.to.lon > leg.from.lon
@@ -873,7 +1011,7 @@ function walkPath({ from, to }: { from: LatLon; to: LatLon }): [number, number][
   return [toLonLat(from), [from.lon, midLat], [to.lon, midLat], toLonLat(to)]
 }
 
-function toItinerary(legs: Leg[]): Itinerary {
+function toItinerary(legs: Leg[], vehicle_use: VehicleUse | null = null): Itinerary {
   const departure = legs[0].departure
   const arrival = legs[legs.length - 1].arrival
   const transitLegs = legs.filter((leg) => leg.route !== null).length
@@ -883,6 +1021,7 @@ function toItinerary(legs: Leg[]): Itinerary {
     duration_s: (Date.parse(arrival) - Date.parse(departure)) / 1000,
     transfers: Math.max(0, transitLegs - 1),
     walk_distance_m: legs.filter((leg) => leg.mode === 'walk').reduce((sum, leg) => sum + leg.distance_m, 0),
+    vehicle_use,
     legs,
   }
 }
@@ -912,7 +1051,7 @@ function stopIndex({ pattern, stopId }: { pattern: MockPattern; stopId: string }
 }
 
 function toPlace(stop: MockStop, feedId: string): Place {
-  return { name: stop.name, lat: stop.lat, lon: stop.lon, stop_id: stop.stop_id, feed_id: feedId, station_id: null }
+  return { name: stop.name, lat: stop.lat, lon: stop.lon, stop_id: stop.stop_id, feed_id: feedId, station_id: null, parking: null }
 }
 
 function toEpochS(dateTime: string) {

@@ -59,7 +59,8 @@ TM_GEOCODER_URL=http://127.0.0.1:4000 npm run dev   # with addresses, see "Addre
    `avoid_modes`; the row lists what the feeds run. "Mezzi condivisi" lets the journey
    use bicycles, kick scooters, mopeds or cars (`sharing_modes`): only what a
    sharing system of the core rents is offered, nothing is chosen at first, and
-   the browser remembers the choice.
+   the browser remembers the choice. "Il tuo mezzo" does the same for a bicycle, a
+   kick scooter or a car of the traveller: see "Own vehicle".
 3. Each card shows departure and arrival, total time, changes (and how many
    switch network: `2 cambi (1 di rete)`), walking distance and one chip per
    leg: walk minutes, or mode icon, operator (ACTV / MOM / Trenitalia) and
@@ -140,14 +141,45 @@ Errors are shown in Italian with a hint and, where a retry can help, a
 `outside_coverage` says which end is off the street network. While `GetInfo`
 does not answer (core still starting) the app retries it every 5 s.
 
+## Own vehicle
+
+"Il tuo mezzo" shows only what `own_vehicles` of `GetInfo` lists, and asks for it with
+`own_vehicle` (`src/lib/own-vehicle-choice.ts`). All uses of a vehicle are chosen at
+first, and one always stays. Their itineraries come in the same list, next to those
+without the vehicle.
+
+- An own bicycle has the `mode` of a shared one: only `own_vehicle` of the leg tells
+  them apart (`isSharedLeg` in `src/lib/legs.ts`). It has its own colour. On the map it
+  is a full line, dashed where the vehicle is pushed.
+- The step says how long the vehicle stands still in that time and how far it is
+  pushed. With a car, card and step say "tempi senza traffico".
+- A parking place is a "P" on the map, or a "?" where none for bicycles is known. The
+  step lists what is known of it; the rest is left out, and never shown as a no.
+- A ride that takes bicycles says "Bici ammessa", in every itinerary. The others say
+  nothing: a "no" can also mean that the feed does not tell.
+- An itinerary with the bicycle on board says "bici a bordo": its line chips can be those
+  of one that leaves it at the station.
+- "Torna a riprenderla", where an itinerary leaves the vehicle, swaps the two ends and
+  asks for the way back from that place. "Dove l'ho lasciato" is then chosen in the form,
+  with the place, its stop and the time, and the longest time on the vehicle is not asked:
+  there is one way home. At a visit on a later day "Con me" is chosen, because the vehicle
+  is at home by then, and the place is the other choice.
+- The place is only in the `localStorage` of the browser and goes to the core with the
+  search. A line in the form says so, whatever vehicle is chosen, and "Cancellalo" deletes
+  it.
+- When no itinerary uses the chosen vehicle a line above the list says so.
+- The answer is a list without the vehicle and one per use of it, and each ends where it
+  is full: many trains at the station, one bus an hour at home. "Prima" and "Dopo" ask
+  for each list from its own end, with up to three searches at once.
+
 ## Live guidance
 
 "Avvia" in the steps of an itinerary guides the traveller through it: on foot to
 the stop, while waiting, on board, at the stop to get off at and to the
 destination. It works while the page is open and the screen is on, and the page
 keeps the screen on, or says that it cannot. The position needs HTTPS or
-`localhost`. Journeys with a shared vehicle, or that start in more than 12
-hours, have no "Avvia".
+`localhost`. Journeys with a shared vehicle or the own one, or that start in more
+than 12 hours, have no "Avvia".
 
 - One instruction at a time, large, over a map that follows the traveller: close
   and turned to the walking direction on foot, else north up with what is to
@@ -316,7 +348,9 @@ running times from the contract examples), two Trenitalia regional lines
 Treviso, with the real feeds' stop ids, names and coordinates, and the
 three-graph `GetInfo` of the real stack. `mock-core.ts` plans over it for any
 origin/destination with the contract's rules: contiguous legs, delayed first
-walk, rides on the invented shared vehicles of `mock-sharing.ts`,
+walk, rides on the invented shared vehicles of `mock-sharing.ts`, one itinerary for
+each use of an own vehicle where a train alone does the rest (with the parking places of
+`mock-parking.ts`; only the train to Padova takes bicycles),
 delays, a canceled, an added trip and alerts for the lines near the current
 time (press "Adesso"; MOM has no real-time data), the search by name and the
 departures of every stop, live positions of the trips
@@ -339,7 +373,7 @@ separate chunk that is never fetched when `VITE_TM_MOCK` is off.
 | Path | What |
 | --- | --- |
 | `src/api/` | App types, config, gRPC-web client (errors → `ApiError`), geocoder client, generated messages, Italian error texts, mock. |
-| `src/lib/` | Pure helpers: time zones, formatting, legs/colours/network changes, shared vehicles, real-time delays and alerts, networks (operators, coverage, credits), geometry, map features, the poller of the live layers, endpoints, the sections of the search list, search options, feed validity. |
+| `src/lib/` | Pure helpers: time zones, formatting, legs/colours/network changes, shared and own vehicles, real-time delays and alerts, networks (operators, coverage, credits), geometry, map features, the poller of the live layers, endpoints, the sections of the search list, search options, feed validity. |
 | `src/guidance/` | Live guidance: engine, lines and progress on them, messages, what the screen says, session, recorder and replay, simulated travellers for the tests. |
 | `src/device/` | Position, screen kept on, sound and vibration. |
 | `src/hooks/` | `useInfo` (retried until the core answers, refetched on unknown `feed_id`), `usePlan` (abortable request state), `useSharingSystems`, `usePlaceSearch` (stops and addresses, each on its own), `useAddressNames` (of the points of the map), `useGuidedJourney`, `useGuidance`, `useGuidanceMap`. |

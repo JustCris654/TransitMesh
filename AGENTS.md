@@ -107,7 +107,7 @@ Three kinds of process, with a strict split of responsibilities:
 
 With `on_board` the search starts on a vehicle under way: its run leaves its pattern for one of its own, which begins at a stop index that no real stop has (`RunOnBoard` in `raptor.rs`). `RefreshItinerary` (`core/src/grpc/refresh.rs`, gRPC only) says how the rides of a chosen journey stand now, without a search. The core keeps no state for it.
 
-The log must not say where somebody is or goes: no trip, stop or position of a request, also not in the path or the text of a failed graph call (`GraphError::for_log`).
+The log must not say where somebody or their vehicle is or goes: no trip, stop, parking place or position of a request, also not in the path or the text of a failed graph call (`GraphError::for_log`).
 
 A graph that fails or times out (5 s) is dropped from that search with a `warnings` entry; the core answers 502 only when no graph is left.
 
@@ -124,6 +124,14 @@ A graph that fails or times out (5 s) is dropped from that search with a `warnin
 
 With `TM_SHARING_FILE` the core polls public GBFS systems, one task per system, and keeps their state in `Arc<sharing::Snapshot>`, apart from the planner generations. A request clones that `Arc` once, as it does with the planner. For `/plan` the vehicles are also linked to the streets, in `Arc<Fleets>` (`core/src/fleets.rs`), by one task that follows the snapshots. `core/README.md` describes the interface and the rules.
 
+### The traveller's own vehicle (`core/src/own.rs`, `parking.rs`, `bicycles.rs`)
+
+`own_vehicle` in a request asks for a bicycle, kick scooter or car of the traveller: the whole way on it, left at a parking place near a stop, or a bicycle on board. The last two are searches of their own, at the same time as the usual one and each with its own `PatternStore`, so the itineraries without the vehicle stay those of a request without the field. Keep it so: a filtered answer of a graph has the `pattern_id`s of an unfiltered one with fewer trips.
+
+- The parking places come from `TM_PARKING_PATH`, read once. Each planner generation links them to its stops (`planner.parkings`) and finds the ways by bicycle between the stops where one goes on board (`planner.bicycles`).
+- A ride takes a bicycle only when the feed says so (GTFS `bikes_allowed` 1, the facilities of NeTEx). There is no third state: silence is a no, and a client shows only the yes. The graph has no rules of its own.
+- A `StopWalk` or a walk leg of a journey with 0 metres but more than 0 seconds is a way on the vehicle.
+
 ### Time model
 
 Times between core and graphs are `ServiceTime` (`i32` seconds) on the GTFS service-day clock of a reference date `D`. The graph folds the trips of `D-1` and `D+1` into the same response (shifted by -86 400 s and +86 400 s), so times can be negative or above 86 400 and the core has no midnight logic. This is also why `split_overtaking` (`graph/src/feed.rs`) checks the FIFO property under the same shifts. The public core API uses RFC 3339 timestamps with the offset at the stop (`core/src/zones.rs`): two times of one answer can have different offsets.
@@ -136,7 +144,9 @@ Times between core and graphs are `ServiceTime` (`i32` seconds) on the GTFS serv
 
 ### Data pipeline (`feeds/`, `scripts/`)
 
-`feeds/catalog.json` (north-east Italy, 10 feeds) and `feeds/italy.json` (44 feeds) are the single source for feed ids, ports, files, licence texts, real-time sources and clip settings. `feeds/sharing.json` lists the GBFS systems of the core, for every stack. `scripts/feeds.py` reads the feed catalogs for downloads and clipping (`scripts/fetch-data.sh`), for the feed list of `scripts/dev.sh`, and to generate both compose files. A feed with `"format": "netex"` is used as published, without clipping.
+`feeds/catalog.json` (north-east Italy, 10 feeds) and `feeds/italy.json` (44 feeds) are the single source for feed ids, ports, files, licence texts, real-time sources and clip settings. `feeds/sharing.json` lists the GBFS systems of the core, for every stack. `feeds/venice-no-bicycles.geojson` is the area closed to bicycles of both catalogs (`no_bicycles_file`): what holds for one place only goes into such a data file, or into OpenStreetMap, never into the code. `scripts/feeds.py` reads the feed catalogs for downloads and clipping (`scripts/fetch-data.sh`), for the feed list of `scripts/dev.sh`, and to generate both compose files. A feed with `"format": "netex"` is used as published, without clipping.
+
+`scripts/feeds.py` prepares a feed before the graph reads it: it clips it, and writes the `bicycles` rules of the catalog into `bikes_allowed` of `trips.txt`. The published file stays beside it (`x_published.zip`, or the `source_file` of a clipped feed). `scripts/fetch-data.sh` also cuts `data/osm/boundaries.osm.pbf` and `data/osm/parking.osm.pbf` out of the extract of OpenStreetMap.
 
 ## Changes that span several files
 
@@ -145,5 +155,6 @@ Times between core and graphs are `ServiceTime` (`i32` seconds) on the GTFS serv
 - **gRPC contract and web.** After a change in `proto/`, run `npm run generate` in `web/` and commit `web/src/api/gen/` (`Dockerfile.web` copies only `web/`, so a build cannot generate it). A new or changed field that the app uses also touches the conversions in `web/src/api/client.ts`, the types in `web/src/api/contract.ts` and the web mock (`web/src/api/mock/`).
 - **Compose files.** `docker-compose.yml` and `docker-compose.italy.yml` are generated. Do not edit them by hand; edit the catalog or `scripts/feeds.py` and regenerate. `scripts/tests/test_compose.py` fails when a committed file is stale.
 - **Feed catalogs.** Every feed must have `"usage": "open"`, and `request_headers` are rejected: this repository ships only feeds with an open licence. The same holds for the sources in `realtime`: public, no credentials, under the licence of the feed. Adding or removing a feed also changes `EXPECTED_COUNTS` in `scripts/tests/test_feeds.py`, the generated compose file and the licence notes in `docs/data-licences.md`. The same rules hold for the systems of `feeds/sharing.json`: its count is in the same test, and every system is in the tables of `docs/data-licences.md`.
+- **Bicycle rules.** A rule in `bicycles` of a feed needs `source_url`, a page of the operator that clearly says yes or no for a bicycle that is not folded. A ticket or a reservation is a yes; "only on vehicles with the sign", "if the driver agrees" or "only at some hours" is no rule. Trenitalia's regional trains and Trenord have none on purpose.
 - **Documentation.** A new page in `docs/` also goes into the list in `site/build.mjs`, or the build stops. Code comments and READMEs name documents and sections of `docs/contracts.md`: after a move run `npm run check` in `site/` and search for the old name. A document describes the present state, without history. The answers in `docs/index.md` and `docs/examples.md` came from a running core: run a changed command and paste what it says.
 - **Web language.** UI strings and error texts shown to the user are in Italian (`web/src/api/errors.ts`, components). Code, comments and docs are in English.

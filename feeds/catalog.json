@@ -1,5 +1,8 @@
 {
   "checked_on": "2026-11-29",
+  "compose": {
+    "no_bicycles_file": "feeds/venice-no-bicycles.geojson"
+  },
   "extract": {
     "name": "nord-est",
     "url": "https://download.geofabrik.de/europe/italy/nord-est-latest.osm.pbf",
@@ -78,6 +81,15 @@
         "source_file": "data/gtfs/trenitalia.zip",
         "to": "extract"
       },
+      "bicycles": [
+        {
+          "routes": [
+            "IC"
+          ],
+          "allowed": true,
+          "source_url": "https://www.trenitalia.com/it/intercity/comfort-a-bordo/trasporto-bici.html"
+        }
+      ],
       "optional": false,
       "notes": "Existing feed; id, service, port and file name kept for compatibility although it now covers the whole nord-est extract, not only Veneto. Since milestone 2 clipped to the extract polygon (before: ACTV+MOM stop bbox + 0.05 deg). National feed: 1940 boarding stops, 357 inside the extract. Covers Trenitalia regional services in Veneto, FVG, Trentino-Alto Adige and Emilia-Romagna. Contains a few replacement bus trips (route_type 3). Valid 2026-11-21..2027-12-11."
     },
@@ -102,8 +114,22 @@
       "attribution": "Dati trasporto pubblico: ACTV S.p.A. / Comune di Venezia",
       "feed_name": "ACTV navigazione (vaporetti)",
       "clip": null,
+      "bicycles": [
+        {
+          "routes": [
+            "11",
+            "12",
+            "13",
+            "14",
+            "15",
+            "17"
+          ],
+          "allowed": true,
+          "source_url": "https://avm.avmspa.it/it/content/servizi-di-mobilita-venezia-Bicicletta"
+        }
+      ],
       "optional": false,
-      "notes": "Same publisher, catalogue page and licence as actv-aut (catalogue entry 'Servizio di navigazione e automobilistico in formato GTFS'). 152 boarding stops (approdi), all inside. Valid 2026-11-20..2026-12-23: short validity, ACTV replaces the file every few weeks, so it must be refreshed often. route_type 4 (ferry). Lagoon stops need the core to link piers to the walk network. Smoke test 2026-11-29 with the current target/release/tm-graph: loads, 0 dropped trips, load 0.4 s, 24 MB peak. Needs --name/--licence-name/--licence-url/--attribution from this catalog (unknown feed ids fall back to the ACTV texts)."
+      "notes": "Same publisher, catalogue page and licence as actv-aut (catalogue entry 'Servizio di navigazione e automobilistico in formato GTFS'). 152 boarding stops (approdi), all inside. Valid 2026-11-20..2026-12-23: short validity, ACTV replaces the file every few weeks, so it must be refreshed often. route_type 4 (ferry). Lagoon stops need the core to link piers to the walk network. Smoke test 2026-11-29 with the current target/release/tm-graph: loads, 0 dropped trips, load 0.4 s, 24 MB peak. Needs --name/--licence-name/--licence-url/--attribution from this catalog (unknown feed ids fall back to the ACTV texts). Bicycles: the operator lets none on or off line 11 at the stop Caroman, which no rule can say."
     },
     {
       "id": "tt-urbano",
@@ -149,6 +175,15 @@
         "source_file": "data/gtfs/tt_extraurbano_full.zip",
         "to": "extract"
       },
+      "bicycles": [
+        {
+          "routes": [
+            "R35"
+          ],
+          "allowed": true,
+          "source_url": "https://www.provincia.tn.it/Servizi/Trasporto-biciclette-sui-mezzi-pubblici"
+        }
+      ],
       "optional": false,
       "notes": "2857 boarding stops, 2842 inside; the 15 outside are in Lombardy (Passo del Tonale, Valle Sabbia: Idro, Anfo, Vestone, Lavenone). Valid 2026-09-10..2027-06-25. Rail line R35 Trento-Male-Mezzana is route_type 2. The Valsugana line (Trento-Bassano) is Trenitalia and comes from trenitalia-veneto. Smoke test 2026-11-29 with the current target/release/tm-graph: loads, 0 dropped trips, load 0.8 s, 73 MB peak (unclipped). Needs --name/--licence-name/--licence-url/--attribution from this catalog (unknown feed ids fall back to the ACTV texts)."
     },
@@ -175,6 +210,16 @@
         "source_file": "data/gtfs/sta_full.zip",
         "to": "extract"
       },
+      "bicycles": [
+        {
+          "routes": [
+            "134",
+            "161"
+          ],
+          "allowed": true,
+          "source_url": "https://www.altoadigemobilita.info/it/ticket/sistema-ticketing-e-convalida-dei-biglietti/trasporto-biciclette"
+        }
+      ],
       "optional": false,
       "notes": "The Open Data Hub dataset index (licence_url) lists sta-time-tables with \"license\":\"CC0\" and origin sta.bz.it; Transitland Atlas agrees (spdx CC0-1.0). 155 MB zip (shapes.txt is 606 MB unzipped), and the server speed varies (a first attempt stalled at 6 MB after 5 min, the retry took 5 s), so use a long timeout and retries. 6326 boarding stops, 6100 inside the extract polygon; the rest are in Austria and beyond (Innsbruck, Lienz, Landeck, Salzburg, Vienna, also long-distance rail calls). Clip against the polygon, not the bbox (Innsbruck is inside the bbox). Single agency, no agency_id in routes.txt. Service 2025-12-14..2026-12-12: the current timetable year ends 2 weeks after the check, so the file must be re-downloaded after the 2026-12-13 timetable change (Open Data Hub republishes daily). route_type 7 (funicular) is mapped to bus by the graph. translations.txt is empty (0 bytes). Smoke test 2026-11-29 with the current target/release/tm-graph: loads, 0 dropped trips, load 6.6 s, 559 MB RSS / 743 MB peak (unclipped, shapes dominate). Needs --name/--licence-name/--licence-url/--attribution from this catalog (unknown feed ids fall back to the ACTV texts)."
     },

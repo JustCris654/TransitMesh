@@ -160,7 +160,7 @@ class ComposeTest(unittest.TestCase):
             self.assertEqual(env["TM_FEED_NAME"], f["feed_name"])
             self.assertEqual(env["TM_FEED_LICENCE_NAME"], f["licence_name"])
             self.assertEqual(env["TM_FEED_LICENCE_URL"], f["licence_url"])
-            self.assertEqual(env["TM_FEED_ATTRIBUTION"], f["attribution"])
+            self.assertEqual(env["TM_FEED_ATTRIBUTION"], feeds.credit(f))
             self.assertEqual(env.get("TM_REALTIME", ""), ",".join(f.get("realtime", [])))
             mounts = [v["source"] for v in services[f["service"]]["volumes"]]
             self.assertEqual(mounts, [os.path.join(REPO, data_dir)])

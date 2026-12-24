@@ -273,7 +273,8 @@ export const Mode = {
   FERRY: 5,
 
   /**
-   * The modes below are shared vehicles.
+   * The modes below are shared vehicles, or one of the traveller's own: a leg
+   * says which.
    *
    * @generated from enum value: MODE_BICYCLE = 6;
    */

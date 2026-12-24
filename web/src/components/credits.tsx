@@ -28,7 +28,7 @@ export function Credits({ credits, hasAddresses }: { credits: Credit[]; hasAddre
             <li key={text}>{url === null ? text : <CreditLink url={url}>{text}</CreditLink>}</li>
           ))}
         </ul>
-        <p>Gli orari sono adattati: ritagliati per zona e uniti tra loro.</p>
+        <p>Gli orari sono adattati: ritagliati per zona, uniti tra loro e completati con le linee che accettano le bici.</p>
         {hasAddresses && (
           <>
             <p>

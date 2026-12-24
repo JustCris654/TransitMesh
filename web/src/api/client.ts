@@ -19,6 +19,10 @@ import type {
   Maneuver,
   MapStop,
   Mode,
+  OwnVehicle,
+  OwnVehicleMode,
+  Parking,
+  ParkingKind,
   Place,
   PlanRequest,
   PlanResponse,
@@ -38,6 +42,7 @@ import type {
   TransitRoute,
   TripDetail,
   VehiclePosition,
+  VehicleUse,
   WalkStep,
   WarningCode,
 } from './contract.ts'
@@ -136,6 +141,7 @@ export function createApiClient({
         serviceDate: request.on_board.service_date,
         nextIndex: request.on_board.next_index,
       },
+      ownVehicle: request.own_vehicle && toOwnVehicle(request.own_vehicle),
     }
     return toPlanResponse(await call({ request: plannerClient.plan(message, { signal }), signal }))
   }
@@ -393,6 +399,25 @@ const TRANSIT_MODES_ON_WIRE: Record<TransitMode, common.Mode> = {
   ferry: common.Mode.FERRY,
 }
 
+const VEHICLE_USES: Record<number, VehicleUse> = {
+  [planner.OwnVehicle_Use.WHOLE_WAY]: 'whole_way',
+  [planner.OwnVehicle_Use.PARK]: 'park',
+  [planner.OwnVehicle_Use.ON_BOARD]: 'on_board',
+}
+
+const VEHICLE_USES_ON_WIRE: Record<VehicleUse, planner.OwnVehicle_Use> = {
+  whole_way: planner.OwnVehicle_Use.WHOLE_WAY,
+  park: planner.OwnVehicle_Use.PARK,
+  on_board: planner.OwnVehicle_Use.ON_BOARD,
+}
+
+const PARKING_KINDS: Record<number, ParkingKind> = {
+  [planner.Parking_Kind.BICYCLE_PARKING]: 'bicycle_parking',
+  [planner.Parking_Kind.PARK_AND_RIDE]: 'park_and_ride',
+  [planner.Parking_Kind.CAR_PARK]: 'car_park',
+  [planner.Parking_Kind.NONE_KNOWN]: 'none_known',
+}
+
 const REALTIME_STATES: Record<number, RealtimeState> = {
   [common.RealtimeState.UPDATED]: 'updated',
   [common.RealtimeState.CANCELED]: 'canceled',
@@ -475,6 +500,7 @@ function toInfoResponse(info: planner.GetInfoResponse): InfoResponse {
     feeds: info.feeds.map(toFeedSummary),
     attributions: info.attributions,
     unavailable_graphs: info.unavailableFeeds,
+    own_vehicles: info.ownVehicles.map(({ mode, uses }) => ({ mode: MODES[mode] as OwnVehicleMode, uses: uses.flatMap((use) => VEHICLE_USES[use] ?? []) })),
   }
 }
 
@@ -490,6 +516,7 @@ function toFeedSummary(feed: planner.Feed): FeedSummary {
     stop_count: feed.stopCount,
     modes: feed.modes.map((mode) => MODES[mode]),
     connected_feeds: feed.connectedFeeds,
+    bicycles: feed.bicycles,
   }
 }
 
@@ -503,6 +530,16 @@ function toMapStop({ stopId, name, lat, lon, feedId }: common.Stop): MapStop {
 
 function toStopRef({ feed_id, stop_id }: StopRef) {
   return { feedId: feed_id, stopId: stop_id }
+}
+
+function toOwnVehicle({ mode, uses, parked_at, parking_id, max_ride_s }: OwnVehicle) {
+  return {
+    mode: SHARING_MODES_ON_WIRE[mode],
+    uses: uses.map((use) => VEHICLE_USES_ON_WIRE[use]),
+    parkedAt: parked_at,
+    parkingId: parking_id,
+    maxRideS: max_ride_s,
+  }
 }
 
 function toBoundingBox([minLon, minLat, maxLon, maxLat]: Bbox) {
@@ -538,6 +575,7 @@ function toItinerary(itinerary: planner.Itinerary): Itinerary {
     duration_s: itinerary.durationS,
     transfers: itinerary.transfers,
     walk_distance_m: itinerary.walkDistanceM,
+    vehicle_use: VEHICLE_USES[itinerary.vehicleUse] ?? null,
     legs: itinerary.legs.map(toLeg),
   }
 }
@@ -574,6 +612,10 @@ function toLeg(leg: planner.Leg): Leg {
     scheduled_arrival: leg.scheduledArrival ?? null,
     alerts: leg.alerts.map(toAlert),
     rental: leg.rental ? toRentalVehicle(leg.rental) : null,
+    own_vehicle: leg.ownVehicle
+      ? { take_s: leg.ownVehicle.takeS, leave_s: leg.ownVehicle.leaveS, pushed: leg.ownVehicle.pushed.map(({ startIndex, endIndex }) => [startIndex, endIndex]) }
+      : null,
+    bicycles: leg.bicycles,
     alternatives: leg.alternatives.map(toLegAlternative),
     tight_change: leg.tightChange,
     steps: leg.steps.map(toWalkStep),
@@ -696,8 +738,21 @@ function toTransitRoute(route: common.Route): TransitRoute {
   return { ...toLegRoute(route), feed_id: route.feedId, mode: MODES[route.mode] }
 }
 
-function toPlace({ name, lat, lon, stopId, feedId, stationId }: planner.Place): Place {
-  return { name, lat, lon, stop_id: stopId ?? null, feed_id: feedId ?? null, station_id: stationId ?? null }
+function toPlace({ name, lat, lon, stopId, feedId, stationId, parking }: planner.Place): Place {
+  return { name, lat, lon, stop_id: stopId ?? null, feed_id: feedId ?? null, station_id: stationId ?? null, parking: parking ? toParking(parking) : null }
+}
+
+/** What is not set stays `null`: `false` is a no. */
+function toParking({ parkingId, kind, covered, supervised, fee, capacity, openingHours }: planner.Parking): Parking {
+  return {
+    parking_id: parkingId ?? null,
+    kind: PARKING_KINDS[kind] ?? null,
+    covered: covered ?? null,
+    supervised: supervised ?? null,
+    fee: fee ?? null,
+    capacity: capacity ?? null,
+    opening_hours: openingHours ?? null,
+  }
 }
 
 /** The latency of a mocked call. */

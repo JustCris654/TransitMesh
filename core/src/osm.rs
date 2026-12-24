@@ -8,6 +8,7 @@ use tm_contract::Bbox;
 
 use crate::access::{Access, Cycling, Oneway, Road};
 use crate::geo::round_e7;
+use crate::no_bicycles::NoBicycles;
 use crate::way::{Kind, NameIndex, Names, Way};
 
 /// Blobs decoded at a time: enough to keep every core busy, few enough that
@@ -41,6 +42,8 @@ pub struct RawOsm {
     pub marks: Vec<(u32, Kind)>,
     /// Header bbox of the extract (the clip bbox), when present.
     pub bbox: Option<Bbox>,
+    /// Where the streets have no bicycles, apart from what their tags say.
+    pub no_bicycles: NoBicycles,
 }
 
 impl RawOsm {
@@ -159,8 +162,10 @@ pub fn way_access<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)> + Clone
     let (road, limit) = t.road(class, car_only);
     let mut cycling = t.cycling(class, car_only, limit);
     if cycling <= Cycling::Push {
-        // Pushing a bicycle is walking, but nobody does it along a trunk road.
-        cycling = if foot && class != "steps" && class != "trunk" {
+        // Pushing a bicycle is walking, but nobody does it along a trunk road, and on
+        // stairs only where the map says that one may.
+        let is_way_to_push = class != "trunk" && (class != "steps" || t.bicycle == "dismount");
+        cycling = if foot && is_way_to_push && !t.bars_pushing {
             Cycling::Push
         } else {
             Cycling::No
@@ -312,6 +317,8 @@ struct VehicleTags<'a> {
     is_roundabout: bool,
     is_hiking_trail: bool,
     bars_mopeds: bool,
+    /// A bicycle is not even pushed.
+    bars_pushing: bool,
     /// Lit or with a sidewalk: a road in a town.
     looks_urban: bool,
     has_cycle_lane: bool,
@@ -343,6 +350,7 @@ impl<'a> VehicleTags<'a> {
             "motor_vehicle" => self.motor_vehicle = value,
             "motorcar" => self.motorcar = value,
             "bicycle" => self.bicycle = value,
+            "bicycle:pushing" => self.bars_pushing = value == "no",
             "oneway" => self.oneway = value,
             "oneway:bicycle" => self.oneway_bicycle = Some(value),
             "surface" => self.surface = value,
@@ -768,6 +776,9 @@ mod tests {
             ("highway=pedestrian bicycle=yes", [SLOW, PUSH, SHUT, SHUT]),
             ("highway=footway bicycle=designated", [CYCLE, CYCLE, SHUT, SHUT]),
             ("highway=steps bicycle=yes", [SHUT; 4]),
+            ("highway=steps bicycle=dismount", [PUSH, PUSH, SHUT, SHUT]),
+            ("highway=pedestrian bicycle=no", [PUSH, PUSH, SHUT, SHUT]),
+            ("highway=pedestrian bicycle=no bicycle:pushing=no", [SHUT; 4]),
             ("highway=residential bicycle=dismount", [PUSH, PUSH, both(24), both(24)]),
             // Fast and rough roads.
             ("highway=secondary maxspeed=50", [CYCLE, CYCLE, both(35), both(35)]),

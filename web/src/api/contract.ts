@@ -20,6 +20,12 @@ export type TransitMode = 'bus' | 'tram' | 'rail' | 'ferry'
 
 export type Mode = 'walk' | TransitMode | SharingMode
 
+/** A vehicle of the traveller's own. */
+export type OwnVehicleMode = Exclude<SharingMode, 'moped'>
+
+/** `whole_way`: from door to door. `park`: left near a stop, and on by public transport. `on_board`: taken along. */
+export type VehicleUse = 'whole_way' | 'park' | 'on_board'
+
 export interface LatLon {
   lat: number
   lon: number
@@ -66,8 +72,22 @@ export interface PlanRequest {
   leg_alternatives?: boolean
   /** Fill `steps` of every walk leg. */
   walk_steps?: boolean
-  /** Start on this vehicle, where it is at `departure`, and not at `from`. */
+  /** Start on this vehicle, where it is at `departure`, and not at `from`. Not with `own_vehicle`. */
   on_board?: VehicleUnderWay
+  /** Adds itineraries that use it; the others stay as they are. */
+  own_vehicle?: OwnVehicle
+}
+
+export interface OwnVehicle {
+  mode: OwnVehicleMode
+  /** At least one of those in `InfoResponse.own_vehicles`. */
+  uses: VehicleUse[]
+  /** Where it stands, for the way back; not with `on_board`. Omit when the traveller has it at `from`. */
+  parked_at?: LatLon
+  /** The `Parking.parking_id` of that place, so that the answer describes it. */
+  parking_id?: string
+  /** 300 to 3600. Longest way on it to a stop, from one or between two. */
+  max_ride_s?: number
 }
 
 export interface VehicleUnderWay {
@@ -99,13 +119,16 @@ export interface Itinerary {
   arrival: DateTimeString
   duration_s: number
   transfers: number
+  /** Of the walk legs only. */
   walk_distance_m: number
+  /** How it uses the `own_vehicle` of the request; `null`: it does not. */
+  vehicle_use: VehicleUse | null
   legs: Leg[]
 }
 
 export interface Leg {
   mode: Mode
-  /** Graph (= GTFS feed) of a transit leg; `null` for walks and shared vehicles. */
+  /** Graph (= GTFS feed) of a transit leg; `null` for walks, shared and own vehicles. */
   feed_id: string | null
   from: Place
   to: Place
@@ -113,14 +136,14 @@ export interface Leg {
   arrival: DateTimeString
   duration_s: number
   distance_m: number
-  /** `null` for walks and shared vehicles. */
+  /** `null` for walks, shared and own vehicles. */
   route: LegRoute | null
   trip_id: string | null
-  /** `YYYY-MM-DD` of the trip, for `fetchTrip`; `null` for walks and shared vehicles. */
+  /** `YYYY-MM-DD` of the trip, for `fetchTrip`; `null` for walks, shared and own vehicles. */
   service_date: DateString | null
   /** Number of a train; `null` for everything else. */
   trip_short_name: string | null
-  /** Positions of `from` and `to` in the stops of the trip, from 0; `null` for walks and shared vehicles, and when the core does not say. */
+  /** Positions of `from` and `to` in the stops of the trip, from 0; `null` for walks, shared and own vehicles, and when the core does not say. */
   from_index: number | null
   to_index: number | null
   headsign: string | null
@@ -135,11 +158,15 @@ export interface Leg {
   alerts: Alert[]
   /** Set for the ride on a shared vehicle. */
   rental: RentalVehicle | null
+  /** Set for a way on the own vehicle: this, not `mode`, tells it from a shared one. */
+  own_vehicle: OwnRide | null
+  /** The ride takes a bicycle that is not folded. `false`: it does not, or the feed does not say it. */
+  bicycles: boolean
   /** Other departures between the same two stops, or others of the same places, by departure; `[]` unless asked for. */
   alternatives: LegAlternative[]
   /** The change before this ride leaves little time, and the next departure is far. */
   tight_change: boolean
-  /** What to do along a walk, from `depart` to `arrive`; `[]` unless asked for. */
+  /** What to do along a walk or on an own bicycle, from `depart` to `arrive`; `[]` unless asked for. */
   steps: WalkStep[]
 }
 
@@ -186,6 +213,15 @@ export interface LegAlternative {
   scheduled_arrival: DateTimeString | null
   /** `false`: it arrives too late for the rest of the itinerary, and says what missing the ride costs. */
   keeps_connections: boolean
+}
+
+/** A way on the own vehicle. Its times are without traffic. */
+export interface OwnRide {
+  /** Seconds of the leg before the vehicle moves, and after it has stopped. */
+  take_s: number
+  leave_s: number
+  /** Where it is pushed: first and last point of the leg's `geometry`. */
+  pushed: [number, number][]
 }
 
 /** `updated`: predicted or measured; `added`: a trip that is not in the timetable. */
@@ -247,7 +283,7 @@ export interface LegRoute {
 }
 
 export interface Place {
-  /** Empty where a shared vehicle is taken or left in the street. */
+  /** Empty where a shared vehicle is taken or left in the street, and for a parking place without a name. */
   name: string
   lat: number
   lon: number
@@ -256,6 +292,27 @@ export interface Place {
   feed_id: string | null
   /** Set when the place is a sharing station, of the `system_id` of the leg's `rental`. */
   station_id: string | null
+  /** Set where the own vehicle is left, and where it is taken again when the core knows the place. */
+  parking: Parking | null
+}
+
+/** `car_park`: a public one beside a station, not meant for passengers. `none_known`: no place for bicycles is known at this stop. */
+export type ParkingKind = 'bicycle_parking' | 'park_and_ride' | 'car_park' | 'none_known'
+
+/** A place to leave the own vehicle. `null` is not known, which is not a no. */
+export interface Parking {
+  /** For `OwnVehicle.parking_id`. */
+  parking_id: string | null
+  /** `null`: one that this app does not know yet. */
+  kind: ParkingKind | null
+  covered: boolean | null
+  supervised: boolean | null
+  /** It has to be paid. */
+  fee: boolean | null
+  /** All places, not the free ones. */
+  capacity: number | null
+  /** In the syntax of OpenStreetMap: `Mo-Sa 06:00-23:00`. */
+  opening_hours: string | null
 }
 
 export interface StopCall {
@@ -349,6 +406,13 @@ export interface InfoResponse {
   attributions: string[]
   /** Optional graphs that did not answer at startup; unused until the core restarts. */
   unavailable_graphs: string[]
+  /** What `PlanRequest.own_vehicle` can ask for on this core. */
+  own_vehicles: OwnVehicleUses[]
+}
+
+export interface OwnVehicleUses {
+  mode: OwnVehicleMode
+  uses: VehicleUse[]
 }
 
 export interface FeedSummary {
@@ -365,6 +429,8 @@ export interface FeedSummary {
   modes: Mode[]
   /** Graphs reachable from this one by an interchange walk. */
   connected_feeds: string[]
+  /** At least one trip takes a bicycle on board. */
+  bicycles: boolean
 }
 
 export interface Licence {

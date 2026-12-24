@@ -11,7 +11,7 @@ use chrono::{DateTime, FixedOffset, NaiveDate, TimeDelta, Utc};
 use chrono_tz::Tz;
 use tm_contract::graph::{Stop, MAX_WINDOW_SECONDS};
 use tm_contract::mobility::{TripDetail, TripStopTime};
-use tm_contract::plan::{walk_speed, MAX_ACCESS_M};
+use tm_contract::plan::{walk_speed, OwnVehicle, VehicleUse, MAX_ACCESS_M};
 use tm_contract::realtime::{Alert, AlertTarget, RealtimeState, Vehicle};
 use tm_contract::{ErrorCode, LatLon, Mode, ServiceTime};
 use tm_proto::v1::change::Verdict;
@@ -24,10 +24,11 @@ use super::realtime::Realtime;
 use crate::alternatives::{enough_to_spare_s, place, Departures, Gap, Other};
 use crate::graph_client::{CallStats, GraphError};
 use crate::graphs::RegionalGraph;
-use crate::plan::{check_point, resolve_departure, ServiceClock};
+use crate::own::{ride_from_stop_s, way_from_parking};
+use crate::plan::{check_own_vehicle, check_point, resolve_departure, ServiceClock};
 use crate::planner::{PlanGraphs, Segments};
 use crate::raptor::{PatternStore, Ride};
-use crate::stops::StopIdx;
+use crate::stops::{Changes, StopIdx};
 use crate::street::Snap;
 use crate::walk::{shortest_path, walk_duration_s};
 use crate::{ApiError, Planner};
@@ -120,7 +121,7 @@ impl Seen<'_> {
 }
 
 pub async fn refresh(
-    planner: &Planner,
+    planner: &Arc<Planner>,
     live: &Realtime,
     request: v1::RefreshItineraryRequest,
     now: DateTime<Utc>,
@@ -138,8 +139,16 @@ pub async fn refresh(
     let to = request.to.map(|p| LatLon { lat: p.lat, lon: p.lon });
     let to = to.map(|p| check_point(p, "to")).transpose()?;
     let destination = to.map(|p| planner.snap_request_point(p, "destination")).transpose()?;
+    let own_vehicle = request.own_vehicle.map(convert::own_vehicle).transpose()?;
+    own_vehicle.as_ref().map(check_use).transpose()?;
     let to_place = request.to_place.map(convert::stop_ref);
     let to_place = to_place.map_or(Vec::new(), |stop| planner.stops_of_place(&stop));
+    let on_board = own_vehicle.as_ref().filter(|own| own.uses == [VehicleUse::OnBoard]);
+    let max_bicycle_s =
+        on_board.map(|own| own.max_ride()).transpose().map_err(ApiError::invalid_request)?;
+    // The way to a vehicle that waits leads there, also from a stop of the place.
+    let waiting = own_vehicle.filter(|own| own.parked_at.is_some());
+    let to_place = if waiting.is_some() { Vec::new() } else { to_place };
     let mut feeds: Vec<_> = rides.iter().filter_map(|r| graph_of(planner, r)).collect();
     feeds.sort_by_key(|g| g.idx);
     feeds.dedup_by_key(|g| g.idx);
@@ -150,14 +159,21 @@ pub async fn refresh(
         live.alerts.of(&feeds, ""),
     );
     let (vehicles, alerts) = (vehicles?, alerts?);
-    let journey = Journey {
+    let mut journey = Journey {
         avoid_modes,
-        walk_mps,
-        destination,
+        changes: planner.changes(walk_mps, max_bicycle_s),
+        end: destination.map(|to| (to, 0)),
         to_place,
         ..Journey::new(planner, rides, &seen, ready_at.transpose()?, now.fixed_offset())
     };
     let others = journey.others(request.alternatives).await;
+    // The way on that vehicle takes long to find, and only the last ride needs it.
+    let has_last = others.as_ref().is_some_and(|o| o.of.contains(&(rides.len() - 1)));
+    if let (Some(own), Some(to), true) = (waiting, destination, has_last) {
+        let planner = planner.clone();
+        let way = tokio::task::spawn_blocking(move || way_from_parking(&planner, &own, &to));
+        journey.end = way.await.map_err(|e| ApiError::internal(e.to_string()))?;
+    }
     let found = (0..rides.len()).map(|i| journey.other_rides(others.as_ref()?, i));
     let mut found: Vec<_> = found.map(Option::unwrap_or_default).collect();
     if !request.alternatives {
@@ -279,6 +295,15 @@ fn check_rides(rides: &[ItineraryRide]) -> Result<Vec<NaiveDate>, ApiError> {
     rides.iter().map(date_of).collect()
 }
 
+/// The vehicle is in one use, that of the journey.
+fn check_use(own: &OwnVehicle) -> Result<(), ApiError> {
+    check_own_vehicle(own)?;
+    match own.uses[..] {
+        [VehicleUse::Park | VehicleUse::OnBoard] => Ok(()),
+        _ => Err(ApiError::invalid_request("own_vehicle.uses must be park or on_board")),
+    }
+}
+
 /// `None` when the trip is not the one of the ride any more.
 fn see<'a>(
     planner: &'a Planner,
@@ -367,8 +392,10 @@ struct Journey<'a> {
     enough_s: i64,
     /// Those of the request, for other departures.
     avoid_modes: Vec<Mode>,
-    walk_mps: Option<f64>,
-    destination: Option<Snap>,
+    changes: Changes<'a>,
+    /// Where the last walk leads: to the destination, or to the own vehicle that waits
+    /// so many seconds from it.
+    end: Option<(Snap, u32)>,
     to_place: Vec<StopIdx>,
 }
 
@@ -398,8 +425,8 @@ impl<'a> Journey<'a> {
             change_s: planner.params.min_transfer_s.into(),
             enough_s: enough_to_spare_s(on_board.sum::<i64>() as ServiceTime).into(),
             avoid_modes: Vec::new(),
-            walk_mps: None,
-            destination: None,
+            changes: Changes::default(),
+            end: None,
             to_place: Vec::new(),
         }
     }
@@ -484,6 +511,11 @@ impl<'a> Journey<'a> {
         let mut store =
             planner.pattern_store(&clock, false, from, until.min(from + MAX_WINDOW_SECONDS));
         store.avoid_modes.clone_from(&self.avoid_modes);
+        store.with_bicycle = self.changes.bicycle.is_some();
+        // As in a plan: another graph of the station may not know the question.
+        stops.retain(|&stop| {
+            !store.with_bicycle || planner.graphs[planner.stops.graph(stop) as usize].takes_bicycles()
+        });
         stops.sort_unstable();
         stops.dedup();
         let mut graphs = PlanGraphs::new(planner.graphs.len());
@@ -496,16 +528,22 @@ impl<'a> Journey<'a> {
         self.planner.stops.idx(seen.graph.idx, &seen.stop(pos).stop_id)
     }
 
-    /// The walk from a stop to the destination, if the request has it.
+    /// The way from a stop to the destination, if the request has it.
     fn to_destination_s(&self, stop: StopIdx) -> Option<ServiceTime> {
         if self.to_place.contains(&stop) {
             return Some(0);
         }
         let Planner { street, stops, params, .. } = self.planner;
-        let (end, start) = (self.destination.as_ref()?, stops.snaps[stop as usize].as_ref()?);
-        let walk = shortest_path(street, start, end, MAX_ACCESS_M.into())?;
-        let speed = self.walk_mps.unwrap_or(params.walk_speed_mps);
-        Some(walk_duration_s(walk.distance_m, speed) as ServiceTime)
+        let (end, from_there_s) = self.end?;
+        let start = stops.snaps[stop as usize].as_ref();
+        let walk = start.and_then(|start| shortest_path(street, start, &end, MAX_ACCESS_M.into()));
+        let speed = self.changes.walk_mps.unwrap_or(params.walk_speed_mps);
+        let walk_s = walk.map(|walk| walk_duration_s(walk.distance_m, speed) + from_there_s);
+        let ride_s = self
+            .changes
+            .bicycle
+            .and_then(|(_, max_s)| ride_from_stop_s(self.planner, stop, &end, max_s));
+        walk_s.into_iter().chain(ride_s).min().map(|s| s as ServiceTime)
     }
 
     /// The rides that can take the place of the `i`-th one, and whether missing it
@@ -519,7 +557,7 @@ impl<'a> Journey<'a> {
             linked: &self.planner.stops,
             places: &self.planner.search,
             store,
-            walk_mps: self.walk_mps,
+            changes: self.changes,
             latest: ServiceTime::MAX / 2,
         };
         let change_s = self.change_s as ServiceTime;

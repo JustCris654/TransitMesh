@@ -16,6 +16,14 @@
               <ContactDetails><Url>https://tiny.example</Url></ContactDetails>
             </Operator>
           </organisations>
+          <serviceFacilitySets>
+            <ServiceFacilitySet id="bicycles" version="1">
+              <LuggageCarriageFacilityList>luggageRacks cyclesAllowedInVan</LuggageCarriageFacilityList>
+            </ServiceFacilitySet>
+            <ServiceFacilitySet id="no-bicycles" version="1">
+              <LuggageCarriageFacilityList>noCycles</LuggageCarriageFacilityList>
+            </ServiceFacilitySet>
+          </serviceFacilitySets>
         </ResourceFrame>
         <ServiceFrame id="services" version="1">
           <Network id="TinyNet" version="1">
