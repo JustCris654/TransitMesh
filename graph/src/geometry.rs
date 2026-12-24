@@ -62,17 +62,8 @@ pub fn segment_geometry(
         return straight();
     };
     let mut coordinates = vec![stops[from]];
-    let first_inner = start.floor() as usize + 1;
-    let last_inner = (end.ceil() as usize)
-        .saturating_sub(1)
-        .min(points.len() - 1);
-    for (j, point) in points
-        .iter()
-        .enumerate()
-        .take(last_inner + 1)
-        .skip(first_inner)
-    {
-        if (j as f64) > start && (j as f64) < end {
+    for (position, point) in points.iter().enumerate() {
+        if start < position as f64 && (position as f64) < end {
             push_distinct(&mut coordinates, *point);
         }
     }
