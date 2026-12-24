@@ -31,9 +31,19 @@ export interface LineString {
   coordinates: [number, number][]
 }
 
+/** Any stop of a station, or of the stops that a traveller sees as one, names that place. */
+export interface StopRef {
+  feed_id: string
+  stop_id: string
+}
+
 export interface PlanRequest {
   from: LatLon
   to: LatLon
+  /** `from` is this place: the journey starts at any of its stops, without a walk. Of no effect with `on_board`. */
+  from_place?: StopRef
+  /** The same for `to`. */
+  to_place?: StopRef
   /** RFC 3339, or local Europe/Rome time without offset. Omit for now. */
   departure?: string
   /** `departure` is the latest arrival instead; the search window goes back from it. */

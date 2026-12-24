@@ -95,6 +95,20 @@ describe('a whole journey', () => {
     expect(find(played, 'off_here').atMs - find(played, 'next_off').atMs).toBeGreaterThanOrEqual(30_000)
   })
 
+  it('goes from stop to stop when both ends are places', () => {
+    const [first, ride, last] = bus.itinerary.legs
+    const steps = (['depart', 'arrive'] as const).map((maneuver, index) => ({ ...first.steps[0], maneuver, start_index: index, distance_m: 0 }))
+    const stay = (leg: Leg, stop: Leg['from'], time: string): Leg => {
+      const { lat, lon } = stop
+      const end = (place: Leg['from']) => (place.stop_id === null ? { ...place, lat, lon } : place)
+      return { ...leg, from: end(leg.from), to: end(leg.to), departure: time, arrival: time, duration_s: 0, distance_m: 0, geometry: { type: 'LineString', coordinates: [toLonLat(stop), toLonLat(stop)] }, steps }
+    }
+    const journey = { ...bus, itinerary: { ...bus.itinerary, legs: [stay(first, ride.from, ride.departure), ride, stay(last, ride.to, ride.arrival)] } }
+    const played = playBus({ journey, start: '16:54:00', lead: (traveller) => traveller.stay(240).ride(1).stay(60) })
+    expect(ids(played)).toEqual(['at_stop', 'arriving', 'boarded', 'next_off', 'last_stop', 'off_here', 'arrived'])
+    expect(find(played, 'off_here').text).toBe('Scendi qui: VENEZIA')
+  })
+
   it('has one instruction on the screen at each moment', () => {
     const show = (time: string) => {
       const { context, title, figure, details } = describeScreen(playBus({ untilMs: at(time) }).state)
@@ -430,7 +444,9 @@ describe('late or lost', () => {
   it('moves on to the next departure when the bus cannot be caught, and proposes only what is much earlier', () => {
     const [better, same] = [at('17:12:00'), at('17:21:00')].map((arrivalMs) => ({ ...leavingAt('17:05:00', bus), arrival: new Date(arrivalMs).toISOString() }))
     const searches: PlanRequest[] = []
+    const places = { from_place: { feed_id: 'actv-aut', stop_id: '13' }, to_place: { feed_id: 'actv-aut', stop_id: '6084' } }
     const played = playBus({
+      journey: { ...bus, request: { ...bus.request, ...places } },
       start: '16:54:00',
       lead: (traveller) => traveller.walk(0, { mps: 1 }).stay(60),
       plan: (request) => {
@@ -442,6 +458,8 @@ describe('late or lost', () => {
     expect(find(played, 'missed').text).toBe('Non prendi il bus 4L delle 16:58. Il prossimo passa alle 17:08')
     expect(searches).toHaveLength(1)
     expect(searches[0]).toMatchObject({ to: bus.request.to, departure: formatRfc3339({ epochMs: find(played, 'missed').atMs, timeZone: 'Europe/Rome' }), leg_alternatives: true })
+    // From where the traveller is, to any stop of the place where they go.
+    expect(searches[0]).toMatchObject({ from_place: undefined, to_place: places.to_place })
     expect(played.state.proposals).toEqual([better])
   })
 
