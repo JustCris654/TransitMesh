@@ -19,6 +19,9 @@
 //!    entries in parallel, reuse the stored snapshots of the others, build
 //!    on a blocking thread, swap.
 //!
+//! [`watch_static_graphs`] registers the static graphs again and again, as the
+//! others do by themselves.
+//!
 //! A snapshot that cannot be fetched marks only its entry `failed`; the
 //! entry keeps the snapshot it has in the serving planner, if any, so the
 //! serving planner is unchanged for it. A build error keeps the serving
@@ -35,7 +38,7 @@ use tm_contract::admin::{
 
 use crate::config::{Config, GraphSpec, Params};
 use crate::fleets;
-use crate::graph_client::GraphClient;
+use crate::graph_client::{CallStats, GraphClient};
 use crate::locality::Localities;
 use crate::planner::{
     fetch_graph_snapshot, fetch_static_graphs, load_street_graph, GraphInput, GraphSnapshot,
@@ -596,6 +599,7 @@ pub async fn run_worker(state: AppState, config: Config) -> Result<(), String> {
     if !state.registry().fetch_jobs().is_empty() {
         tokio::time::sleep(COALESCE).await;
     }
+    tokio::spawn(watch_static_graphs(state.clone(), params));
     let mut worker = Worker {
         state,
         street,
@@ -608,6 +612,39 @@ pub async fn run_worker(state: AppState, config: Config) -> Result<(), String> {
         worker.rebuild().await;
         worker.state.woken().await;
         tokio::time::sleep(COALESCE).await;
+    }
+}
+
+/// Registers each static graph every `params.graph_check`, as a graph with a
+/// `--register-url` does by itself: one restarted on another timetable is
+/// reloaded, and an optional one that missed the startup is added.
+async fn watch_static_graphs(state: AppState, params: Params) {
+    loop {
+        tokio::time::sleep(params.graph_check).await;
+        let graphs = state.registry().list().graphs;
+        for graph in graphs
+            .into_iter()
+            .filter(|g| g.source == GraphSource::Static)
+        {
+            let state = state.clone();
+            tokio::spawn(async move {
+                let client =
+                    GraphClient::new(&graph.url, params.graph_timeout).labelled(&graph.feed_id);
+                // One that does not answer stays as it is.
+                let Ok(feed) = client.feed(&mut CallStats::default()).await else {
+                    return;
+                };
+                let request = RegisterRequest {
+                    feed_id: graph.feed_id,
+                    feed_version: feed.feed_version,
+                    url: graph.url,
+                };
+                let decision = state.registry().register(&request, None, Utc::now());
+                if decision == Decision::Queued {
+                    state.wake_worker();
+                }
+            });
+        }
     }
 }
 

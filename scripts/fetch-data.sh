@@ -124,7 +124,7 @@ osm_counts() {
 download "$poly_url" "$poly"
 grep -q '^END' "$poly" || die "$poly does not look like a .poly file"
 
-gtfs_args=(gtfs --poly "$poly" --report "$tmp/feeds.txt")
+gtfs_args=(gtfs --report "$tmp/feeds.txt")
 [[ "$force" == "1" ]] && gtfs_args+=(--force)
 [[ -n "${FEEDS:-}" ]] && gtfs_args+=(--only "$FEEDS")
 "${feeds_py[@]}" "${gtfs_args[@]}" || die "GTFS step failed (see messages above)"
