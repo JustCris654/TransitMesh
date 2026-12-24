@@ -205,6 +205,7 @@ describe('ItineraryDetail, own vehicle', () => {
     const toPadova = find({ mode: 'bicycle', uses: ['on_board'] })
     const { text } = renderText(toPadova)
     expect(text).toContain('Bici ammessa')
+    expect(text).toMatch(/bici a bordo · [\d,]+ k?m in bici/)
     expect(text).toMatch(/di cui 1 min per salire · \d+ m con la bici a mano/)
     // Ridden, then pushed to the platform.
     const [ridden, pushed] = toItineraryFeatures(toPadova).legs.features

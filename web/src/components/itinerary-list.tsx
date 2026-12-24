@@ -80,6 +80,8 @@ function describeItinerary(itinerary: Itinerary) {
   const isByOwnCar = itinerary.legs.some((leg) => leg.own_vehicle && leg.mode === 'car')
   return [
     ...(hasTransit ? [changes] : []),
+    // The chips can be those of an itinerary that leaves it at the station.
+    ...(itinerary.vehicle_use === 'on_board' ? ['bici a bordo'] : []),
     ...rides,
     // With the own vehicle there is often no walk at all.
     ...(itinerary.walk_distance_m > 0 || itinerary.vehicle_use === null ? [`${walk} a piedi`] : []),

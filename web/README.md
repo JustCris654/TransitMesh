@@ -157,6 +157,8 @@ without the vehicle.
   step lists what is known of it; the rest is left out, and never shown as a no.
 - A ride that takes bicycles says "Bici ammessa", in every itinerary. The others say
   nothing: a "no" can also mean that the feed does not tell.
+- An itinerary with the bicycle on board says "bici a bordo": its line chips can be those
+  of one that leaves it at the station.
 - "Torna a riprenderla", where an itinerary leaves the vehicle, swaps the two ends and
   asks for the way back from that place. "Dove l'ho lasciato" is then chosen in the form,
   also at the next visit. The place is only in the `localStorage` of the browser and goes
