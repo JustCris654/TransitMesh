@@ -408,7 +408,7 @@ all 44. The load average of the machine was 10 to 16:
 | Bicycle, all three | 11 / 27 | 33 / 71 | 13 / 51 | 39 / 138 |
 | Car left near a stop | 19 / 44 | 40 / 74 | 19 / 56 | 38 / 140 |
 | Car, up to 60 minutes | 36 / 74 | 56 / 89 | 35 / 88 | 62 / 163 |
-| Back to the car | 12 / 28 | 26 / 59 | 8 / 51 | 20 / 104 |
+| Back to the car | 12 / 27 | 22 / 49 | 7 / 43 | 19 / 103 |
 
 Between any two places of Italy, where a plan without a vehicle takes 67 / 190 ms, one
 with a bicycle in all three ways takes 97 / 259 ms and one with a car 124 / 324 ms. A
