@@ -154,7 +154,8 @@ impl Overlay {
                 *known = vehicle;
             }
         }
-        // Of several vehicles of a run the last one counts.
+        // Of several vehicles of a run the last one under way counts: one at the first stop can
+        // have been left there.
         let mut places: HashMap<(u32, NaiveDate), (&str, Place)> = HashMap::new();
         for vehicle in vehicles.values() {
             if now.timestamp() - vehicle.measured_at > POSITION_AGE_S {
@@ -165,7 +166,8 @@ impl Overlay {
             if let Some(place) = place_of(feed, &clock, run, vehicle, before) {
                 let found = (vehicle.vehicle_id.as_str(), place);
                 let known = places.entry(run).or_insert(found);
-                if (place.next_stop, place.seen_at) < (known.1.next_stop, known.1.seen_at) {
+                let order = |p: Place| (p.next_stop == 0, p.next_stop, p.seen_at);
+                if order(place) < order(known.1) {
                     *known = found;
                 }
             }
