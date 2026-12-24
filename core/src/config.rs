@@ -5,8 +5,9 @@
 //! `TM_GRAPH_URL` (one graph). See `docs/configuration.md`.
 //! `TM_REGISTER_TOKEN` turns on graph registration (`docs/contracts.md` 3.5)
 //! and then also allows an empty or all-optional static graph list.
-//! `TM_BOUNDARIES_PATH` names the boundaries of the towns and `TM_SHARING_FILE`
-//! lists the sharing systems (`docs/contracts.md` 1.2).
+//! `TM_BOUNDARIES_PATH` names the boundaries of the towns, `TM_PARKING_PATH` the
+//! parking places, and `TM_SHARING_FILE` lists the sharing systems
+//! (`docs/contracts.md` 1.2).
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -91,6 +92,8 @@ pub struct Config {
     pub osm_path: PathBuf,
     /// `TM_BOUNDARIES_PATH`: the municipalities ([`crate::locality`]).
     pub boundaries_path: Option<PathBuf>,
+    /// `TM_PARKING_PATH`: the parking places ([`crate::parking`]).
+    pub parking_path: Option<PathBuf>,
     pub params: Params,
     /// `TM_REGISTER_TOKEN`: enables the `/admin/graphs` endpoints.
     pub register_token: Option<RegisterToken>,
@@ -112,15 +115,16 @@ impl Config {
         }
     }
 
-    /// `TM_CORE_ADDR`, `TM_OSM_PATH`, `TM_BOUNDARIES_PATH`, the graphs
-    /// (`TM_GRAPHS_FILE`, `TM_GRAPHS` or `TM_GRAPH_URL`), `TM_MAX_TRANSFERS`,
-    /// `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S`, `TM_REGISTER_TOKEN`
-    /// and `TM_SHARING_FILE`.
+    /// `TM_CORE_ADDR`, `TM_OSM_PATH`, `TM_BOUNDARIES_PATH`, `TM_PARKING_PATH`,
+    /// the graphs (`TM_GRAPHS_FILE`, `TM_GRAPHS` or `TM_GRAPH_URL`),
+    /// `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S`,
+    /// `TM_REGISTER_TOKEN` and `TM_SHARING_FILE`.
     pub fn from_lookup(
         env: impl Fn(&str) -> Option<String>,
         read_file: impl Fn(&str) -> Result<String, String>,
     ) -> Result<Config, String> {
         let var = |name: &str, default: &str| env(name).unwrap_or_else(|| default.into());
+        let path = |name: &str| env(name).filter(|p| !p.is_empty()).map(PathBuf::from);
         let register_token = env("TM_REGISTER_TOKEN").and_then(|t| RegisterToken::new(&t));
         let registration = register_token.is_some();
         let graphs = if let Some(path) = env("TM_GRAPHS_FILE") {
@@ -156,7 +160,8 @@ impl Config {
             addr: var("TM_CORE_ADDR", DEFAULT_ADDR),
             graphs,
             osm_path: var("TM_OSM_PATH", DEFAULT_OSM_PATH).into(),
-            boundaries_path: env("TM_BOUNDARIES_PATH").filter(|p| !p.is_empty()).map(PathBuf::from),
+            boundaries_path: path("TM_BOUNDARIES_PATH"),
+            parking_path: path("TM_PARKING_PATH"),
             params,
             register_token,
             sharing,
@@ -290,6 +295,8 @@ pub struct Params {
     pub graph_timeout: Duration,
     /// Wait between graph connection attempts at startup.
     pub graph_retry: Duration,
+    /// How often the static graphs are asked for their `feed_version`.
+    pub graph_check: Duration,
     /// How long startup waits for an optional graph.
     pub optional_graph_wait: Duration,
 }
@@ -312,6 +319,7 @@ impl Default for Params {
             corridor_margin_m: 2000.0,
             graph_timeout: Duration::from_secs(5),
             graph_retry: Duration::from_secs(2),
+            graph_check: Duration::from_secs(10),
             optional_graph_wait: Duration::from_secs(30),
         }
     }

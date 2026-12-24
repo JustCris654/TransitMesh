@@ -1110,8 +1110,7 @@ order (`feed_id` = graph id):
 parking places (`TM_PARKING_PATH`), a bicycle on board when no graph takes one.
 
 `unavailable_graphs`: ids of static optional graphs that did not answer
-before the startup deadline; they are not used until the core restarts, or
-until they register themselves (3.5).
+before the startup deadline; they are added when they answer (3.5).
 
 With registration (3.5) `feeds` lists the graphs of the planner serving
 requests now (static graphs in configuration order, then registered ones in
@@ -1252,7 +1251,7 @@ car, and asks for one or more uses of it.
 | `uses` | array | Required, at least one, else 400. `whole_way`: from door to door without public transport. `park`: it is left at a parking place near a stop, and the journey goes on by public transport. `on_board`: it is taken along on the rides that allow it. A `car` has only `park`, and only a `bicycle` has `on_board`, else 400. |
 | `parked_at` | `{lat, lon}` | Optional. Where the vehicle stands, for the way back. Without it the traveller has the vehicle with them at the origin. Not with `on_board` (400). |
 | `parking_id` | string | Optional, only with `parked_at` (else 400). The `parking_id` of that place in an earlier answer, for what is known of it. One that the core does not know, or not any more, is no error. |
-| `max_ride_s` | int | Optional, `300..=3600`, default 1200 for a bicycle, 900 for a kick scooter and 1800 for a car, else 400. Longest way on the vehicle to a stop, from one or between two. `max_access_m` stays the limit of what is walked. The whole way has a limit of the core (5). |
+| `max_ride_s` | int | Optional, `300..=3600`, default 1200 for a bicycle, 900 for a kick scooter and 1800 for a car, else 400. Longest way on the vehicle to a stop, from one or between two, without the time to take it and to park it. `max_access_m` stays the limit of what is walked. The whole way has a limit of the core (5). |
 | `include_unknown` | bool | Optional, default false. True: `on_board` may take rides of which it is not known whether they take a bicycle. |
 
 <!-- example: core.plan.request_own_vehicle -->
@@ -1493,19 +1492,23 @@ because no timetable covers the date (`date_out_of_range`).
   it, and public transport. With `parked_at` the other way round: public transport to a
   stop at most `max_access_m` on foot from the vehicle, that walk, and a leg on it to the
   destination. One is there when it saves at least 5 minutes, by later departure plus
-  earlier arrival, next to every itinerary without the vehicle (2 more for each transfer
-  it has more), and is 5 minutes shorter than the direct walk. A bicycle or a kick
-  scooter must also spare at least 10 minutes, of travel time and time on the vehicle
-  together, next to the whole way on it, whether that was asked for or not.
+  earlier arrival, next to every itinerary without a vehicle, own or shared (2 more for
+  each transfer it has more), and is 5 minutes shorter than the direct walk. A bicycle or
+  a kick scooter must also spare at least 10 minutes, of travel time and time on the
+  vehicle together, next to the whole way on it, whether that was asked for or not. A car
+  is left no nearer to the destination than a third of the distance between the two ends,
+  as the crow flies: without traffic it is so much faster than the rest that journeys into
+  a town would drive to its middle and take the metro for one stop.
 - Parking places: where the vehicle is left the place has `parking`, with its `name` when
   it has one. `kind` is `bicycle_parking`; `park_and_ride`; `car_park`, a public car park
   beside a railway station that nobody marked as a park and ride; or `none_known`. A
   bicycle can be left at a `bicycle_parking` near any stop, and at a stop of trains, metros
-  or ferries also where none is mapped near it: that is `none_known`, at the position of
-  the stop, and the traveller has to find something to lock it to. A car can be left at a
-  `park_and_ride` near any stop and at a `car_park`. Places that are private or for
-  customers, except a `park_and_ride`, whose customers are the passengers, and those that
-  allow no more than some hours are not used. `covered`, `supervised`, `fee`, `capacity`
+  or ferries also where none is mapped near it: that is `none_known`, where the place is
+  the stop, with its name and its ids, and the traveller has to find something to lock it
+  to. A car can be left at a `park_and_ride` near any stop and at a `car_park`. Places that
+  are private or for customers, except a `park_and_ride`, whose customers are the
+  passengers, those along a street, and those that allow no more than some hours are not
+  used. `covered`, `supervised`, `fee`, `capacity`
   (all places, not the free ones) and `opening_hours` (in the syntax of OpenStreetMap)
   are `null` when they are not known, which is not a no. `parking_id` is opaque, and
   `null` for `none_known`. With `parked_at` the place has `parking` when the core knows
@@ -1533,8 +1536,8 @@ because no timetable covers the date (`date_out_of_range`).
   (below `graph_ms` when calls to several graphs overlapped); `rounds`, RAPTOR
   rounds scanned; `graphs`, one entry per graph selected for the plan (graphs
   not listed were not called) with `role` (`endpoint`: has a stop within
-  walking distance of the origin or destination, or in its place; `bridge`: in the
-  corridor and
+  walking distance of the origin or destination, in its place, or in reach of a vehicle;
+  `bridge`: in the corridor and
   connected to an endpoint graph), `status` (`used`, `no_service`,
   `out_of_range`, `failed`), and its `calls` and summed `ms`.
 - `warnings`: non-fatal problems, `[]` normally. `code`
@@ -2044,7 +2047,9 @@ pulls the graph's `/v1/feed`, `/v1/stops` and `/v1/routes`, rebuilds its
 planner (stop linking, transfers, adjacency; the street network is shared)
 next to the serving one and swaps it in atomically. A request runs entirely
 on the planner it started with. The registry is in memory only: graphs repeat
-the registration as a heartbeat, so a restarted core relearns them.
+the registration as a heartbeat, so a restarted core relearns them. For the
+static graphs the core does the same by itself, with or without a token: every
+10 s it reads their `/v1/feed`, so one restarted on another timetable is reloaded.
 
 **Enabling and auth.** The three endpoints exist only when the core has
 `TM_REGISTER_TOKEN`; without it they answer 404 `not_found` like any unknown
@@ -2348,9 +2353,9 @@ here: the JSON API has the three calls it had before the gRPC API, and no later 
   `include_unknown` also those of which it is not known), each with its `bicycles`, and
   the ways between two stops and to `to` take as long as with it. With `park` and
   `parked_at` the `walk_after_s` of the other departures of the last ride is the walk to
-  the vehicle and the way on it to `to`; without `parked_at` the vehicle stays behind and
-  changes nothing. `walk_after_s` of the rides themselves is as the client sends it, also
-  where the way is on a vehicle.
+  the vehicle and the way on it to `to`, also from a stop of `to_place`; without
+  `parked_at` the vehicle stays behind and changes nothing. `walk_after_s` of the rides
+  themselves is as the client sends it, also where the way is on a vehicle.
 - **State.** Every ride is from one real-time state (2.11), the current one. The
   core does not log the rides or the destination.
 
@@ -2478,9 +2483,9 @@ Per `POST /plan` (departure resolved to local service date `D` and time `t`):
    asks for the following hours of all these stops, without exclusions, and
    the search starts again from round 1.
    With `arrive_by` rounds go back from the egress stops, with `alighting`.
-   A journey with an own bicycle on board is another search, with the `bicycles` it can
-   take in every call and patterns of its own. One that leaves the vehicle at a parking
-   place goes over the same patterns as the others, from more stops.
+   Journeys with an own vehicle are another search at the same time, with patterns of its
+   own, so that the others are those of a plan without it: from the stops near a parking
+   place, or for a bicycle on board with the `bicycles` it can take in every call.
 4. One `POST /v1/trip-segments` for all transit legs of the chosen
    itineraries, and with `leg_alternatives` for the other departures listed.
 
@@ -2519,10 +2524,11 @@ graph.
 | Longest way to the first stop or from the last one with one, everything included | 15 min |
 | Longest way on an own vehicle to a stop, from one or between two | bicycle 20 min, kick scooter 15 min, car 30 min, per request: `max_ride_s` (5 to 60 min) |
 | Longest whole way on an own vehicle | bicycle 90 min, kick scooter 45 min |
-| Time to park and lock an own vehicle | bicycle and kick scooter 60 s, 120 s where no place is known, car 180 s |
+| Time to park and lock an own vehicle | bicycle and kick scooter 60 s, 120 s where no place is known, car 180 s; none at the destination |
 | Time to set off with one | bicycle and kick scooter 60 s with `parked_at`, else 0 s, car 120 s with `parked_at`, else 60 s |
 | Time to get to a platform and off it with a bicycle | 60 s each, on top of the time to change vehicles |
 | Longest walk between a parking place and the stop where the journey goes on | bicycle and kick scooter 200 m, car 500 m, from a car park that is not a park and ride 300 m |
+| Least distance to the destination from where a car is left | a third of that between the two ends |
 | Graph call timeout | 5 s |
 | Snap radius for origin/destination | 500 m |
 

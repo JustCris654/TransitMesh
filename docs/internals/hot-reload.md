@@ -57,9 +57,9 @@ If a known `feed_id` registers from another address, the core asks the old addre
 
 A graph of the `TM_GRAPHS` list and one that registers end up in the same registry, and the same worker builds with both. They differ at the edges:
 
-- the core is not ready before every graph of the list has answered. Those marked optional are waited for up to `TM_OPTIONAL_GRAPH_WAIT_S`, then left out until they register or the core restarts;
+- the core is not ready before every graph of the list has answered. Those marked optional are waited for up to `TM_OPTIONAL_GRAPH_WAIT_S`, then left out until they answer;
 - a graph of the list cannot be removed by a call;
-- a graph of the list that restarts on a new file without registering is asked as before, but the core still has its old stops. It writes `graph feed_version changed` in its log. Restart the core, or let the graph register too;
+- a graph of the list does not have to register. The core asks each one for its `feed_version` every 10 seconds and does the rest as if the graph had registered, so one that restarts on a new file is built in again. Until then plans use its new trips with its old stops and dates;
 - the graphs of the list come first in the order of the networks. The time zone of the first is the one of the core.
 
 `GET /admin/graphs` shows all of them with their state: `pending`, `active`, `failed` with the reason, or `unavailable`. A graph that fails to load does not touch the planner that is serving.
