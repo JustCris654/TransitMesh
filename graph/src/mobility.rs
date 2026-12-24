@@ -282,13 +282,7 @@ fn stop_detail(
             departures.extend(departures_at(feed, &ride, stop));
         }
     }
-    // Routes are numbered by `route_id`.
-    routes.sort_unstable();
-    routes.dedup();
-    let routes: Vec<Route> = routes
-        .into_iter()
-        .map(|r| feed.routes[r as usize].clone())
-        .collect();
+    let routes = sorted_routes(feed, routes);
     departures.sort_by(|a, b| {
         (a.departure, &a.trip_id, a.arrival).cmp(&(b.departure, &b.trip_id, b.arrival))
     });
@@ -388,14 +382,7 @@ fn next_departures(
         }
     }
 
-    // Routes are numbered by `route_id`.
-    let mut routes: Vec<u32> = calls.values().flatten().map(|c| c.ride.route).collect();
-    routes.sort_unstable();
-    routes.dedup();
-    let routes: Vec<Route> = routes
-        .into_iter()
-        .map(|r| feed.routes[r as usize].clone())
-        .collect();
+    let routes = sorted_routes(feed, calls.values().flatten().map(|c| c.ride.route).collect());
     let alerts = overlay.map_or(Vec::new(), |overlay| {
         let stop_ids: Vec<&str> =
             calls.keys().flat_map(|&stop| stop_and_station(feed, stop)).collect();
@@ -494,6 +481,13 @@ fn calls_between<'a>(
         }
     }
     Some(calls)
+}
+
+/// The routes with these indices, each once, by `route_id`.
+fn sorted_routes(feed: &Feed, mut routes: Vec<u32>) -> Vec<Route> {
+    routes.sort_unstable();
+    routes.dedup();
+    routes.into_iter().map(|r| feed.routes[r as usize].clone()).collect()
 }
 
 fn agencies(routes: &[Route]) -> Vec<&str> {
