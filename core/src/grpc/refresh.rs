@@ -500,15 +500,17 @@ impl<'a> Journey<'a> {
         // What has left while the traveller waits is no choice any more. The walk to
         // another stop starts where the ride before ends.
         let at_stop = self.at_stop(i)?;
-        let at_stop = time(if i == 0 { at_stop.max(self.now) } else { at_stop });
-        let before = i.checked_sub(1).and_then(|b| self.seen[b].as_ref().ok());
-        let (start, came_to, wait_s) = match before {
-            None => (at_stop, Some(from), 0),
-            Some(b) => (time(b.arrival()), self.stop(b, b.to), change_s),
+        let last = i.checked_sub(1).and_then(|b| self.seen[b].as_ref().ok());
+        let (start, came_to, to_stop_s, wait_s) = match last {
+            None => (time(at_stop.max(self.now)), Some(from), 0, 0),
+            Some(b) => {
+                let arrival = time(b.arrival());
+                (arrival, self.stop(b, b.to), time(at_stop) - arrival, change_s)
+            }
         };
-        let ready = |stop: StopIdx| match stop == from {
-            true => Some(at_stop + wait_s),
-            false => Some(start + trips.transfer_s(came_to?, stop)? + wait_s),
+        let before = |stop: StopIdx| match stop == from {
+            true => Some(to_stop_s),
+            false => trips.transfer_s(came_to?, stop),
         };
         let walk_s = self.walk_s(i) as ServiceTime;
         let is_last = i + 1 == self.rides.len();
@@ -523,7 +525,7 @@ impl<'a> Journey<'a> {
         let is_open = is_last || self.can_ride(i + 1);
         let next = next.filter(|_| is_open).map(|n| time(n.departure()));
         let change_s = if is_last { 0 } else { change_s };
-        let gap = Gap { from, to, ready, onward, change_s, next };
+        let gap = Gap { from, to, start, before, wait_s, onward, change_s, next };
         let [departure, arrival] = [seen.departure(), seen.arrival()].map(time);
         let run = (&*seen.detail.trip.trip_id, Some(seen.clock.date));
         // A canceled one is not among the trips.

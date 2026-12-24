@@ -99,9 +99,11 @@ async fn alternatives_of_a_ride() {
         list(&ride[1]),
         expected(&[("1 06:20", "S3", true), ("3 06:31", "S5", false)])
     );
-    // It is a walk from there to line 2.
-    let walks: Vec<_> = ride[1].alternatives.iter().map(|a| a.walk_after_s).collect();
-    assert_eq!(walks, [101, 0]);
+    // It is a walk from there to line 2. Both are from the stop of the ride.
+    let walks = |leg: &Leg| -> Vec<_> {
+        leg.alternatives.iter().map(|a| (a.walk_before_s, a.walk_after_s)).collect()
+    };
+    assert_eq!(walks(&ride[1]), [(ride[0].duration_s, 101), (ride[0].duration_s, 0)]);
     // To the destination all of them are in time.
     assert_eq!(ride[2].trip_id.as_deref(), Some("U02"));
     assert_eq!(

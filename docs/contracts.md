@@ -1254,9 +1254,12 @@ because no timetable covers the date (`date_out_of_range`).
   nearest to the leg's own departure; for the last transit leg, only those that no
   other one beats at both ends. The best departure after the leg's own is always
   there, with `keeps_connections: false` when it is too late for the rest of the
-  itinerary: it tells what a missed connection costs. `walk_after_s` are the
-  seconds from its arrival to the stop of the next ride, or to the destination: from
-  another stop not those of the leg. A departure is there once, and never when
+  itinerary: it tells what a missed connection costs. `walk_before_s` are the
+  seconds to its stop from where the ride before ends, or from the origin, and
+  `walk_after_s` those from its arrival to the stop of the next ride, or to the
+  destination: with another stop not those of the leg. The traveller catches it when
+  it leaves at least `walk_before_s` after the arrival of the ride before; for the
+  first ride, after they leave the origin. A departure is there once, and never when
   it is the one of the leg: two trips are one departure when they are of the same
   line (`route_id`) and at the same two stops at the same times, or when they are
   versions of one train, with the same `trip_short_name` and less than 2 minutes
@@ -1464,6 +1467,7 @@ because no timetable covers the date (`date_out_of_range`).
               "scheduled_arrival": "2026-11-30T06:53:00+01:00",
               "from_index": 13,
               "to_index": 22,
+              "walk_before_s": 200,
               "walk_after_s": 180,
               "keeps_connections": true
             }
@@ -1844,6 +1848,13 @@ the JSON API has the three calls it had before the gRPC API, and no later one.
   ride asked about. For that one `walk_after_s` goes from another stop by way of
   that of the ride. A canceled or missed ride has them too. When the ride after it
   cannot be taken or is not known, none of them has `keeps_connections`.
+- **Catching one.** `walk_before_s` counts from where the ride before ends, but for
+  the first ride from the stop of that ride, where the traveller is at `ready_at`:
+  the core does not know the origin. So one rule holds here and in a plan: the
+  traveller catches a departure that leaves at least `walk_before_s` after they set
+  out. That is at the `arrival` of the ride before; for the first ride when they
+  leave the origin, here at `ready_at`; and now, when that is later. After a ride
+  the list has only those that also leave the time to change vehicles (5).
 - **Options.** `avoid_modes` and `walk_speed_mps` have the rules of 3.3 and are for
   the other departures: none is of these modes, and the walks to another stop
   take as long as at this speed. `walk_after_s` and the rides stay as they are.

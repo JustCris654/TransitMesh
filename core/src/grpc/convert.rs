@@ -294,6 +294,7 @@ pub fn leg_alternative(a: plan::LegAlternative, planner: &Planner) -> v1::LegAlt
         keeps_connections: a.keeps_connections,
         from_index: a.from_index,
         to_index: a.to_index,
+        walk_before_s: Some(a.walk_before_s),
         walk_after_s: Some(a.walk_after_s),
     }
 }
