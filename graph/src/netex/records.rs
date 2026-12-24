@@ -8,6 +8,7 @@ use std::{
 };
 
 use chrono::NaiveDate;
+use tm_contract::BicycleState;
 
 use super::xml::{is_utf16, Tag, Xml};
 use crate::{
@@ -25,6 +26,15 @@ pub struct Organisation {
     pub url: Option<String>,
 }
 
+/// `facilities` of a `Line` or a `ServiceJourney`.
+#[derive(Default, PartialEq)]
+pub struct Facilities {
+    /// What they say of bicycles on board.
+    pub bicycles: BicycleState,
+    /// `ServiceFacilitySet`s that are elsewhere.
+    pub sets: Vec<String>,
+}
+
 #[derive(Default)]
 pub struct Line {
     pub name: Option<String>,
@@ -37,6 +47,7 @@ pub struct Line {
     pub operator: Option<String>,
     pub color: Option<String>,
     pub text_color: Option<String>,
+    pub facilities: Facilities,
 }
 
 #[derive(Default)]
@@ -138,6 +149,7 @@ pub struct Journey {
     pub points: Arc<str>,
     /// Arrival and departure on the service-day clock.
     pub times: Vec<Option<(i32, i32)>>,
+    pub facilities: Facilities,
     pub is_cancelled: bool,
 }
 
@@ -158,6 +170,8 @@ pub struct Records {
     pub organisations: Table<Organisation>,
     /// Authority of each `Network` and `GroupOfLines`.
     pub networks: Table<String>,
+    /// What each `ServiceFacilitySet` says of bicycles on board.
+    pub facility_sets: Table<BicycleState>,
     pub lines: Table<Line>,
     pub routes: Table<Route>,
     pub displays: Table<String>,
@@ -234,6 +248,7 @@ impl Records {
         self.language = self.language.take().or(other.language);
         put_all(&mut self.organisations, other.organisations);
         put_all(&mut self.networks, other.networks);
+        put_all(&mut self.facility_sets, other.facility_sets);
         put_all(&mut self.lines, other.lines);
         put_all(&mut self.routes, other.routes);
         put_all(&mut self.displays, other.displays);
@@ -295,6 +310,12 @@ impl<R: BufRead> File<R> {
                 }
                 Tag::Operator | Tag::Authority => self.organisation()?,
                 Tag::Network => self.network()?,
+                Tag::ServiceFacilitySet => {
+                    let (id, version) = self.key();
+                    let mut bicycles = BicycleState::Unknown;
+                    self.facility_set(&mut bicycles)?;
+                    put(&mut self.records.facility_sets, id, version, bicycles);
+                }
                 Tag::Line => self.line()?,
                 Tag::Route => self.route()?,
                 Tag::DestinationDisplay => self.destination_display()?,
@@ -428,6 +449,33 @@ impl<R: BufRead> File<R> {
         Ok(())
     }
 
+    fn facilities(&mut self) -> Result<Facilities, LoadError> {
+        let mut facilities = Facilities::default();
+        let depth = self.xml.depth();
+        while let Some(tag) = self.xml.child(depth)? {
+            match tag {
+                Tag::ServiceFacilitySetRef => facilities.sets.extend(self.reference()),
+                Tag::ServiceFacilitySet => self.facility_set(&mut facilities.bicycles)?,
+                _ => {}
+            }
+        }
+        Ok(facilities)
+    }
+
+    /// Changes `bicycles` when a `ServiceFacilitySet` says something of them.
+    fn facility_set(&mut self, bicycles: &mut BicycleState) -> Result<(), LoadError> {
+        self.each(Tag::LuggageCarriageFacilityList, |file| {
+            for facility in file.xml.text()?.split_ascii_whitespace() {
+                match facility {
+                    "noCycles" => *bicycles = BicycleState::NotAllowed,
+                    _ if facility.starts_with("cyclesAllowed") => *bicycles = BicycleState::Allowed,
+                    _ => {}
+                }
+            }
+            Ok(())
+        })
+    }
+
     fn line(&mut self) -> Result<(), LoadError> {
         let (id, version) = self.key();
         let mut line = Line {
@@ -445,6 +493,7 @@ impl<R: BufRead> File<R> {
                 Tag::AuthorityRef => line.authority = self.reference(),
                 Tag::RepresentedByGroupRef => line.group = self.reference(),
                 Tag::OperatorRef => line.operator = self.reference(),
+                Tag::facilities => line.facilities = self.facilities()?,
                 Tag::additionalOperators => self.each(Tag::OperatorRef, |file| {
                     line.operator = line.operator.take().or(file.reference());
                     Ok(())
@@ -825,6 +874,7 @@ impl<R: BufRead> File<R> {
                     journey.number = self.text()?.filter(is_number).or(journey.number);
                 }
                 Tag::ServiceAlteration => journey.is_cancelled = !runs(self.xml.text()?),
+                Tag::facilities => journey.facilities = self.facilities()?,
                 Tag::dayTypes => self.each(Tag::DayTypeRef, |file| {
                     journey.day_types.extend(file.reference());
                     Ok(())

@@ -20,7 +20,7 @@ use tm_contract::{
         TripsResponse, MAX_STOPS_PER_DEPARTURES, MAX_TRIPS_PER_REQUEST,
     },
     realtime::{AlertsResponse, RealtimeState, VehiclesResponse},
-    BicycleRule, ErrorBody, ErrorCode, Geometry,
+    ErrorBody, ErrorCode, Geometry,
 };
 
 use crate::{
@@ -241,7 +241,7 @@ fn trip_detail(
         geometry: Geometry::LineString { coordinates },
         realtime_state: ride.run.map_or(RealtimeState::Scheduled, |r| r.state),
         alerts,
-        bicycles: BicycleRule::default(),
+        bicycles: ride.bicycles(feed),
     })
 }
 

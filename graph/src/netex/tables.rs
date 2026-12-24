@@ -8,7 +8,7 @@ use tm_contract::{
     BicycleState, Mode,
 };
 
-use super::records::{Dates, Day, Line, Link, Pattern, Place, Records};
+use super::records::{Dates, Day, Facilities, Line, Link, Pattern, Place, Records};
 use crate::{
     calendar::Calendar,
     feed::{Agency, LoadStats, RawStopTime, RawTrip, Shape, StopRec, Tables, DAY},
@@ -61,10 +61,15 @@ pub fn link(mut records: Records) -> Result<(Tables, BTreeMap<String, Shape>), L
             continue;
         };
         let line = journey.line.as_deref().or(pattern.line);
-        let Some(&route) = line.and_then(|id| route_by_id.get(id)) else {
+        let Some((&route, (_, line))) =
+            line.and_then(|id| route_by_id.get(id).zip(records.lines.get(id)))
+        else {
             linker.stats.skip("ServiceJourney: unknown Line");
             continue;
         };
+        let bicycles = linker
+            .bicycles(&journey.facilities)
+            .or_else(|| linker.bicycles(&line.facilities));
 
         let known = service_by_day_types.get(&journey.day_types);
         let service = match known.filter(|_| dated.is_none()) {
@@ -134,6 +139,7 @@ pub fn link(mut records: Records) -> Result<(Tables, BTreeMap<String, Shape>), L
             short_name: journey.public_code.or(journey.number.filter(|_| is_train)),
             direction_id: journey.direction.or(pattern.direction),
             shape_id: pattern.has_shape.then(|| journey.pattern.clone()),
+            bicycles: bicycles.unwrap_or_default(),
             stop_times: stop_times.collect(),
         });
     }
@@ -236,6 +242,13 @@ impl<'a> Linker<'a> {
 
     fn display(&self, id: &str) -> Option<String> {
         self.records.displays.get(id).map(|(_, text)| text.clone())
+    }
+
+    /// What the first of these facilities that names bicycles says of them.
+    fn bicycles(&self, facilities: &Facilities) -> Option<BicycleState> {
+        let sets = facilities.sets.iter().filter_map(|id| self.records.facility_sets.get(id));
+        let mut states = [facilities.bicycles].into_iter().chain(sets.map(|(_, state)| *state));
+        states.find(|state| *state != BicycleState::Unknown)
     }
 
     /// Every `Line`, sorted by id.

@@ -2,13 +2,18 @@
 
 use std::path::PathBuf;
 
-use crate::{realtime::poll::Source, FeedMeta, DEFAULT_ADDR, DEFAULT_FEED_ID, DEFAULT_GTFS_PATH};
+use crate::{
+    bicycles::Rules, realtime::poll::Source, FeedMeta, DEFAULT_ADDR, DEFAULT_FEED_ID,
+    DEFAULT_GTFS_PATH,
+};
 
 pub const USAGE: &str = "\
 Usage: tm-graph [--addr HOST:PORT] [--port PORT] [--feed PATH] [--feed-id ID]
                 [--name NAME] [--licence-name NAME] [--licence-url URL] [--attribution TEXT]
-                [--realtime KIND=URL].. [--realtime-interval-s N]
+                [--bicycles JSON] [--realtime KIND=URL].. [--realtime-interval-s N]
 
+  --bicycles JSON              rules that say which rides take a bicycle (env TM_BICYCLES,
+                               default none: only the feed says it)
   --realtime KIND=URL          real-time source of the feed, repeatable (env TM_REALTIME,
                                comma-separated, default none); KIND is gtfs-rt, siri-et,
                                siri-vm or siri-sx
@@ -40,6 +45,7 @@ pub struct Config {
     pub feed_path: PathBuf,
     pub feed_id: String,
     pub meta: MetaOverrides,
+    pub bicycles: Rules,
     pub realtime: Vec<Source>,
     pub realtime_interval_s: u64,
 }
@@ -54,7 +60,7 @@ pub struct MetaOverrides {
 }
 
 impl Config {
-    /// [`FeedMeta::preset`] for the feed id, with the overrides applied.
+    /// [`FeedMeta::preset`] for the feed id, with the overrides and the rules applied.
     pub fn feed_meta(&self) -> FeedMeta {
         let mut meta = FeedMeta::preset(self.feed_id.clone());
         let o = self.meta.clone();
@@ -70,6 +76,7 @@ impl Config {
         if let Some(v) = o.attribution {
             meta.licence.attribution = v;
         }
+        meta.bicycles = self.bicycles.clone();
         meta
     }
 }
@@ -101,6 +108,7 @@ pub fn parse_config(
     let mut cores = env("TM_REGISTER_URL").unwrap_or_default();
     let mut advertised = env("TM_ADVERTISE_URL");
     let mut interval = env("TM_REGISTER_INTERVAL_S").unwrap_or_else(|| "30".into());
+    let mut bicycles = env("TM_BICYCLES");
     let mut realtime = Vec::new();
     let mut realtime_interval = env("TM_REALTIME_INTERVAL_S").unwrap_or_else(|| "30".into());
     let mut port = None;
@@ -123,6 +131,7 @@ pub fn parse_config(
             "--register-url" => cores = value()?,
             "--advertise-url" => advertised = Some(value()?),
             "--register-interval-s" => interval = value()?,
+            "--bicycles" => bicycles = Some(value()?),
             "--realtime" => realtime.push(value()?),
             "--realtime-interval-s" => realtime_interval = value()?,
             "--addr" => addr = value()?,
@@ -179,6 +188,7 @@ pub fn parse_config(
         feed_path: feed_path.into(),
         feed_id,
         meta,
+        bicycles: bicycles.map_or(Ok(Rules::default()), |json| Rules::parse(&json))?,
         realtime: realtime
             .iter()
             .map(|source| source.parse())
@@ -233,6 +243,7 @@ mod tests {
             feed_path: feed_path.into(),
             feed_id: feed_id.into(),
             meta: MetaOverrides::default(),
+            bicycles: Rules::default(),
             realtime: vec![],
             realtime_interval_s: 30,
         }))
@@ -333,6 +344,25 @@ mod tests {
             "--register-interval-s=3601",
         ] {
             assert!(run(&[flag], &[]).is_err());
+        }
+    }
+
+    #[test]
+    fn bicycle_rules() {
+        let rule = r#"[{"mode": "rail", "state": "allowed", "source_url": "https://a"}]"#;
+        let rules = |args: &[&str], env: &str| match run(args, &[("TM_BICYCLES", env)]) {
+            Ok(Command::Run(c)) => Ok(c.feed_meta().bicycles),
+            other => Err(format!("{other:?}")),
+        };
+        assert_eq!(rules(&[], rule), Rules::parse(rule));
+        assert_eq!(rules(&["--bicycles", "[]"], rule), Ok(Rules::default()));
+        for bad in [
+            "",
+            r#"[{"state": "allowed"}]"#,
+            r#"[{"state": "maybe", "source_url": "https://a"}]"#,
+            r#"[{"state": "allowed", "source_url": "https://a", "route": ["1"]}]"#,
+        ] {
+            assert!(rules(&[], bad).is_err(), "{bad}");
         }
     }
 

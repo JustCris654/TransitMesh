@@ -435,6 +435,13 @@ impl<'a> Ride<'a> {
         }
     }
 
+    pub fn bicycles(&self, feed: &Feed) -> BicycleRule {
+        BicycleRule {
+            state: feed.bicycle_state(self.route, self.trip),
+            ..feed.bicycle_rules[self.route as usize].clone()
+        }
+    }
+
     pub fn state(&self, stop: usize) -> RealtimeState {
         self.run.map_or(RealtimeState::Scheduled, |r| r.stop_states[stop])
     }
@@ -549,7 +556,7 @@ pub fn trip_segments(
                 scheduled_arrival,
                 stop_states: (from..=to).map(|i| ride.state(i)).collect(),
                 alerts,
-                bicycles: BicycleRule::default(),
+                bicycles: ride.bicycles(feed),
             })
         })
         .collect::<Result<Vec<_>, _>>()?;

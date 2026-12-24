@@ -10,10 +10,11 @@ use std::{
 use chrono_tz::Tz;
 use tm_contract::{
     graph::{FeedCounts, FeedInfo, Licence, Route, Stop},
-    Bbox, BicycleState, Mode,
+    Bbox, BicycleRule, BicycleState, Mode,
 };
 
 use crate::{
+    bicycles::Rules,
     calendar::{Calendar, WeeklyRule},
     gtfs::{
         load_error, non_empty, parse_color, parse_date, parse_f64, parse_time, read_csv, LoadError,
@@ -38,6 +39,7 @@ pub struct FeedMeta {
     pub feed_id: String,
     pub name: String,
     pub licence: Licence,
+    pub bicycles: Rules,
 }
 
 impl FeedMeta {
@@ -56,6 +58,7 @@ impl FeedMeta {
                     attribution: "Dati trasporto pubblico: MOM Mobilità di Marca S.p.A. (CC BY 4.0)"
                         .into(),
                 },
+                bicycles: Rules::default(),
             },
             "trenitalia-veneto" => FeedMeta {
                 feed_id,
@@ -66,6 +69,7 @@ impl FeedMeta {
                     attribution: "Dati ferroviari: Trenitalia S.p.A. / CCISS MMTIS, GTFS by deryclem/trenitalia-gtfs (CC BY 4.0)"
                         .into(),
                 },
+                bicycles: Rules::default(),
             },
             _ => FeedMeta::actv(feed_id),
         }
@@ -83,6 +87,7 @@ impl FeedMeta {
                         .into(),
                 attribution: "Dati trasporto pubblico: ACTV S.p.A. / Comune di Venezia".into(),
             },
+            bicycles: Rules::default(),
         }
     }
 }
@@ -118,6 +123,8 @@ pub struct TripRec {
     pub stop_sequences: Option<Box<[u32]>>,
     /// Whether [`PatternRec::copies`] has any for this trip.
     pub has_copies: bool,
+    /// By the rule of its route, else by the feed.
+    pub bicycles: BicycleState,
 }
 
 impl TripRec {
@@ -271,6 +278,8 @@ pub struct Feed {
     pub boarding_stops: Vec<u32>,
     /// Sorted by `route_id`.
     pub routes: Vec<Route>,
+    /// What the operator says of each route, `unknown` without a note where it says nothing.
+    pub bicycle_rules: Vec<BicycleRule>,
     /// As in `Agency`.
     agency_names: HashMap<String, String>,
     pub services: Vec<String>,
@@ -325,6 +334,12 @@ impl Feed {
         Some(name.rsplit_once(" - ").map_or(name, |(_, number)| number))
     }
 
+    /// Whether a ride takes a bicycle. One that real time added has no `trip`: only the
+    /// rule of its route tells.
+    pub fn bicycle_state(&self, route: u32, trip: Option<&TripRec>) -> BicycleState {
+        trip.map_or(self.bicycle_rules[route as usize].state, |t| t.bicycles)
+    }
+
     pub fn agency_name(&self, agency_id: &str) -> Option<&str> {
         agency_name(&self.agency_names, Some(agency_id)).map(String::as_str)
     }
@@ -370,6 +385,7 @@ pub(crate) struct RawTrip {
     pub short_name: Option<String>,
     pub direction_id: Option<u8>,
     pub shape_id: Option<String>,
+    pub bicycles: BicycleState,
     pub stop_times: Vec<RawStopTime>,
 }
 
@@ -458,8 +474,9 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
             ("trip_short_name", false),
             ("direction_id", false),
             ("shape_id", false),
+            ("bikes_allowed", false),
         ],
-        |_, [route_id, service_id, trip_id, headsign, short_name, direction_id, shape_id]| {
+        |_, [route_id, service_id, trip_id, headsign, short_name, direction_id, shape_id, bikes]| {
             let (Some(&route), Some(&service)) =
                 (route_by_id.get(route_id), service_by_id.get(service_id))
             else {
@@ -480,6 +497,11 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
                 short_name: non_empty(short_name),
                 direction_id: direction_id.parse().ok().filter(|d| *d <= 1),
                 shape_id: non_empty(shape_id),
+                bicycles: match bikes {
+                    "1" => BicycleState::Allowed,
+                    "2" => BicycleState::NotAllowed,
+                    _ => BicycleState::Unknown,
+                },
                 stop_times: Vec::new(),
             });
             Ok(())
@@ -989,7 +1011,7 @@ fn build_feed(
         publisher,
         stops,
         stop_by_id,
-        routes,
+        mut routes,
         services,
         calendar,
         trips: mut raw_trips,
@@ -1097,6 +1119,7 @@ fn build_feed(
         }
     }
 
+    let bicycle_rules: Vec<_> = routes.iter().map(|route| meta.bicycles.of(route)).collect();
     let mut trips_per_service = vec![0u32; services.len()];
     let trips: Vec<TripRec> = trip_meta
         .into_iter()
@@ -1109,6 +1132,7 @@ fn build_feed(
                 .as_deref()
                 .and_then(|id| shape_index.get(id).copied());
             let (pattern, row) = trip_slot[i];
+            let rule = bicycle_rules[trip.route as usize].as_ref();
             TripRec {
                 trip_id: trip.trip_id,
                 route: trip.route,
@@ -1124,6 +1148,7 @@ fn build_feed(
                 first_sequence: t.first_sequence,
                 stop_sequences: t.sequences,
                 has_copies: patterns[pattern as usize].copies(row as usize).next().is_some(),
+                bicycles: rule.map_or(trip.bicycles, |rule| rule.state),
             }
         })
         .collect();
@@ -1131,7 +1156,11 @@ fn build_feed(
     for (i, trip) in trips.iter().enumerate() {
         route_trips[trip.route as usize].push(i as u32);
     }
-    for list in &mut route_trips {
+    for ((route, rule), list) in routes.iter_mut().zip(&bicycle_rules).zip(&mut route_trips) {
+        // The rule also for a route without trips: of a feed that takes no bicycle at all
+        // such a route would say that nobody knows.
+        let of_trips = || BicycleState::best(list.iter().map(|&t| trips[t as usize].bicycles));
+        route.bicycles = rule.as_ref().map_or_else(of_trips, |rule| rule.state);
         list.sort_by_key(|&t| {
             let trip = &trips[t as usize];
             let start = patterns[trip.pattern as usize].first_departure(trip.row as usize);
@@ -1226,6 +1255,7 @@ fn build_feed(
         stop_by_id,
         boarding_stops,
         routes,
+        bicycle_rules: bicycle_rules.into_iter().map(Option::unwrap_or_default).collect(),
         agency_names: agency.names,
         services,
         calendar,

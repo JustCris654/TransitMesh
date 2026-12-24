@@ -153,9 +153,9 @@ with the conditions in the `note`; `not_allowed`; or `unknown` where it depends 
 single ride and the feed does not say on which: only a few trains, only some hours.
 `note` (optional) is shown to the traveller, `source_url` (required) is the page of the
 operator. For a trip without a rule the feed counts: `bikes_allowed` of GTFS (1 and 2),
-the `LuggageCarriageFacility` of a NeTEx journey or its line (`cyclesAllowed` and the
-values that begin with it, `noCycles`). A graph with a value that cannot be read does not
-start.
+the `LuggageCarriageFacilityList` in the `facilities` of a NeTEx journey, else of its line
+(`cyclesAllowed` and the values that begin with it, `noCycles`). A graph with a value that
+cannot be read does not start.
 
 `RUST_LOG` controls logging for both Rust services. The core sends
 `Access-Control-Allow-Origin: *` so the web app can also call it directly.
@@ -323,6 +323,7 @@ unknown); older graphs may omit it, which reads as `null`. The same `Route` obje
 
 `bicycles` is what holds for the trips of the route together: `allowed` when at least
 one takes a bicycle, else `unknown` when that is not known of one, else `not_allowed`.
+A route without trips has the state of its rule (`TM_BICYCLES` in 1.2), else `unknown`.
 Older graphs may omit it, which reads as `unknown`.
 
 <!-- example: graph.routes.response -->

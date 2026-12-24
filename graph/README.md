@@ -49,6 +49,7 @@ from there on. Ids pass through unchanged:
 | `headsign` | `DestinationDisplay` of the journey, of the first stop of the pattern or of the pattern, else the name of the last stop |
 | `short_name` (trains) | `PublicCode` of the journey, else a numeric `PrivateCode` or `Name` |
 | `direction_id` | `DirectionType` of the journey, pattern or `Route`: outbound 0, inbound 1 |
+| bicycles on board | `LuggageCarriageFacilityList` of a `ServiceFacilitySet` in the `facilities` of the journey, else of its `Line`; the set can be elsewhere (`ServiceFacilitySetRef`). `cyclesAllowed` and the values that begin with it are a yes, `noCycles` is a no |
 | shape | the `LineString`s of the `ServiceLink`s between the stops, straight lines where one has none |
 
 Of an object that comes more than once, the highest `version` counts; a journey
@@ -71,7 +72,8 @@ weekdays, holidays included), and is counted in the log.
 Not read: `FlexibleLine`s (on demand, no fixed times), `TemplateServiceJourney`
 (counted in the log), `HeadwayJourneyGroup` and `Call`s (none of the datasets
 below has them), validity conditions of frames and objects, interchanges, fares
-and facilities.
+and the other facilities. The datasets of Go-Ahead, Brakar and Luxembourg say nothing of
+bicycles.
 
 Medians of 5 runs on an Apple M4 Max that was also running other builds. The XML
 of the Norwegian operators includes the stop registry, 400 MB in one file, which
@@ -123,6 +125,17 @@ bus and tram, release build, medians of 200 interleaved requests)
 The feed catalogs have the open sources of their feeds (`realtime`), which
 `scripts/dev.sh` and the compose files pass on.
 
+## Bicycles on board
+
+A trip takes a bicycle, takes none, or nobody says it. Few feeds do, and some are wrong, so
+the rules of the operator in `--bicycles` or `TM_BICYCLES` ([contract](../docs/contracts.md)
+1.2) come first; `bikes_allowed` of GTFS and the facilities of NeTEx count for the routes
+without a rule. A rule is about whole routes and is resolved once, at load: every trip
+carries its state, every route its rule. A run that real time added has only the rule.
+
+The core reads the routes when it starts or when the `feed_version` changes: after a change
+of the rules restart it as well.
+
 ## Endpoints
 
 `GET /health`, `GET /v1/feed`, `GET /v1/stops[?bbox=]`, `GET /v1/routes`,
@@ -159,6 +172,7 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
   a response mixes trips of `date - 1`, `date` and `date + 1`. Times are stored
   row-major per pattern; patterns are indexed by the stops where they can be
   boarded.
+- `src/bicycles.rs`: the rules of the operator for bicycles on board.
 - `src/calendar.rs`: active services per date from `calendar.txt` plus
   `calendar_dates.txt` (either may be missing; MOM Treviso has only
   `calendar_dates.txt`). `valid_from`/`valid_to` are the first and last dates
