@@ -556,4 +556,7 @@ message Feed {
   repeated Mode modes = 8;
   // Feeds that can be reached from this one on foot between two stops.
   repeated string connected_feeds = 9;
+  // Whether bicycles go on board: STATE_ALLOWED when at least one of its trips takes
+  // them, STATE_NOT_ALLOWED when none does.
+  BicycleRule.State bicycles = 10;
 }

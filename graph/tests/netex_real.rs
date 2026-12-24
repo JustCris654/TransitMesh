@@ -72,6 +72,7 @@ fn answers_as_the_gtfs_of_the_same_operator() {
                 exclude_pattern_ids: Vec::new(),
                 alighting: false,
                 realtime_version: None,
+                bicycles: Vec::new(),
             };
             let [netex, gtfs] = [&netex, &gtfs].map(|feed| {
                 let mut answer = query::patterns_by_stops(feed, None, &request).unwrap();

@@ -428,6 +428,7 @@ impl PatternStore {
             exclude_pattern_ids: exclude,
             alighting: self.backward,
             realtime_version: self.realtime_versions[g as usize],
+            bicycles: Vec::new(),
         }
     }
 

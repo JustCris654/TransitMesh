@@ -11,6 +11,7 @@
 //! there, for the plans from on board: the test of the others
 //! (`tests/grpc_mobility.rs`) runs the real graph.
 
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -31,7 +32,10 @@ use tm_contract::graph::{
 use tm_contract::http::{WireBody, WireFormat, WireResponse, SCHEMA_HEADER};
 use tm_contract::mobility::{Trip, TripDetail, TripDetailQuery, TripStopTime};
 use tm_contract::realtime::RealtimeState;
-use tm_contract::{parse_bbox, ErrorBody, ErrorCode, Geometry, Health, HealthStatus, Mode};
+use tm_contract::{
+    parse_bbox, BicycleRule, BicycleState, ErrorBody, ErrorCode, Geometry, Health, HealthStatus,
+    Mode,
+};
 
 /// What the fake graph serves.
 #[derive(Debug, Clone)]
@@ -46,6 +50,8 @@ pub struct MockGraphData {
     pub failing_paths: Vec<String>,
     /// Paths answered only after a delay (to observe parallel calls).
     pub delayed_paths: Vec<(String, Duration)>,
+    /// What is known of bicycles on board, by `trip_id`: nothing of the others.
+    pub bicycles: HashMap<String, BicycleRule>,
 }
 
 impl MockGraphData {
@@ -53,6 +59,20 @@ impl MockGraphData {
     pub fn runs_on(&self, date: NaiveDate) -> bool {
         (self.feed.valid_from..=self.feed.valid_to).contains(&date)
             && !self.no_service_dates.contains(&date)
+    }
+
+    fn bicycles_on(&self, trip_id: &str) -> BicycleRule {
+        self.bicycles.get(trip_id).cloned().unwrap_or_default()
+    }
+
+    /// The routes, with what their trips say of bicycles.
+    fn routes(&self) -> impl Iterator<Item = Route> + '_ {
+        self.routes.iter().map(|route| {
+            let patterns = self.patterns.iter().filter(|p| p.route_id == route.route_id);
+            let trips = patterns.flat_map(|p| &p.trips);
+            let states = trips.map(|t| self.bicycles_on(&t.trip_id).state);
+            Route { bicycles: BicycleState::best(states), ..route.clone() }
+        })
     }
 
     /// The same data under another `feed_id` (graph id).
@@ -279,8 +299,7 @@ async fn stops(
 }
 
 async fn routes(State(s): State<MockState>, format: WireFormat) -> WireResponse<RoutesResponse> {
-    let routes = s.data.routes.clone();
-    WireResponse(format, RoutesResponse { routes })
+    WireResponse(format, RoutesResponse { routes: s.data.routes().collect() })
 }
 
 async fn calendar(
@@ -361,16 +380,18 @@ async fn patterns_by_stops(
                     })
                 })
                 .filter(|t| trip_overlaps(t, req.from_time, req.to_time))
+                .filter(|t| {
+                    let state = data.bicycles_on(&t.trip_id).state;
+                    req.bicycles.is_empty() || req.bicycles.contains(&state)
+                })
                 .collect(),
             ..p.clone()
         })
         .filter(|p| !p.trips.is_empty())
         .collect();
     let routes = data
-        .routes
-        .iter()
+        .routes()
         .filter(|r| patterns.iter().any(|p| p.route_id == r.route_id))
-        .cloned()
         .collect();
     let unknown_stop_ids = req
         .stop_ids
@@ -442,6 +463,7 @@ async fn trip_segments(
             scheduled_arrival: None,
             stop_states: Vec::new(),
             alerts: Vec::new(),
+            bicycles: s.data.bicycles_on(&seg.trip_id),
         });
     }
     WireResponse(format, TripSegmentsResponse { segments: out }).into_response()
@@ -480,6 +502,7 @@ async fn trip(
         return error(ErrorCode::Internal, "a pattern without route or stops");
     };
     let found = TripDetail {
+        bicycles: data.bicycles_on(&trip_id),
         trip: Trip {
             trip_id,
             route_id: pattern.route_id.clone(),
@@ -536,6 +559,7 @@ pub fn data_with_stops(stops: Vec<Stop>) -> MockGraphData {
         no_service_dates: Vec::new(),
         failing_paths: Vec::new(),
         delayed_paths: Vec::new(),
+        bicycles: HashMap::new(),
     }
     .with_derived_feed_fields()
 }
@@ -562,6 +586,7 @@ fn route(route_id: &str, short_name: &str, long_name: &str, color: &str) -> Rout
         mode: Mode::Bus,
         color: Some(color.into()),
         text_color: Some("#FFFFFF".into()),
+        bicycles: BicycleState::Unknown,
     }
 }
 

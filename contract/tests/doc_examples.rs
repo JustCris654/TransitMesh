@@ -6,7 +6,9 @@
 use std::fmt::Debug;
 
 use tm_contract::wire::{encode, AlignedVec, ValidatedArchive, WireType, RKYV_SCHEMA};
-use tm_contract::{admin, graph, mobility, plan, realtime, ErrorBody, Health, Mode};
+use tm_contract::{
+    admin, graph, mobility, plan, realtime, BicycleState, ErrorBody, Health, Mode,
+};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 
@@ -197,9 +199,11 @@ fn doc_examples_match_types() {
             other => panic!("unknown example name {other}; add it to this test"),
         }
     }
-    // The examples do not have every mode.
+    // The examples do not have every mode and state.
     let modes = vec![Mode::Walk, Mode::Bus, Mode::Tram, Mode::Rail, Mode::Ferry];
     layout.extend_from_slice(&encode(&modes).unwrap());
+    let states = vec![BicycleState::Unknown, BicycleState::Allowed, BicycleState::NotAllowed];
+    layout.extend_from_slice(&encode(&states).unwrap());
     assert_eq!(
         fingerprint(&layout),
         RKYV_SCHEMA,

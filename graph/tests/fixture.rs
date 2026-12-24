@@ -248,11 +248,11 @@ async fn routes_are_sorted_with_normalised_colours() {
         body,
         json!({"routes": [
             {"route_id": "R1", "agency_id": "TA", "agency_name": "Tiny Transit", "short_name": "1", "long_name": "Station A - Charlie",
-             "route_type": 3, "mode": "bus", "color": "#AA0000", "text_color": "#FFFFFF"},
+             "route_type": 3, "mode": "bus", "color": "#AA0000", "text_color": "#FFFFFF", "bicycles": "unknown"},
             {"route_id": "T1", "agency_id": "TA", "agency_name": "Tiny Transit", "short_name": "T1", "long_name": "Delta - Echo",
-             "route_type": 0, "mode": "tram", "color": null, "text_color": null},
+             "route_type": 0, "mode": "tram", "color": null, "text_color": null, "bicycles": "unknown"},
             {"route_id": "X9", "agency_id": "TA", "agency_name": "Tiny Transit", "short_name": "X9", "long_name": "Express",
-             "route_type": 700, "mode": "bus", "color": null, "text_color": null}
+             "route_type": 700, "mode": "bus", "color": null, "text_color": null, "bicycles": "unknown"}
         ]})
     );
 }
@@ -662,7 +662,8 @@ async fn trip_segments_cut_shapes_between_stops() {
             "geometry": {"type": "LineString", "coordinates": [a, mid1, b, mid2, c]},
             "from_shape": true,
             "realtime_state": "scheduled", "scheduled_departure": null, "scheduled_arrival": null,
-            "stop_states": ["scheduled", "scheduled", "scheduled"], "alerts": []
+            "stop_states": ["scheduled", "scheduled", "scheduled"], "alerts": [],
+            "bicycles": {"state": "unknown", "note": null, "source_url": null}
         }),
         "cut by shape_dist_traveled"
     );
@@ -811,6 +812,7 @@ async fn every_endpoint_negotiates_rkyv() {
         exclude_pattern_ids: vec!["R1:2".into()],
         alighting: false,
         realtime_version: None,
+        bicycles: vec![],
     };
     assert_negotiates::<_, PatternsByStopsResponse>(&app, "/v1/patterns-by-stops", Some(request))
         .await;

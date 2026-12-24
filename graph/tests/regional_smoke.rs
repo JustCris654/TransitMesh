@@ -45,6 +45,7 @@ fn morning(feed: &Feed, stop_ids: Vec<String>) -> tm_contract::graph::PatternsBy
         exclude_pattern_ids: Vec::new(),
         alighting: false,
         realtime_version: None,
+        bicycles: vec![],
     };
     let response = query::patterns_by_stops(feed, None, &request).unwrap();
     assert_pattern_invariants(&response);
