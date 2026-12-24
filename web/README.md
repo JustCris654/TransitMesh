@@ -171,6 +171,8 @@ hours, have no "Avvia".
   behind the traveller starts with "Torna indietro". After three new walks in ten
   minutes the turns are only shown. The first turns after a ride are told with the
   stop, because they are over before it is sure that the traveller got off.
+- When the plan ends at a stop, whoever gets off there has arrived, wherever they go
+  next.
 - The chosen itinerary is the truth about the ride: whoever moves along the line
   of the planned ride is on it. The position of the phone says where the
   traveller is, the best known times say when the vehicles come. A trip without
