@@ -817,9 +817,11 @@ source, or while no source answers, every endpoint answers from it alone.
   than 50 m from a stop it is there. A stop behind the vehicle is never later than
   the moment of the position, also when the graph never saw a prediction for it: no
   list of departures from now on has it. The vehicle does not leave the stop where
-  it is, or come to one ahead, before that moment. A ferry also waits there for its
-  planned departure. Before its planned departure a run has left its first stop only
-  when the position names a later one.
+  it is, or come to one ahead, before that moment. At its first stop, and a ferry at
+  any stop, it leaves a minute after it at the earliest: vehicles wait there. While
+  it stays the stops after it become as late, up to the next prediction. A ferry also
+  waits for its planned departure. Before its planned departure a run has left its
+  first stop only when the position names a later one.
 - **Versions.** Each new state has a `realtime_version`. The graph keeps the
   last two, so that all calls of one search see the same state: the core sends
   back the version of its first answer. The graph answers with the current state

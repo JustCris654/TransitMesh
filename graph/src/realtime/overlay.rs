@@ -35,6 +35,10 @@ const POSITION_AGE_S: i64 = 180;
 /// A vehicle this near a stop is at it.
 const AT_STOP_M: f64 = 50.0;
 
+/// How long after its position a vehicle leaves its first stop, and a ferry any stop,
+/// at the earliest: they wait there, a bus at a later stop is about to leave.
+const WAIT_S: ServiceTime = 60;
+
 /// One run of a trip as the real-time data has it, on the clock of its
 /// service date. Every list has one entry per stop.
 #[derive(Debug, Clone)]
@@ -442,6 +446,10 @@ fn route_index(feed: &Feed, route_id: &str) -> Option<u32> {
     found.ok().map(|r| r as u32)
 }
 
+fn is_ferry(feed: &Feed, route: u32) -> bool {
+    feed.routes[route as usize].mode == Mode::Ferry
+}
+
 fn timetable_run(feed: &Feed, index: u32, date: NaiveDate) -> Run {
     let trip = &feed.trips[index as usize];
     let (pattern, row) = (&feed.patterns[trip.pattern as usize], trip.row as usize);
@@ -523,10 +531,12 @@ fn place_of(
     } else {
         named + usize::from(named + 1 < pattern.stops.len() && is_beyond())
     };
+    let waits = next_stop == 0 || is_ferry(feed, trip.route);
+    let leaves_at = seen_at + if waits { WAIT_S } else { 0 };
     Some(Place {
         next_stop,
         seen_at,
-        leaves_at: is_at(next_stop).then_some(seen_at),
+        leaves_at: is_at(next_stop).then_some(leaves_at),
     })
 }
 
@@ -553,7 +563,8 @@ fn position_in_trip(feed: &Feed, trip: u32, vehicle: &Vehicle) -> Option<usize> 
 /// run has left, a stop before the first prediction keeps the time that it had
 /// `before`, which is the last prediction of its own. `place` limits every time, also a
 /// prediction: the vehicle left the stops behind it before it was seen, and leaves the
-/// one where it was and comes to those ahead after that.
+/// one where it was and comes to those ahead after that. While it waits at a stop the
+/// next ones become as late.
 fn apply_calls(
     feed: &Feed,
     clock: &Clock,
@@ -601,7 +612,7 @@ fn apply_calls(
     // Before its planned departure only the position tells that a run has left.
     let has_left = next_stop > Some(0) || run.departures[0] <= now;
 
-    let is_ferry = feed.routes[run.route as usize].mode == Mode::Ferry;
+    let is_ferry = is_ferry(feed, run.route);
     // Arrival and departure of every stop in one list.
     let mut times = Vec::with_capacity(2 * count);
     let mut is_predicted = Vec::with_capacity(2 * count);
@@ -629,30 +640,38 @@ fn apply_calls(
                 known
             }
         };
-        let mut known = scheduled;
+        let mut kept = None;
         if let Some(before) = before.filter(|_| i < first && has_left) {
-            known = [before.arrivals[i], before.departures[i]];
+            let mut departure = before.departures[i];
+            if is_ferry && next_stop.is_some_and(|next| i >= next) {
+                // It waits for its planned departure.
+                departure = departure.max(scheduled[1]);
+            }
+            kept = Some([before.arrivals[i], departure]);
             // Also when the last prediction was that it is on time.
             let was_live = before.stop_states[i] == RealtimeState::Updated;
             if was_live && run.stop_states[i] == RealtimeState::Scheduled {
                 run.stop_states[i] = RealtimeState::Updated;
             }
         }
-        if is_ferry && next_stop.is_some_and(|next| i >= next) {
-            // It waits for its planned departure.
-            known[1] = known[1].max(scheduled[1]);
-        }
         for (n, prediction) in predictions.into_iter().enumerate() {
             delay = prediction.or(delay);
             if delay.is_some() && run.stop_states[i] == RealtimeState::Scheduled {
                 run.stop_states[i] = RealtimeState::Updated;
             }
-            let mut time = known[n] + delay.unwrap_or(0);
+            let mut time = match (kept, delay) {
+                (Some(kept), None) => kept[n],
+                // The vehicle still waits at a stop before.
+                (Some(kept), Some(delay)) => kept[n].max(scheduled[n] + delay),
+                (None, _) => scheduled[n] + delay.unwrap_or(0),
+            };
             match place {
                 Some(p) if i < p.next_stop => time = time.min(p.seen_at),
                 Some(Place { next_stop, leaves_at: Some(leaves_at), .. }) if i == next_stop => {
-                    if n == 1 {
-                        time = time.max(leaves_at);
+                    if n == 1 && time < leaves_at {
+                        time = leaves_at;
+                        // So the stops after it are as late, until the next prediction.
+                        delay = Some(time - scheduled[n]);
                     }
                 }
                 Some(p) => time = time.max(p.seen_at),
