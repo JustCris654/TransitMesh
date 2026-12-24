@@ -788,23 +788,25 @@ source, or while no source answers, every endpoint answers from it alone.
   used again for other runs.
 - **Predictions.** A stop without a prediction has the delay of the last one
   before it, and gives way to the next prediction when that is earlier. The
-  stops before the first prediction keep the timetable, except those already
-  passed. A single delay for the whole run counts from the stop where the
-  vehicle is or heads for; without a position, from the first one. Times never
-  go back along a run: a stop is never earlier than the one before it. A
-  prediction more than 12 h away from the timetable is ignored.
+  stops before the first prediction keep the timetable until the run has left. A
+  single delay for the whole run counts from the stop where the vehicle is or
+  heads for; without a position, from the first one. Times never go back along a
+  run: a stop is never earlier than the one before it. A prediction more than
+  12 h away from the timetable is ignored.
 - **Stops already passed.** A source leaves out the stops that the vehicle has
-  passed, but it can also leave out others, so the position of the vehicle
-  decides. Of the stops before the first prediction, those up to the one where
-  the vehicle is or heads for keep the time that they had in the state before,
-  which is the last prediction of their own; without a position, or with one more
-  than 3 minutes old, all of them do. Those behind the vehicle are never later
-  than the moment of the state, also when the graph never saw a prediction for
-  them: no list of departures from now on has them. Before its planned departure
-  a run has left its first stop only when its position says so. A stop that the
-  source still predicts was not passed, whatever the position, unless the
-  prediction is later than one for a stop ahead of the vehicle: then it is out of
-  date and does not count.
+  passed, but also others: often it drops a stop when the predicted time has
+  gone by, with the vehicle still on its way there. Once a run has left, a stop
+  before the first prediction therefore keeps the time that it had in the state
+  before, which is the last prediction of its own. The position of the vehicle,
+  if it is not more than 3 minutes old, limits it. A stop behind the vehicle is
+  never later than the moment of the state, also when the graph never saw a
+  prediction for it: no list of departures from now on has it. A stop after the
+  one where the vehicle is or heads for is never earlier than the moment of the
+  position, unless the next prediction is: it was not there yet. Before its
+  planned departure a run has left its first stop only when its position says
+  so. A stop that the source still predicts was not passed, whatever the
+  position, unless the prediction is later than one for a stop ahead of the
+  vehicle: then it is out of date and does not count.
 - **Versions.** Each new state has a `realtime_version`. The graph keeps the
   last two, so that all calls of one search see the same state: the core sends
   back the version of its first answer. The graph answers with the current state

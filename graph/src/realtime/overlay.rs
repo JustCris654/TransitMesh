@@ -101,17 +101,20 @@ impl Overlay {
                 *known = vehicle;
             }
         }
-        // The next stop of each run. Of several vehicles the last one counts.
-        let mut next_stops: HashMap<(u32, NaiveDate), usize> = HashMap::new();
+        // Of several vehicles of a run the last one counts.
+        let mut places: HashMap<(u32, NaiveDate), Place> = HashMap::new();
         for vehicle in vehicles.values() {
             if now.timestamp() - vehicle.measured_at > POSITION_AGE_S {
                 continue;
             }
             let run = vehicle.trip.as_ref().and_then(|r| find_run(feed, &clock, r));
             let Some(run) = run else { continue };
-            if let Some(next) = position_in_trip(feed, run.0, vehicle) {
-                let known = next_stops.entry(run).or_insert(next);
-                *known = next.min(*known);
+            if let Some(next_stop) = position_in_trip(feed, run.0, vehicle) {
+                let seen_at = vehicle.measured_at.min(now.timestamp()) - clock.start_of(run.1);
+                let seen_at = seen_at as ServiceTime;
+                let place = Place { next_stop, seen_at };
+                let known = places.entry(run).or_insert(place);
+                *known = place.min(*known);
             }
         }
         // The last update of a run counts, and one with an id of the feed more
@@ -125,7 +128,7 @@ impl Overlay {
         let mut found: BTreeMap<(NaiveDate, String), Run> = BTreeMap::new();
         let mut unmatched = 0;
         for update in others.into_iter().chain(known) {
-            match read_run(feed, &clock, update, &next_stops, before) {
+            match read_run(feed, &clock, update, &places, before) {
                 Some(run) => {
                     found.insert((run.date, run.trip_id.clone()), run);
                 }
@@ -282,7 +285,7 @@ fn read_run(
     feed: &Feed,
     clock: &Clock,
     update: &TripUpdate,
-    next_stops: &HashMap<(u32, NaiveDate), usize>,
+    places: &HashMap<(u32, NaiveDate), Place>,
     before: &[Arc<Overlay>],
 ) -> Option<Run> {
     if update.change == TripChange::Added {
@@ -301,11 +304,11 @@ fn read_run(
     match update.change {
         TripChange::Canceled => cancel(&mut run),
         _ => {
-            let next_stop = next_stops.get(&(trip, date)).copied();
+            let place = places.get(&(trip, date)).copied();
             // A source can leave a run out of one answer.
             let mut known = before.iter().filter_map(|o| o.run(&run.trip_id, date));
             let before = known.find(|b| b.trip == run.trip);
-            apply_calls(feed, clock, &mut run, &update.calls, next_stop, before)
+            apply_calls(feed, clock, &mut run, &update.calls, place, before)
         }
     }
     Some(run)
@@ -455,6 +458,15 @@ fn is_on_time(feed: &Feed, run: &Run) -> bool {
         && run.departures == pattern.departures(row)
 }
 
+/// Where the vehicle of a run was.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Place {
+    /// The position in the trip of the stop where it is or heads for.
+    next_stop: usize,
+    /// On the clock of the run.
+    seen_at: ServiceTime,
+}
+
 /// The position in its trip of the stop that a vehicle is at or heads for.
 fn position_in_trip(feed: &Feed, trip: u32, vehicle: &Vehicle) -> Option<usize> {
     let trip = &feed.trips[trip as usize];
@@ -470,23 +482,24 @@ fn position_in_trip(feed: &Feed, trip: u32, vehicle: &Vehicle) -> Option<usize> 
 }
 
 /// Predicted times for a run of the timetable: a stop without a prediction has
-/// the delay of the last one before it, and those before the first prediction
-/// keep the timetable. Times never go back along the run.
+/// the delay of the last one before it, and gives way to the next one. Times never
+/// go back along the run.
 ///
-/// Sources leave out the stops that the vehicle has passed. But some also leave
-/// out those whose predicted time has gone by, or the first ones of a run that
-/// has not left: `next_stop`, where the vehicle is or heads for, tells them
-/// apart. Up to there a stop before the first prediction keeps the time that it
-/// had in the state `before`, which is the last prediction of its own, and those
-/// behind the vehicle are never later than now.
+/// Sources leave out the stops that the vehicle has passed, but some also those
+/// whose predicted time has gone by with the vehicle still on its way. So, once a
+/// run has left, a stop before the first prediction keeps the time that it had
+/// `before`, which is the last prediction of its own. `place` limits it: a stop
+/// behind the vehicle is never later than now, and one ahead of it never earlier
+/// than the moment when the vehicle was seen.
 fn apply_calls(
     feed: &Feed,
     clock: &Clock,
     run: &mut Run,
     calls: &[CallUpdate],
-    next_stop: Option<usize>,
+    place: Option<Place>,
     before: Option<&Run>,
 ) {
+    let next_stop = place.map(|p| p.next_stop);
     let day_start = clock.start_of(run.date);
     let now = (clock.now.timestamp() - day_start) as ServiceTime;
     let predict = |prediction: Option<Prediction>, scheduled: ServiceTime| {
@@ -555,18 +568,21 @@ fn apply_calls(
             }
         };
         let mut known = scheduled;
-        if i < first && has_left && next_stop.is_none_or(|next| i <= next) {
+        if i < first && has_left {
             known = before.map_or(scheduled, |b| [b.arrivals[i], b.departures[i]]);
         }
         if i < first && Some(i) < next_stop {
             known = known.map(|t| t.min(now));
         }
+        let ahead = place.filter(|p| i > p.next_stop);
+        let not_before = ahead.map_or(ServiceTime::MIN, |p| p.seen_at);
         for (known, prediction) in known.into_iter().zip(predictions) {
             delay = prediction.or(delay);
             if delay.is_some() && run.stop_states[i] == RealtimeState::Scheduled {
                 run.stop_states[i] = RealtimeState::Updated;
             }
-            times.push(known + delay.unwrap_or(0));
+            let time = known + delay.unwrap_or(0);
+            times.push(if prediction.is_some() { time } else { time.max(not_before) });
             is_predicted.push(prediction.is_some());
         }
     }

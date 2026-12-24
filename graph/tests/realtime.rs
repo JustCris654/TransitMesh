@@ -437,11 +437,14 @@ async fn a_stop_that_was_passed_keeps_its_time() {
         apply(&state, hm(7, 56), answer(&[(2, hm(8, 11))], next));
         assert_eq!(departure(&app, 0).await, hm(8, 0));
     }
-    // The same for B, with the bus on its way from A.
+    // The same for B, with a late bus on its way from A: it is not there before its
+    // position says so, and the time stays when it has passed.
     let (state, app) = graph();
-    apply(&state, hm(8, 4), answer(&[(2, hm(8, 5)), (3, hm(8, 21))], Some(1)));
-    apply(&state, hm(8, 6), answer(&[(3, hm(8, 21))], Some(1)));
-    assert_eq!(departure(&app, 1).await, hm(8, 10));
+    apply(&state, hm(8, 11), answer(&[(2, hm(8, 12)), (3, hm(8, 22))], Some(1)));
+    apply(&state, hm(8, 13), answer(&[(3, hm(8, 23))], Some(1)));
+    assert_eq!(departure(&app, 1).await, hm(8, 13));
+    apply(&state, hm(8, 14), answer(&[(3, hm(8, 23))], Some(3)));
+    assert_eq!(departure(&app, 1).await, hm(8, 13));
 }
 
 /// `R1_LATE` leaves A at 24:30.
