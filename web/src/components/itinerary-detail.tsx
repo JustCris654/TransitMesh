@@ -4,6 +4,7 @@ import type { Endpoint } from '../lib/endpoints.ts'
 import { canGuide } from '../lib/guided-journey.ts'
 import { formatClock, formatDistance, formatDuration, formatNetworkChangeWalk, formatStopCount, getDayOffset } from '../lib/format.ts'
 import {
+  describeOtherStop,
   describeTransitLeg,
   getLegOperator,
   getLineLabel,
@@ -206,6 +207,7 @@ function Alternatives({ leg }: { leg: Leg }) {
       <ul>
         {leg.alternatives.map((other) => {
           const line = { feedId: other.feed_id, mode: other.mode, route: other.route }
+          const stop = describeOtherStop({ leg, other })
           return (
             <li key={`${other.trip_id}-${other.departure}`}>
               <span className="step__intermediate-time">
@@ -214,8 +216,7 @@ function Alternatives({ leg }: { leg: Leg }) {
               <LineChip mode={other.mode} label={getLineLabel(line)} colors={resolveLineColors(line)} />
               <LiveBadge status={getLiveStatus(getDepartureTime(other))} />
               {other.headsign && <span>direzione {other.headsign}</span>}
-              {/* Another stop of the same station. */}
-              {other.from.name !== leg.from.name && <span>da {other.from.name}</span>}
+              {stop && <span>{stop}</span>}
               {other.to.name !== leg.to.name && <span>fino a {other.to.name}</span>}
               {!other.keeps_connections && <em>non arriva in tempo per il resto del viaggio</em>}
             </li>
@@ -229,7 +230,9 @@ function Alternatives({ leg }: { leg: Leg }) {
 /** What a missed connection costs, as far as the core knows. */
 function describeTightChange(leg: Leg) {
   const next = getNextDeparture(leg)
-  return `Cambio stretto: se lo perdi, ${next ? `la prossima corsa tra queste fermate parte alle ${formatClockFrom({ from: leg.departure, time: next.departure })}` : 'non risultano altre corse tra queste fermate'}.`
+  if (!next) return 'Cambio stretto: se lo perdi, non risultano altre corse tra queste fermate.'
+  const stop = describeOtherStop({ leg, other: next })
+  return `Cambio stretto: se lo perdi, la prossima corsa utile parte alle ${formatClockFrom({ from: leg.departure, time: next.departure })}${stop ? ` ${stop}` : ''}.`
 }
 
 /** Of the later departures, the one that arrives first. */

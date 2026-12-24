@@ -143,8 +143,9 @@ message Leg {
   // Transit legs: service date of the trip, YYYY-MM-DD, as `GetTrip` takes it.
   // After midnight it can be the day before `departure`.
   optional string service_date = 19;
-  // Transit legs, with `leg_alternatives`: other departures of any line between
-  // the two stops or their stations, by departure. Up to 3 that fit between the
+  // Transit legs, with `leg_alternatives`: other departures of any line of the feed
+  // between the two stops, or others of the same places (`StopPlace`: a pier, a
+  // platform, the other side of the road), by departure. Up to 3 that fit between the
   // legs before and after this one, and the next one after this leg's. A departure
   // is there once, and never when it is the one of this leg, also when the feed has
   // it as two trips.
@@ -257,7 +258,7 @@ message WalkStep {
 
 // Another vehicle for a transit leg.
 message LegAlternative {
-  // Can be another platform of the station than in the leg, as `to`.
+  // Can be another stop of the place than in the leg, as `to`: a client says which.
   Place from = 1;
   Place to = 2;
   string departure = 3;
@@ -277,8 +278,8 @@ message LegAlternative {
   uint32 from_index = 11;
   uint32 to_index = 12;
   // Seconds from `arrival` to the stop of the next ride, or to the destination:
-  // what `ItineraryRide.walk_after_s` is for who takes this one. At another
-  // platform it is not the walk after the leg.
+  // what `ItineraryRide.walk_after_s` is for who takes this one. From another
+  // stop it is not the walk after the leg.
   optional uint32 walk_after_s = 13;
   // As in the leg, also in a refresh: whether `departure` and `arrival` are
   // predicted, and with real-time data the times of the timetable.
@@ -366,8 +367,8 @@ message RefreshItineraryRequest {
   // server more than the rest: ask for them when they are to be shown.
   bool alternatives = 3;
   // As in `PlanRequest`, and best the same as in the plan of the journey: the
-  // other departures are none of these modes, and the walks between the platforms
-  // of a station take as long as at this speed. The rides stay as they are.
+  // other departures are none of these modes, and the walks between the stops of a
+  // place take as long as at this speed. The rides stay as they are.
   repeated Mode avoid_modes = 4;
   optional double walk_speed_mps = 5;
 }
@@ -444,9 +445,8 @@ message RideUpdate {
   // Whether the traveller gets on in time. Not set when on board already, or
   // when this ride or the one before cannot be taken or is not known.
   Change change = 9;
-  // Other departures of any line between the two stops or their stations, up to
-  // two hours after the end of the last ride of the request, as in
-  // `Leg.alternatives`. For a ride that has not begun, also a canceled one, when it
+  // Other departures between the two places, up to two hours after the end of the
+  // last ride of the request, as in `Leg.alternatives`. For a ride that has not begun, also a canceled one, when it
   // is known from when the traveller can take another: from `ready_at` or now, the
   // later one, or after the ride before.
   repeated LegAlternative alternatives = 10;

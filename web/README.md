@@ -87,10 +87,12 @@ TM_GEOCODER_URL=http://127.0.0.1:4000 npm run dev   # with addresses, see "Addre
    Clicking a card selects it and lists its steps: boarding and alighting
    stops, operator, intermediate stops, waits, changes of stop and the
    "Cambio rete A → B" box with the transfer's walking distance and time.
-   "Altre partenze" lists the other departures between the two stops of a ride
-   (`leg_alternatives`), the delay of those that are live, and which of them
-   arrives too late for the rest of the journey. "Cambio stretto" warns of a change that a small delay can break
-   (`tight_change`) and names the next departure between the same stops.
+   "Altre partenze" lists the other departures between the two stops of a ride,
+   or others of the same places (`leg_alternatives`), the delay of those that are
+   live, and which of them arrives too late for the rest of the journey. "Cambio
+   stretto" warns of a change that a small delay can break (`tight_change`) and
+   names the next departure. Both say when it leaves from another stop: another
+   platform for a train is none.
    A ride on a shared vehicle is a magenta dotted line that starts at a round
    marker. Its step names the operator, the vehicle and the stations of pick-up
    and return, the range left and the price when the operator gives them, and

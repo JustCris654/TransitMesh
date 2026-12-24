@@ -20,7 +20,7 @@ use tm_proto::v1::{self, ItineraryRide};
 use super::convert;
 use super::mobility::{check_id, parse_date};
 use super::realtime::Realtime;
-use crate::alternatives::{enough_to_spare_s, station, Departures, Gap, Other};
+use crate::alternatives::{enough_to_spare_s, place, Departures, Gap, Other};
 use crate::graph_client::{CallStats, GraphError};
 use crate::graphs::RegionalGraph;
 use crate::plan::{resolve_departure, ServiceClock};
@@ -459,7 +459,7 @@ impl<'a> Journey<'a> {
             let is_near = (seen.departure() - at_stop).num_seconds().abs() <= MAX_SPARE_S;
             if let (true, Some(from)) = (is_near, self.stop(seen, seen.from)) {
                 of.push(i);
-                stops.extend(station(&planner.stops, from));
+                stops.extend(place(&planner.stops, &planner.search, from));
                 // The one after a long ride can leave before this one ends.
                 times.extend([at_stop, seen.departure(), seen.arrival()]);
             }
@@ -491,13 +491,14 @@ impl<'a> Journey<'a> {
         let time = |at: Time| clock.service_time(&at.with_timezone(&self.planner.tz));
         let trips = Departures {
             linked: &self.planner.stops,
+            places: &self.planner.search,
             store,
             walk_mps: self.walk_mps,
             latest: ServiceTime::MAX / 2,
         };
         let change_s = self.change_s as ServiceTime;
         // What has left while the traveller waits is no choice any more. The walk to
-        // another platform starts where the ride before ends.
+        // another stop starts where the ride before ends.
         let at_stop = self.at_stop(i)?;
         let at_stop = time(if i == 0 { at_stop.max(self.now) } else { at_stop });
         let before = i.checked_sub(1).and_then(|b| self.seen[b].as_ref().ok());

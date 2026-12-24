@@ -1216,8 +1216,10 @@ for.
   where the other calls: the parts of a train that splits on the way stay two
   trains, with a change between them.
 - With `leg_alternatives` a transit leg has `alternatives`, left out when there
-  are none: other departures of any line between its two stops, or other stops
-  of the same stations (`parent_station`), by `departure`. Those with
+  are none: other departures of any line of its feed between its two stops, or
+  others of the same places (3.6), by `departure`. A vehicle that comes by the stop of
+  the leg is there from that stop, else from the nearest one, and to the stop that
+  brings the traveller on first. Those with
   `keeps_connections: true` fit between the legs around it, changes included;
   before the first leg the limit is the requested time, after the last one it is
   the requested arrival with `arrive_by`. At most 3 of them are listed, the
@@ -1225,15 +1227,15 @@ for.
   other one beats at both ends. The best departure after the leg's own is always
   there, with `keeps_connections: false` when it is too late for the rest of the
   itinerary: it tells what a missed connection costs. `walk_after_s` are the
-  seconds from its arrival to the stop of the next ride, or to the destination: at
-  another platform not those of the leg. A departure is there once, and never when
+  seconds from its arrival to the stop of the next ride, or to the destination: from
+  another stop not those of the leg. A departure is there once, and never when
   it is the one of the leg: two trips are one departure when they are of the same
   line (`route_id`) and at the same two stops at the same times, or when they are
   versions of one train, with the same `trip_short_name` and less than 2 minutes
   between them. All of
   them are trips that the search has looked at, at their best known times and
   without canceled ones, so a leg near the end of these can have no later
-  departure.
+  departure, or only one that is slower than the next that runs.
 - `tight_change: true`, left out when false, marks a transit leg after a change
   that is a risk: after the walk there is less time than a fifteenth of the time
   on vehicles (at least 2 minutes, at most 5), and as far as the search knows the
@@ -1806,14 +1808,14 @@ the JSON API has the three calls it had before the gRPC API, and no later one.
   known.
 - **Arrival.** The last arrival plus the last walk, only while every ride can be
   taken and no change is lost.
-- **Alternatives.** The rules of 3.3, between the two stops of the ride and from
+- **Alternatives.** The rules of 3.3, between the two places of the ride and from
   the moment when the traveller can be there (for the first ride `ready_at`, or
   now if that is later), for departures up to two hours after the end of the last
-  ride asked about. For that one `walk_after_s` goes from another platform by way of
+  ride asked about. For that one `walk_after_s` goes from another stop by way of
   that of the ride. A canceled or missed ride has them too. When the ride after it
   cannot be taken or is not known, none of them has `keeps_connections`.
 - **Options.** `avoid_modes` and `walk_speed_mps` have the rules of 3.3 and are for
-  the other departures: none is of these modes, and the walks to another platform
+  the other departures: none is of these modes, and the walks to another stop
   take as long as at this speed. `walk_after_s` and the rides stay as they are.
   A change is tight by what is left without these modes, as in a plan.
 - **State.** Every ride is from one real-time state (2.11), the current one. The
