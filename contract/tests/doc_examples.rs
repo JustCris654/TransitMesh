@@ -38,7 +38,10 @@ const EXPECTED_EXAMPLES: &[&str] = &[
     "core.plan.request_minimal",
     "core.plan.request_to_place",
     "core.plan.request_on_board",
+    "core.plan.request_own_vehicle",
+    "core.plan.request_way_back",
     "core.plan.response",
+    "core.plan.response_own_vehicle",
     "core.plan.error",
     "core.admin.register.request",
     "core.admin.register.response",
@@ -183,10 +186,14 @@ fn doc_examples_match_types() {
             "core.plan.request"
             | "core.plan.request_minimal"
             | "core.plan.request_to_place"
-            | "core.plan.request_on_board" => {
+            | "core.plan.request_on_board"
+            | "core.plan.request_own_vehicle"
+            | "core.plan.request_way_back" => {
                 assert_round_trip::<plan::PlanRequest>(name, json)
             }
-            "core.plan.response" => assert_round_trip::<plan::PlanResponse>(name, json),
+            "core.plan.response" | "core.plan.response_own_vehicle" => {
+                assert_round_trip::<plan::PlanResponse>(name, json)
+            }
             "core.admin.register.request" => {
                 assert_round_trip::<admin::RegisterRequest>(name, json)
             }
@@ -228,14 +235,13 @@ fn pattern_example_arrays_align() {
 }
 
 #[test]
-fn plan_example_is_consistent() {
+fn plan_examples_are_consistent() {
     let examples = extract_examples(CONTRACT_DOC);
-    let (_, json) = examples
-        .iter()
-        .find(|(n, _)| n == "core.plan.response")
-        .unwrap();
-    let response: plan::PlanResponse = serde_json::from_str(json).unwrap();
-    for itinerary in &response.itineraries {
+    let answers = examples.iter().filter(|(name, _)| name.starts_with("core.plan.response"));
+    let itineraries = answers.flat_map(|(_, json)| {
+        serde_json::from_str::<plan::PlanResponse>(json).unwrap().itineraries
+    });
+    for itinerary in itineraries {
         let span = (itinerary.arrival - itinerary.departure).num_seconds();
         assert_eq!(span, i64::from(itinerary.duration_s));
         for leg in &itinerary.legs {

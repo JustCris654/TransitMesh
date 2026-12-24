@@ -67,7 +67,7 @@ message PlanRequest {
   // next one to where the traveller gets off: at a change, or to walk to `to`. A
   // train that goes on after the end of this trip, as a trip of another feed or
   // version with the same `trip_short_name`, is no change: the leg is on that trip.
-  // Not with `arrive_by`. `sharing_modes` has no effect.
+  // Not with `arrive_by` or `own_vehicle`. `sharing_modes` has no effect.
   OnBoard on_board = 14;
   // `from` or `to` is a place: a station, or the stops that a traveller sees as
   // one. It is named by any of its stops, best the first one of
@@ -79,6 +79,50 @@ message PlanRequest {
   // `from_place` is not used with `on_board`.
   StopRef from_place = 15;
   StopRef to_place = 16;
+  // A vehicle of the traveller, for itineraries of its own next to those without
+  // it, which stay as they are. No itinerary has an own and a shared vehicle.
+  OwnVehicle own_vehicle = 17;
+}
+
+// A bicycle, a kick scooter or a car of the traveller, and what they may do with
+// it.
+//
+// INVALID_ARGUMENT for a use that the vehicle does not have, for no use at all,
+// and for `parked_at` with USE_ON_BOARD.
+message OwnVehicle {
+  enum Use {
+    USE_UNSPECIFIED = 0;
+    // From door to door without public transport: one itinerary. For a bicycle
+    // and a kick scooter.
+    USE_WHOLE_WAY = 1;
+    // It is left at a parking place near a stop, and the journey goes on by public
+    // transport. With `parked_at` the other way round: public transport to a stop
+    // near the vehicle, and with it to `to`. For every vehicle.
+    USE_PARK = 2;
+    // It is taken on board of the rides that allow it, and used at both ends and
+    // between two rides. Only for a bicycle: a folded kick scooter is luggage.
+    USE_ON_BOARD = 3;
+  }
+  // MODE_BICYCLE, MODE_SCOOTER or MODE_CAR.
+  Mode mode = 1;
+  // At least one. Each gives its own itineraries, `Itinerary.vehicle_use`.
+  repeated Use uses = 2;
+  // Where the vehicle stands, for the way back. Not set: the traveller has it with
+  // them at `from`.
+  LatLon parked_at = 3;
+  // The `Parking.parking_id` of that place, if it is known: the answer then says
+  // what the place is. One that the server does not know, or not any more, is no
+  // error. Not without `parked_at`.
+  optional string parking_id = 4;
+  // 300 to 3600. Longest way on the vehicle to a stop, from one or between two, in
+  // seconds. Default: 1200 for a bicycle, 900 for a kick scooter, 1800 for a car.
+  // `max_access_m` stays the limit of what is walked, and the whole way has a limit
+  // of the server.
+  optional uint32 max_ride_s = 5;
+  // USE_ON_BOARD: also take the rides in `BicycleRule.STATE_UNKNOWN`. The itineraries
+  // that have the bicycle allowed on every ride stay as without this; one with such
+  // a ride is there when it saves at least 5 minutes next to all of them.
+  bool include_unknown = 6;
 }
 
 // A vehicle under way.
@@ -124,11 +168,15 @@ message Itinerary {
   uint32 duration_s = 3;
   // Transit legs minus one, never negative.
   uint32 transfers = 4;
+  // Of the walk legs. The ways with an own vehicle do not count, also where it is
+  // pushed.
   uint32 walk_distance_m = 5;
   repeated Leg legs = 6;
+  // How it uses the `own_vehicle` of the request. USE_UNSPECIFIED: it does not.
+  OwnVehicle.Use vehicle_use = 7;
 }
 
-// For a walk leg and for a ride on a shared vehicle, `feed_id`, `route`,
+// For a walk leg and for a ride on a shared or an own vehicle, `feed_id`, `route`,
 // `trip_id` and `headsign` are not set and `intermediate_stops` is empty.
 message Leg {
   Mode mode = 1;
@@ -168,7 +216,7 @@ message Leg {
   // departure arrives more than 30 minutes later.
   bool tight_change = 21;
   // Walk legs, with `walk_steps`: what to do on the way, from MANEUVER_DEPART to
-  // MANEUVER_ARRIVE.
+  // MANEUVER_ARRIVE. Also on an own bicycle or kick scooter, not in a car.
   repeated WalkStep steps = 22;
   // Transit legs: positions of `from` and `to` in the stops of the trip, from 0,
   // as in the `stop_times` of `GetTrip`. A trip can call at the same stop twice.
@@ -180,6 +228,30 @@ message Leg {
   // Number of the train, such as "3571". Not set for any other vehicle: the rules
   // are those of `StopDeparture.trip_short_name`.
   optional string trip_short_name = 26;
+  // Set for a way on the traveller's own vehicle: then `rental` is not.
+  OwnRide own_vehicle = 27;
+  // Transit legs, when the request has USE_ON_BOARD: also in the itineraries
+  // without the bicycle.
+  BicycleRule bicycles = 28;
+}
+
+// A way on the traveller's own vehicle. Its times are without traffic, also those
+// of a car.
+message OwnRide {
+  // Points of the leg's `geometry`, both included, 0 being the first one.
+  message Stretch {
+    uint32 start_index = 1;
+    uint32 end_index = 2;
+  }
+  // Seconds in the leg before the vehicle moves: to unlock it, to get into the car,
+  // or to get the bicycle off a platform.
+  uint32 take_s = 1;
+  // Seconds in the leg after it has stopped: to park and lock it, or to get the
+  // bicycle to the platform. From the parking place to the stop there is a walk
+  // leg.
+  uint32 leave_s = 2;
+  // Where it is pushed: no riding there, or against a oneway.
+  repeated Stretch pushed = 3;
 }
 
 // One instruction of a walk, as data: the client writes the sentence.
@@ -318,12 +390,15 @@ message LegAlternative {
   // there: these are then the seconds left to that stop, and to another one those on
   // from there, or back to where the ride ends and from there, whichever is shorter.
   optional uint32 walk_before_s = 17;
+  // As in the leg.
+  BicycleRule bicycles = 18;
 }
 
 message Place {
-  // Name of the stop or sharing station, "Origin" and "Destination" for the ends of
-  // the request. Empty where a shared vehicle is taken or left in the street:
-  // `rental` of its leg says what stands there.
+  // Name of the stop, sharing station or parking place, "Origin" and "Destination"
+  // for the ends of the request. Empty where a shared vehicle is taken or left in
+  // the street (`rental` of its leg says what stands there) and for a parking place
+  // without a name.
   string name = 1;
   // Of the stop, or as in the request. An end that is a place is where the stop
   // of the ride there is, with a walk of 0 metres and 0 seconds between the two.
@@ -335,6 +410,39 @@ message Place {
   // Set when the place is a sharing station, together with the `system_id` of
   // the leg's `rental`.
   optional string station_id = 6;
+  // Set where the own vehicle is left, and where it is taken when the server knows
+  // the place of `OwnVehicle.parking_id`.
+  Parking parking = 7;
+}
+
+// A place to park, as OpenStreetMap has it: its text in
+// `GetInfoResponse.attributions` covers this too. What is not set is not known,
+// which is not a no.
+message Parking {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_BICYCLE_PARKING = 1;
+    KIND_PARK_AND_RIDE = 2;
+    // A public car park beside a station, not marked as a park and ride. It can have
+    // rules that the map does not have.
+    KIND_CAR_PARK = 3;
+    // No place for bicycles is known at this station: the traveller has to find
+    // something to lock it to. The position is that of the stop.
+    KIND_NONE_KNOWN = 4;
+  }
+  // For `OwnVehicle.parking_id`. It stays the same as long as the map has the
+  // place. Not set for KIND_NONE_KNOWN.
+  optional string parking_id = 1;
+  Kind kind = 2;
+  optional bool covered = 3;
+  // Somebody watches over it.
+  optional bool supervised = 4;
+  // It has to be paid.
+  optional bool fee = 5;
+  // Places in all, not those that are free now.
+  optional uint32 capacity = 6;
+  // In the syntax of OpenStreetMap, such as "Mo-Fr 06:00-22:00".
+  optional string opening_hours = 7;
 }
 
 message StopCall {
@@ -414,6 +522,11 @@ message RefreshItineraryRequest {
   // The `walk_after_s` of the ride itself stays, also in the `arrival`.
   LatLon to = 6;
   StopRef to_place = 7;
+  // As in `PlanRequest`, when the journey uses it, with that one use in `uses`:
+  // not USE_WHOLE_WAY, which has no rides. With USE_ON_BOARD the other departures
+  // take the bicycle. With it, and with `parked_at`, the ways to `to` and those to
+  // and from other stops take as long as with the vehicle.
+  OwnVehicle own_vehicle = 8;
 }
 
 // A ride of the journey, with the names it has in its `Leg`.
@@ -424,8 +537,8 @@ message ItineraryRide {
   string service_date = 3;
   uint32 from_index = 4;
   uint32 to_index = 5;
-  // Seconds on foot after the ride: to the stop of the next one, or to the
-  // destination. As in the plan, or as the client expects them.
+  // Seconds after the ride to the stop of the next one, or to the destination, on
+  // foot or with a vehicle. As in the plan, or as the client expects them.
   uint32 walk_after_s = 6;
   // `stop_id` of the two stops. When they are set and the trip has other stops
   // there, it is another version of the trip, and the ride is STATE_UNKNOWN. A
@@ -540,6 +653,14 @@ message GetInfoResponse {
   repeated string attributions = 4;
   // Optional graphs that did not answer at startup.
   repeated string unavailable_feeds = 5;
+  // What `PlanRequest.own_vehicle` can ask for on this server: no other vehicle or
+  // use finds anything. Where bicycles go on board: `Feed.bicycles`.
+  repeated OwnVehicleUses own_vehicles = 6;
+}
+
+message OwnVehicleUses {
+  Mode mode = 1;
+  repeated OwnVehicle.Use uses = 2;
 }
 
 message Feed {

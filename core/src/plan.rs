@@ -6,7 +6,7 @@ use chrono::{
 };
 use chrono_tz::Tz;
 use tm_contract::graph::{FeedInfo, Route, Stop, TripSegment};
-use tm_contract::plan::{Itinerary, Leg, LegRoute, Place, StopCall};
+use tm_contract::plan::{Itinerary, Leg, LegRoute, OwnVehicle, Place, StopCall};
 use tm_contract::realtime::RealtimeState;
 use tm_contract::{ErrorCode, Geometry, LatLon, Mode, ServiceTime};
 
@@ -93,6 +93,13 @@ pub fn check_point(p: LatLon, which: &str) -> Result<[f64; 2], ApiError> {
     Ok([p.lon, p.lat])
 }
 
+/// 400 unless the vehicle can be used as it asks for.
+pub fn check_own_vehicle(own: &OwnVehicle) -> Result<(), ApiError> {
+    own.check().map_err(ApiError::invalid_request)?;
+    own.parked_at.map(|p| check_point(p, "own_vehicle.parked_at")).transpose()?;
+    Ok(())
+}
+
 pub fn origin_place(p: LatLon) -> Place {
     Place {
         name: "Origin".into(),
@@ -101,6 +108,7 @@ pub fn origin_place(p: LatLon) -> Place {
         stop_id: None,
         feed_id: None,
         station_id: None,
+        parking: None,
     }
 }
 
@@ -112,6 +120,7 @@ pub fn destination_place(p: LatLon) -> Place {
         stop_id: None,
         feed_id: None,
         station_id: None,
+        parking: None,
     }
 }
 
@@ -123,6 +132,7 @@ pub fn stop_place(stop: &Stop, feed_id: &str) -> Place {
         stop_id: Some(stop.stop_id.clone()),
         feed_id: Some(feed_id.to_string()),
         station_id: None,
+        parking: None,
     }
 }
 
@@ -207,6 +217,8 @@ pub fn street_leg(
         scheduled_arrival: None,
         alerts: Vec::new(),
         rental: None,
+        own_vehicle: None,
+        bicycles: None,
         alternatives: Vec::new(),
         tight_change: false,
         steps: Vec::new(),
@@ -288,6 +300,8 @@ pub fn transit_leg(
         scheduled_arrival,
         alerts: alerts.unwrap_or_default(),
         rental: None,
+        own_vehicle: None,
+        bicycles: None,
         alternatives: Vec::new(),
         tight_change: false,
         steps: Vec::new(),
@@ -376,6 +390,7 @@ pub fn itinerary(legs: Vec<Leg>) -> Option<Itinerary> {
             .filter(|l| l.mode == Mode::Walk)
             .map(|l| l.distance_m)
             .sum(),
+        vehicle_use: None,
         legs,
     })
 }

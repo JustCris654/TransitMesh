@@ -32,9 +32,9 @@ use crate::graphs::{adjacency, graphs_in_corridor, select_graphs, CalendarCache,
 use crate::locality::Localities;
 use crate::osm::read_pbf;
 use crate::plan::{
-    check_feed_date, check_point, destination_place, is_worth_offering, itinerary, leg_route,
-    origin_place, realtime_of, resolve_departure, stop_place, street_leg, transit_leg, DirectWalk,
-    Selection, ServiceClock, MIN_GAIN_PER_CHANGE_S,
+    check_feed_date, check_own_vehicle, check_point, destination_place, is_worth_offering,
+    itinerary, leg_route, origin_place, realtime_of, resolve_departure, stop_place, street_leg,
+    transit_leg, DirectWalk, Selection, ServiceClock, MIN_GAIN_PER_CHANGE_S,
 };
 use crate::raptor::{
     GoingOn, Journey, JourneyLeg, PatternStore, Ride, RunOnBoard, Search,
@@ -771,6 +771,7 @@ impl Planner {
             timezone: self.graphs[0].feed.timezone.clone(),
             feeds,
             attributions,
+            own_vehicles: Vec::new(),
             unavailable_graphs: self.unavailable.clone(),
         }
     }
@@ -810,6 +811,13 @@ impl Planner {
             return Err(ApiError::invalid_request(message));
         }
         let modes = sharing_modes(&request.sharing_modes)?;
+        if let Some(own) = &request.own_vehicle {
+            check_own_vehicle(own)?;
+            if request.on_board.is_some() {
+                let message = "own_vehicle cannot be used with on_board";
+                return Err(ApiError::invalid_request(message));
+            }
+        }
         // Absent fields keep the server defaults (`Params`, which start from
         // the contract defaults).
         let window_s = request
@@ -2191,6 +2199,7 @@ impl Planner {
             walk_before_s: before_s as u32,
             walk_after_s: onward_s as u32,
             keeps_connections,
+            bicycles: None,
         }
     }
 
