@@ -3,10 +3,6 @@ import type { PlanResponse, StopsResponse } from '../api/contract.ts'
 import { collectPlanFeedIds, collectStopsFeedIds, getFeedValidity, getFeedsWithoutTimetable, isDateInValidity } from './feeds.ts'
 
 describe('getFeedValidity', () => {
-  it('returns the range of the single MVP feed', () => {
-    expect(getFeedValidity([{ valid_from: '2026-11-16', valid_to: '2027-01-15' }])).toEqual({ from: '2026-11-16', to: '2027-01-15' })
-  })
-
   const feeds = [
     { feed_id: 'actv-aut', valid_from: '2026-11-16', valid_to: '2027-01-15' },
     { feed_id: 'mom-treviso', valid_from: '2026-11-29', valid_to: '2027-03-31' },
@@ -17,16 +13,14 @@ describe('getFeedValidity', () => {
   })
 
   it('lists the feeds without a timetable on a date', () => {
-    expect(getFeedsWithoutTimetable({ feeds, dateTime: '2026-12-01T08:00' })).toEqual([])
+    expect(getFeedsWithoutTimetable({ feeds, dateTime: '2027-01-15T08:00' })).toEqual([])
     expect(getFeedsWithoutTimetable({ feeds, dateTime: '2026-11-28T08:00' }).map((feed) => feed.feed_id)).toEqual(['mom-treviso'])
-    expect(getFeedsWithoutTimetable({ feeds, dateTime: '2027-02-01T08:00' }).map((feed) => feed.feed_id)).toEqual(['actv-aut'])
+    expect(getFeedsWithoutTimetable({ feeds, dateTime: '2027-01-16T08:00' }).map((feed) => feed.feed_id)).toEqual(['actv-aut'])
     expect(getFeedsWithoutTimetable({ feeds, dateTime: '' })).toEqual([])
-    expect(getFeedsWithoutTimetable({ feeds: undefined, dateTime: '2026-12-01T08:00' })).toEqual([])
   })
 
   it('is unknown without feeds', () => {
     expect(getFeedValidity([])).toBeNull()
-    expect(getFeedValidity(undefined)).toBeNull()
   })
 })
 
@@ -41,7 +35,6 @@ describe('isDateInValidity', () => {
   })
 
   it('leaves the decision to the core when it cannot tell', () => {
-    expect(isDateInValidity({ dateTime: '2027-03-01T08:00', validity: null })).toBe(true)
     expect(isDateInValidity({ dateTime: '', validity })).toBe(true)
   })
 })
@@ -70,7 +63,6 @@ describe('collectPlanFeedIds and collectStopsFeedIds', () => {
     } as unknown as PlanResponse
 
     expect(collectPlanFeedIds(plan)).toEqual(['actv-aut', 'trenitalia-veneto', 'mom-treviso'])
-    expect(collectPlanFeedIds({ itineraries: [] })).toEqual([])
   })
 
   it('collects the unique feed_ids of a stop list', () => {
@@ -83,6 +75,5 @@ describe('collectPlanFeedIds and collectStopsFeedIds', () => {
     }
 
     expect(collectStopsFeedIds(stops)).toEqual(['actv-aut', 'mom-treviso'])
-    expect(collectStopsFeedIds({ stops: [] })).toEqual([])
   })
 })

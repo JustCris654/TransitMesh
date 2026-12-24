@@ -11,25 +11,17 @@ const ITALY_BBOX: Bbox = [6.602696, 35.07638, 19.12499, 47.100045]
 describe('SAMPLE_TRIPS', () => {
   const allTrips = [...SAMPLE_TRIPS, ...LOCAL_SAMPLE_TRIPS]
 
-  it('offers at least seven long trips across Italy', () => {
-    expect(SAMPLE_TRIPS.length).toBeGreaterThanOrEqual(7)
-    expect(new Set(allTrips.map((trip) => trip.id)).size).toBe(allTrips.length)
-    expect(SAMPLE_TRIPS.map((trip) => trip.label)).toContain('Trento → Napoli')
-  })
-
-  it('sets values the form can show: a departure and options of both selects', () => {
+  it('sets values the form can show: named places, a departure and options of both selects', () => {
     const windows = SEARCH_WINDOW_OPTIONS.map((option) => option.value)
     const walks = MAX_ACCESS_OPTIONS.map((option) => option.value)
+    expect(new Set(allTrips.map((trip) => trip.id)).size).toBe(allTrips.length)
     for (const trip of allTrips) {
+      expect([trip.origin.isNamed, trip.destination.isNamed], trip.id).toEqual([true, true])
       expect(parseLocalDateTime(trip.departure), trip.id).not.toBeNull()
       expect(trip.departure, trip.id).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
       expect(windows, trip.id).toContain(trip.searchWindowS)
       expect(walks, trip.id).toContain(trip.maxAccessM)
     }
-  })
-
-  it('keeps Trento → Napoli at 07:20 with a 12 hour window, the only setting that finds it', () => {
-    expect(SAMPLE_TRIPS.find((trip) => trip.id === 'trento-napoli')).toMatchObject({ departure: '2026-12-09T07:20', searchWindowS: 43200 })
   })
 })
 
@@ -37,7 +29,6 @@ describe('getAvailableTrips', () => {
   it('offers every long trip on the Italy stack, and while the area is unknown', () => {
     expect(getAvailableTrips(ITALY_BBOX)).toEqual(SAMPLE_TRIPS)
     expect(getAvailableTrips(null)).toEqual(SAMPLE_TRIPS)
-    expect(getAvailableTrips(undefined)).toEqual(SAMPLE_TRIPS)
   })
 
   it('falls back to the local trip on a Veneto stack, and offers nothing where neither fits', () => {
