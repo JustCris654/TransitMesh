@@ -1,39 +1,20 @@
 # tm-core
 
-TransitMesh core (Axum, port 8080): OSM street network, stop linking,
-access/egress and transfer walks, `POST /plan`. API: `docs/contracts.md`
-section 3. All transit data comes from the graph services over HTTP: one
-graph (MVP) or several regional graphs planned as one network
-([`docs/interregional.md`](../docs/interregional.md)). Graphs can also be
-added and removed at runtime by registration
-([`docs/graph-registration.md`](../docs/graph-registration.md), phase 1).
+The core of TransitMesh (Axum, port 8080): street network, stop linking, walks,
+the search, shared vehicles, and the JSON and gRPC APIs. All timetable data comes
+from the graphs over HTTP.
 
-## Run
+These notes are for whoever changes the code. How the core works is told in
+[How TransitMesh is built](../docs/internals/index.md), above all
+[The search](../docs/internals/search.md),
+[Streets and vehicles](../docs/internals/streets.md) and
+[Networks at run time](../docs/internals/hot-reload.md). How to run it is in
+[Use TransitMesh](../docs/index.md) and [Configuration](../docs/configuration.md),
+the APIs in the [contract](../docs/contracts.md), section 3.
 
-```bash
-scripts/fetch-data.sh                       # data/osm/actv-walk.osm.pbf
-cargo run --release -p tm-graph             # :8081 (or the mock below)
-cargo run --release -p tm-core              # :8080, ready in ~0.3 s
-```
-
-Env: `TM_CORE_ADDR` (`0.0.0.0:8080`), `TM_GRAPH_URL` (`http://127.0.0.1:8081`),
-`TM_OSM_PATH` (`data/osm/actv-walk.osm.pbf`), `TM_BOUNDARIES_PATH` (unset; the
-towns, below), `RUST_LOG`. Several graphs:
-`TM_GRAPHS=actv-aut=http://127.0.0.1:8081,mom-treviso=http://127.0.0.1:8082,trenitalia-veneto=http://127.0.0.1:8083`
-(`id?=url` for an optional graph) or `TM_GRAPHS_FILE` (JSON), with
-`TM_OSM_PATH=data/osm/region-walk.osm.pbf`; also `TM_CROSS_TRANSFER_M` (1000),
-`TM_MAX_TRANSFERS` (10), `TM_OPTIONAL_GRAPH_WAIT_S` (30). `/health` reports
-`loading` until the OSM graph is built, stops are linked and the graph has
-answered `/v1/feed`, `/v1/stops` and `/v1/routes` (retried every 2 s).
-`TM_REGISTER_TOKEN` (unset; an empty value counts as unset) turns on graph
-registration (below); with it the static list may be empty (`TM_GRAPHS=` or
-a file with `"graphs": []`) or all optional. `TM_SHARING_FILE` (unset) names the
-catalog of the sharing systems to read (below).
-
-Without the real graph, `cargo run -p tm-core --bin tm-mock-graph` serves a
-fake graph on `127.0.0.1:8081` (`TM_MOCK_GRAPH_ADDR`). It serves the fixture
-stops by default, or the stops of a `GET /v1/stops`-shaped JSON file given in
-`TM_MOCK_STOPS`.
+Without a real graph, `cargo run -p tm-core --bin tm-mock-graph` serves a fake one
+on `127.0.0.1:8081` (`TM_MOCK_GRAPH_ADDR`), with the stops of the fixture or those
+of a `GET /v1/stops`-shaped JSON file given in `TM_MOCK_STOPS`.
 
 ## Layout
 
@@ -386,174 +367,76 @@ eleven runs on the same busy machine. The resident memory of the process is
 higher than the heap where the allocator keeps the freed load buffers, as on
 macOS: 1.0 GB for north-east Italy and 4.2 GB for the whole of Italy.
 
-## Startup and planner generations
+## `/plan`
 
-`tm_core::start(config)` returns the `AppState` (loading) and spawns the
-rebuild worker (`registry::run_worker`), the only task that builds planners:
+[The search](../docs/internals/search.md) explains the steps and their rules. In
+the code:
 
-1. The OSM extract is read once into an `Arc<StreetGraph>` shared by every
-   planner generation; meanwhile the static graphs are fetched in parallel
-   (required ones retried every 2 s forever, optional ones for at most
-   `TM_OPTIONAL_GRAPH_WAIT_S`, then `unavailable` and listed in `/info`
-   `unavailable_graphs`). A graph reporting a `feed_id` other than its
-   configured id, or two graphs with one `feed_id`, still stops the core.
-2. The first planner is built from the static graphs plus every graph that
-   registered meanwhile, and swapped in: `/health` is `ok` from then on.
-   With an empty static list the core stays `loading` until the first
-   registered graph is built in.
-3. Each registry change wakes the worker, which waits 500 ms more (a burst
-   of registrations gives one rebuild), fetches the snapshots of the changed
-   graphs in parallel (5 s timeout each), reuses the stored snapshots of the
-   others, runs `Planner::build` on a blocking thread and swaps.
+- `Planner::plan` checks the request, then `prepare` snaps the ends and finds the
+  walks (with `from_place` or `to_place` the stops of the place,
+  `StopSearch::place_of`, have a walk of 0 m, whatever `max_access_m`; with the
+  same place at both ends both lists are empty). `select` chooses the graphs,
+  `service_check` asks for the calendars, which are cached per date and graph.
+- Transit is skipped when no stop is near enough, or when the nearest access plus
+  the nearest egress walk is as long as the direct walk.
+- `transit_search` repeats `options`, the pair of searches, and `fetch` sends the
+  calls of a round in parallel. The patterns of `avoid_modes` are left out when an
+  answer is added to the `PatternStore`; for a `walk_speed_mps` the stored duration
+  of a walk is computed again from its length.
+- Walk arrivals never prune rides, since the destination is only reached after a
+  ride: `ride` and `ready` are separate.
+- The calls after a graph's first answer name its `realtime_version`, so one plan
+  sees one state (contract 2.11).
+- With `leg_alternatives`, `alternatives.rs` lists for each ride the other trips of
+  the store between the stops of the same two places, each train once.
+- One `POST /v1/trip-segments` per graph asks for the rides of the kept
+  itineraries and those other departures; the walk legs are timed with the walks
+  of the search, so legs stay contiguous.
 
-`AppState` holds the planner in an `RwLock<Option<Arc<Planner>>>`. Handlers
-clone the `Arc` once per request, so a request runs entirely on the
-generation it started with (old `StopIdx` and `GraphIdx` values included);
-the old planner is dropped with its last request. Between generations the
-`GraphClient` (same URL) and the calendar cache (same `feed_id` and
-`feed_version`, `RegionalGraph.calendar` is an `Arc<Mutex<..>>`) carry over;
-stop linking, transfers and adjacency are recomputed. Graph order, hence
-`GraphIdx`, `/info` `feeds` and the plan timezone (the first graph's), is
-static graphs in configuration order, then registered graphs in
-first-registration order.
+With `on_board`, `GET /v1/trips/{id}` gives the stops of the vehicle, one more call
+asks for the patterns at those still ahead and at the one before them (and another
+one at those behind, when nobody gets on any more), and the run is taken out of its
+pattern, with its times, into one of its own. That pattern begins at a stop index
+that no real stop has (`LinkedStops::vehicle`), the only place the search starts
+from. If the run stayed in its pattern too, a late vehicle could be overtaken by
+itself. The direct walk and the later departures are left out: there is one
+departure. Of a train the stops near its last one are asked for too: another feed or
+version can have it going on ("One train in several feeds" below).
 
-## Graph registration (`/admin/graphs`)
-
-Contract: `docs/contracts.md` 3.5. The routes exist only with
-`TM_REGISTER_TOKEN`; without it they answer 404 `not_found` like any unknown
-path. Every request needs `Authorization: Bearer <token>` (401
-`unauthorized` otherwise). They answer while the core is loading.
-
-- `POST /admin/graphs` `{feed_id, url, feed_version}`: 400 on a bad body,
-  `feed_id` slug or `url`; then `GET {url}/v1/feed` (502
-  `graph_unavailable` if unreachable or non-2xx, 400 if its `feed_id` or
-  `feed_version` differs). A new graph, a new `feed_version` or a `failed`
-  (or `unavailable`) entry gives 202 `pending` and a rebuild; the same URL
-  and version gives 200 with the entry's status (heartbeat). A known
-  `feed_id` at another URL: 409 `conflict` if the old URL still serves it,
-  else the URL is replaced (static entries stay static) and 202.
-- `GET /admin/graphs`: `graphs_version` (0 before the first planner, +1 per
-  swap) and every entry with `source`, `state`, `feed_version`,
-  `registered_at`, `last_seen`, `error`.
-- `DELETE /admin/graphs/{feed_id}`: 202 and a rebuild without it; 404 for
-  an unknown id, 409 for a static graph.
-
-A snapshot that cannot be fetched (or has an unknown timezone) marks only
-its entry `failed`, with `error`; the entry keeps the snapshot it has in the
-serving planner, if any. A build error keeps the serving planner and marks
-the graphs whose new snapshot went into it `failed`. An `active` graph with
-no stop linked to the street network gets
-`error: "no stop linked to the street network"` and a warning in the log.
-Removing the last graph leaves no planner: the core is `loading` again
-until a graph registers.
-
-```bash
-TM_REGISTER_TOKEN=dev TM_GRAPHS=actv-aut=http://127.0.0.1:8081 cargo run -p tm-core
-curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
-```
-
-## `/plan` (M2)
-
-1. Snap origin and destination, walk (Dijkstra) to the access and egress
-   stops within `max_access_m` (request field, 100 to 5 000 m, default
-   1 km), and the direct walk (A*, at most 5 km). Access/egress stops whose
-   walk alone is as long as the direct walk are dropped: such journeys are
-   never offered. With `from_place` or `to_place` all stops of that place
-   (`StopSearch::place_of`) are access or egress stops with a walk of 0 m, whatever
-   `max_access_m`, and they are dropped at the other end. With the same place at both
-   ends the two lists are empty. All that follows, from the choice of the graphs to
-   the alternatives, reads them.
-2. Transit is skipped when no stop is near enough, or when the nearest
-   access plus nearest egress walk is already as long as the direct walk
-   (e.g. origin = destination).
-3. `GET /v1/calendar?from=D-1&to=D` (or `D+1` when the search can go on after
-   midnight), cached per date: no service on any of those days, no search.
-   The graph itself folds the trips of `D-1` and `D+1` into the reference
-   date `D`, so after-midnight trips need nothing more.
-4. RAPTOR from the departure `t`, at most 11 rounds (10 transfers, fewer with
-   `max_transfers`). Round `k`
-   makes one `POST /v1/patterns-by-stops` with the stops marked in round
-   `k-1` that were never requested and every pattern already held in
-   `exclude_pattern_ids`; a round whose stops are all known makes no call. The
-   window of the calls is 1.5 h plus the time of the trip at 30 km/h. An option
-   that arrives after it could be beaten by a vehicle not loaded yet: then, or
-   when nothing is found, one call per graph gets the missing hours for the
-   stops asked so far and the search runs again. Then routes are scanned and walking transfers (precomputed
-   at startup, 1 km) relaxed. A change takes 60 s plus the walk, whose stored
-   duration is computed again from its length for a `walk_speed_mps`. The
-   patterns of `avoid_modes` are left out when an answer is added to the
-   `PatternStore`. Walk arrivals
-   never prune rides, since the destination is only reached after a ride.
-   Times are the best known ones (contract 2.11); the calls after a graph's
-   first answer name its `realtime_version`, so one plan sees one state.
-5. For each option of that search (Pareto set of arrival x transfers) a
-   backward RAPTOR from its arrival gives its latest departure, over the
-   patterns already held and only through stops that the forward search
-   reached in time. The pair of searches then runs again from 2 minutes after
-   the departure of the fastest option, for one later option each time, until
-   `max_itineraries` are found; these ask the graphs only for stops not seen
-   before, which are few because the first search goes on 20 minutes past its
-   best arrival. An option has to save 2 minutes, by later departure plus earlier
-   arrival, for every transfer it has more than another one, and arrives at
-   most 30 minutes per transfer it spares after the fastest. All leave within
-   `search_window_s` (request field, 30 min to 12 h, default 3 h); if none does
-   and there is no direct walk, the next departures within 24 h are the answer.
-   The direct walk
-   takes a place when it is at most 2 km or first to arrive. Journeys walking
-   at least as far as the direct walk are dropped.
-   With `arrive_by` steps 4 and 5 run in a mirror: back from the destination
-   at the requested arrival, then forward from each departure found.
-6. With `leg_alternatives`, `alternatives.rs` lists for each ride the other trips
-   of the `PatternStore` between the stops of the same two places (`StopSearch`), each
-   train once ("One train in several feeds" below). It also marks a `tight_change`, with or without
-   the option: only a change with little time to spare looks for the next
-   departure.
-7. One `POST /v1/trip-segments` for the rides of the kept itineraries and those
-   other departures (geometry, real-time state and alerts),
-   A* for the walk legs (timed with the search's walk durations, so legs
-   stay contiguous).
-
-With `on_board` the plan starts on a vehicle. `GET /v1/trips/{id}` gives its
-stops, one more call asks for the patterns at those still ahead and at the one
-before them (and another one at those behind, when nobody gets on any more), and
-the run is taken out of its pattern, with its times, into one of its own. That
-pattern begins at a stop index that no real stop has (`LinkedStops::vehicle`),
-the only place the search starts from: staying on board, getting off and
-changing are then a ride like any other. When the vehicle should already have
-left its next stop, it is that much late from there on. If the run stayed in its
-pattern too, a late vehicle could be overtaken by itself. The direct walk and
-the later departures are left out: there is one departure. Of a train the stops
-near its last one are asked for too: another feed or version can have it going on
-("One train in several feeds" below).
-
-With `sharing_modes`, step 1 also finds the fastest trip from door to door on a
-shared vehicle of each mode, and the stops that one feeds ("Journeys on shared
-vehicles" above). Their graphs count in the selection. The search from `t` runs
-once more, before the others, with these stops next to those in walking
-distance; all searches share the patterns fetched. It first guesses for each end
-whether the journey is there within 30 minutes from now, and so what can be
-taken. When it finds a journey that is there at another time, another search
+With `sharing_modes`, the search with the stops that a vehicle feeds first guesses
+for each end whether the journey is there within 30 minutes from now, and so what
+can be taken. When it finds a journey that is there at another time, another search
 takes what is there then, and when it finds nothing the other combinations have
 their turn (`Planner::fed_options`, four searches at most); one for later starts
 when the 30 minutes are over. The options that take a vehicle are offered on top of
 `max_itineraries` when they save enough time (`fleets::saves_time`,
-`Fed::spares_effort`). The searches on foot, and so their answers, are those of
-a request without `sharing_modes`.
+`Fed::spares_effort`). The searches on foot, and so their answers, are those of a
+request without `sharing_modes`.
 
-So `graph_calls` = rounds that met new stops + 1, plus 1 every time the window
-of the timetable grows and 1 for the first plan of a date (per graph, with
-several graphs). Each plan logs one info line:
-`plan total_ms=.. graph_ms=.. graph_calls=.. rounds=.. itineraries=.. calls=calendar=0.5 patterns-by-stops=1.4 ...`
+Each plan logs one info line:
+`plan total_ms=.. graph_ms=.. graph_wall_ms=.. graph_calls=.. rounds=.. itineraries=.. calls=actv-aut:calendar=0.5 actv-aut:patterns-by-stops=1.4 ...`
 (per-call milliseconds; `RUST_LOG=tm_core=debug` adds search details).
-Graph errors and timeouts answer 502 `graph_unavailable`.
+
+## Startup and registration
+
+`tm_core::start(config)` returns the `AppState` (loading) and spawns the rebuild
+worker (`registry::run_worker`), the only task that builds planners.
+[Networks at run time](../docs/internals/hot-reload.md) has the design, contract 3.5
+the calls. A graph reporting a `feed_id` other than its configured id, or two graphs
+with one `feed_id`, stops the core at startup.
+
+A snapshot that cannot be fetched (or has an unknown timezone) marks only its entry
+`failed`; the entry keeps the snapshot it has in the serving planner, if any. A build
+error keeps the serving planner and marks the graphs whose new snapshot went into it
+`failed`.
 
 ## One train in several feeds
 
 Feeds overlap: `sta` and `trenord` have trains that `trenitalia` has too, and
 `italo` has several versions of a train with its connections. `same_train.rs` says
 when two departures are one train, from what is there when the answer is put
-together: nothing is merged and nothing is computed at startup. The number, the
-minute, the station and the way have to agree (contract 3.6), because to hide a
+together: nothing is merged and nothing is computed at startup. The number and
+the way have to agree, and the times and stations nearly (contract 3.6), because to hide a
 train is worse than to show it twice.
 
 - **Departures** (`list_trains_once` in `grpc/mobility.rs`): the graphs give the
@@ -613,21 +496,6 @@ compression:
 A request takes 87 to 314 bytes. On the same graphs 549 plans from on board a
 running vehicle, in three runs, took 2.4 to 2.5 ms (median) and 12 to 16 ms (95th
 percentile), with 10 to 11 graph calls each.
-
-## Several graphs (M4a)
-
-Per plan the core selects the graphs that can matter (endpoint graphs with
-stops near the origin or destination, plus corridor graphs connected to them
-by interchange walks), checks each one's calendar, and per RAPTOR round
-sends one `patterns-by-stops` per graph with newly marked stops, all graphs
-in parallel; then one `trip-segments` per graph. A failing graph is dropped
-with a `warnings` entry; 502 only when no graph is left. Details, numbers and
-limits: [`docs/interregional.md`](../docs/interregional.md).
-
-Times and graph calls per plan on real data are in
-[`docs/interregional.md`](../docs/interregional.md#measured-real-data), and
-latency, throughput, startup and memory of a whole stack in
-[`bench/results/results.md`](../bench/results/results.md).
 
 ## Reading graph answers
 

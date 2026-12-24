@@ -5,7 +5,7 @@
 # Default (interregional): one tm-graph per open feed of feeds/catalog.json
 # (same ports, ids and licence texts as docker-compose.yml), the core
 # planning across all of them on the whole-extract walk network
-# (docs/interregional.md).
+# (docs/deploy.md).
 # TM_SINGLE=1: the old stack, ACTV only (one graph, ACTV OSM walk network).
 #
 # Usage: scripts/dev.sh                          # every catalog feed
