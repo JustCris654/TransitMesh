@@ -105,12 +105,15 @@ For the whole of Italy, put `--catalog feeds/italy.json` before `renew` and `-f 
 1. asks the publisher for the file, only if it changed;
 2. prepares it in `data/next/`, as `scripts/fetch-data.sh` does;
 3. refuses it when it cannot be read, when it ends before the one in use, or when more than 30% of the stops are missing, or of the trips of a working day. If there is a release build of `tm-graph`, or one is named with `--binary`, it also has to load there. A timetable that is over gives way to any that is not;
-4. leaves it in `data/next/` until its first day, if that is still to come;
-5. puts it in the place of the old one, which goes to `data/previous/`, and restarts that graph alone. The network is missing from the plans while its graph starts, from less than a second to a few seconds.
+4. keeps it in `data/waiting/` until its first day, if that is still to come. A file that comes in the meantime takes its place there only if it is good and starts no later;
+5. puts it in the place of the old one, which goes to `data/previous/`, and restarts that graph alone. The network is missing from the plans while its graph starts, from less than a second to a few seconds;
+6. asks `http://127.0.0.1:PORT/health`, with the port of the catalog, until the graph is ready. After 5 minutes without that (`--timeout`, in seconds) the old file comes back, the graph starts again and the new file is refused.
+
+A restart command that fails is run again the next night. Without `--restart` the command needs a `tm-graph` to load the files, and the restart is up to you.
 
 It prints what it renewed and what waits, was refused or failed, and names every timetable that ends within 14 days. The exit code is 1 when somebody has to look: a source failed, a file was refused, a restart failed or a timetable is over.
 
-A refused file is compared again every night. To take it as it is, run `python3 scripts/feeds.py gtfs --force --only ID --report /dev/null` and restart its graph. To go back to the old one, copy it from `data/previous/` and restart: it stays until the publisher posts another file.
+A refused file is reported every night, until the publisher posts another one. To take it as it is, run `python3 scripts/feeds.py gtfs --force --only ID --report /dev/null` and restart its graph. To go back to the old one, copy it from `data/previous/` and restart: it stays until the publisher posts another file.
 
 `FORCE=1 scripts/fetch-data.sh` downloads everything again without comparing, the streets too.
 
