@@ -10,7 +10,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Utc};
 use chrono_tz::Tz;
 use tm_contract::realtime::{self as wire, RealtimeState};
-use tm_contract::ServiceTime;
+use tm_contract::{Mode, ServiceTime};
 
 use super::alerts::Alerts;
 use super::{CallUpdate, Prediction, Snapshot, TripChange, TripRef, TripUpdate, Vehicle};
@@ -540,6 +540,7 @@ fn apply_calls(
     // Before its planned departure only the position tells that a run has left.
     let has_left = next_stop > Some(0) || run.departures[0] <= now;
 
+    let is_ferry = feed.routes[run.route as usize].mode == Mode::Ferry;
     // Arrival and departure of every stop in one list.
     let mut times = Vec::with_capacity(2 * count);
     let mut is_predicted = Vec::with_capacity(2 * count);
@@ -576,6 +577,10 @@ fn apply_calls(
         }
         let ahead = place.filter(|p| i > p.next_stop);
         let not_before = ahead.map_or(ServiceTime::MIN, |p| p.seen_at);
+        if ahead.is_some() && is_ferry {
+            // It waits for its planned departure.
+            known[1] = known[1].max(scheduled[1]);
+        }
         for (known, prediction) in known.into_iter().zip(predictions) {
             delay = prediction.or(delay);
             if delay.is_some() && run.stop_states[i] == RealtimeState::Scheduled {

@@ -802,11 +802,12 @@ source, or while no source answers, every endpoint answers from it alone.
   never later than the moment of the state, also when the graph never saw a
   prediction for it: no list of departures from now on has it. A stop after the
   one where the vehicle is or heads for is never earlier than the moment of the
-  position, unless the next prediction is: it was not there yet. Before its
-  planned departure a run has left its first stop only when its position says
-  so. A stop that the source still predicts was not passed, whatever the
-  position, unless the prediction is later than one for a stop ahead of the
-  vehicle: then it is out of date and does not count.
+  position, unless the next prediction is: it was not there yet. A ferry also
+  waits there for its planned departure. Before its planned departure a run has
+  left its first stop only when its position says so. A stop that the source
+  still predicts was not passed, whatever the position, unless the prediction is
+  later than one for a stop ahead of the vehicle: then it is out of date and
+  does not count.
 - **Versions.** Each new state has a `realtime_version`. The graph keeps the
   last two, so that all calls of one search see the same state: the core sends
   back the version of its first answer. The graph answers with the current state
