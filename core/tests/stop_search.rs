@@ -91,6 +91,18 @@ const BOLZANO: &[Row] = &[
     ("vpa", "Bolzano Via Ponte Adige", 8_100.0, 0.0, &["B1", "B2"]),
 ];
 
+/// Places that every operator names in its own way.
+const NAMES: &[Row] = &[
+    // A metro station and its bus stop, and the stops of two others on one street.
+    ("m", "LAMPUGNANO", 0.0, 0.0, &["R1"]),
+    ("m1", "Lampugnano Metro M1", 350.0, 0.0, &["B1", "B2", "B3"]),
+    ("me", "Lampugnano Via Meda", 700.0, 0.0, &["B1"]),
+    ("f1", "FORIA - M1", 5_000.0, 0.0, &["B1"]),
+    ("f2", "FORIA - M2", 5_350.0, 0.0, &["B1"]),
+    ("s", "SANTA SOFIA", 2_000.0, 0.0, &["R1"]),
+    ("s4", "s.sofia m4", 2_050.0, 0.0, &["B1"]),
+];
+
 fn at(north_m: f64, east_m: f64) -> LatLon {
     LatLon {
         lat: 45.49 + north_m / 111_195.0,
@@ -156,6 +168,7 @@ async fn client_with(feeds: &[&str], boundaries: Option<PathBuf>) -> MobilitySer
             "rail" => RAIL,
             "other-rail" => OTHER_RAIL,
             "bolzano" => BOLZANO,
+            "names" => NAMES,
             _ => BUS,
         };
         let graph = mock_graph::spawn(feed(id, rows), "127.0.0.1:0")
@@ -382,6 +395,35 @@ async fn finds_places_by_town() {
     let mut client = client_with(&["bus"], missing).await;
     let found = client.search_stops(request("via roma")).await.unwrap().into_inner();
     assert_eq!((found.places.len(), &found.places[0].locality), (3, &None));
+}
+
+#[tokio::test]
+async fn joins_what_operators_name_differently() {
+    let bbox = BoundingBox { min_lon: 12.0, min_lat: 45.0, max_lon: 13.0, max_lat: 46.0 };
+    let all = ListPlacesInBboxRequest { bbox: Some(bbox), ..Default::default() };
+    let found = client(&["names"]).await.list_places_in_bbox(all).await.unwrap().into_inner();
+    let mut lines: Vec<String> = found.places.iter().map(line).collect();
+    lines.sort();
+    assert_eq!(
+        lines,
+        [
+            "FORIA - M1: f1",
+            "FORIA - M2: f2",
+            "LAMPUGNANO: m m1",
+            "Lampugnano Via Meda: me",
+            "SANTA SOFIA: s s4",
+        ]
+    );
+
+    let mut client = client(&["rail", "names"]).await;
+    for (query, first) in [
+        // The larger station is only called `Metro`.
+        ("me", "VENEZIA MESTRE: ME1 ME9"),
+        ("lampugnano me", "LAMPUGNANO: m m1"),
+    ] {
+        let found = client.search_stops(request(query)).await.unwrap().into_inner().places;
+        assert_eq!(line(&found[0]), first, "{query:?}");
+    }
 }
 
 #[tokio::test]

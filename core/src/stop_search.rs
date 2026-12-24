@@ -8,13 +8,14 @@
 //!
 //! Two stops can only share a place when their names agree and they are close.
 //! Names are compared as sets of words, without the marks that say "this is a
-//! station" (`Stazione`, `F.S.`, `Ferrovia`) and without a platform code at the end:
+//! station" (`Stazione`, `F.S.`, `Metro`, `M1`) and without a platform code at the
+//! end:
 //!
 //! - equal names, at most [`SAME_NAME_M`] apart: one place;
-//! - one name contained in the other (`Trento` and `Trento Stazione Centrale`),
-//!   at most [`STATION_M`] apart: one place only if both are stations, that is
-//!   served by rail or marked as one. `Trento Via Roma` next to the station of
-//!   Trento is another place.
+//! - one name contained in the other (`Trento` and `Trento Stazione Centrale`):
+//!   one place only if both are stations, that is served by rail or marked as
+//!   one. `Trento Via Roma` next to the station of Trento is another place;
+//! - two stations of which one is served by rail can be [`STATION_M`] apart.
 //!
 //! Distances are measured to the leading stop of the place and never from
 //! neighbour to neighbour, so stops of the same name along a road through two
@@ -45,7 +46,7 @@ use crate::stops::{LinkedStops, StopIdx};
 
 /// Farthest stop of the same name from the leading stop of its place.
 const SAME_NAME_M: f64 = 300.0;
-/// The same between two stations, whose forecourts are larger.
+/// The same for a station served by rail, whose forecourt is larger.
 const STATION_M: f64 = 400.0;
 /// Side of the cells that find the places near a stop, in degrees: more than
 /// [`STATION_M`] up to 68 degrees of latitude.
@@ -58,6 +59,11 @@ const NO_PLACE: u32 = u32::MAX;
 
 /// Every form of "Saint", so that `S. Lucia` and `Santa Lucia` find each other.
 const SAINTS: [&str; 6] = ["s", "san", "sant", "santa", "santi", "santo"];
+/// Words that say "this is a station".
+const STATION_MARKS: [&str; 3] = ["ferrovia", "fs", "stazione"];
+/// The same for a metro: `Lampugnano M1` in Milan and `Anagnina (MA)` in Rome.
+const METRO_MARKS: [&str; 10] =
+    ["m1", "m2", "m3", "m4", "m5", "ma", "mb", "mb1", "mc", "metro"];
 /// Words that carry no name and that travellers leave out.
 const CONNECTIVES: [&str; 10] = [
     "d", "degli", "dei", "del", "dell", "della", "delle", "dello", "di", "nell",
@@ -248,6 +254,7 @@ impl StopSearch {
             let is_own = |u: &Unit| u.key == leader.key || u.has_rail;
             let own = members.iter().filter(|&&u| is_own(&units[u]));
             let own = own.flat_map(|&u| &names[units[u].head as usize]);
+            let own = own.filter(|w| !METRO_MARKS.contains(&w.as_str()));
             place_own.push(own.map(|w| id(w)).collect());
             let keys: BTreeSet<Vec<u32>> = all.iter().map(|&s| key(s)).collect();
             let with_town = |key: &Vec<u32>, town: &Vec<u32>| {
@@ -314,8 +321,9 @@ impl StopSearch {
     /// 4. the fewest words of the query that are not in the own name of the
     ///    place, nor in one that another railway gives it, but only in that of a
     ///    bus stop merged into it: `venezia` does not find Vicenza first, for
-    ///    its stop `Vicenza FS Viale Venezia`. None when the query is one of its
-    ///    whole names, also with the town;
+    ///    its stop `Vicenza FS Viale Venezia`, nor `me` a station for its stop
+    ///    `Metro A`. None when the query is one of its whole names, also with the
+    ///    town;
     /// 5. less than [`NEAR_M`] from `near`, if rule 3 holds: `ospedale` finds
     ///    the hospital of the city before a station `Ospedale` far away. For a
     ///    word that is not typed to its end the large stations help more;
@@ -409,9 +417,12 @@ impl StopSearch {
                     };
                     is_whole &= is_typed(first);
                     // Station marks and forms of "Saint", also half typed, are
-                    // not names.
+                    // not names. Those of a metro are none next to another
+                    // word: `me` alone is Mestre.
+                    let word = &*self.words[first as usize];
                     let is_name = !SAINTS.iter().any(|s| s.starts_with(wanted))
-                        && !is_station_mark(&self.words[first as usize]);
+                        && !STATION_MARKS.contains(&word)
+                        && !(METRO_MARKS.contains(&word) && ranges.len() > 1);
                     foreign += u32::from(is_name && !own.iter().any(|w| (from..to).contains(w)));
                 }
                 let place = &self.places[i];
@@ -612,17 +623,18 @@ fn group(stops: &LinkedStops, units: &[Unit]) -> Vec<Vec<usize>> {
 fn reach_m(a: &Unit, b: &Unit) -> f64 {
     let are_stations = a.is_station && b.is_station;
     let is_in = |a: &Unit, b: &Unit| a.key.iter().all(|w| b.key.contains(w));
-    if are_stations && (is_in(a, b) || is_in(b, a)) {
-        STATION_M
-    } else if a.key == b.key {
-        SAME_NAME_M
-    } else {
+    if a.key != b.key && !(are_stations && (is_in(a, b) || is_in(b, a))) {
         -1.0
+    } else if are_stations && (a.has_rail || b.has_rail) {
+        STATION_M
+    } else {
+        SAME_NAME_M
     }
 }
 
-/// The shortest of the names that say the same as the leader's, in mixed case
-/// if there is a choice. Without the platform code when there are more stops.
+/// The shortest of the names that say the same as the leader's, with a capital
+/// first and in mixed case if there is a choice. Without the platform code when
+/// there are more stops.
 fn place_name<'a>(stops: &'a LinkedStops, units: &[Unit], members: &[usize]) -> &'a str {
     let leader = &units[members[0]];
     let is_single = members.len() == 1 && leader.stops.len() == 1;
@@ -637,7 +649,10 @@ fn place_name<'a>(stops: &'a LinkedStops, units: &[Unit], members: &[usize]) -> 
                 false => without_platform(name),
             }
         })
-        .min_by_key(|name| (name.chars().count(), !name.contains(char::is_lowercase)))
+        .min_by_key(|name| {
+            let is_small = name.starts_with(char::is_lowercase);
+            (is_small, name.chars().count(), !name.contains(char::is_lowercase))
+        })
         .expect("the leader has its own name")
 }
 
@@ -684,7 +699,7 @@ fn spellings(word: &str) -> impl Iterator<Item = &str> {
 }
 
 fn is_station_mark(word: &str) -> bool {
-    matches!(word, "ferrovia" | "fs" | "stazione")
+    STATION_MARKS.contains(&word) || METRO_MARKS.contains(&word)
 }
 
 fn word_id(words: &[Box<str>], word: &str) -> Option<u32> {
@@ -756,10 +771,13 @@ fn split_words(text: &str) -> Vec<String> {
             ("c", Some("so")) => Some("corso"),
             ("l", Some("go")) => Some("largo"),
             ("m", Some("te")) => Some("monte"),
+            // Not the metro line C.
+            ("mc", Some("donald" | "donalds")) => Some("mcdonald"),
             ("p", Some("le")) => Some("piazzale"),
             ("p", Some("ta")) => Some("porta"),
             ("p", Some("te")) => Some("ponte"),
             ("p", Some("za" | "zza")) => Some("piazza"),
+            ("staz", Some("ne")) => Some("stazione"),
             ("v", Some("le")) => Some("viale"),
             _ => None,
         };
