@@ -1796,8 +1796,9 @@ Stops become one place when they have the same `parent_station` in one feed, or,
 in any feed:
 
 - the same name, at most 300 m from the main stop of the place;
-- or a name that contains the other, at most 400 m from it, if both are stations:
-  served by rail, or named so (`Stazione`, `F.S.`, `Ferrovia`).
+- or a name that contains the other, if both are stations: served by rail, or
+  named so (`Stazione`, `F.S.`, `Ferrovia`, `Metro`, `M1`). Two stations can be
+  400 m apart if one of them is served by rail.
 
 Names are compared without case, accents, the order of the words, the marks of a
 station and a platform code at the end (`C4`, `"B"`).
