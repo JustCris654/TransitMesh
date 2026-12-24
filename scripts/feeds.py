@@ -50,8 +50,9 @@ prepares the new one in DATA_DIR/next/ as "gtfs" does, compares it with the one
 in use and loads it in tm-graph when --binary is there. A good one takes the
 place of the old one, which stays in DATA_DIR/previous/, and CMD runs with
 {service} replaced by the compose service of the feed, from the repo root. One
-that starts later waits in DATA_DIR/next/ for its first day; a refused one stays
-there too, and is looked at again every night. To take it all the same: "gtfs
+that starts later waits in DATA_DIR/waiting/ for its first day, whatever comes
+in the meantime, unless that is good and starts no later. A refused one stays in
+DATA_DIR/next/ and is looked at again every night. To take it all the same: "gtfs
 --force --only ID", which compares nothing. Exits with 1 when somebody has to
 look: a source failed, a file was refused, a restart failed or a timetable is
 over.
@@ -795,54 +796,81 @@ def decide(old, new, today):
     return "renewed", change
 
 
-def renew_feed(feed, args, state, coming, poly, today):
-    """Returns the verdict on the newest file of a feed, and why. A good one
-    takes the place of the old one. coming is the state of DATA_DIR/next."""
-    staging = os.path.join(args.data_dir, "next")
-    raw, new_raw = (data_path(d, raw_file(feed)) for d in (args.data_dir, staging))
-    final, new_final = (data_path(d, feed["file"]) for d in (args.data_dir, staging))
-    key = rel(args.data_dir, raw)
-    outputs, new_outputs = state.setdefault("outputs", {}), coming.setdefault("outputs", {})
+def move(feed, source, target, states):
+    """Moves an edition to another directory. The download goes last: while it is
+    in its place, a run that was interrupted is done again."""
+    for path in dict.fromkeys((feed["file"], raw_file(feed))):
+        new = data_path(target, path)
+        os.makedirs(os.path.dirname(new), exist_ok=True)
+        os.replace(data_path(source, path), new)
+        key = rel(target, new)
+        states[target]["outputs"][key] = states[source]["outputs"].pop(key, {})
 
-    known = new_outputs if os.path.exists(new_raw) else outputs if os.path.exists(raw) else {}
+
+def drop(feed, place, states):
+    for path in {feed["file"], raw_file(feed)}:
+        path = data_path(place, path)
+        if os.path.exists(path):
+            os.remove(path)
+        states[place]["outputs"].pop(rel(place, path), None)
+
+
+def renew_feed(feed, args, states, poly, today):
+    """Yields the verdict on each file of a feed that is not in use, and why: the
+    newest of the publisher and the one that waits for its first day. A good one
+    takes the place of the old one. states has the state of each directory."""
+    used, coming, waiting = states
+    raw = {place: data_path(place, raw_file(feed)) for place in states}
+    key = rel(used, raw[used])
+
+    # What the publisher had the last time.
+    last = next((place for place in (coming, waiting, used) if os.path.exists(raw[place])), None)
+    known = states[last]["outputs"].get(key) if last else None
     try:
         url, _ = resolve_url(feed)
-        download(feed, url, staging, new_outputs, known.get(key))
+        download(feed, url, coming, states[coming]["outputs"], known)
     except FeedError as e:
-        if not os.path.exists(new_raw):
-            raise
-        log(f"{feed['id']}: {e}")  # the one that waits may have its first day today
-    if not os.path.exists(new_raw):
-        return "unchanged", ""
-    if os.path.exists(raw) and sha256(raw) == sha256(new_raw):
-        outputs[key] = new_outputs.pop(key)
-        for path in {new_raw, new_final}:
-            if os.path.exists(path):
-                os.remove(path)
-        return "unchanged", ""
+        yield "failed", str(e)  # and go on: the one that waits may start today
+    save_state(coming, states[coming])
 
-    try:
-        clip_feed(feed, staging, new_outputs, poly)
-        new = edition(feed, staging, args)
-    except FeedError as e:
-        return "refused", str(e)
-    verdict, reason = decide(edition_in_use(feed, args), new, today)
-    if verdict != "refused" and has_binary(args):
-        line, ok, _ = smoke_feed(feed, args, staging)
-        if not ok:
-            return "refused", line
-    if verdict == "renewed":
-        if os.path.exists(final):
-            previous = data_path(os.path.join(args.data_dir, "previous"), feed["file"])
-            os.makedirs(os.path.dirname(previous), exist_ok=True)
-            shutil.copy2(final, previous)
-        for path in dict.fromkeys((raw_file(feed), feed["file"])):
-            target = data_path(args.data_dir, path)
-            os.makedirs(os.path.dirname(target), exist_ok=True)
-            os.replace(data_path(staging, path), target)
-            path = rel(args.data_dir, target)
-            outputs[path] = new_outputs.pop(path)
-    return verdict, reason
+    for place in (coming, waiting):
+        if not os.path.exists(raw[place]):
+            continue
+        record, in_use = (states[p]["outputs"].get(key, {}) for p in (place, used))
+        content = sha256(raw[place])
+        if os.path.exists(raw[used]) and content == sha256(raw[used]):
+            if content != in_use.get("sha256"):
+                states[used]["outputs"][key] = record
+            drop(feed, place, states)
+            continue
+        if place == waiting and record.get("downloaded_at", "") < in_use.get("downloaded_at", ""):
+            drop(feed, place, states)  # a newer one was good at once
+            continue
+        try:
+            clip_feed(feed, place, states[place]["outputs"], poly)
+            new = edition(feed, place, args)
+            verdict, reason = decide(edition_in_use(feed, args), new, today)
+            if verdict != "refused" and has_binary(args):
+                line, ok, _ = smoke_feed(feed, args, place)
+                if not ok:
+                    raise FeedError(line)
+        except FeedError as e:
+            verdict, reason = "refused", str(e)
+        if verdict == "renewed":
+            final = data_path(used, feed["file"])
+            if os.path.exists(final):
+                previous = data_path(os.path.join(used, "previous"), feed["file"])
+                os.makedirs(os.path.dirname(previous), exist_ok=True)
+                shutil.copy2(final, previous)
+            move(feed, place, used, states)
+        # One that starts later does not push out the one that waits already.
+        elif verdict == "waiting" and place == coming and (
+            not os.path.exists(raw[waiting]) or new.first <= edition(feed, waiting, args).first
+        ):
+            move(feed, coming, waiting, states)
+        yield verdict, reason
+        if not os.path.exists(raw[place]):
+            return
 
 
 def cmd_renew(args):
@@ -851,34 +879,40 @@ def cmd_renew(args):
     today = datetime.date.today()
     soon = f"{today + datetime.timedelta(ENDS_SOON_DAYS):%Y%m%d}"
     today = f"{today:%Y%m%d}"
-    staging = os.path.join(args.data_dir, "next")
-    os.makedirs(staging, exist_ok=True)
-    state, coming = load_state(args.data_dir), load_state(staging)
+    states = {}
+    for place in (args.data_dir, *(os.path.join(args.data_dir, name) for name in ("next", "waiting"))):
+        os.makedirs(place, exist_ok=True)
+        states[place] = load_state(place)
+        states[place].setdefault("outputs", {})
     report = collections.defaultdict(list)
+    unchanged = 0
     for feed in selected(catalog, args.only):
+        verdicts = []
         try:
-            verdict, reason = renew_feed(feed, args, state, coming, poly, today)
+            for verdict in renew_feed(feed, args, states, poly, today):
+                verdicts.append(verdict)
         except Exception as e:  # whatever it is, the other feeds go on
-            verdict, reason = "failed", str(e) if isinstance(e, FeedError) else repr(e)
-        save_state(args.data_dir, state)
-        save_state(staging, coming)
-        log(f"{feed['id']}: {verdict} {reason}")
-        report[verdict].append(f"{feed['id']}: {reason}".replace(args.data_dir + os.sep, ""))
-        if verdict == "renewed" and args.restart:
+            verdicts.append(("failed", str(e) if isinstance(e, FeedError) else repr(e)))
+        for place, state in states.items():
+            save_state(place, state)
+        if args.restart and "renewed" in dict(verdicts):
             command = args.restart.replace("{service}", feed["service"])
             log(f"{feed['id']}: {command}")
             code = subprocess.run(command, shell=True, cwd=REPO, stdout=sys.stderr).returncode
             if code:
-                report["restart failed"].append(f"{feed['id']}: exit {code} of {command}")
+                verdicts.append(("restart failed", f"exit {code} of {command}"))
+        unchanged += not verdicts
         current = edition_in_use(feed, args)
         if current and current.last <= soon:
             kind = "over" if is_over(current, today) else "ends soon"
-            report[kind].append(f"{feed['id']}: last day {iso(current.last)}")
-    unchanged = report.pop("unchanged", [])
+            verdicts.append((kind, f"last day {iso(current.last)}"))
+        for verdict, reason in verdicts:
+            log(f"{feed['id']}: {verdict} {reason}")
+            report[verdict].append(f"{feed['id']}: {reason}".replace(args.data_dir + os.sep, ""))
     for kind in ("renewed", "waiting", "refused", "failed", "restart failed", "over", "ends soon"):
         for line in report[kind]:
             print(f"{kind}: {line}")
-    print(f"unchanged: {len(unchanged)}")
+    print(f"unchanged: {unchanged}")
     if any(report[kind] for kind in ("refused", "failed", "restart failed", "over")):
         sys.exit(1)
 
