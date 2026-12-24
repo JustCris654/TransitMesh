@@ -10,7 +10,7 @@ export const MAX_ACCURACY_M = 100
 export const GOOD_ACCURACY_M = 30
 /** A faster move is a jump, unless `AGREEING_POSITIONS` in a row say the same. */
 export const MAX_FOOT_MPS = 3
-export const MAX_VEHICLE_MPS = 60
+export const MAX_VEHICLE_MPS = 95
 export const AGREEING_POSITIONS = 3
 export const NO_SIGNAL_S = 20
 /** After a longer pause between two positions, the speed is measured from anew. */
@@ -19,7 +19,6 @@ export const GAP_S = 30
 export const TRAIL_S = 90
 /** A position is looked for on the line this far before and after the last one, and further after a pause. */
 export const FOLLOW_M = 300
-export const FOLLOW_VEHICLE_MPS = 40
 /** Farther back than this from the furthest point, a road that the line uses twice is the later one. */
 export const FOLLOW_BACK_M = 80
 /** On foot first only as far as somebody can have walked since then, so much before and after it, and this near the path. */
