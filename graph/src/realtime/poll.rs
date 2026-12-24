@@ -77,12 +77,23 @@ struct Polled {
     snapshot: Arc<Snapshot>,
     answered: Instant,
     is_failing: bool,
+    status: SourceStatus,
+}
+
+/// How a source is doing, for the page of metrics.
+#[derive(Debug, Clone)]
+pub struct SourceStatus {
+    pub name: String,
+    /// Unix time of the last good answer; 0 before the first.
+    pub answered_at: i64,
+    pub errors: u64,
 }
 
 impl Polled {
     fn new(source: Source) -> Polled {
         Polled {
             siri: (source.kind == Kind::Siri).then(|| Siri::new(source.uri.clone())),
+            status: SourceStatus { name: source.to_string(), answered_at: 0, errors: 0 },
             source,
             has_more: false,
             document: Document::default(),
@@ -125,6 +136,7 @@ impl Polled {
                 }
                 self.document = document;
                 self.answered = Instant::now();
+                self.status.answered_at = Utc::now().timestamp();
                 self.is_failing = false;
                 snapshot
             }
@@ -133,6 +145,7 @@ impl Polled {
                     tracing::warn!(%source, %error, "real-time source failed");
                 }
                 self.is_failing = true;
+                self.status.errors += 1;
                 if let Some(siri) = &mut self.siri {
                     siri.restart();
                 }
@@ -159,6 +172,7 @@ pub async fn run(state: AppState, sources: Vec<Source>, period: Duration) {
     let mut ticks = interval(period);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
+        state.set_sources(polled.iter().map(|p| p.status.clone()).collect());
         let is_tick = if polled.iter().any(|p| p.has_more) {
             timeout(PART_PAUSE, ticks.tick()).await.is_ok()
         } else {

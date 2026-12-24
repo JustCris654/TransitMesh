@@ -112,6 +112,10 @@ pub struct Overlay {
     left_out: Vec<Run>,
     pub vehicles: Vec<wire::Vehicle>,
     pub alerts: Alerts,
+    /// Trips of the sources that are in the timetable or could be added to it,
+    /// and those that are neither.
+    pub matched: usize,
+    pub unmatched: usize,
 }
 
 impl Overlay {
@@ -158,12 +162,13 @@ impl Overlay {
         let (known, others): (Vec<_>, Vec<_>) = updates.partition(is_known);
         let mut found: BTreeMap<(NaiveDate, String), Run> = BTreeMap::new();
         let mut mistaken = HashSet::new();
-        let mut unmatched = 0;
+        let (mut matched, mut unmatched) = (0, 0);
         for (said_at, update) in others.into_iter().chain(known) {
             match read_run(feed, &clock, update, &places, before, &mut mistaken) {
                 Some(run) => {
                     let run = Run { said_at, ..run };
                     found.insert((run.date, run.trip_id.clone()), run);
+                    matched += 1;
                 }
                 None => unmatched += 1,
             }
@@ -265,6 +270,8 @@ impl Overlay {
             left_out,
             vehicles,
             alerts,
+            matched,
+            unmatched,
         }
     }
 

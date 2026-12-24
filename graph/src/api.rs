@@ -24,9 +24,9 @@ use tm_contract::{
 
 use crate::{
     feed::Feed,
-    mobility,
+    metrics, mobility,
     query::{self, invalid_request, QueryError},
-    realtime::{overlay::Overlay, Snapshot},
+    realtime::{overlay::Overlay, poll::SourceStatus, Snapshot},
     SERVICE_NAME,
 };
 
@@ -38,6 +38,7 @@ pub struct AppState {
     /// The current one, then the one before it for the requests of a search
     /// that has begun with it. Empty without real-time data.
     overlays: Arc<RwLock<Vec<Arc<Overlay>>>>,
+    sources: Arc<RwLock<Vec<SourceStatus>>>,
 }
 
 impl AppState {
@@ -80,6 +81,14 @@ impl AppState {
         drop(outdated);
     }
 
+    pub fn set_sources(&self, sources: Vec<SourceStatus>) {
+        *self.sources.write().expect("sources lock") = sources;
+    }
+
+    pub(crate) fn sources(&self) -> Vec<SourceStatus> {
+        self.sources.read().expect("sources lock").clone()
+    }
+
     /// The real-time state for one request: the one it names as `version`, if
     /// the graph still has it, else the current one.
     pub(crate) fn overlay(&self, version: Option<u32>) -> Option<Arc<Overlay>> {
@@ -112,6 +121,7 @@ pub(crate) type ApiResult<T> = Result<WireResponse<T>, QueryError>;
 pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
+        .route("/metrics", get(metrics::page))
         .route("/v1/feed", get(feed_info))
         .route("/v1/stops", get(stops))
         .route("/v1/routes", get(routes))
