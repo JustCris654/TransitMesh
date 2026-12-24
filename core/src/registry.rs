@@ -791,6 +791,7 @@ mod tests {
     fn failed_fetch_keeps_what_is_served() {
         let mut reg = Registry::new(&[]);
         reg.register(&req("a", "http://a:1", "v1"), None, t(0));
+        assert_eq!(entry(&reg.list(), "a").feed_version.as_deref(), Some("v1"));
         rebuild(&mut reg, "v1");
         // A failed entry is retried by the next registration, even with the
         // same version.
@@ -800,7 +801,12 @@ mod tests {
         ] {
             let d = reg.register(&req("a", "http://a:1", "v2"), None, t(60));
             assert_eq!(d, Decision::Queued);
-            assert_eq!(state_of(&reg, "a"), RegistryState::Pending);
+            let a = entry(&reg.list(), "a");
+            assert_eq!(a.state, RegistryState::Pending);
+            assert_eq!((a.feed_version.as_deref(), a.error), (Some("v2"), None));
+            // A heartbeat meanwhile changes nothing.
+            let d = reg.register(&req("a", "http://a:1", "v2"), None, t(60));
+            assert_eq!(d, Decision::Unchanged(RegisterStatus::Pending));
             let job = reg.fetch_jobs().remove(0);
             reg.apply_fetch(&job, result, t(61));
             let a = entry(&reg.list(), "a");
