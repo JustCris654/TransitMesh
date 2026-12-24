@@ -33,6 +33,11 @@ pub struct StopWalk {
 }
 
 impl StopWalk {
+    /// No walk: the journey starts or ends at the stop.
+    pub fn none(stop: StopIdx) -> StopWalk {
+        StopWalk { stop, distance_m: 0.0, duration_s: 0 }
+    }
+
     /// The walk at another speed, `None` for the one it was made with.
     #[inline]
     pub fn at_speed(mut self, walk_mps: Option<f64>) -> StopWalk {

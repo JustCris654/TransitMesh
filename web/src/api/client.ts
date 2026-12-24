@@ -31,6 +31,7 @@ import type {
   SharingMode,
   SharingSystem,
   StopPlace,
+  StopRef,
   StopTimetable,
   StopsResponse,
   TransitMode,
@@ -116,6 +117,8 @@ export function createApiClient({
     const message = {
       from: request.from,
       to: request.to,
+      fromPlace: request.from_place && toStopRef(request.from_place),
+      toPlace: request.to_place && toStopRef(request.to_place),
       departure: request.departure,
       arriveBy: request.arrive_by,
       maxItineraries: request.max_itineraries,
@@ -494,6 +497,10 @@ function toBbox({ minLon, minLat, maxLon, maxLat }: common.BoundingBox): Bbox {
 
 function toMapStop({ stopId, name, lat, lon, feedId }: common.Stop): MapStop {
   return { stop_id: stopId, name, lat, lon, feed_id: feedId }
+}
+
+function toStopRef({ feed_id, stop_id }: StopRef) {
+  return { feedId: feed_id, stopId: stop_id }
 }
 
 function toBoundingBox([minLon, minLat, maxLon, maxLat]: Bbox) {

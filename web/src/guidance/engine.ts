@@ -348,6 +348,8 @@ function checkNotLeft(s: GuidanceState) {
 }
 
 function walkToDestination(s: GuidanceState, say: Say) {
+  // The stop was the destination: who got off has arrived, wherever they go now. After a pause it can be a guess that they did.
+  if (getLeg(s).distance_m === 0) return s.question || s.guessedFrom ? undefined : finish(s, say)
   const fix = getFix(s)
   const distanceM = fix && hasSignal(s) ? haversineMetres(fix, getGoal(s)) : Infinity
   const isStanding = holds(s, 'arrived', distanceM <= set.ARRIVED_STILL_M && isStill(s), set.ARRIVED_STILL_S)
@@ -884,6 +886,8 @@ function searchJourney(s: GuidanceState, mustArriveBeforeMs: number) {
   const request: PlanRequest = {
     ...s.request,
     from: { lat, lon },
+    // The traveller is not at the place where they started any more.
+    from_place: undefined,
     departure: toDeparture(next ? Math.max(s.nowMs, next.arrivalMs + s.lagMs) : s.nowMs),
     arrive_by: false,
     sharing_modes: undefined,

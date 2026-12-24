@@ -11,6 +11,7 @@ describe('toStopEndpoint', () => {
       label: 'MESTRE CENTRO A1',
       detail: 'ACTV · 6027',
       isNamed: true,
+      place: { feed_id: 'actv-aut', stop_id: '6027' },
     })
     expect(toStopEndpoint({ ...stop, stop_id: '830002589', feed_id: 'trenitalia-veneto' }).detail).toBe('Trenitalia · 830002589')
   })

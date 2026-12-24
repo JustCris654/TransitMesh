@@ -44,6 +44,8 @@ export const MIN_PACE_MPS = 0.7
 // Leaving.
 export const BUS_MARGIN_S = 120
 export const TRAIN_MARGIN_S = 240
+/** Farther than this from the stop where the plan starts, nobody comes on foot. */
+export const START_MAX_M = 2000
 export const STARTED_M = 30
 export const STARTED_ALONG_M = 25
 export const STARTED_S = 8

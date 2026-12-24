@@ -1062,12 +1062,13 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
 | Field | Type | Rule |
 | --- | --- | --- |
 | `from`, `to` | `{lat, lon}` | Required. Outside coverage: 422 `outside_coverage`. `from` is not used with `on_board`, and can then be left out. |
+| `from_place`, `to_place` | `{feed_id, stop_id}` | Optional. The end is the place that this stop belongs to, see below. `from_place` is not used with `on_board`. |
 | `on_board` | object | Optional. The plan starts on a vehicle under way instead of at `from`, see below. Not with `arrive_by` (400); `sharing_modes` has no effect. |
 | `departure` | string | Optional, default now. RFC 3339 with offset, or a local wall-clock time without offset (`2026-11-30T06:15:00`) interpreted in the timezone of `/info`. Unparseable: 400. Local date without a timetable: 422 `date_out_of_range` (section 1). |
 | `arrive_by` | bool | Optional, default false. True: `departure`, then required (else 400), is the latest arrival at `to` instead of the earliest departure from `from`. |
 | `max_itineraries` | int | Optional, `3..=5`, default 3, else 400. An upper bound. |
 | `search_window_s` | int | Optional, `1800..=43200` (30 min to 12 h), default 10800 (3 h), else 400 `invalid_request`. Itineraries leave in `[departure, departure + search_window_s]` and may arrive after it. With `arrive_by` they arrive in `[departure - search_window_s, departure]`. |
-| `max_access_m` | int | Optional, `100..=5000`, default 1000, else 400 `invalid_request`. Longest walk, along the streets, from the origin to the first stop and from the last stop to the destination (each, not the sum). |
+| `max_access_m` | int | Optional, `100..=5000`, default 1000, else 400 `invalid_request`. Longest walk, along the streets, from the origin to the first stop and from the last stop to the destination (each, not the sum). The stops of a `from_place` or `to_place` need none. |
 | `sharing_modes` | array | Optional, default `[]`. Shared vehicles the journey may use: `bicycle`, `scooter` (kick scooter), `moped`, `car`, else 400 `invalid_request`. |
 | `max_transfers` | int | Optional. Most changes of vehicle, 0 for direct journeys only. The limit of the core (default 10) holds next to it. |
 | `avoid_modes` | array | Optional, default `[]`. Public transport not to use: `bus`, `tram`, `rail`, `ferry`, else 400 `invalid_request`. |
@@ -1098,6 +1099,24 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
 {
   "from": { "lat": 45.4915, "lon": 12.243 },
   "to": { "lat": 45.4365, "lon": 12.317 }
+}
+```
+
+From or to a place (`from_place`, `to_place`): the traveller chose a station or a
+stop. Any of its stops names it, best the first one of `StopPlace.stops`, and it has
+all those that `GetPlaces` gives for that stop (3.6), of any feed. Each of them is the
+end itself: a journey starts or ends there without a walk, however far it is from
+the coordinates. These stay required, best those of the place: from them count the
+walks to other stops, the direct walk and the shared vehicles. A stop that is not
+known (any more), or that is part of no place, is not an error: then only the
+coordinates count.
+
+<!-- example: core.plan.request_to_place -->
+```json
+{
+  "from": { "lat": 45.4915, "lon": 12.243 },
+  "to": { "lat": 45.438816, "lon": 12.319038 },
+  "to_place": { "feed_id": "actv-nav", "stop_id": "5031" }
 }
 ```
 
@@ -1161,8 +1180,16 @@ because no timetable covers the date (`date_out_of_range`).
 - Legs are contiguous: leg `i + 1`'s `from` equals leg `i`'s `to`, and its
   `departure` is at or after leg `i`'s `arrival` (any gap is waiting). A
   transfer at the same stop has no walk leg between the two transit legs.
+- An itinerary with a ride has a walk leg from the origin to the first stop and one
+  from the last stop to the destination, unless a shared vehicle or `on_board` takes
+  its place. At a stop that is the end itself, exactly at the coordinates or in the
+  place of the request, it has 0 m, 0 s, and the stop at both of its points.
+- No journey walks from the origin to a stop of `to_place` to take a vehicle there,
+  or gets off at a stop of `from_place` to walk to the destination. When both are the
+  same place, there is no public transport.
 - `from` / `to` places: request points are named `"Origin"` / `"Destination"`
-  with `stop_id: null`, `feed_id: null` and the request coordinates; stops
+  with `stop_id: null`, `feed_id: null` and the request coordinates, or those of the
+  stop where the journey starts or ends in a `from_place` or `to_place`; stops
   carry `stop_id`, `feed_id` (the graph the id belongs to, M4a), the GTFS name
   and the stop coordinates. Intermediate stops (`StopCall`) belong to their
   leg's `feed_id`.
@@ -1310,7 +1337,8 @@ because no timetable covers the date (`date_out_of_range`).
   (below `graph_ms` when calls to several graphs overlapped); `rounds`, RAPTOR
   rounds scanned; `graphs`, one entry per graph selected for the plan (graphs
   not listed were not called) with `role` (`endpoint`: has a stop within
-  walking distance of the origin or destination; `bridge`: in the corridor and
+  walking distance of the origin or destination, or in its place; `bridge`: in the
+  corridor and
   connected to an endpoint graph), `status` (`used`, `no_service`,
   `out_of_range`, `failed`), and its `calls` and summed `ms`.
 - `warnings` (M4a): non-fatal problems, `[]` normally. `code`
@@ -1866,7 +1894,8 @@ last word of one or two letters counts as typed to its end.
 
 A place has no id, because its stops can change with the feeds. The first of its
 `stops` is the main one, which gives the position; `GetPlaces` finds the place of
-any of them again. `ListPlacesInBbox` does not go by `feed_id`: places served by
+any of them again, and a plan takes it as an end (`from_place` and `to_place` in
+3.3). `ListPlacesInBbox` does not go by `feed_id`: places served by
 rail or metro come first, then the others, each group by number of routes, the
 highest first, then by main stop. So the first page of a large area has the large
 stations, and not only the bus stations with many lines. A `page_token` holds that
@@ -1930,7 +1959,8 @@ Startup:
 Per `POST /plan` (departure resolved to local service date `D` and time `t`):
 
 1. Walk from origin and destination over OSM to find access and egress stops
-   (up to the request's `max_access_m`, default 1 000 m).
+   (up to the request's `max_access_m`, default 1 000 m). Those of a `from_place` or
+   `to_place` are among them, without a walk.
    With `on_board` there are only egress stops: one `GET /v1/trips/{trip_id}`
    tells the stops of the vehicle, and round 1 is the ride on it.
 2. Round 1: `POST /v1/patterns-by-stops` with the access stops, `date = D`,
