@@ -2479,7 +2479,7 @@ fn sit_down(run: &mut Pattern, next: usize, there: ServiceTime) -> usize {
 
 /// Whether the graph says so of `ride`. One from before `bicycles` answers with all of its
 /// trips when it is asked for those that take one.
-fn takes_bicycle(store: &PatternStore, segments: &Segments, ride: &Ride) -> bool {
+pub(crate) fn takes_bicycle(store: &PatternStore, segments: &Segments, ride: &Ride) -> bool {
     segments.get(&segment_ref(store, ride)).is_some_and(|segment| segment.bicycles)
 }
 

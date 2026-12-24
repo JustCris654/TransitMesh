@@ -559,47 +559,68 @@ async fn starts_and_ends_at_places() {
 }
 
 /// The other departures of a ride count the way with the vehicle, in a plan and in a
-/// refresh.
+/// refresh. With the bicycle on board they take it too.
 #[tokio::test]
 async fn knows_what_else_can_be_taken() {
     let stack = stack(|_| {}).await;
-    let others = |leg: &Leg| -> Vec<String> {
-        let others = leg.alternatives.iter();
+    let texts = |others: &[LegAlternative]| -> Vec<String> {
+        let others = others.iter();
         others.map(|o| format!("{} {} {}", o.trip_id, o.walk_before_s(), o.walk_after_s())).collect()
     };
     let out = stack.used(request(home(), FAR, "08:00", own(Mode::Bicycle, &[Park]))).await;
     // T2 leaves from another platform.
-    assert_eq!(others(&out[0].legs[2]), ["T2 1011 384", "T3 981 384", "T4 981 384"]);
+    let others = texts(&out[0].legs[2].alternatives);
+    assert_eq!(others, ["T2 1011 384", "T3 981 384", "T4 981 384"]);
 
-    let vehicle = parked(Mode::Bicycle, &[Park], PARKING);
-    let back = request(FAR, home(), "17:50", vehicle.clone());
-    let itinerary = &stack.used(back.clone()).await[0];
-    let ride = &itinerary.legs[1];
-    assert_eq!(others(ride), ["U2 384 1011"]);
-    let left_s = itinerary.legs[2..].iter().map(|leg| leg.duration_s).sum();
-    let known = RefreshItineraryRequest {
-        rides: vec![ItineraryRide {
-            feed_id: "rail".into(),
-            trip_id: "U1".into(),
-            service_date: "2026-12-16".into(),
-            from_index: 0,
-            to_index: 1,
-            walk_after_s: left_s,
-            ..Default::default()
-        }],
-        ready_at: "2026-12-16T18:00:00".into(),
-        alternatives: true,
-        to: back.to,
-        own_vehicle: Some(vehicle),
-        ..Default::default()
-    };
     let planner = stack.core.current_planner().unwrap();
-    let now = DateTime::parse_from_rfc3339("2026-12-16T17:50:00+01:00").unwrap().to_utc();
     let live = Realtime::new(stack.core.clone());
-    let refreshed = refresh(&planner, &live, known, now).await.unwrap();
-    assert_eq!(refreshed.arrival(), itinerary.arrival);
-    let other = &refreshed.rides[0].alternatives[0];
-    assert_eq!((&*other.trip_id, other.walk_after_s()), ("U2", 1011));
+    let on_board = own(Mode::Bicycle, &[OnBoard]);
+    let bicycle_waits = parked(Mode::Bicycle, &[Park], PARKING);
+    for (vehicle, to, time, expected) in [
+        (bicycle_waits, home(), "17:50", vec!["U2 384 1011"]),
+        (on_board.clone(), home(), "17:50", vec!["U2 180 875"]),
+        // The ride after a way by bicycle from another station.
+        (on_board, PARKING, "19:50", vec!["K4 600 69"]),
+    ] {
+        let request = request(FAR, to, time, vehicle);
+        let itinerary = &stack.used(request.clone()).await[0];
+        let is_ride = |leg: &&Leg| leg.trip_id.is_some();
+        let rides: Vec<&Leg> = itinerary.legs.iter().filter(is_ride).collect();
+        assert_eq!(texts(&rides[rides.len() - 1].alternatives), expected);
+
+        let mut known: Vec<ItineraryRide> = Vec::new();
+        for leg in &itinerary.legs {
+            match (&leg.trip_id, known.last_mut()) {
+                (Some(trip_id), _) => known.push(ItineraryRide {
+                    feed_id: "rail".into(),
+                    trip_id: trip_id.clone(),
+                    service_date: "2026-12-16".into(),
+                    from_index: 0,
+                    to_index: 1,
+                    ..Default::default()
+                }),
+                (None, Some(ride)) => ride.walk_after_s += leg.duration_s,
+                (None, None) => {}
+            }
+        }
+        let asked = RefreshItineraryRequest {
+            rides: known,
+            ready_at: rides[0].departure.clone(),
+            alternatives: true,
+            to: request.to,
+            own_vehicle: request.own_vehicle,
+            ..Default::default()
+        };
+        let now = DateTime::parse_from_rfc3339(&itinerary.departure).unwrap().to_utc();
+        let refreshed = refresh(&planner, &live, asked, now).await.unwrap();
+        assert_eq!(refreshed.arrival(), itinerary.arrival);
+        // Of the first ride it does not know the way from the origin.
+        let mut others = refreshed.rides.last().unwrap().alternatives.clone();
+        if rides.len() == 1 {
+            others.iter_mut().for_each(|o| o.walk_before_s = rides[0].alternatives[0].walk_before_s);
+        }
+        assert_eq!(texts(&others), expected);
+    }
 }
 
 #[tokio::test]
