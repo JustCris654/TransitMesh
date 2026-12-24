@@ -692,6 +692,13 @@ describe('the turns of a walk', () => {
     expect(getNextTurns(playWalk({ noiseM: 5, untilMs }, journey).state)).toEqual([])
   })
 
+  it('come before the arrival, however near the goal is as the crow flies', () => {
+    const journey = draw([[0, 0], [0, 100], [15, 100], [15, 80]], ['right', 'right'])
+    const { atMs, id } = playWalk({}, journey).messages.at(-1)!
+    expect(id).toBe('arrived')
+    expect(atMs - Date.parse(journey.itinerary.legs[0].departure)).toBeGreaterThan((115 / 1.3) * 1000)
+  })
+
   it('begin with the way back when a new walk is behind the traveller', () => {
     const journey = draw([[0, 0], [100, 0], [100, 200]], ['left'])
     const [, corner, end] = journey.itinerary.legs[0].geometry.coordinates.map(toLatLon)

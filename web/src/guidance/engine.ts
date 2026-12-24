@@ -372,11 +372,12 @@ function checkPath(s: GuidanceState) {
   s.search = { kind: 'walk', request, mustArriveBeforeMs: Infinity }
 }
 
-/** Near the end of the walk as the crow flies, but not on the path: there is a canal or a railway between. */
+/** Near the end of the walk as the crow flies, but not on the path: there is a corner, a bridge or a railway between. */
 function hasWayRound(s: GuidanceState, nearM: number) {
   const { path } = s.tracks[s.legIndex]
-  const isFollowed = getLeg(s).mode === 'walk' && s.alongM !== null && isOnLine(s)
-  return isFollowed && getLength(path) - (s.alongM ?? 0) > set.WALK_ROUND * nearM
+  if (getLeg(s).mode !== 'walk' || s.alongM === null || !isOnLine(s)) return false
+  const [turn] = getNextTurns(s)
+  return (turn !== undefined && turn.step.maneuver !== 'arrive') || getLength(path) - s.alongM > set.WALK_ROUND * nearM
 }
 
 function checkAtStop(s: GuidanceState, index: number, say: Say) {
