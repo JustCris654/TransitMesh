@@ -35,6 +35,10 @@ const POSITION_AGE_S: i64 = 180;
 /// A vehicle this near a stop is at it.
 const AT_STOP_M: f64 = 50.0;
 
+/// A source can name the same stop still when its vehicle is on its way to the third one
+/// after it, most of all where it did not stop.
+const BEHIND: usize = 3;
+
 /// A vehicle is not this early: its source names a stop much later in the trip, one near by
 /// or the last one before the start.
 const TOO_EARLY_S: ServiceTime = 1200;
@@ -66,6 +70,8 @@ pub struct Run {
     /// The furthest stop that a position had the vehicle at or on its way to, since the
     /// second answer with the run.
     reached: usize,
+    /// The vehicle whose position counted last, and its place then.
+    seen: Option<(String, Place)>,
     /// Unix time of the last answer of a source that had it.
     said_at: i64,
     /// That source, as an index of the snapshots.
@@ -142,7 +148,7 @@ impl Overlay {
             }
         }
         // Of several vehicles of a run the last one counts.
-        let mut places: HashMap<(u32, NaiveDate), Place> = HashMap::new();
+        let mut places: HashMap<(u32, NaiveDate), (&str, Place)> = HashMap::new();
         for vehicle in vehicles.values() {
             if now.timestamp() - vehicle.measured_at > POSITION_AGE_S {
                 continue;
@@ -150,8 +156,11 @@ impl Overlay {
             let run = vehicle.trip.as_ref().and_then(|r| find_run(feed, &clock, r));
             let Some(run) = run else { continue };
             if let Some(place) = place_of(feed, &clock, run, vehicle, before) {
-                let known = places.entry(run).or_insert(place);
-                *known = place.min(*known);
+                let found = (vehicle.vehicle_id.as_str(), place);
+                let known = places.entry(run).or_insert(found);
+                if (place.next_stop, place.seen_at) < (known.1.next_stop, known.1.seen_at) {
+                    *known = found;
+                }
             }
         }
         // The last update of a run counts, and one with an id of the feed more
@@ -362,7 +371,7 @@ fn read_run(
     feed: &Feed,
     clock: &Clock,
     update: &TripUpdate,
-    places: &HashMap<(u32, NaiveDate), Place>,
+    places: &HashMap<(u32, NaiveDate), (&str, Place)>,
     before: Option<&Overlay>,
     mistaken: &mut HashSet<(u32, NaiveDate)>,
 ) -> Option<Run> {
@@ -382,7 +391,8 @@ fn read_run(
     match update.change {
         TripChange::Canceled => cancel(&mut run),
         _ => {
-            let place = places.get(&(trip, date)).copied();
+            let seen = places.get(&(trip, date));
+            let place = seen.map(|&(_, place)| place);
             let before = before.and_then(|o| o.last_known(&run.trip_id, date));
             let before = before.filter(|b| b.trip == run.trip);
             let rec = &feed.trips[trip as usize];
@@ -421,6 +431,8 @@ fn read_run(
             // start for the end.
             let reached = place.map_or(0, |p| p.next_stop);
             run.reached = before.map_or(0, |b| b.reached.max(reached));
+            let seen = seen.map(|&(vehicle_id, place)| (vehicle_id.to_string(), place));
+            run.seen = seen.or_else(|| before?.seen.clone());
         }
     }
     Some(run)
@@ -550,6 +562,7 @@ fn timetable_run(feed: &Feed, index: u32, date: NaiveDate) -> Run {
         trip: Some(index),
         state: RealtimeState::Scheduled,
         reached: 0,
+        seen: None,
         said_at: 0,
         source: 0,
         route: trip.route,
@@ -582,8 +595,10 @@ fn is_on_time(feed: &Feed, run: &Run) -> bool {
 }
 
 /// Where the vehicle of a run was. Times are on the clock of the run.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy)]
 struct Place {
+    /// `[lon, lat]`
+    point: [f64; 2],
     /// The position in the trip of the stop where it was, or else was on its way to.
     next_stop: usize,
     seen_at: ServiceTime,
@@ -593,8 +608,8 @@ struct Place {
     comes_at: ServiceTime,
 }
 
-/// Some sources name the last stop until the vehicle is at the next one, others the
-/// next one while it is still at the last: its coordinates decide.
+/// Some sources name the last stop until the vehicle is at the next one or longer, others
+/// the next one while it is still at the last: its coordinates decide, with those before.
 fn place_of(
     feed: &Feed,
     clock: &Clock,
@@ -609,21 +624,33 @@ fn place_of(
     let planned = pattern.departures(trip.row as usize);
     let known = before.and_then(|o| o.last_known(&trip.trip_id, date));
     let known = known.filter(|k| k.stops.len() == planned.len());
+    let last = known.and_then(|k| k.seen.as_ref());
+    let is_fresh = |place: &Place| i64::from(seen_at - place.seen_at) <= POSITION_AGE_S;
+    let last = last.filter(|(id, place)| *id == vehicle.vehicle_id && is_fresh(place));
+    let last = last.map(|&(_, place)| place);
+    if last.is_some_and(|l| l.seen_at == seen_at) {
+        return last;
+    }
     let departures = known.map_or(planned, |k| &k.departures);
     let named = position_in_trip(feed, trip, vehicle, seen_at, departures)?;
     let point = |i: usize| {
         let stop = &feed.stops[pattern.stops[i] as usize].stop;
         [stop.lon, stop.lat]
     };
-    let to = |i: usize| metres(point(i), [vehicle.lon, vehicle.lat]);
+    let here = [vehicle.lon, vehicle.lat];
+    let to = |i: usize| metres(point(i), here);
     let is_at = |i: usize| to(i) <= AT_STOP_M;
+    // It does not go back.
+    let last_stop = last.map(|l| l.next_stop).filter(|&l| l <= named + BEHIND && !is_at(named));
+    let named = named.max(last_stop.unwrap_or(0));
     // How much longer the way between a stop and `named` is by the vehicle, without the
     // part from there to `named`.
     let detour = |i: usize| to(i) - metres(point(i), point(named));
+    let has_passed = || last.is_some_and(|l| passes(l.point, here, point(named)));
     let is_beyond = || match named {
         // It can come from anywhere to its first stop.
-        0 => planned[0] <= seen_at && detour(1) < 0.0,
-        _ => detour(named + 1) < detour(named - 1),
+        0 => planned[0] <= seen_at && (detour(1) < 0.0 || has_passed()),
+        _ => detour(named + 1) < detour(named - 1) || has_passed(),
     };
     let next_stop = if is_at(named) {
         named
@@ -648,11 +675,21 @@ fn place_of(
         0.0
     };
     Some(Place {
+        point: here,
         next_stop,
         seen_at,
         leaves_at,
         comes_at: seen_at + (way as ServiceTime).min(WAIT_S),
     })
+}
+
+/// Whether the straight way from `a` to `b` leads by a stop.
+fn passes(a: [f64; 2], b: [f64; 2], stop: [f64; 2]) -> bool {
+    let (way, from_a, from_b) = (metres(a, b), metres(a, stop), metres(b, stop));
+    // Where the nearest point of it is, from 0 at `a` to 1 at `b`.
+    let part = (way * way + from_a * from_a - from_b * from_b) / (2.0 * way * way).max(1.0);
+    let at = |i: usize| a[i] + part.clamp(0.0, 1.0) * (b[i] - a[i]);
+    metres([at(0), at(1)], stop) <= AT_STOP_M
 }
 
 /// The position in its trip of the stop that a vehicle names. `departures` are the
@@ -935,6 +972,7 @@ fn added_run(feed: &Feed, clock: &Clock, update: &TripUpdate) -> Option<Run> {
         trip: None,
         state: RealtimeState::Added,
         reached: 0,
+        seen: None,
         said_at: 0,
         source: 0,
         route,
