@@ -1,0 +1,40 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Venezia with the Giudecca, San Michele and Murano",
+        "source": "https://www.comune.venezia.it/sites/comune.venezia.it/files/page/files/Regolamento%20SPU%20aggiornato%20delibera%206%20del%202024.pdf",
+        "note": "Article 40. Open to bicycles: Piazzale Roma, the Tronchetto and the port, and pushed from Piazzale Roma over the Ponte della Costituzione to the station."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [12.315, 45.445], [12.317, 45.4441], [12.3185, 45.4433], [12.3212, 45.4419],
+          [12.3223, 45.4412], [12.3224, 45.4407], [12.3208, 45.4394], [12.3198, 45.4388],
+          [12.3198, 45.4371], [12.3183, 45.4371], [12.3174, 45.4375], [12.316, 45.4367],
+          [12.3157, 45.4343], [12.3122, 45.4334], [12.3115, 45.4331], [12.3118, 45.4323],
+          [12.3186, 45.4322], [12.3186, 45.43], [12.306, 45.43], [12.306, 45.422],
+          [12.35, 45.422], [12.371, 45.424], [12.373, 45.438], [12.365, 45.448],
+          [12.365, 45.466], [12.34, 45.466], [12.315, 45.445]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Burano, Mazzorbo and Torcello",
+        "source": "https://www.comune.venezia.it/sites/comune.venezia.it/files/page/files/Regolamento%20SPU%20aggiornato%20delibera%206%20del%202024.pdf",
+        "note": "Article 40."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [12.399, 45.479], [12.425, 45.479], [12.425, 45.506], [12.399, 45.506],
+          [12.399, 45.479]
+        ]]
+      }
+    }
+  ]
+}

@@ -39,7 +39,10 @@ const CHECKS: &[(&str, Check)] = &[
     ("core.plan.request_minimal", json_round_trip::<plan::PlanRequest>),
     ("core.plan.request_to_place", json_round_trip::<plan::PlanRequest>),
     ("core.plan.request_on_board", json_round_trip::<plan::PlanRequest>),
+    ("core.plan.request_own_vehicle", json_round_trip::<plan::PlanRequest>),
+    ("core.plan.request_way_back", json_round_trip::<plan::PlanRequest>),
     ("core.plan.response", json_round_trip::<plan::PlanResponse>),
+    ("core.plan.response_own_vehicle", json_round_trip::<plan::PlanResponse>),
     ("core.plan.error", json_round_trip::<ErrorBody>),
     ("core.admin.register.request", json_round_trip::<admin::RegisterRequest>),
     ("core.admin.register.response", json_round_trip::<admin::RegisterResponse>),
@@ -158,8 +161,9 @@ fn examples_make_sense() {
             assert_eq!(trip.departures.len(), pattern.stop_ids.len());
         }
     }
-    let found: plan::PlanResponse = example("core.plan.response");
-    for itinerary in &found.itineraries {
+    let plans = ["core.plan.response", "core.plan.response_own_vehicle"];
+    let plans = plans.map(example::<plan::PlanResponse>);
+    for itinerary in plans.iter().flat_map(|plan| &plan.itineraries) {
         let span = (itinerary.arrival - itinerary.departure).num_seconds();
         assert_eq!(span, i64::from(itinerary.duration_s));
         for leg in &itinerary.legs {

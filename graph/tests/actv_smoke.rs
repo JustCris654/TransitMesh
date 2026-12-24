@@ -55,6 +55,7 @@ fn actv_feed_loads_and_answers() {
         exclude_pattern_ids: Vec::new(),
         alighting: false,
         realtime_version: None,
+        bicycles: false,
     };
     let response = query::patterns_by_stops(&feed, None, &request).unwrap();
     assert_pattern_invariants(&response);

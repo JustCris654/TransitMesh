@@ -11,6 +11,8 @@ import {
   Change_Verdict,
   GraphTiming_Role,
   GraphTiming_Status,
+  OwnVehicle_Use,
+  Parking_Kind,
   PlannerService,
   PlanWarning_Code,
   RideUpdate_State,
@@ -244,20 +246,21 @@ describe('fetchPlan', () => {
     })
 
     const legTimes = { departure: times.departure, arrival: times.arrival, duration_s: 900 }
-    const from = { name: 'VENEZIA MESTRE', lat: 45.482031, lon: 12.23208, stop_id: '830002589', feed_id: 'trenitalia-veneto', station_id: null }
-    const to = { name: 'PADOVA', lat: 45.417791, lon: 11.880803, stop_id: '830002581', feed_id: 'trenitalia-veneto', station_id: null }
+    const from = { name: 'VENEZIA MESTRE', lat: 45.482031, lon: 12.23208, stop_id: '830002589', feed_id: 'trenitalia-veneto', station_id: null, parking: null }
+    const to = { name: 'PADOVA', lat: 45.417791, lon: 11.880803, stop_id: '830002581', feed_id: 'trenitalia-veneto', station_id: null, parking: null }
     expect(plan).toEqual({
       itineraries: [
         {
           ...legTimes,
           transfers: 0,
           walk_distance_m: 81,
+          vehicle_use: null,
           legs: [
             {
               ...legTimes,
               mode: 'walk',
               feed_id: null,
-              from: { name: 'Origin', lat: 45.48, lon: 12.23, stop_id: null, feed_id: null, station_id: null },
+              from: { name: 'Origin', lat: 45.48, lon: 12.23, stop_id: null, feed_id: null, station_id: null, parking: null },
               to: from,
               distance_m: 81,
               route: null,
@@ -274,6 +277,8 @@ describe('fetchPlan', () => {
               scheduled_arrival: null,
               alerts: [],
               rental: null,
+              own_vehicle: null,
+              bicycles: false,
               alternatives: [],
               tight_change: false,
               steps: [
@@ -313,6 +318,8 @@ describe('fetchPlan', () => {
                 },
               ],
               rental: null,
+              own_vehicle: null,
+              bicycles: false,
               alternatives: [
                 {
                   mode: 'rail',
@@ -341,8 +348,8 @@ describe('fetchPlan', () => {
               ...legTimes,
               mode: 'bicycle',
               feed_id: null,
-              from: { name: 'Stazione', lat: 45.417, lon: 11.88, stop_id: null, feed_id: null, station_id: '21' },
-              to: { name: 'Destination', lat: 45.41, lon: 11.87, stop_id: null, feed_id: null, station_id: null },
+              from: { name: 'Stazione', lat: 45.417, lon: 11.88, stop_id: null, feed_id: null, station_id: '21', parking: null },
+              to: { name: 'Destination', lat: 45.41, lon: 11.87, stop_id: null, feed_id: null, station_id: null, parking: null },
               distance_m: 1200,
               route: null,
               trip_id: null,
@@ -370,6 +377,8 @@ describe('fetchPlan', () => {
                 web_url: 'https://example.org/bici',
                 price: null,
               },
+              own_vehicle: null,
+              bicycles: false,
               alternatives: [],
               tight_change: false,
               steps: [],
@@ -394,6 +403,40 @@ describe('fetchPlan', () => {
     expect(received[1].maxItineraries).toBeUndefined()
     expect(received[1].maxTransfers).toBeUndefined()
     expect(received[1].walkSpeedMps).toBeUndefined()
+  })
+
+  it('asks for the own vehicle, and keeps what is not known apart from a no', async () => {
+    const received: PlanRequestMessage[] = []
+    const place = { name: 'x', lat: 45, lon: 12 }
+    const parked = { ...place, name: '', parking: { parkingId: 'way/1', kind: Parking_Kind.PARK_AND_RIDE, covered: false, capacity: 80 } }
+    const client = createTestClient(({ service }) => {
+      service(PlannerService, {
+        plan: (message) => {
+          received.push(message)
+          return {
+            itineraries: [
+              {
+                vehicleUse: OwnVehicle_Use.PARK,
+                legs: [
+                  { mode: Mode.BUS, from: place, to: place, geometry: {}, bicycles: true },
+                  { mode: Mode.TRAM, from: place, to: place, geometry: {} },
+                  { mode: Mode.CAR, from: parked, to: place, geometry: {}, ownVehicle: { takeS: 120, leaveS: 0, pushed: [{ startIndex: 2, endIndex: 4 }] } },
+                ],
+              },
+            ],
+            timing: {},
+          }
+        },
+      })
+    })
+    const own_vehicle = { mode: 'car' as const, uses: ['park' as const], parked_at: { lat: 45, lon: 12 }, parking_id: 'way/1', max_ride_s: 600 }
+    const [itinerary] = (await client.fetchPlan({ request: { ...request, own_vehicle } })).itineraries
+    expect(received[0].ownVehicle).toMatchObject({ mode: Mode.CAR, uses: [OwnVehicle_Use.PARK], parkedAt: { lat: 45, lon: 12 }, parkingId: 'way/1', maxRideS: 600 })
+    expect(itinerary.vehicle_use).toBe('park')
+    const [bus, tram, car] = itinerary.legs
+    expect([bus, tram].map(({ bicycles }) => bicycles)).toEqual([true, false])
+    expect(car).toMatchObject({ mode: 'car', rental: null, own_vehicle: { take_s: 120, leave_s: 0, pushed: [[2, 4]] } })
+    expect(car.from.parking).toEqual({ parking_id: 'way/1', kind: 'park_and_ride', covered: false, supervised: null, fee: null, capacity: 80, opening_hours: null })
   })
 
   it('converts every enum value and optional text', async () => {
@@ -511,11 +554,14 @@ describe('fetchInfo', () => {
               stopCount: 4358,
               modes: [Mode.BUS, Mode.FERRY],
               connectedFeeds: ['actv-aut'],
+              bicycles: true,
             },
             { ...feed, feedId: 'far-away' },
           ],
           attributions: ['x'],
           unavailableFeeds: ['tper-bo'],
+          // A use of a newer core.
+          ownVehicles: [{ mode: Mode.BICYCLE, uses: [OwnVehicle_Use.WHOLE_WAY, OwnVehicle_Use.PARK, 9 as OwnVehicle_Use] }],
         }),
       })
     })
@@ -524,11 +570,12 @@ describe('fetchInfo', () => {
       bbox: [11.49, 44.98, 12.9, 46.22],
       timezone: 'Europe/Rome',
       feeds: [
-        { ...summary, feed_id: 'mom-treviso', bbox: [11.53, 45.4, 12.84, 46.18], stop_count: 4358, modes: ['bus', 'ferry'], connected_feeds: ['actv-aut'] },
-        { ...summary, feed_id: 'far-away', bbox: null, stop_count: 0, modes: [], connected_feeds: [] },
+        { ...summary, feed_id: 'mom-treviso', bbox: [11.53, 45.4, 12.84, 46.18], stop_count: 4358, modes: ['bus', 'ferry'], connected_feeds: ['actv-aut'], bicycles: true },
+        { ...summary, feed_id: 'far-away', bbox: null, stop_count: 0, modes: [], connected_feeds: [], bicycles: false },
       ],
       attributions: ['x'],
       unavailable_graphs: ['tper-bo'],
+      own_vehicles: [{ mode: 'bicycle', uses: ['whole_way', 'park'] }],
     })
   })
 })

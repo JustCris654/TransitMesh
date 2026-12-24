@@ -473,6 +473,11 @@ async fn a_refresh_survives_what_goes_wrong() {
     assert_eq!((bus.state(), others(bus)), (Scheduled, vec![]));
 
     let undated = ItineraryRide { service_date: String::new(), ..rides[0].clone() };
+    let whole_way = OwnVehicle {
+        mode: Mode::Bicycle.into(),
+        uses: vec![own_vehicle::Use::WholeWay.into()],
+        ..Default::default()
+    };
     for bad in [
         asked("", &[]),
         asked("", &[undated]),
@@ -480,6 +485,8 @@ async fn a_refresh_survives_what_goes_wrong() {
         RefreshItineraryRequest { ready_at: "soon".into(), ..good.clone() },
         RefreshItineraryRequest { avoid_modes: vec![Mode::Walk.into()], ..good.clone() },
         RefreshItineraryRequest { walk_speed_mps: Some(5.0), ..good.clone() },
+        // This use has no rides to refresh.
+        RefreshItineraryRequest { own_vehicle: Some(whole_way), ..good.clone() },
     ] {
         let answer = stack.client.clone().refresh_itinerary(bad.clone()).await;
         assert_eq!(answer.unwrap_err().code(), Code::InvalidArgument, "{bad:?}");

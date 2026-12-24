@@ -181,6 +181,37 @@ describe('buildMockPlan', () => {
   })
 })
 
+describe('buildMockPlan, own vehicle', () => {
+  const bicycle = { mode: 'bicycle' as const, uses: ['whole_way' as const, 'park' as const, 'on_board' as const] }
+  const toVenezia = { from: centro.point, to: venezia.point, departure: '2026-12-01T08:00:00+01:00' }
+
+  it('adds one itinerary for each use and leaves the others alone, also by time of arrival', () => {
+    for (const request of [toVenezia, { ...toVenezia, arrive_by: true }]) {
+      const usual = plan(request).itineraries
+      const { itineraries } = plan({ ...request, own_vehicle: bicycle })
+      const uses = itineraries.flatMap(({ vehicle_use }) => vehicle_use ?? [])
+      expect(new Set(uses)).toEqual(new Set(['whole_way', 'park', 'on_board']))
+      expect(uses.filter((use) => use === 'whole_way')).toHaveLength(1)
+      expect(itineraries.filter(({ vehicle_use }) => vehicle_use === null)).toEqual(usual)
+      for (const { legs, vehicle_use, walk_distance_m } of itineraries) {
+        if (vehicle_use === 'on_board') expect(legs.every(({ route, bicycles }) => bicycles === (route !== null))).toBe(true)
+        expect(walk_distance_m).toBe(legs.reduce((sum, leg) => (leg.mode === 'walk' ? sum + leg.distance_m : sum), 0))
+        for (const [index, leg] of legs.entries()) {
+          expect(leg.own_vehicle !== null).toBe(leg.mode === 'bicycle')
+          if (index > 0) expect(leg.from).toEqual(legs[index - 1].to)
+          if (index > 0) expect(Date.parse(leg.departure)).toBeGreaterThanOrEqual(Date.parse(legs[index - 1].arrival))
+        }
+      }
+    }
+  })
+
+  it('takes the bicycle only on trains that take it, and no farther than asked', () => {
+    const uses = (own_vehicle: PlanRequest['own_vehicle']) => plan({ ...toVenezia, to: treviso.point, own_vehicle }).itineraries.flatMap(({ vehicle_use }) => vehicle_use ?? [])
+    expect(uses({ ...bicycle, uses: ['on_board'] })).toEqual([])
+    expect(uses({ ...bicycle, uses: ['park'], max_ride_s: 300 })).toEqual([])
+  })
+})
+
 describe('buildMockPlan, interregional', () => {
   const DAY = '2026-12-01T08:00:00+01:00'
   const day = (request: Partial<PlanRequest>) => plan({ departure: DAY, ...request })

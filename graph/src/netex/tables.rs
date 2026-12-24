@@ -8,7 +8,7 @@ use tm_contract::{
     Mode,
 };
 
-use super::records::{Dates, Day, Line, Link, Pattern, Place, Records};
+use super::records::{Dates, Day, Facilities, Line, Link, Pattern, Place, Records};
 use crate::{
     calendar::Calendar,
     feed::{Agency, LoadStats, RawStopTime, RawTrip, Shape, StopRec, Tables, DAY},
@@ -61,10 +61,15 @@ pub fn link(mut records: Records) -> Result<(Tables, BTreeMap<String, Shape>), L
             continue;
         };
         let line = journey.line.as_deref().or(pattern.line);
-        let Some(&route) = line.and_then(|id| route_by_id.get(id)) else {
+        let Some((&route, (_, line))) =
+            line.and_then(|id| route_by_id.get(id).zip(records.lines.get(id)))
+        else {
             linker.stats.skip("ServiceJourney: unknown Line");
             continue;
         };
+        let bicycles = linker
+            .bicycles(&journey.facilities)
+            .or_else(|| linker.bicycles(&line.facilities));
 
         let known = service_by_day_types.get(&journey.day_types);
         let service = match known.filter(|_| dated.is_none()) {
@@ -134,6 +139,7 @@ pub fn link(mut records: Records) -> Result<(Tables, BTreeMap<String, Shape>), L
             short_name: journey.public_code.or(journey.number.filter(|_| is_train)),
             direction_id: journey.direction.or(pattern.direction),
             shape_id: pattern.has_shape.then(|| journey.pattern.clone()),
+            bicycles: bicycles.unwrap_or_default(),
             stop_times: stop_times.collect(),
         });
     }
@@ -238,6 +244,12 @@ impl<'a> Linker<'a> {
         self.records.displays.get(id).map(|(_, text)| text.clone())
     }
 
+    /// What the first of these facilities that names bicycles says of them.
+    fn bicycles(&self, Facilities { bicycles, sets }: &Facilities) -> Option<bool> {
+        let of_set = |id| self.records.facility_sets.get(id).and_then(|(_, bicycles)| *bicycles);
+        bicycles.or_else(|| sets.iter().find_map(of_set))
+    }
+
     /// Every `Line`, sorted by id.
     fn routes(&self) -> Vec<Route> {
         let mut lines: Vec<(&String, &(u64, Line))> = self.records.lines.iter().collect();
@@ -261,6 +273,7 @@ impl<'a> Linker<'a> {
                 mode: Mode::from_gtfs_route_type(line.route_type),
                 color: line.color.clone(),
                 text_color: line.text_color.clone(),
+                bicycles: false,
             }
         };
         lines.into_iter().map(route).collect()

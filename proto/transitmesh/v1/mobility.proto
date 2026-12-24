@@ -354,6 +354,8 @@ message GetTripResponse {
   RealtimeState realtime_state = 5;
   // Alerts in force for this trip or its route.
   repeated Alert alerts = 6;
+  // As in `Leg.bicycles`.
+  bool bicycles = 7;
 }
 
 message StopTime {

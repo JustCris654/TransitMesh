@@ -10,7 +10,7 @@ use tm_contract::ServiceTime;
 use crate::raptor::{Journey, JourneyLeg, PatternStore, Ride};
 use crate::same_train::TrainCall;
 use crate::stop_search::StopSearch;
-use crate::stops::{LinkedStops, StopIdx, StopWalk};
+use crate::stops::{Changes, LinkedStops, StopIdx, StopWalk};
 
 /// Alternatives of a ride that keep the connections, at most.
 const MAX_FITTING: usize = 3;
@@ -63,8 +63,8 @@ pub struct Departures<'a> {
     pub linked: &'a LinkedStops,
     pub places: &'a StopSearch,
     pub store: &'a PatternStore,
-    /// As [`crate::raptor::Search::walk_mps`].
-    pub walk_mps: Option<f64>,
+    /// As [`crate::raptor::Search::changes`].
+    pub changes: Changes<'a>,
     /// Latest arrival at the destination.
     pub latest: ServiceTime,
 }
@@ -223,12 +223,7 @@ impl Departures<'_> {
     }
 
     pub fn transfer_s(&self, from: StopIdx, to: StopIdx) -> Option<ServiceTime> {
-        if from == to {
-            return Some(0);
-        }
-        let walks = &self.linked.transfers[from as usize];
-        let walk = walks.iter().find(|w| w.stop == to)?.at_speed(self.walk_mps);
-        Some(walk.duration_s as ServiceTime)
+        self.changes.between(self.linked, from, to).map(|s| s as ServiceTime)
     }
 }
 

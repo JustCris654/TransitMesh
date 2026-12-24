@@ -1,7 +1,9 @@
 mod common;
 
 use common::{fixture_graph, grid};
+use tm_core::access::Profile;
 use tm_core::geo::{haversine_m, line_length_m};
+use tm_core::no_bicycles::NoBicycles;
 use tm_core::osm::{way_access, RawOsm, MISSING};
 use tm_core::street::StreetGraph;
 use tm_core::walk::{bounded_dijkstra, shortest_path, walk_duration_s};
@@ -14,18 +16,18 @@ const LON_STEP_M: f64 = 109.1;
 fn loads_the_usable_ways() {
     let g = fixture_graph();
     let stats = g.stats();
-    assert_eq!(stats.nodes, 18, "16 grid nodes + 2 island nodes");
+    assert_eq!(stats.nodes, 20, "16 grid nodes + 4 island nodes");
     assert_eq!(
         stats.walkable_edges,
-        24 + 1 + 1,
-        "grid + private foot=yes diagonal + island"
+        24 + 1 + 2,
+        "grid + private foot=yes diagonal + islands"
     );
     assert_eq!(
         stats.edges,
         stats.walkable_edges + 2,
         "the motorway and the primary road without pedestrians"
     );
-    assert_eq!(stats.components, 2);
+    assert_eq!(stats.components, 3);
     assert_eq!(stats.largest_component_nodes, 16);
     assert_eq!(
         g.bbox(),
@@ -150,6 +152,34 @@ fn place(east: i32, north: i32) -> [f64; 2] {
         (122_400_000 + east) as f64 / 1e7,
         (454_900_000 + north) as f64 / 1e7,
     ]
+}
+
+/// A street across the area with both ends outside, one beside it and one that
+/// leads into it.
+#[test]
+fn an_area_without_bicycles_closes_only_the_streets_inside() {
+    let points = [[0, 0], [40_000, 0], [0, 20_000], [40_000, 20_000], [20_000, 10_000]];
+    let points = points.map(|[east, north]| [122_400_000 + east, 454_900_000 + north]);
+    let mut raw = RawOsm { points: points.into(), ..RawOsm::default() };
+    for way in [&[0, 1][..], &[2, 3], &[0, 2], &[1, 3], &[2, 4]] {
+        raw.push_way(way_access([("highway", "residential")]), Way::default(), way.iter().copied());
+    }
+    let [west, south] = place(15_000, 5_000);
+    let [east, north] = place(25_000, 25_000);
+    let ring = [[west, south], [east, south], [east, north], [west, north], [west, south]];
+    let area = serde_json::json!({"type": "FeatureCollection", "features": [
+        {"properties": null, "geometry": {"type": "Polygon", "coordinates": [ring]}},
+    ]});
+    raw.no_bicycles = NoBicycles::parse(&area.to_string()).unwrap();
+    let g = StreetGraph::build(raw);
+    let snapped = |[east, north]: [i32; 2], profile| {
+        g.snap_ride(place(east, north), profile, 60.0).is_some()
+    };
+    for street in [[20_000, 20_000], [10_000, 15_000]] {
+        assert!(!snapped(street, Profile::Bicycle) && !snapped(street, Profile::Scooter));
+        assert!(snapped(street, Profile::Car) && g.snap(place(street[0], street[1]), 60.0).is_some());
+    }
+    assert!([[20_000, 0], [0, 10_000], [40_000, 10_000]].iter().all(|&s| snapped(s, Profile::Bicycle)));
 }
 
 /// A hairpin whose ends are joined by a short street, a square that starts and

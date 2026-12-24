@@ -1,18 +1,18 @@
-route_id,service_id,trip_id,trip_headsign,direction_id,shape_id
-R1,WK,R1_0800,Charlie,0,SH1
-R1,WK,R1_0805_SLOW,Charlie,0,SH1
-R1,WK,R1_0810_FAST,Charlie,0,SH1
-R1,WK,R1_0900,Charlie,0,SH1
-R1,WK,R1_LATE,Charlie,0,SH1
-R1,WK,R1_0035_FAST,Charlie,0,SH1
-R1,SA,R1_SA_0800,Charlie,0,SH1
-R1,WK,R1_BACK_0830,Station A,1,
-T1,SA,T1_SA_1000,Echo,0,
-T1,HOL,T1_HOL_1000,,0,
-X9,WK,X9_BROKEN,,,
-X9,XP,X9_0700,,0,
-X9,XP,X9_0730,,0,
-X9,XP,X9_0800,,0,SH1
-X9,XP,X9_0830,,0,
-X9,XP,X9_0900,,0,
-X9,XP,X9_GARBLED,,0,
+route_id,service_id,trip_id,trip_headsign,direction_id,shape_id,bikes_allowed
+R1,WK,R1_0800,Charlie,0,SH1,1
+R1,WK,R1_0805_SLOW,Charlie,0,SH1,2
+R1,WK,R1_0810_FAST,Charlie,0,SH1,1
+R1,WK,R1_0900,Charlie,0,SH1,0
+R1,WK,R1_LATE,Charlie,0,SH1,
+R1,WK,R1_0035_FAST,Charlie,0,SH1,
+R1,SA,R1_SA_0800,Charlie,0,SH1,
+R1,WK,R1_BACK_0830,Station A,1,,2
+T1,SA,T1_SA_1000,Echo,0,,2
+T1,HOL,T1_HOL_1000,,0,,1
+X9,WK,X9_BROKEN,,,,2
+X9,XP,X9_0700,,0,,2
+X9,XP,X9_0730,,0,,2
+X9,XP,X9_0800,,0,SH1,2
+X9,XP,X9_0830,,0,,2
+X9,XP,X9_0900,,0,,2
+X9,XP,X9_GARBLED,,0,,2

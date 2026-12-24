@@ -241,6 +241,7 @@ fn trip_detail(
         geometry: Geometry::LineString { coordinates },
         realtime_state: ride.run.map_or(RealtimeState::Scheduled, |r| r.state),
         alerts,
+        bicycles: ride.trip.is_some_and(|t| t.bicycles),
     })
 }
 
@@ -267,7 +268,7 @@ fn stop_detail(
             let trip = &feed.trips[trip as usize];
             let is_listed = active[trip.service as usize]
                 && overlay.is_none_or(|o| o.run(&trip.trip_id, date).is_none())
-                && !is_copy(feed, overlay, trip, date, &any_date);
+                && !is_copy(feed, overlay, trip, date, &any_date, false);
             if is_listed {
                 departures.extend(departures_at(feed, &Ride::of_trip(feed, trip), stop));
             }
@@ -276,7 +277,7 @@ fn stop_detail(
     for run in overlay.into_iter().flat_map(|o| o.runs_on(date)) {
         let ride = Ride::of_run(feed, run);
         if run.stops.contains(&stop)
-            && !ride.trip.is_some_and(|t| is_copy(feed, overlay, t, date, &any_date))
+            && !ride.trip.is_some_and(|t| is_copy(feed, overlay, t, date, &any_date, false))
         {
             routes.push(run.route);
             departures.extend(departures_at(feed, &ride, stop));
@@ -453,7 +454,7 @@ fn calls_between<'a>(
                         let trip = &feed.trips[pattern.trips[row] as usize];
                         let is_listed = active[trip.service as usize]
                             && overlay.is_none_or(|o| o.run(&trip.trip_id, date).is_none())
-                            && !is_copy(feed, overlay, trip, date, &dates);
+                            && !is_copy(feed, overlay, trip, date, &dates, false);
                         if is_listed {
                             calls.push(Call {
                                 at: start + i64::from(pattern.departures(row)[position]),
@@ -470,7 +471,7 @@ fn calls_between<'a>(
             for (position, stop) in run.stops.iter().enumerate() {
                 let Some(calls) = calls.get_mut(stop) else { continue };
                 let ride = Ride::of_run(feed, run);
-                if ride.trip.is_some_and(|t| is_copy(feed, overlay, t, date, &dates)) {
+                if ride.trip.is_some_and(|t| is_copy(feed, overlay, t, date, &dates, false)) {
                     continue;
                 }
                 let at = start + i64::from(ride.expected(position).1);

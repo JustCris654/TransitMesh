@@ -115,7 +115,7 @@ impl Trip {
     }
 }
 
-static NOWHERE: VertexSet = VertexSet::EMPTY;
+pub static NOWHERE: VertexSet = VertexSet::EMPTY;
 
 impl Fleet {
     fn router<'a>(&'a self, graph: &'a StreetGraph, travel: Travel) -> Router<'a> {

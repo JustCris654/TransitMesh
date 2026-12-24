@@ -39,7 +39,7 @@ fn load_mobility_app() -> axum::Router {
     let trips = std::fs::read_to_string(dir.join("trips.txt")).unwrap();
     let mut trips: Vec<String> = trips.lines().map(|l| format!("{l},")).collect();
     trips[0] += "trip_short_name";
-    trips.push(format!("X9,WK,{ODD_TRIP},Loop,,,9001"));
+    trips.push(format!("X9,WK,{ODD_TRIP},Loop,,,,9001"));
     std::fs::write(dir.join("trips.txt"), trips.join("\n")).unwrap();
     let feed = Feed::load(&dir, FeedMeta::actv("tiny"));
     std::fs::remove_dir_all(&dir).unwrap();

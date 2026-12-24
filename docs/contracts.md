@@ -35,7 +35,7 @@ web (React + MapLibre) ---gRPC-web---> core (Rust/Axum) -----HTTP----> graph (Ru
 | Graph times | Integer seconds since "noon minus 12 h" of a reference service date (the GTFS service-day clock; equals local midnight except on DST change days). Values may be `>= 86400` (after-midnight service, ACTV goes up to 29:xx) and may be negative (see 2.6). |
 | Core times | RFC 3339 strings with the offset at the stop, e.g. `2026-11-30T06:23:00+01:00`. The timezone is that of the stop (2.3), else that of the feed, else, for a feed in UTC, the one of `/info`. Two times of one answer can have different offsets: compare moments, not strings. The way from the origin or to the destination has the offset of its stop, a journey without stops that of `/info`, an alert or a vehicle that of the feed, the state of a sharing system UTC. Durations are integer seconds (`*_s`), distances integer metres (`*_m`). |
 | Unix times | Where a moment belongs to no service day (alerts, vehicle positions, the window of 2.14), the graph API has integer seconds since 1970-01-01 UTC. |
-| Mode | One of `walk`, `bus`, `tram`, `rail`, `ferry`. The graph maps GTFS `route_type` (`Mode::from_gtfs_route_type`): `0, 5, 900-999` tram; `1, 2, 7, 12, 100-199, 400-499, 1400-1499` rail; `4, 1000-1299` ferry; everything else bus. A leg of `/plan` can also be a ride on a shared vehicle, `bicycle`, `scooter`, `moped` or `car`: no graph sends these. |
+| Mode | One of `walk`, `bus`, `tram`, `rail`, `ferry`. The graph maps GTFS `route_type` (`Mode::from_gtfs_route_type`): `0, 5, 900-999` tram; `1, 2, 7, 12, 100-199, 400-499, 1400-1499` rail; `4, 1000-1299` ferry; everything else bus. A leg of `/plan` can also be a ride on a shared vehicle, `bicycle`, `scooter`, `moped` or `car`, or on one of the traveller's own: no graph sends these. |
 | Colours | `"#RRGGBB"` upper-case, or `null`. |
 | Health | Both services expose `GET /health` (2.1 / 3.1). |
 
@@ -73,7 +73,7 @@ Every non-2xx response from either service has this body:
 | Service | Default bind | Env vars |
 | --- | --- | --- |
 | graph (`tm-graph`) | `0.0.0.0:8081` | `TM_GRAPH_ADDR`, `TM_FEED_PATH` (default `TM_GTFS_PATH`, else `data/gtfs/actv_aut.zip`), `TM_FEED_ID` (default `actv-aut`; also selects built-in name and licence for `actv-aut`, `mom-treviso`, `trenitalia-veneto`), `TM_FEED_NAME`, `TM_FEED_LICENCE_NAME`, `TM_FEED_LICENCE_URL`, `TM_FEED_ATTRIBUTION`; real time (2.11): `TM_REALTIME`, `TM_REALTIME_INTERVAL_S`; registration (3.5): `TM_REGISTER_URL`, `TM_ADVERTISE_URL`, `TM_REGISTER_INTERVAL_S`, `TM_REGISTER_TOKEN` |
-| core (`tm-core`) | `0.0.0.0:8080` | `TM_CORE_ADDR`, `TM_GRAPH_URL` (default `http://127.0.0.1:8081`), `TM_OSM_PATH` (default `data/osm/actv-walk.osm.pbf`), `TM_BOUNDARIES_PATH` (below); several graphs: `TM_GRAPHS`, `TM_GRAPHS_FILE`, `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` (below); searches at once (5): `TM_MAX_SEARCHES`; [metrics](deploy.md#watch-it-run): `TM_METRICS_ADDR`; registration (3.5): `TM_REGISTER_TOKEN`; shared vehicles (below): `TM_SHARING_FILE` |
+| core (`tm-core`) | `0.0.0.0:8080` | `TM_CORE_ADDR`, `TM_GRAPH_URL` (default `http://127.0.0.1:8081`), `TM_OSM_PATH` (default `data/osm/actv-walk.osm.pbf`), `TM_BOUNDARIES_PATH`, `TM_PARKING_PATH` and `TM_NO_BICYCLES_FILE` (below); several graphs: `TM_GRAPHS`, `TM_GRAPHS_FILE`, `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` (below); searches at once (5): `TM_MAX_SEARCHES`; [metrics](deploy.md#watch-it-run): `TM_METRICS_ADDR`; registration (3.5): `TM_REGISTER_TOKEN`; shared vehicles (below): `TM_SHARING_FILE` |
 | web (Vite dev) | `localhost:5173` | `TM_CORE_URL` (default `http://127.0.0.1:8080`); the dev server proxies the gRPC-web calls to the core. `TM_GEOCODER_URL` (optional): a Pelias geocoder, outside this contract. |
 
 Several graphs. `TM_GRAPHS` is a comma-separated list of `id=url`;
@@ -97,6 +97,21 @@ OpenStreetMap with `admin_level=8` and a `ref:ISTAT`, and their ways, with the
 coordinates on the ways. It is read once at startup. When it is not set, or the
 file cannot be read, the core says so in its log and places have no `locality`
 (3.6).
+
+Parking places. `TM_PARKING_PATH` names a `.osm.pbf` file with the places where a
+traveller can leave their own vehicle (3.3), which `scripts/fetch-data.sh` makes: what
+OpenStreetMap has as `amenity=bicycle_parking` and `amenity=parking`, with the
+coordinates on the ways. It is read once at startup. When it is not set, or the file
+cannot be read, the core says so in its log, no car can be parked, and a bicycle only
+at the stations, where no place is known.
+
+Areas without bicycles. `TM_NO_BICYCLES_FILE` names a GeoJSON file with areas where nobody
+may take a bicycle or a kick scooter, not even pushed, for places where the map lacks
+`bicycle:pushing=no`: a `FeatureCollection` of `Polygon`s, each one closed ring of
+`[longitude, latitude]` without holes. Every street that touches one is closed to them. Of
+the `properties` the core reads the `name`, for its log. Not set, there is no such area. A
+file that cannot be read stops the core at startup.
+[How to make one](configuration.md#areas-without-bicycles).
 
 Shared vehicles. `TM_SHARING_FILE` names a JSON file with the public GBFS
 systems the core reads (3.6); not set, it reads none. The file is a catalog:
@@ -158,6 +173,12 @@ The core asks every graph for rkyv, accepts JSON, and sends binary request
 bodies only to a graph that has answered in rkyv. When such a graph refuses
 one with 400, the core sends the same request again as JSON. Core and graphs
 can therefore be upgraded in any order.
+
+What a new version adds works when both have it. The core reads the lists of a graph
+(2.2 to 2.4) at its start, and again when the `feed_version` changes: when only the
+graph was upgraded, `bicycles` of its routes is known after the core has started again.
+A graph from before `bicycles` has no such route, so it is never asked for the trips that
+take one. When a graph goes back to such a version, start the core again.
 
 ## 2. Graph API (`graph/`)
 
@@ -293,6 +314,9 @@ agency in `agency.txt` (the only agency when `agency_id` is empty or
 unknown); older graphs may omit it, which reads as `null`. The same `Route` objects are embedded in
 `/v1/patterns-by-stops` responses.
 
+`bicycles: true`, left out when false, says that at least one trip of the route takes a
+bicycle (2.7).
+
 <!-- example: graph.routes.response -->
 ```json
 {
@@ -370,6 +394,7 @@ a RAPTOR "route". `pattern_id` is opaque.
 | `exclude_pattern_ids` | string[] | Optional. Patterns the caller already holds; they are omitted from the response. |
 | `alighting` | bool | Optional, default false. For a search back in time: selects the patterns that can be left at one or more of `stop_ids` instead of those that can be boarded there. |
 | `realtime_version` | int | Optional. `realtime_version` of an earlier response, to go on with the same real-time state (2.11). |
+| `bicycles` | bool | Optional, default false. Only the trips that take a bicycle (2.7). |
 
 **Semantics.** The response contains every pattern that can be boarded at one
 or more of `stop_ids`, except excluded ones: a pattern that only ends there, or
@@ -406,6 +431,11 @@ position none can be left (`drop_off_type` 1). Stops on request (types 2 and 3)
 are ordinary stops. The last position is never in `no_pickup` and the first is
 never in `no_drop_off`, because there the restriction means nothing.
 
+**Bicycles.** With `bicycles` the answer is that of a graph that has no other trips: a
+pattern keeps its `pattern_id` and has fewer trips, and of two trips that are one
+departure the one that is left counts. So a search with a bicycle holds its own patterns
+and does not mix them with those of another one.
+
 **Trains.** `trip_short_name` of a trip is the number of the train, by the rules
 of 2.10. It is left out when there is none.
 
@@ -421,7 +451,8 @@ the graph has none and answers from the timetable.
   "from_time": 22500,
   "to_time": 33300,
   "exclude_pattern_ids": ["T2_UM:0"],
-  "realtime_version": 412
+  "realtime_version": 412,
+  "bicycles": true
 }
 ```
 
@@ -503,6 +534,10 @@ returned itineraries and their `alternatives` (3.3), and once per
   stop.
 - `alerts` (2.12): those about the trip, its route, its agency, one of the two
   stops, their stations or the whole feed that are in force during the ride.
+- `bicycles`: `true` when the feed says that the trip takes a bicycle that is not
+  folded: `bikes_allowed` 1 in GTFS; in NeTEx a value that begins with `cyclesAllowed` in
+  the `LuggageCarriageFacilityList` of the `facilities` of the journey, else of its line.
+  Left out when the feed says no or nothing, and for a run that is only in real time.
 
 <!-- example: graph.trip_segments.request -->
 ```json
@@ -624,6 +659,8 @@ With a `date` the answer has the real-time state of that run (2.11):
   ones.
 - `alerts` (2.12): those about the trip, its route (also at one stop only), its
   agency or the whole feed, in force during the run, or now without a `date`.
+
+`bicycles` is that of 2.7, with or without a `date`.
 
 `GET /v1/trips/AUT_ACTV_799_33759?date=2026-12-16` (two of its stops shown)
 
@@ -1059,6 +1096,11 @@ order (`feed_id` = graph id):
   `rail` < `ferry`).
 - `connected_feeds`: graphs reachable by at least one interchange walk
   (adjacency used for graph selection).
+- `bicycles: true`, left out when false: at least one trip of the graph takes a bicycle.
+
+`own_vehicles` lists what `own_vehicle` can ask for in `/plan` (3.3) on this core: each
+`mode` with its `uses`. Another one is no error, but finds nothing: a car without
+parking places (`TM_PARKING_PATH`), a bicycle on board when no graph takes one.
 
 `unavailable_graphs`: ids of static optional graphs that did not answer
 before the startup deadline; they are added when they answer (3.5).
@@ -1095,6 +1137,11 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
     "© OpenStreetMap contributors (ODbL)",
     "Dati trasporto pubblico: ACTV S.p.A. / Comune di Venezia"
   ],
+  "own_vehicles": [
+    { "mode": "bicycle", "uses": ["whole_way", "park"] },
+    { "mode": "scooter", "uses": ["whole_way", "park"] },
+    { "mode": "car", "uses": ["park"] }
+  ],
   "unavailable_graphs": []
 }
 ```
@@ -1107,18 +1154,19 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
 | --- | --- | --- |
 | `from`, `to` | `{lat, lon}` | Required. Outside coverage: 422 `outside_coverage`. `from` is not used with `on_board`, and can then be left out. |
 | `from_place`, `to_place` | `{feed_id, stop_id}` | Optional. The end is the place that this stop belongs to, see below. `from_place` is not used with `on_board`. |
-| `on_board` | object | Optional. The plan starts on a vehicle under way instead of at `from`, see below. Not with `arrive_by` (400); `sharing_modes` has no effect. |
+| `on_board` | object | Optional. The plan starts on a vehicle under way instead of at `from`, see below. Not with `arrive_by` or `own_vehicle` (400); `sharing_modes` has no effect. |
 | `departure` | string | Optional, default now. RFC 3339 with offset, or a local wall-clock time without offset (`2026-11-30T06:15:00`) interpreted in the timezone of `/info`. Unparseable: 400. Local date without a timetable: 422 `date_out_of_range` (section 1). |
 | `arrive_by` | bool | Optional, default false. True: `departure`, then required (else 400), is the latest arrival at `to` instead of the earliest departure from `from`. |
 | `max_itineraries` | int | Optional, `3..=5`, default 3, else 400. An upper bound. |
 | `search_window_s` | int | Optional, `1800..=43200` (30 min to 12 h), default 10800 (3 h), else 400 `invalid_request`. Itineraries leave in `[departure, departure + search_window_s]` and may arrive after it. With `arrive_by` they arrive in `[departure - search_window_s, departure]`. |
 | `max_access_m` | int | Optional, `100..=5000`, default 1000, else 400 `invalid_request`. Longest walk, along the streets, from the origin to the first stop and from the last stop to the destination (each, not the sum). The stops of a `from_place` or `to_place` need none. |
 | `sharing_modes` | array | Optional, default `[]`. Shared vehicles the journey may use: `bicycle`, `scooter` (kick scooter), `moped`, `car`, else 400 `invalid_request`. |
+| `own_vehicle` | object | Optional. A vehicle of the traveller and what may be done with it, see below. |
 | `max_transfers` | int | Optional. Most changes of vehicle, 0 for direct journeys only. The limit of the core (default 10) holds next to it. |
 | `avoid_modes` | array | Optional, default `[]`. Public transport not to use: `bus`, `tram`, `rail`, `ferry`, else 400 `invalid_request`. |
-| `walk_speed_mps` | number | Optional, `0.5..=2.0`, default 1.3, else 400 `invalid_request`. Every walk takes longer or shorter; the limits of a walk are distances and stay the same. The walks to and from a shared vehicle keep the default. |
+| `walk_speed_mps` | number | Optional, `0.5..=2.0`, default 1.3, else 400 `invalid_request`. Every walk takes longer or shorter; the limits of a walk are distances and stay the same. The walks to and from a shared vehicle keep the default, and so do those with an own bicycle in hand. |
 | `leg_alternatives` | bool | Optional, default false. True: every transit leg lists its `alternatives`. |
-| `walk_steps` | bool | Optional, default false. True: every walk leg lists its `steps`. |
+| `walk_steps` | bool | Optional, default false. True: every walk leg lists its `steps`, and so does every way on an own bicycle or kick scooter. |
 
 <!-- example: core.plan.request -->
 ```json
@@ -1183,6 +1231,43 @@ for.
     "next_index": 14
   },
   "departure": "2026-11-30T06:24:10+01:00"
+}
+```
+
+With their own vehicle (`own_vehicle`): the traveller has a bicycle, a kick scooter or a
+car, and asks for one or more uses of it.
+
+| Field | Type | Rule |
+| --- | --- | --- |
+| `mode` | string | Required. `bicycle`, `scooter` (kick scooter) or `car`, else 400. |
+| `uses` | array | Required, at least one, else 400. `whole_way`: from door to door without public transport. `park`: it is left at a parking place near a stop, and the journey goes on by public transport. `on_board`: it is taken along on rides that take it (`bicycles` in the answer). A `car` has only `park`, and only a `bicycle` has `on_board`, else 400. |
+| `parked_at` | `{lat, lon}` | Optional. Where the vehicle stands, for the way back. Without it the traveller has the vehicle with them at the origin. Not with `on_board` (400). |
+| `parking_id` | string | Optional, only with `parked_at` (else 400). The `parking_id` of that place in an earlier answer, for what is known of it. One that the core does not know, or not any more, is no error. |
+| `max_ride_s` | int | Optional, `300..=3600`, default 1200 for a bicycle, 900 for a kick scooter and 1800 for a car, with `parked_at` 3600 for each, else 400. Longest way on the vehicle to a stop, from one or between two, without the time to take it and to park it. `max_access_m` stays the limit of what is walked, also from the parking place to the stop. The whole way has a limit of the core (5). |
+
+<!-- example: core.plan.request_own_vehicle -->
+```json
+{
+  "from": { "lat": 45.4915, "lon": 12.243 },
+  "to": { "lat": 45.408, "lon": 11.8768 },
+  "departure": "2026-11-30T07:30:00+01:00",
+  "own_vehicle": { "mode": "bicycle", "uses": ["whole_way", "park", "on_board"] }
+}
+```
+
+In the evening, with the bicycle at the station where it was left:
+
+<!-- example: core.plan.request_way_back -->
+```json
+{
+  "from": { "lat": 45.408, "lon": 11.8768 },
+  "to": { "lat": 45.4915, "lon": 12.243 },
+  "own_vehicle": {
+    "mode": "bicycle",
+    "uses": ["park"],
+    "parked_at": { "lat": 45.4822, "lon": 12.2311 },
+    "parking_id": "way/88291078"
+  }
 }
 ```
 
@@ -1377,6 +1462,79 @@ because no timetable covers the date (`date_out_of_range`).
   stop, that starts within 30 minutes; one that starts later goes from station to
   station, whatever these have now. A journey starts as late as its first
   departure allows, so with an hour to wait it takes a vehicle later.
+- Own vehicle: the itineraries that use it have a `vehicle_use`, left out of the others.
+  They come on top of `max_itineraries`, in the same order as all: one for `whole_way`,
+  and at most `max_itineraries` each for `park` and `on_board`, found and filled up with
+  later departures (earlier arrivals with `arrive_by`) by the rules above. The others are
+  those of a request without `own_vehicle`. No itinerary uses an own and a shared
+  vehicle, or the own one in two of the uses.
+- A way on it is a leg with the `mode` of the vehicle, the fields of a walk leg and
+  `own_vehicle`, which no other leg has; `rental` is left out. `take_s` and `leave_s` are
+  the seconds in the leg before the vehicle moves and after it has stopped: to unlock it
+  or to get into it, to park and to lock it, for a bicycle that goes on board to get off
+  a platform and to one. `pushed` lists the stretches where a bicycle or a kick scooter
+  is pushed, each as the indices of its first and last point in `geometry`. These legs do
+  not count in `walk_distance_m`. All times are without traffic and without hills, as
+  those of a shared vehicle.
+- Where riding is not allowed a bicycle or a kick scooter, own or shared, is pushed, also with
+  `bicycle=no`; on stairs only with `bicycle=dismount`. It is not even pushed where the map
+  has `bicycle:pushing=no` and in the areas of `TM_NO_BICYCLES_FILE` (1.2). No journey starts
+  or ends in such an area with an own one, but it can be on a ferry that calls there.
+- `whole_way`: a leg from the origin to the destination, at the requested time. It is
+  there when it is not longer than the limit (5) and saves at least 2 minutes next to the
+  walk. With `parked_at` there is a walk of at most `max_access_m` to the vehicle first,
+  and it is there also when it saves nothing.
+- `park`: a leg on the vehicle from the origin to a parking place, a walk to a stop near
+  it, and public transport. With `parked_at` the other way round: public transport to a
+  stop at most `max_access_m` on foot from the vehicle, that walk, and a leg on it to the
+  destination. These are not compared with the itineraries without the vehicle: who comes
+  back for it does not leave it there to be home earlier. Who only fetches it asks with
+  `from` and `to` at the same place. From an origin at most
+  `max_access_m` on foot from the vehicle one more itinerary, for a car too, has no public
+  transport: that walk, at the requested time, and the leg on it. It is left out when it is
+  there as `whole_way`, and so is every one by public transport that takes as long or
+  longer. Without `parked_at` one is there
+  when it saves at least 5 minutes, by later departure plus earlier arrival, next to every
+  itinerary of the answer without a vehicle, own or shared (2 more for each transfer it
+  has more), and is 5 minutes shorter than the direct walk. A bicycle or a kick scooter
+  must also spare at least 10 minutes, of travel time and time on the vehicle together,
+  next to the whole way on it, whether that was asked for or not. When no journey that was
+  found is worth it, there is a second search with ways of at most half of `max_ride_s`: a
+  shorter way can be worth it where a longer one that arrives earlier is not. A car is left no nearer
+  to the destination than a third of the distance between the two ends, and no farther
+  from the origin than the destination, as the crow flies: without traffic it is so much
+  faster than the rest that journeys into a town would drive to its middle, or past it,
+  and take the metro for one stop.
+- Parking places: where the vehicle is left the place has `parking`, with its `name` when
+  it has one. `kind` is `bicycle_parking`; `park_and_ride`; `car_park`, a public car park
+  beside a railway station that nobody marked as a park and ride; or `none_known`. A
+  bicycle can be left at a `bicycle_parking` near any stop, and at a stop of trains, metros
+  or ferries also where none is mapped near it: that is `none_known`, where the place is
+  the stop, with its name and its ids, and the traveller has to find something to lock it
+  to. A car can be left at a `park_and_ride` near any stop and at a `car_park`. Places that
+  are private or for customers, except a `park_and_ride`, whose customers are the
+  passengers, those along a street, and those that allow no more than some hours are not
+  used. `covered`, `supervised`, `fee`, `capacity`
+  (all places, not the free ones) and `opening_hours` (in the syntax of OpenStreetMap)
+  are `null` when they are not known, which is not a no. `parking_id` is opaque, and
+  `null` for `none_known`. With `parked_at` the place has `parking` when the core knows
+  the `parking_id`; else its `name` is empty.
+- `on_board`: every ride takes the bicycle, and so do its `alternatives`. The ways at both
+  ends and between two rides are on it where that is faster, else it is walked with the
+  bicycle in hand, in a walk leg that counts as walked. Between two rides it is ridden for
+  at most 15 minutes, or `max_ride_s` when that is less. These itineraries are not compared
+  with those without the bicycle, whose traveller arrives without it. One is there when it
+  spares at least 10 minutes, as for `park`, next to the whole way on the bicycle.
+- The next departures after the search window are listed for `park` and `on_board` only when
+  no other itinerary is an answer, as for those without the vehicle.
+- `bicycles: true` on a transit leg, whatever the request asks for: the timetable says
+  that this ride takes a bicycle that is not folded. Left out when it says no, or nothing,
+  as most do.
+- `own_vehicle` with other fields: `max_transfers`, `avoid_modes`, `search_window_s` and
+  `arrive_by` hold as for the other itineraries. The ways on the vehicle count from the
+  coordinates, also from a `from_place` or to a `to_place`; the stops of these places need
+  none. In the `alternatives` of a leg `walk_before_s` and `walk_after_s` are the seconds
+  that the traveller needs with the vehicle, parking included.
 - `timing.total_ms`: wall time of the whole request; `graph_ms`: summed wall
   time of graph calls made for this request; `graph_calls`: their count (cache
   hits are not counted).
@@ -1384,8 +1542,8 @@ because no timetable covers the date (`date_out_of_range`).
   (below `graph_ms` when calls to several graphs overlapped); `rounds`, RAPTOR
   rounds scanned; `graphs`, one entry per graph selected for the plan (graphs
   not listed were not called) with `role` (`endpoint`: has a stop within
-  walking distance of the origin or destination, or in its place; `bridge`: in the
-  corridor and
+  walking distance of the origin or destination, in its place, or in reach of a vehicle;
+  `bridge`: in the corridor and
   connected to an endpoint graph), `status` (`used`, `no_service`,
   `out_of_range`, `failed`), and its `calls` and summed `ms`.
 - `warnings`: non-fatal problems, `[]` normally. `code`
@@ -1552,6 +1710,273 @@ because no timetable covers the date (`date_out_of_range`).
     "graphs": [
       { "graph_id": "actv-aut", "role": "endpoint", "status": "used", "calls": 6, "ms": 31 }
     ]
+  },
+  "warnings": []
+}
+```
+
+With `own_vehicle`, cut down to two itineraries and without `intermediate_stops`: the
+bicycle left at the station, and taken along.
+
+<!-- example: core.plan.response_own_vehicle -->
+```json
+{
+  "itineraries": [
+    {
+      "departure": "2026-11-30T07:42:50+01:00",
+      "arrival": "2026-11-30T08:15:15+01:00",
+      "duration_s": 1945,
+      "transfers": 0,
+      "walk_distance_m": 0,
+      "vehicle_use": "on_board",
+      "legs": [
+        {
+          "mode": "bicycle",
+          "feed_id": null,
+          "from": { "name": "Origin", "lat": 45.4915, "lon": 12.243, "stop_id": null, "feed_id": null },
+          "to": {
+            "name": "Venezia Mestre",
+            "lat": 45.48214,
+            "lon": 12.23183,
+            "stop_id": "IT::ScheduledStopPoint:otherTRENITALIA:830002589",
+            "feed_id": "trenitalia-veneto"
+          },
+          "departure": "2026-11-30T07:42:50+01:00",
+          "arrival": "2026-11-30T07:51:00+01:00",
+          "duration_s": 490,
+          "distance_m": 1700,
+          "route": null,
+          "trip_id": null,
+          "service_date": null,
+          "headsign": null,
+          "intermediate_stops": [],
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [[12.243, 45.4915], [12.2396, 45.4877], [12.2325, 45.4831], [12.2314, 45.482], [12.23183, 45.48214]]
+          },
+          "realtime_state": "scheduled",
+          "scheduled_departure": null,
+          "scheduled_arrival": null,
+          "alerts": [],
+          "own_vehicle": { "take_s": 0, "leave_s": 60, "pushed": [[2, 4]] }
+        },
+        {
+          "mode": "rail",
+          "feed_id": "trenitalia-veneto",
+          "from": {
+            "name": "Venezia Mestre",
+            "lat": 45.48214,
+            "lon": 12.23183,
+            "stop_id": "IT::ScheduledStopPoint:otherTRENITALIA:830002589",
+            "feed_id": "trenitalia-veneto"
+          },
+          "to": { "name": "Padova", "lat": 45.41773, "lon": 11.88057, "stop_id": "IT::ScheduledStopPoint:otherTRENITALIA:830002581", "feed_id": "trenitalia-veneto" },
+          "departure": "2026-11-30T07:52:00+01:00",
+          "arrival": "2026-11-30T08:09:00+01:00",
+          "duration_s": 1020,
+          "distance_m": 26900,
+          "route": {
+            "route_id": "IT::Line:railTRENITALIA:0083_50083",
+            "agency_name": "TRENITALIA",
+            "short_name": "IC",
+            "long_name": "Intercity",
+            "color": null,
+            "text_color": null
+          },
+          "trip_id": "IC-584",
+          "service_date": "2026-11-30",
+          "headsign": "Roma Termini",
+          "intermediate_stops": [],
+          "geometry": { "type": "LineString", "coordinates": [[12.23183, 45.48214], [12.0436, 45.4322], [11.88057, 45.41773]] },
+          "realtime_state": "scheduled",
+          "scheduled_departure": null,
+          "scheduled_arrival": null,
+          "alerts": [],
+          "trip_short_name": "584",
+          "from_index": 1,
+          "to_index": 2,
+          "geometry_follows_line": true,
+          "bicycles": true
+        },
+        {
+          "mode": "bicycle",
+          "feed_id": null,
+          "from": { "name": "Padova", "lat": 45.41773, "lon": 11.88057, "stop_id": "IT::ScheduledStopPoint:otherTRENITALIA:830002581", "feed_id": "trenitalia-veneto" },
+          "to": { "name": "Destination", "lat": 45.408, "lon": 11.8768, "stop_id": null, "feed_id": null },
+          "departure": "2026-11-30T08:09:00+01:00",
+          "arrival": "2026-11-30T08:15:15+01:00",
+          "duration_s": 375,
+          "distance_m": 1310,
+          "route": null,
+          "trip_id": null,
+          "service_date": null,
+          "headsign": null,
+          "intermediate_stops": [],
+          "geometry": { "type": "LineString", "coordinates": [[11.88057, 45.41773], [11.8792, 45.4131], [11.8768, 45.408]] },
+          "realtime_state": "scheduled",
+          "scheduled_departure": null,
+          "scheduled_arrival": null,
+          "alerts": [],
+          "own_vehicle": { "take_s": 60, "leave_s": 0, "pushed": [] }
+        }
+      ]
+    },
+    {
+      "departure": "2026-11-30T07:41:50+01:00",
+      "arrival": "2026-11-30T08:24:30+01:00",
+      "duration_s": 2560,
+      "transfers": 0,
+      "walk_distance_m": 1292,
+      "vehicle_use": "park",
+      "legs": [
+        {
+          "mode": "bicycle",
+          "feed_id": null,
+          "from": { "name": "Origin", "lat": 45.4915, "lon": 12.243, "stop_id": null, "feed_id": null },
+          "to": {
+            "name": "Bici Park Mestre",
+            "lat": 45.4822,
+            "lon": 12.2311,
+            "stop_id": null,
+            "feed_id": null,
+            "parking": {
+              "parking_id": "way/88291078",
+              "kind": "bicycle_parking",
+              "covered": true,
+              "supervised": null,
+              "fee": true,
+              "capacity": 807,
+              "opening_hours": "Mo-Sa 06:00-23:00"
+            }
+          },
+          "departure": "2026-11-30T07:41:50+01:00",
+          "arrival": "2026-11-30T07:49:50+01:00",
+          "duration_s": 480,
+          "distance_m": 1650,
+          "route": null,
+          "trip_id": null,
+          "service_date": null,
+          "headsign": null,
+          "intermediate_stops": [],
+          "geometry": {
+            "type": "LineString",
+            "coordinates": [[12.243, 45.4915], [12.2396, 45.4877], [12.2325, 45.4831], [12.2311, 45.4822]]
+          },
+          "realtime_state": "scheduled",
+          "scheduled_departure": null,
+          "scheduled_arrival": null,
+          "alerts": [],
+          "own_vehicle": { "take_s": 0, "leave_s": 60, "pushed": [] }
+        },
+        {
+          "mode": "walk",
+          "feed_id": null,
+          "from": {
+            "name": "Bici Park Mestre",
+            "lat": 45.4822,
+            "lon": 12.2311,
+            "stop_id": null,
+            "feed_id": null,
+            "parking": {
+              "parking_id": "way/88291078",
+              "kind": "bicycle_parking",
+              "covered": true,
+              "supervised": null,
+              "fee": true,
+              "capacity": 807,
+              "opening_hours": "Mo-Sa 06:00-23:00"
+            }
+          },
+          "to": {
+            "name": "Venezia Mestre",
+            "lat": 45.48214,
+            "lon": 12.23183,
+            "stop_id": "IT::ScheduledStopPoint:otherTRENITALIA:830002589",
+            "feed_id": "trenitalia-veneto"
+          },
+          "departure": "2026-11-30T07:49:50+01:00",
+          "arrival": "2026-11-30T07:51:00+01:00",
+          "duration_s": 70,
+          "distance_m": 88,
+          "route": null,
+          "trip_id": null,
+          "service_date": null,
+          "headsign": null,
+          "intermediate_stops": [],
+          "geometry": { "type": "LineString", "coordinates": [[12.2311, 45.4822], [12.2314, 45.482], [12.23183, 45.48214]] },
+          "realtime_state": "scheduled",
+          "scheduled_departure": null,
+          "scheduled_arrival": null,
+          "alerts": []
+        },
+        {
+          "mode": "rail",
+          "feed_id": "trenitalia-veneto",
+          "from": {
+            "name": "Venezia Mestre",
+            "lat": 45.48214,
+            "lon": 12.23183,
+            "stop_id": "IT::ScheduledStopPoint:otherTRENITALIA:830002589",
+            "feed_id": "trenitalia-veneto"
+          },
+          "to": { "name": "Padova", "lat": 45.41773, "lon": 11.88057, "stop_id": "IT::ScheduledStopPoint:otherTRENITALIA:830002581", "feed_id": "trenitalia-veneto" },
+          "departure": "2026-11-30T07:52:00+01:00",
+          "arrival": "2026-11-30T08:09:00+01:00",
+          "duration_s": 1020,
+          "distance_m": 26900,
+          "route": {
+            "route_id": "IT::Line:railTRENITALIA:0083_50083",
+            "agency_name": "TRENITALIA",
+            "short_name": "IC",
+            "long_name": "Intercity",
+            "color": null,
+            "text_color": null
+          },
+          "trip_id": "IC-584",
+          "service_date": "2026-11-30",
+          "headsign": "Roma Termini",
+          "intermediate_stops": [],
+          "geometry": { "type": "LineString", "coordinates": [[12.23183, 45.48214], [12.0436, 45.4322], [11.88057, 45.41773]] },
+          "realtime_state": "scheduled",
+          "scheduled_departure": null,
+          "scheduled_arrival": null,
+          "alerts": [],
+          "trip_short_name": "584",
+          "from_index": 1,
+          "to_index": 2,
+          "geometry_follows_line": true,
+          "bicycles": true
+        },
+        {
+          "mode": "walk",
+          "feed_id": null,
+          "from": { "name": "Padova", "lat": 45.41773, "lon": 11.88057, "stop_id": "IT::ScheduledStopPoint:otherTRENITALIA:830002581", "feed_id": "trenitalia-veneto" },
+          "to": { "name": "Destination", "lat": 45.408, "lon": 11.8768, "stop_id": null, "feed_id": null },
+          "departure": "2026-11-30T08:09:00+01:00",
+          "arrival": "2026-11-30T08:24:30+01:00",
+          "duration_s": 930,
+          "distance_m": 1204,
+          "route": null,
+          "trip_id": null,
+          "service_date": null,
+          "headsign": null,
+          "intermediate_stops": [],
+          "geometry": { "type": "LineString", "coordinates": [[11.88057, 45.41773], [11.8792, 45.4131], [11.8768, 45.408]] },
+          "realtime_state": "scheduled",
+          "scheduled_departure": null,
+          "scheduled_arrival": null,
+          "alerts": []
+        }
+      ]
+    }
+  ],
+  "timing": {
+    "total_ms": 61,
+    "graph_ms": 34,
+    "graph_calls": 14,
+    "graph_wall_ms": 21,
+    "rounds": 7,
+    "graphs": [{"graph_id": "trenitalia-veneto", "role": "endpoint", "status": "used", "calls": 8, "ms": 20}]
   },
   "warnings": []
 }
@@ -1920,6 +2345,15 @@ here: the JSON API has the three calls it had before the gRPC API, and no later 
   the other departures: none is of these modes, and the walks to another stop
   take as long as at this speed. `walk_after_s` and the rides stay as they are.
   A change is tight by what is left without these modes, as in a plan.
+- **Own vehicle.** `own_vehicle` has the rules of 3.3 with one use, the `vehicle_use` of
+  the journey: `park` or `on_board`, else 400, because the whole way has no rides (nor has
+  a way back on foot to a vehicle that is near: there is nothing to refresh). With
+  `on_board` the other departures are rides that take the bicycle, and the ways between
+  two stops and to `to` take as long as with it. With `park` and
+  `parked_at` the `walk_after_s` of the other departures of the last ride is the walk to
+  the vehicle and the way on it to `to`, also from a stop of `to_place`; without
+  `parked_at` the vehicle stays behind and changes nothing. `walk_after_s` of the rides
+  themselves is as the client sends it, also where the way is on a vehicle.
 - **State.** Every ride is from one real-time state (2.11), the current one. The
   core does not log the rides or the destination.
 
@@ -2048,6 +2482,10 @@ Per `POST /plan` (departure resolved to local service date `D` and time `t`):
    asks for the following hours of all these stops, without exclusions, and
    the search starts again from round 1.
    With `arrive_by` rounds go back from the egress stops, with `alighting`.
+   Journeys with an own vehicle are another search at the same time, with patterns of its
+   own, so that the others are those of a plan without it: from the stops near a parking
+   place, or for a bicycle on board with `bicycles` in every call, only to the graphs with
+   a route that has `bicycles`.
 4. One `POST /v1/trip-segments` for all transit legs of the chosen
    itineraries, and with `leg_alternatives` for the other departures listed.
 
@@ -2084,14 +2522,23 @@ graph.
 | Shortest ride on one from door to door | bicycle and kick scooter 4 min, moped 5 min, car 8 min |
 | Longest walk to one, and from its station | 10 min, car 15 min |
 | Longest way to the first stop or from the last one with one, everything included | 15 min |
+| Longest way on an own vehicle to a stop, from one or between two | bicycle 20 min, kick scooter 15 min, car 30 min, and 60 min for each with `parked_at`; per request: `max_ride_s` (5 to 60 min) |
+| Longest way on a bicycle from one ride to the next, when it goes on board | 15 min |
+| Longest whole way on an own vehicle | bicycle 90 min, kick scooter 45 min |
+| Time to park and lock an own vehicle | bicycle and kick scooter 60 s, 120 s where no place is known, car 180 s; none at the destination |
+| Time to set off with one | bicycle and kick scooter 60 s with `parked_at`, else 0 s, car 120 s with `parked_at`, else 60 s |
+| Time to get to a platform and off it with a bicycle | 60 s each, on top of the time to change vehicles |
+| Longest walk between a parking place and the stop where the journey goes on | bicycle and kick scooter 200 m, to a stop of trains, metros or ferries 300 m, and 500 m to the other stops of the same station; car 500 m, from a car park that is not a park and ride 300 m |
+| Where a car is left, as the crow flies | at least a third of the distance between the two ends before the destination, and no farther from the origin than the destination |
 | Graph call timeout | 5 s |
 | Searches of `/plan` at once | the number of processors, `TM_MAX_SEARCHES`, and four times as many in the queue. One that waits more than 20 ms for a graph does not count |
 | Snap radius for origin/destination | 500 m |
+| Farthest street of an own vehicle from where the way on it starts or ends, else there is no such way | 200 m, straight over and at walking speed, in the leg of the vehicle |
 
 ## 6. Out of scope
 
-The traveller's own bicycle or car, fares,
-accessibility, GTFS `transfers.txt`, auth and deployment.
+A car of one's own for the whole way, fares, accessibility, GTFS `transfers.txt`, auth
+and deployment.
 
 When the clocks change, `/plan` is an hour wrong about the trips of the service
 day before or after the one it plans on: a graph takes every service day as

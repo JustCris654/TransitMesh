@@ -77,8 +77,9 @@ export interface MapViewProps {
  * stops of every network (from zoom 14, clickable), the shared vehicles, the
  * live positions of the transit vehicles and, between these two, the selected
  * itinerary (walk dashed, transit in line or operator colour, rail
- * with sleepers, shared vehicles dotted, stop circles, a marker where the
- * network changes and where a shared vehicle is picked up).
+ * with sleepers, shared vehicles dotted, the own vehicle in its colour and
+ * dashed where it is pushed, stop circles, a marker where the network changes,
+ * where a shared vehicle is picked up and where the own one is parked).
  * A right click (a long press on touch) opens a menu to use the point as
  * origin or destination; on a network stop it opens that stop's popup.
  */
@@ -286,7 +287,8 @@ export function MapView({
     map.getSource<GeoJSONSource>(LEGS_SOURCE)?.setData(features.legs)
     map.getSource<GeoJSONSource>(STOPS_SOURCE)?.setData(features.stops)
     const markers = [
-      ...features.interchanges.map(({ point, label }) => ({ point, element: createInterchangeElement(label) })),
+      ...features.interchanges.map(({ point, label }) => ({ point, element: createBadgeElement({ className: 'interchange-marker', text: '⇄', label }) })),
+      ...features.parkings.map(({ point, label, isKnown }) => ({ point, element: createBadgeElement({ className: 'parking-marker', text: isKnown ? 'P' : '?', label }) })),
       ...features.rentals.map(({ point, mode, label }) => ({ point, element: createRentalElement({ mode, label }) })),
     ].map(({ point, element }) => new Marker({ element, anchor: 'center' }).setLngLat(point).addTo(map))
     // Fit the whole itinerary, from the first to the last point of every leg.
@@ -451,13 +453,13 @@ function createPinElement(role: EndpointRole) {
   return element
 }
 
-/** Round "⇄" badge where the itinerary switches network; the text is its tooltip. */
-function createInterchangeElement(label: string) {
+/** Badge with a sign: "⇄" where the itinerary switches network, "P" where the own vehicle is parked. `label` is its tooltip. */
+function createBadgeElement({ className, text, label }: { className: string; text: string; label: string }) {
   const element = document.createElement('div')
-  element.className = 'interchange-marker'
+  element.className = className
   element.title = label
   element.setAttribute('aria-label', label)
-  element.textContent = '⇄'
+  element.textContent = text
   return element
 }
 

@@ -248,9 +248,9 @@ async fn routes_are_sorted_with_normalised_colours() {
         body,
         json!({"routes": [
             {"route_id": "R1", "agency_id": "TA", "agency_name": "Tiny Transit", "short_name": "1", "long_name": "Station A - Charlie",
-             "route_type": 3, "mode": "bus", "color": "#AA0000", "text_color": "#FFFFFF"},
+             "route_type": 3, "mode": "bus", "color": "#AA0000", "text_color": "#FFFFFF", "bicycles": true},
             {"route_id": "T1", "agency_id": "TA", "agency_name": "Tiny Transit", "short_name": "T1", "long_name": "Delta - Echo",
-             "route_type": 0, "mode": "tram", "color": null, "text_color": null},
+             "route_type": 0, "mode": "tram", "color": null, "text_color": null, "bicycles": true},
             {"route_id": "X9", "agency_id": "TA", "agency_name": "Tiny Transit", "short_name": "X9", "long_name": "Express",
              "route_type": 700, "mode": "bus", "color": null, "text_color": null}
         ]})
@@ -533,6 +533,25 @@ async fn boarding_and_alighting_restrictions_split_patterns() {
 }
 
 #[tokio::test]
+async fn a_request_with_a_bicycle_gets_only_the_trips_that_take_it() {
+    let from_b = |bicycles: bool| {
+        patterns(json!({
+            "stop_ids": ["B"], "date": "2026-11-30", "from_time": hm(8, 0), "to_time": hm(9, 0),
+            "bicycles": bicycles
+        }))
+    };
+    assert_eq!(
+        summary(&from_b(true).await),
+        [
+            ("R1:0".into(), trips(&[("R1_0800", "2026-11-30")])),
+            ("R1:1".into(), trips(&[("R1_0810_FAST", "2026-11-30")])),
+        ],
+        "not R1_0900, of which nobody says it, nor R1:2 with a trip that takes none"
+    );
+    assert_eq!(from_b(false).await.patterns.len(), 3);
+}
+
+#[tokio::test]
 async fn exclusions_and_unknown_stops() {
     let response = patterns(json!({
         "stop_ids": ["A", "NOPE", "STA", "F", "NOPE", "B"],
@@ -662,7 +681,8 @@ async fn trip_segments_cut_shapes_between_stops() {
             "geometry": {"type": "LineString", "coordinates": [a, mid1, b, mid2, c]},
             "from_shape": true,
             "realtime_state": "scheduled", "scheduled_departure": null, "scheduled_arrival": null,
-            "stop_states": ["scheduled", "scheduled", "scheduled"], "alerts": []
+            "stop_states": ["scheduled", "scheduled", "scheduled"], "alerts": [],
+            "bicycles": true
         }),
         "cut by shape_dist_traveled"
     );
@@ -811,6 +831,7 @@ async fn every_endpoint_negotiates_rkyv() {
         exclude_pattern_ids: vec!["R1:2".into()],
         alighting: false,
         realtime_version: None,
+        bicycles: false,
     };
     assert_negotiates::<_, PatternsByStopsResponse>(&app, "/v1/patterns-by-stops", Some(request))
         .await;

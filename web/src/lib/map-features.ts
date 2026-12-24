@@ -4,6 +4,7 @@ import type { Bbox, Itinerary, Mode } from '../api/contract.ts'
 import { boundsOfCoordinates, toLonLat } from './geo.ts'
 import { formatNetworkChange, formatNetworkChangeWalk } from './format.ts'
 import { getLegLabel, getLegOperator, getNetworkChange, isSharedLeg, isTransitLeg, resolveLegColors } from './legs.ts'
+import { getParkingLabel, isParkingPlace, splitPushed } from './own-vehicle.ts'
 
 export type StopKind = 'board' | 'alight' | 'intermediate'
 
@@ -11,6 +12,7 @@ export interface LegFeatureProperties {
   legIndex: number
   mode: Mode
   color: string
+  /** On foot, also beside the own vehicle. */
   isWalk: boolean
   /** Ridden on a shared vehicle. */
   isShared: boolean
@@ -35,6 +37,15 @@ export interface RentalMarker {
   label: string
 }
 
+/** Where the own vehicle is left or taken again, for a map marker. */
+export interface ParkingMarker {
+  point: [number, number]
+  /** A place for vehicles is known there, or the vehicle stands there. */
+  isKnown: boolean
+  /** `Parcheggio bici · Bici Park Mestre` */
+  label: string
+}
+
 export interface StopFeatureProperties {
   kind: StopKind
   name: string
@@ -46,6 +57,7 @@ export interface ItineraryFeatures {
   stops: FeatureCollection<Point, StopFeatureProperties>
   interchanges: InterchangeMarker[]
   rentals: RentalMarker[]
+  parkings: ParkingMarker[]
 }
 
 export const EMPTY_FEATURES: ItineraryFeatures = {
@@ -53,28 +65,32 @@ export const EMPTY_FEATURES: ItineraryFeatures = {
   stops: { type: 'FeatureCollection', features: [] },
   interchanges: [],
   rentals: [],
+  parkings: [],
 }
 
 /**
- * GeoJSON for drawing an itinerary: one line per leg, and stop points for
- * every transit leg (boarding, alighting and intermediate stops) and for the
- * station where a shared vehicle is returned.
+ * GeoJSON for drawing an itinerary: one line per leg, or more where the own
+ * vehicle is pushed for a while, and stop points for every transit leg
+ * (boarding, alighting and intermediate stops) and for the station where a
+ * shared vehicle is returned.
  */
 export function toItineraryFeatures(itinerary: Itinerary | null): ItineraryFeatures {
   if (!itinerary) return EMPTY_FEATURES
-  const legFeatures: Feature<GeoLineString, LegFeatureProperties>[] = itinerary.legs.map((leg, legIndex) => ({
-    type: 'Feature',
-    geometry: { type: 'LineString', coordinates: leg.geometry.coordinates },
-    properties: {
-      legIndex,
-      mode: leg.mode,
-      color: resolveLegColors(leg).color,
-      isWalk: leg.mode === 'walk',
-      isShared: isSharedLeg(leg),
-      operator: getLegOperator(leg) ?? '',
-      isNetworkChange: leg.mode === 'walk' && getNetworkChange({ legs: itinerary.legs, index: legIndex }) !== null,
-    },
-  }))
+  const legFeatures = itinerary.legs.flatMap((leg, legIndex) =>
+    splitPushed(leg).map(({ coordinates, isPushed }): Feature<GeoLineString, LegFeatureProperties> => ({
+      type: 'Feature',
+      geometry: { type: 'LineString', coordinates },
+      properties: {
+        legIndex,
+        mode: leg.mode,
+        color: resolveLegColors(leg).color,
+        isWalk: leg.mode === 'walk' || isPushed,
+        isShared: isSharedLeg(leg),
+        operator: getLegOperator(leg) ?? '',
+        isNetworkChange: leg.mode === 'walk' && getNetworkChange({ legs: itinerary.legs, index: legIndex }) !== null,
+      },
+    })),
+  )
 
   const interchanges = itinerary.legs.flatMap((leg, index): InterchangeMarker[] => {
     const change = getNetworkChange({ legs: itinerary.legs, index })
@@ -91,8 +107,18 @@ export function toItineraryFeatures(itinerary: Itinerary | null): ItineraryFeatu
     }),
   )
 
+  const parkings = itinerary.legs.flatMap((leg) =>
+    (leg.own_vehicle ? [leg.from, leg.to] : []).filter(isParkingPlace).map(
+      (place): ParkingMarker => ({
+        point: toLonLat(place),
+        isKnown: place.parking?.kind !== 'none_known',
+        label: [place.parking ? getParkingLabel(place.parking) : getLegLabel(leg), place.name].filter(Boolean).join(' · '),
+      }),
+    ),
+  )
+
   const stopFeatures = itinerary.legs.flatMap((leg) => {
-    if (leg.mode === 'walk' || (isSharedLeg(leg) && leg.to.station_id === null)) return []
+    if (!isTransitLeg(leg) && !(isSharedLeg(leg) && leg.to.station_id !== null)) return []
     const { color } = resolveLegColors(leg)
     const toStop = (kind: StopKind, stop: { name: string; lat: number; lon: number }): Feature<Point, StopFeatureProperties> => ({
       type: 'Feature',
@@ -112,6 +138,7 @@ export function toItineraryFeatures(itinerary: Itinerary | null): ItineraryFeatu
     stops: { type: 'FeatureCollection', features: stopFeatures },
     interchanges,
     rentals,
+    parkings,
   }
 }
 

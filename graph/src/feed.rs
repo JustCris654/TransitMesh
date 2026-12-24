@@ -118,6 +118,7 @@ pub struct TripRec {
     pub stop_sequences: Option<Box<[u32]>>,
     /// Whether [`PatternRec::copies`] has any for this trip.
     pub has_copies: bool,
+    pub bicycles: bool,
 }
 
 impl TripRec {
@@ -370,6 +371,8 @@ pub(crate) struct RawTrip {
     pub short_name: Option<String>,
     pub direction_id: Option<u8>,
     pub shape_id: Option<String>,
+    /// Whether the feed says that it takes a bicycle that is not folded.
+    pub bicycles: bool,
     pub stop_times: Vec<RawStopTime>,
 }
 
@@ -458,8 +461,9 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
             ("trip_short_name", false),
             ("direction_id", false),
             ("shape_id", false),
+            ("bikes_allowed", false),
         ],
-        |_, [route_id, service_id, trip_id, headsign, short_name, direction_id, shape_id]| {
+        |_, [route_id, service_id, trip_id, headsign, short_name, direction_id, shape_id, bikes]| {
             let (Some(&route), Some(&service)) =
                 (route_by_id.get(route_id), service_by_id.get(service_id))
             else {
@@ -480,6 +484,7 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
                 short_name: non_empty(short_name),
                 direction_id: direction_id.parse().ok().filter(|d| *d <= 1),
                 shape_id: non_empty(shape_id),
+                bicycles: bikes == "1",
                 stop_times: Vec::new(),
             });
             Ok(())
@@ -699,6 +704,7 @@ fn read_routes(source: &Source) -> Result<Vec<Route>, LoadError> {
                 mode: Mode::from_gtfs_route_type(route_type),
                 color: parse_color(color),
                 text_color: parse_color(text_color),
+                bicycles: false,
             });
             Ok(())
         },
@@ -988,7 +994,7 @@ fn build_feed(
         publisher,
         stops,
         stop_by_id,
-        routes,
+        mut routes,
         services,
         calendar,
         trips: mut raw_trips,
@@ -1123,12 +1129,14 @@ fn build_feed(
                 first_sequence: t.first_sequence,
                 stop_sequences: t.sequences,
                 has_copies: patterns[pattern as usize].copies(row as usize).next().is_some(),
+                bicycles: trip.bicycles,
             }
         })
         .collect();
     let mut route_trips: Vec<Vec<u32>> = vec![Vec::new(); routes.len()];
     for (i, trip) in trips.iter().enumerate() {
         route_trips[trip.route as usize].push(i as u32);
+        routes[trip.route as usize].bicycles |= trip.bicycles;
     }
     for list in &mut route_trips {
         list.sort_by_key(|&t| {

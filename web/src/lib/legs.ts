@@ -1,5 +1,6 @@
 import type { Itinerary, Leg, LegAlternative, LegRoute, Mode } from '../api/contract.ts'
 import { getNetworkColor, getOperatorName } from './networks.ts'
+import { getOwnWords, OWN_COLOR } from './own-vehicle.ts'
 import { getSharedModeLabel, isSharingMode, SHARING_COLOR, SHARING_MODE_LABELS } from './sharing.ts'
 
 export const MODE_LABELS: Record<Mode, string> = {
@@ -37,7 +38,7 @@ export interface LegColors {
 }
 
 export function isTransitLeg(leg: Leg) {
-  return leg.mode !== 'walk' && !isSharedLeg(leg)
+  return leg.mode !== 'walk' && !isSharingMode(leg.mode)
 }
 
 /** Without the walks of 0 m, which only say that a journey starts or ends at a stop. */
@@ -46,9 +47,9 @@ export function listShownLegs(legs: Leg[]) {
   return shown.length > 0 ? shown : legs
 }
 
-/** The ride on a shared vehicle. */
+/** The ride on a shared vehicle. An own one has the same modes. */
 export function isSharedLeg(leg: Leg) {
-  return isSharingMode(leg.mode)
+  return isSharingMode(leg.mode) && !leg.own_vehicle
 }
 
 /** A line on its own, as in a leg or at a stop. */
@@ -58,7 +59,8 @@ export interface Line {
   route: LegRoute | null
 }
 
-export function resolveLegColors(leg: Leg) {
+export function resolveLegColors(leg: Leg): LegColors {
+  if (leg.own_vehicle) return { color: OWN_COLOR, textColor: LIGHT_TEXT }
   return resolveLineColors({ feedId: leg.feed_id, mode: leg.mode, route: leg.route })
 }
 
@@ -81,7 +83,7 @@ export function resolveLineColors({ feedId, mode, route }: Line): LegColors {
 
 export function getLegLabel(leg: Leg) {
   if (leg.rental) return getSharedModeLabel(leg.rental)
-  return getLineLabel(leg)
+  return getOwnWords(leg)?.mine ?? getLineLabel(leg)
 }
 
 /**
@@ -94,7 +96,7 @@ export function getLineLabel({ mode, route }: Pick<Line, 'mode' | 'route'>) {
   return label || route?.long_name?.trim() || MODE_LABELS[mode]
 }
 
-/** Operator of a transit leg (`ACTV`, `MOM`, `Trenitalia`) or of a shared vehicle; `null` for walks or when unknown. */
+/** Operator of a transit leg (`ACTV`, `MOM`, `Trenitalia`) or of a shared vehicle; `null` for the rest or when unknown. */
 export function getLegOperator(leg: Leg) {
   if (!isTransitLeg(leg)) return leg.rental?.system_name || null
   return getOperatorName({ feedId: leg.feed_id, agencyName: leg.route?.agency_name })
@@ -139,7 +141,8 @@ export interface NetworkChange {
 export function getNetworkChange({ legs, index }: { legs: Leg[]; index: number }): NetworkChange | null {
   const leg = legs[index]
   const previous = legs[index - 1]
-  if (!leg || isSharedLeg(leg) || !previous || !isTransitLeg(previous)) return null
+  // A way on a vehicle in between is no change on foot.
+  if (!leg || isSharingMode(leg.mode) || !previous || !isTransitLeg(previous)) return null
   const next = isTransitLeg(leg) ? leg : legs[index + 1]
   if (!next || !isTransitLeg(next)) return null
   const fromFeedId = previous.feed_id
@@ -185,7 +188,8 @@ export function getWaitSeconds({ previous, next }: { previous: Leg; next: Leg })
 /** Stable key for React lists and selection. */
 export function getItineraryKey(itinerary: Itinerary) {
   const trips = itinerary.legs.map((leg) => leg.trip_id ? `${leg.feed_id ?? ''}:${leg.trip_id}` : leg.mode).join('|')
-  return `${itinerary.departure}/${itinerary.arrival}/${trips}`
+  // With a bicycle on board the trips can be those of an itinerary without it.
+  return `${itinerary.departure}/${itinerary.arrival}/${itinerary.vehicle_use ?? ''}/${trips}`
 }
 
 function isNearWhite(hex: string) {

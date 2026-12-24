@@ -1025,7 +1025,7 @@ async fn an_added_run_of_the_evening_before_is_still_to_come() {
 #[tokio::test]
 async fn a_run_that_two_trips_have_is_listed_once() {
     // After midnight by the timetable of the evening before and by that of the day,
-    // and a second bus at 8.
+    // and a second bus at 8. Only the one of the day takes a bicycle.
     let dir = copy_fixture("copies");
     for (trip_id, start) in [("NIGHT", hm(28, 36)), ("MORNING", hm(4, 36)), ("R1_0800_BIS", hm(8, 0))] {
         let append = |file: &str, line: String| {
@@ -1033,7 +1033,8 @@ async fn a_run_that_two_trips_have_is_listed_once() {
             text.push_str(&line);
             std::fs::write(dir.join(file), text).unwrap();
         };
-        append("trips.txt", format!("R1,WK,{trip_id},Charlie,0,SH1\n"));
+        let bikes_allowed = u8::from(trip_id == "MORNING");
+        append("trips.txt", format!("R1,WK,{trip_id},Charlie,0,SH1,{bikes_allowed}\n"));
         for (stop, sequence, after) in [("A", 1, 0), ("B", 2, 600), ("C", 3, 1200)] {
             let minutes = (start + after) / 60;
             let time = format!("{:02}:{:02}:00", minutes / 60, minutes % 60);
@@ -1057,6 +1058,10 @@ async fn a_run_that_two_trips_have_is_listed_once() {
     assert_eq!(dates, [date("2026-12-01"), date(DATE)]);
     assert!(runs(&response, "MORNING").is_empty());
     assert!(runs(&response, "R1_0800_BIS").is_empty());
+    // The other one is of no use to who has a bicycle.
+    let mut request = all_day();
+    request["bicycles"] = true.into();
+    assert!(!runs(&patterns(&app, request).await, "MORNING").is_empty());
     assert_departures_are_those_of_the_stops(&app, DATE, MIDNIGHT, &["A", "B", "C"]).await;
 
     // The one that real time knows stands for both, whichever it is.
@@ -1085,6 +1090,25 @@ async fn a_run_that_two_trips_have_is_listed_once() {
     apply(&state, hm(4, 30), Snapshot { trips, ..Snapshot::default() });
     let from_b = board(&app, "B", hm(8, 10), hm(8, 14)).await;
     assert_eq!(from_b, ["R1_0800 canceled", "R1_0800_BIS scheduled"]);
+}
+
+#[tokio::test]
+async fn a_bicycle_goes_on_the_runs_of_real_time() {
+    let state = AppState::ready(load_fixture());
+    let app = app(state.clone());
+    apply(&state, hm(8, 0), busy_day());
+    let mut request = all_day();
+    request["bicycles"] = true.into();
+    let response = patterns(&app, request).await;
+    // `R1_0900` skips a stop, `EXTRA` is only in real time: nobody says it of them.
+    let found = ["R1_0800", "R1_0900", "EXTRA"].map(|id| runs(&response, id).len());
+    assert_eq!(found, [1, 0, 0]);
+
+    let segment = |id| json!({"trip_id": id, "service_date": DATE, "from_index": 0, "to_index": 1});
+    let segments = ["R1_0800", "EXTRA"].map(segment);
+    let (_, body) = post(&app, "/v1/trip-segments", json!({ "segments": segments })).await;
+    let bicycles = [0, 1].map(|i| body["segments"][i].get("bicycles").is_some());
+    assert_eq!(bicycles, [true, false]);
 }
 
 #[tokio::test]

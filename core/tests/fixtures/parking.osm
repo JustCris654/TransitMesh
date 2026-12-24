@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Parking places on the southern street of grid.osm and town.osm, as scripts/fetch-data.sh makes them:
+     osmium add-locations-to-ways parking.osm -f pbf,add_metadata=false -o parking.osm.pbf -->
+<osm version="0.6" generator="hand">
+  <!-- For everybody. -->
+  <node id="1" lat="45.4901" lon="12.2430" version="1">
+    <tag k="amenity" v="bicycle_parking"/>
+    <tag k="name" v="Velostazione"/>
+    <tag k="access" v="yes"/>
+    <tag k="covered" v="yes"/>
+    <tag k="supervised" v="yes"/>
+    <tag k="fee" v="yes"/>
+    <tag k="capacity" v="120"/>
+    <tag k="opening_hours" v="Mo-Sa 06:00-23:00"/>
+  </node>
+  <node id="2" lat="45.4901" lon="12.2430" version="1">
+    <tag k="amenity" v="bicycle_parking"/>
+  </node>
+  <node id="3" lat="45.4901" lon="12.2430" version="1">
+    <tag k="amenity" v="bicycle_parking"/>
+    <tag k="bicycle_parking" v="shed"/>
+    <tag k="supervised" v="no"/>
+    <tag k="fee" v="Mo-Fr 08:00-20:00"/>
+    <tag k="capacity" v="molti"/>
+  </node>
+  <node id="4" lat="45.4901" lon="12.2430" version="1">
+    <tag k="amenity" v="parking"/>
+    <tag k="park_ride" v="no"/>
+    <tag k="covered" v="no"/>
+    <tag k="fee" v="no"/>
+    <tag k="maxstay" v="2 days"/>
+  </node>
+  <!-- Way 1, a triangle: the middle is not the mean of its corners. -->
+  <node id="11" lat="45.4901" lon="12.2429" version="1"/>
+  <node id="12" lat="45.4901" lon="12.2431" version="1"/>
+  <node id="13" lat="45.4905" lon="12.2429" version="1"/>
+  <!-- Relation 1: a ring of ways 2 and 3 around a hole, way 4. -->
+  <node id="14" lat="45.4901" lon="12.2430" version="1"/>
+  <node id="15" lat="45.4901" lon="12.2434" version="1"/>
+  <node id="16" lat="45.4905" lon="12.2434" version="1"/>
+  <node id="17" lat="45.4905" lon="12.2430" version="1"/>
+  <node id="18" lat="45.4902" lon="12.2431" version="1"/>
+  <node id="19" lat="45.4902" lon="12.2432" version="1"/>
+  <node id="20" lat="45.4903" lon="12.2432" version="1"/>
+  <!-- Not for everybody, or not for a day. -->
+  <node id="31" lat="45.4901" lon="12.2430" version="1">
+    <tag k="amenity" v="bicycle_parking"/>
+    <tag k="access" v="private"/>
+  </node>
+  <node id="32" lat="45.4901" lon="12.2430" version="1">
+    <tag k="amenity" v="bicycle_parking"/>
+    <tag k="access" v="customers"/>
+  </node>
+  <node id="33" lat="45.4901" lon="12.2430" version="1">
+    <tag k="amenity" v="parking"/>
+    <tag k="access" v="customers"/>
+  </node>
+  <node id="34" lat="45.4901" lon="12.2430" version="1">
+    <tag k="amenity" v="parking"/>
+    <tag k="park_ride" v="yes"/>
+    <tag k="access" v="permit"/>
+  </node>
+  <node id="35" lat="45.4901" lon="12.2430" version="1">
+    <tag k="amenity" v="parking"/>
+    <tag k="parking" v="street_side"/>
+  </node>
+  <node id="36" lat="45.4901" lon="12.2430" version="1">
+    <tag k="amenity" v="parking"/>
+    <tag k="maxstay" v="2 hours"/>
+  </node>
+  <node id="37" lat="45.4901" lon="12.2430" version="1">
+    <tag k="amenity" v="parking"/>
+    <tag k="park_ride" v="yes"/>
+    <tag k="maxstay" v="90 minutes"/>
+  </node>
+  <node id="38" lat="45.4901" lon="12.2430" version="1">
+    <tag k="amenity" v="fuel"/>
+  </node>
+  <way id="1" version="1">
+    <nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="11"/>
+    <tag k="amenity" v="parking"/>
+    <tag k="name" v="Parcheggio scambiatore"/>
+    <tag k="access" v="customers"/>
+    <tag k="park_ride" v="yes"/>
+    <tag k="capacity" v="300"/>
+  </way>
+  <way id="2" version="1"><nd ref="14"/><nd ref="15"/><nd ref="16"/></way>
+  <way id="3" version="1"><nd ref="14"/><nd ref="17"/><nd ref="16"/></way>
+  <way id="4" version="1"><nd ref="18"/><nd ref="19"/><nd ref="20"/><nd ref="18"/></way>
+  <relation id="1" version="1">
+    <member type="way" ref="2" role="outer"/>
+    <member type="way" ref="3" role="outer"/>
+    <member type="way" ref="4" role="inner"/>
+    <tag k="type" v="multipolygon"/>
+    <tag k="amenity" v="parking"/>
+    <tag k="parking" v="surface"/>
+  </relation>
+</osm>

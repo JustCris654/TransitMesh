@@ -132,6 +132,9 @@ pub struct Route {
     /// `"#RRGGBB"` (upper-case hex), `null` when the feed has none.
     pub color: Option<String>,
     pub text_color: Option<String>,
+    /// Whether one of its trips takes a bicycle.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bicycles: bool,
 }
 
 /// `GET /v1/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD` (`to` optional, defaults to `from`).
@@ -185,6 +188,9 @@ pub struct PatternsByStopsRequest {
     /// real-time state. The graph keeps the last two.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub realtime_version: Option<u32>,
+    /// Only the trips that take a bicycle.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bicycles: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -304,4 +310,7 @@ pub struct TripSegment {
     /// the two stops or the whole feed.
     #[serde(default)]
     pub alerts: Vec<Alert>,
+    /// Whether the feed says that the trip takes a bicycle that is not folded.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bicycles: bool,
 }

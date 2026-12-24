@@ -11,6 +11,7 @@
 //! there, for the plans from on board: the test of the others
 //! (`tests/grpc_mobility.rs`) runs the real graph.
 
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -48,6 +49,8 @@ pub struct MockGraphData {
     pub failing_paths: Vec<String>,
     /// Paths answered only after a delay (to observe parallel calls).
     pub delayed_paths: Vec<(String, Duration)>,
+    /// The `trip_id`s of those that take a bicycle.
+    pub with_bicycles: HashSet<String>,
 }
 
 impl MockGraphData {
@@ -55,6 +58,16 @@ impl MockGraphData {
     pub fn runs_on(&self, date: NaiveDate) -> bool {
         (self.feed.valid_from..=self.feed.valid_to).contains(&date)
             && !self.no_service_dates.contains(&date)
+    }
+
+    /// The routes, with whether one of their trips takes a bicycle.
+    fn routes(&self) -> impl Iterator<Item = Route> + '_ {
+        self.routes.iter().map(|route| {
+            let patterns = self.patterns.iter().filter(|p| p.route_id == route.route_id);
+            let mut trips = patterns.flat_map(|p| &p.trips);
+            let bicycles = trips.any(|t| self.with_bicycles.contains(&t.trip_id));
+            Route { bicycles, ..route.clone() }
+        })
     }
 
     /// The same data under another `feed_id` (graph id).
@@ -254,8 +267,7 @@ async fn stops(State(s): State<MockState>, format: WireFormat) -> WireResponse<S
 }
 
 async fn routes(State(s): State<MockState>, format: WireFormat) -> WireResponse<RoutesResponse> {
-    let routes = s.data.routes.clone();
-    WireResponse(format, RoutesResponse { routes })
+    WireResponse(format, RoutesResponse { routes: s.data.routes().collect() })
 }
 
 async fn calendar(
@@ -336,16 +348,15 @@ async fn patterns_by_stops(
                     })
                 })
                 .filter(|t| trip_overlaps(t, req.from_time, req.to_time))
+                .filter(|t| !req.bicycles || data.with_bicycles.contains(&t.trip_id))
                 .collect(),
             ..p.clone()
         })
         .filter(|p| !p.trips.is_empty())
         .collect();
     let routes = data
-        .routes
-        .iter()
+        .routes()
         .filter(|r| patterns.iter().any(|p| p.route_id == r.route_id))
-        .cloned()
         .collect();
     let unknown_stop_ids = req
         .stop_ids
@@ -417,6 +428,7 @@ async fn trip_segments(
             scheduled_arrival: None,
             stop_states: Vec::new(),
             alerts: Vec::new(),
+            bicycles: s.data.with_bicycles.contains(&seg.trip_id),
         });
     }
     WireResponse(format, TripSegmentsResponse { segments: out }).into_response()
@@ -455,6 +467,7 @@ async fn trip(
         return error(ErrorCode::Internal, "a pattern without route or stops");
     };
     let found = TripDetail {
+        bicycles: data.with_bicycles.contains(&trip_id),
         trip: Trip {
             trip_id,
             route_id: pattern.route_id.clone(),
@@ -511,6 +524,7 @@ pub fn data_with_stops(stops: Vec<Stop>) -> MockGraphData {
         no_service_dates: Vec::new(),
         failing_paths: Vec::new(),
         delayed_paths: Vec::new(),
+        with_bicycles: HashSet::new(),
     }
 }
 
@@ -536,6 +550,7 @@ fn route(route_id: &str, short_name: &str, long_name: &str, color: &str) -> Rout
         mode: Mode::Bus,
         color: Some(color.into()),
         text_color: Some("#FFFFFF".into()),
+        bicycles: false,
     }
 }
 

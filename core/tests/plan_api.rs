@@ -173,6 +173,23 @@ async fn plan_validation_errors() {
         ),
         ("avoid_modes", serde_json::json!(["walk"]), 400),
         ("avoid_modes", serde_json::json!(["bicycle"]), 400),
+        (
+            "own_vehicle",
+            serde_json::json!({ "mode": "bicycle", "uses": ["whole_way", "park", "on_board"] }),
+            200,
+        ),
+        (
+            "own_vehicle",
+            serde_json::json!({ "mode": "car", "uses": ["whole_way"] }),
+            400,
+        ),
+        (
+            "own_vehicle",
+            serde_json::json!({
+                "mode": "car", "uses": ["park"], "parked_at": { "lat": 95.0, "lon": 12.24 }
+            }),
+            400,
+        ),
     ] {
         let mut body = body.clone();
         body[field] = value;

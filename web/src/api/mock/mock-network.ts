@@ -34,6 +34,7 @@ export interface MockPattern {
    * delay (negative: early), or a state. Left out: the feed has no such data.
    */
   realtime?: (number | 'canceled' | 'added')[]
+  bicycles?: true
 }
 
 export interface MockTemplate {
@@ -180,6 +181,7 @@ const RAIL_PADOVA: MockPattern = {
   headway_s: 1800,
   phase_s: 660,
   realtime: [0, 'canceled', 720],
+  bicycles: true,
 }
 
 /** Regionale Venezia Mestre - Treviso Centrale. */
@@ -324,7 +326,7 @@ export const MOCK_TEMPLATES: MockTemplate[] = [
   },
 ]
 
-/** `GetInfo` of the real three-graph stack (`scripts/dev.sh`), 2026-11-28. */
+/** `GetInfo` of the real three-graph stack (`scripts/dev.sh`), 2026-11-28, with all that an own vehicle can do. */
 export const MOCK_INFO: InfoResponse = {
   bbox: [11.494333, 44.986422, 12.897796, 46.220498],
   timezone: MOCK_TIME_ZONE,
@@ -343,6 +345,7 @@ export const MOCK_INFO: InfoResponse = {
       stop_count: 2230,
       modes: ['bus', 'tram'],
       connected_feeds: [MOM, TRENITALIA],
+      bicycles: false,
     },
     {
       feed_id: MOM,
@@ -358,6 +361,7 @@ export const MOCK_INFO: InfoResponse = {
       stop_count: 4358,
       modes: ['bus'],
       connected_feeds: [ACTV, TRENITALIA],
+      bicycles: false,
     },
     {
       feed_id: TRENITALIA,
@@ -373,6 +377,7 @@ export const MOCK_INFO: InfoResponse = {
       stop_count: 150,
       modes: ['bus', 'rail'],
       connected_feeds: [ACTV, MOM],
+      bicycles: true,
     },
   ],
   attributions: [
@@ -382,4 +387,9 @@ export const MOCK_INFO: InfoResponse = {
     'Dati ferroviari: Trenitalia S.p.A. / CCISS MMTIS, GTFS by deryclem/trenitalia-gtfs (CC BY 4.0)',
   ],
   unavailable_graphs: [],
+  own_vehicles: [
+    { mode: 'bicycle', uses: ['whole_way', 'park', 'on_board'] },
+    { mode: 'scooter', uses: ['whole_way', 'park'] },
+    { mode: 'car', uses: ['park'] },
+  ],
 }

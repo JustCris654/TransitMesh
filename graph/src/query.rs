@@ -214,7 +214,8 @@ pub fn patterns_by_stops(
                 if i64::from(pattern.last_arrival(row)) < from
                     || !active[trip.service as usize]
                     || replaced.is_some_and(|r| r[index])
-                    || is_copy(feed, overlay, trip, *date, &dates)
+                    || (request.bicycles && !trip.bicycles)
+                    || is_copy(feed, overlay, trip, *date, &dates, request.bicycles)
                 {
                     continue;
                 }
@@ -267,6 +268,10 @@ pub fn patterns_by_stops(
             .iter()
             .filter_map(|&r| {
                 let run = &overlay.runs[r as usize];
+                let trip = run.trip.map(|t| &feed.trips[t as usize]);
+                if request.bicycles && !trip.is_some_and(|t| t.bicycles) {
+                    return None;
+                }
                 let days = (run.date - request.date).num_days();
                 let shift = (days.abs() <= 1).then_some(days as i32 * DAY)?;
                 let arrivals: Vec<i32> = run.arrivals.iter().map(|t| t + shift).collect();
@@ -277,10 +282,7 @@ pub fn patterns_by_stops(
                     trip_id: run.trip_id.clone(),
                     service_date: run.date,
                     headsign: run.headsign.clone(),
-                    trip_short_name: run
-                        .trip
-                        .and_then(|t| feed.train_number(&feed.trips[t as usize]))
-                        .map(str::to_string),
+                    trip_short_name: trip.and_then(|t| feed.train_number(t)).map(str::to_string),
                     arrivals,
                     departures,
                 })
@@ -335,7 +337,8 @@ pub(crate) fn rows_departing_by(pattern: &PatternRec, position: usize, to: i64) 
 /// Whether the run of `trip` on `date` is not to be listed, because another trip has
 /// the same times at every stop of the same line: a traveller sees one departure.
 /// Rome has the runs after midnight twice, by the timetable of the evening before and
-/// by that of the day. Only runs on `dates` count, the ones that the answer can list.
+/// by that of the day. Only runs on `dates` count, and `with_bicycle` those that take
+/// one: the ones that the answer can list.
 ///
 /// A run that real time knows is always listed, and stands for the others. Without
 /// one it is that of the earliest service date, which is the one that Rome predicts,
@@ -347,6 +350,7 @@ pub(crate) fn is_copy(
     trip: &TripRec,
     date: NaiveDate,
     dates: &RangeInclusive<NaiveDate>,
+    with_bicycle: bool,
 ) -> bool {
     let live = |trip: &TripRec, date| {
         let run = overlay.and_then(|o| o.run(&trip.trip_id, date));
@@ -361,7 +365,8 @@ pub(crate) fn is_copy(
         let Some(on) = shift_date(date, -days).filter(|on| dates.contains(on)) else {
             return false;
         };
-        feed.calendar.runs_on(other.service, on)
+        (!with_bicycle || other.bicycles)
+            && feed.calendar.runs_on(other.service, on)
             // Two trains can go as one.
             && feed.train_number(other) == feed.train_number(trip)
             && match live(other, on) {
@@ -549,6 +554,7 @@ pub fn trip_segments(
                 scheduled_arrival,
                 stop_states: (from..=to).map(|i| ride.state(i)).collect(),
                 alerts,
+                bicycles: ride.trip.is_some_and(|t| t.bicycles),
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
