@@ -821,22 +821,24 @@ source, or while no source answers, every endpoint answers from it alone.
 - **Place of the vehicle.** The position of the vehicle, if it is not more than
   3 minutes old, limits every time, whatever the source predicts. Some sources
   name the last stop until the vehicle is at the next one, others the next one
-  while it is still at the last, so the coordinates tell which of the two it
-  has left; less than 50 m from a stop it is there. Of a stop that the run
-  serves twice the source means the visit nearest in time, unless it gives the
-  `stop_sequence`. A stop behind the vehicle is never later than the moment of
-  the position, also when the graph never saw a prediction for it: no list of
-  departures from now on has it. The vehicle does not leave the stop where it
-  is, or come to one ahead, before that moment. At its first stop, and a ferry
-  at any stop, it leaves a minute after it at the earliest: vehicles wait
-  there. While it stays the stops after it become as late, up to the next
-  prediction. To the stop that it comes to next it needs as much of the planned
-  time as it has of the way, of which a minute counts. A ferry also waits for
-  its planned departure. Before its planned departure a run has left its first
-  stop only when the position names a later one. Until then it leaves there at
-  the planned time at the earliest, whatever the source predicts, and the stops
-  that the source has before the timetable are as much later, up to the
-  timetable.
+  while it is still at the last, so the coordinates tell which of the two it has
+  left; less than 50 m from a stop it is there. Of a stop that the run serves
+  twice the source means the visit nearest in time, unless it gives the
+  `stop_sequence`. A position at or before a stop that is planned more than 20
+  minutes later does not count: sources name the last stop before the run has
+  begun, or one near by that comes much later in the trip. A stop behind the
+  vehicle is never later than the moment of the position, also when the graph
+  never saw a prediction for it: no list of departures from now on has it. The
+  vehicle does not leave the stop where it is, or come to one ahead, before that
+  moment. At its first stop, and a ferry at any stop, it leaves a minute after
+  it at the earliest: vehicles wait there. While it stays the stops after it
+  become as late, up to the next prediction. To the stop that it comes to next
+  it needs as much of the planned time as it has of the way, of which a minute
+  counts. A ferry also waits for its planned departure. Before its planned
+  departure a run has left its first stop only when the position names a later
+  one. Until then it leaves there at the planned time at the earliest, whatever
+  the source predicts, and the stops that the source has before the timetable
+  are as much later, up to the timetable.
 - **Versions.** Each new state has a `realtime_version`. The graph keeps the
   last two, so that all calls of one search see the same state: the core sends
   back the version of its first answer. The graph answers with the current state
