@@ -2,7 +2,7 @@
 
 Most journey planners merge the streets and all timetables into one large graph, and answer from that. For one region this works well. With every new network the graph grows, and with every new timetable it has to be built again. One planner for each region avoids that, but then the best journey is often one that crosses the border between two of them.
 
-TransitMesh keeps things apart until somebody asks. One process, the core, has the streets and runs the search. Each timetable is in a small process of its own, a graph. The core knows where the stops of all networks are and nothing of when anything runs. That it asks for, while it searches.
+TransitMesh keeps things apart until somebody asks. One process, the core, has the streets and runs the search. Each timetable is in a small process of its own, a graph. The core knows where the stops of all networks are, but not when anything runs. It asks for that while it searches.
 
 ![Clients talk to the core. The core has the streets, the stops of all networks, the walks between them and the search. Below it are the graphs, each with one timetable and its real time](../images/architecture.svg)
 

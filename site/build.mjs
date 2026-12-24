@@ -161,7 +161,9 @@ function render(page, markdown) {
         const cell = (c, tag) => `<${tag}${c.align ? ` class="${c.align}"` : ''}>${inline(c)}</${tag}>`
         const row = (cells, tag) => `<tr>${cells.map((c) => cell(c, tag)).join('')}</tr>`
         const head = token.header.some((c) => c.text) ? `<thead>${row(token.header, 'th')}</thead>` : ''
-        return `<div class="table" tabindex="0"><table>${head}<tbody>${token.rows.map((r) => row(r, 'td')).join('')}</tbody></table></div>\n`
+        // On a phone the last of three columns goes below the others, unless they are numbers.
+        const stack = token.header.length > 2 && !token.align.includes('right')
+        return `<div class="table${stack ? ' stack' : ''}" tabindex="0"><table>${head}<tbody>${token.rows.map((r) => row(r, 'td')).join('')}</tbody></table></div>\n`
       },
     },
   })
@@ -195,7 +197,7 @@ function partHeadings(page) {
 /** Three columns or more, the last one with sentences: as a table it would be a column of single words. */
 function hasText({ header, rows }) {
   if (header.length < 3) return false
-  return rows.reduce((sum, r) => sum + r.at(-1).text.length, 0) / rows.length > 70
+  return rows.reduce((sum, r) => sum + r.at(-1).text.length, 0) / rows.length > (header.length > 3 ? 35 : 70)
 }
 
 function entries({ header, rows }, inline) {
@@ -220,6 +222,8 @@ function drawing(file, text) {
 /** Dims the comments of shell examples. More colour would say nothing more. */
 function highlight(text, lang) {
   const code = escape(text)
+  // Answers are lines of text: a long one goes on below, indented.
+  if (lang === 'text') return code.split('\n').map((line) => `<span class="line">${line}</span>`).join('\n')
   if (lang !== 'bash') return code
   return code.replace(/(^|\s)(#.*)$/gm, '$1<span class="comment">$2</span>')
 }

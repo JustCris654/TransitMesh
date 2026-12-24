@@ -6,7 +6,7 @@ The core knows the streets and the stops, and the timetables are somewhere else.
 
 ![The core in the middle and ten timetables around it, in the third round of a plan from Bologna airport to Treviso](../images/plan-in-motion.png)
 
-[Play it on the documentation site](https://justcris654.github.io/TransitMesh/internals/plan-in-motion.html).
+[Play it on the documentation site](https://justcris654.github.io/TransitMesh/internals/plan-in-motion.html). Data: ACTV S.p.A. / Comune di Venezia, MOM Mobilità di Marca S.p.A., Trenitalia S.p.A. / CCISS MMTIS (GTFS by deryclem/trenitalia-gtfs), Trentino trasporti S.p.A., STA via Open Data Hub, TPER S.p.A. Walks © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 
 <!-- /interactive -->
 
