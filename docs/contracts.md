@@ -169,8 +169,8 @@ can therefore be upgraded in any order.
 What a new version adds works when both have it. The core reads the lists of a graph
 (2.2 to 2.4) at its start, and again when the `feed_version` changes: when only the
 graph was upgraded, `bicycles` of its routes is known after the core has started again.
-A graph from before `bicycles` ignores it in 2.6 and answers with every trip. The core
-checks each ride (2.7), so no journey takes a bicycle where nobody says that it can.
+A graph from before `bicycles` has no such route, so it is never asked for the trips that
+take one. When a graph goes back to such a version, start the core again.
 
 ## 2. Graph API (`graph/`)
 

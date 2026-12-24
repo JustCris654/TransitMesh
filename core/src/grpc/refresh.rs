@@ -26,7 +26,7 @@ use crate::graph_client::{CallStats, GraphError};
 use crate::graphs::RegionalGraph;
 use crate::own::{ride_from_stop_s, way_from_parking};
 use crate::plan::{check_own_vehicle, check_point, resolve_departure, ServiceClock};
-use crate::planner::{takes_bicycle, PlanGraphs, Segments};
+use crate::planner::{PlanGraphs, Segments};
 use crate::raptor::{PatternStore, Ride};
 use crate::stops::{Changes, StopIdx};
 use crate::street::Snap;
@@ -187,11 +187,6 @@ pub async fn refresh(
             planner.trip_segments(&o.store, listed, &mut graphs, &mut CallStats::default()).await;
         // Without an answer the times count as those of the timetable.
         segments = answer.unwrap_or_default();
-        if max_bicycle_s.is_some() {
-            for (listed, _) in &mut found {
-                listed.retain(|other| takes_bicycle(&o.store, &segments, &other.ride));
-            }
-        }
     }
 
     let refreshed = |i: usize| {
@@ -517,6 +512,10 @@ impl<'a> Journey<'a> {
             planner.pattern_store(&clock, false, from, until.min(from + MAX_WINDOW_SECONDS));
         store.avoid_modes.clone_from(&self.avoid_modes);
         store.with_bicycle = self.changes.bicycle.is_some();
+        // As in a plan: another graph of the station may not know the question.
+        stops.retain(|&stop| {
+            !store.with_bicycle || planner.graphs[planner.stops.graph(stop) as usize].takes_bicycles()
+        });
         stops.sort_unstable();
         stops.dedup();
         let mut graphs = PlanGraphs::new(planner.graphs.len());
