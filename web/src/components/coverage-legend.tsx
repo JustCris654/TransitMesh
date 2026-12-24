@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
-import type { CoverageEntry } from '../lib/networks.ts'
-import { getOperatorName } from '../lib/networks.ts'
+import { MODE_LABELS } from '../lib/legs.ts'
+import { getOperatorName, type CoverageEntry } from '../lib/networks.ts'
 
 /** A switch for a layer that only some cores have data for. */
 export interface LayerSwitch {
@@ -93,7 +93,8 @@ export function CoverageLegend({
               />
               <span className="legend__swatch" style={{ borderColor: entry.color, background: `${entry.color}14` }} aria-hidden="true" />
               <span className="legend__name">{entry.operator}</span>
-              <span className="legend__modes">{entry.modes}</span>
+              {/* A core newer than this page can have a mode without a label here. */}
+              <span className="legend__modes">{entry.modes.map((mode) => MODE_LABELS[mode]?.toLowerCase()).join(', ')}</span>
             </label>
           </li>
         ))}
