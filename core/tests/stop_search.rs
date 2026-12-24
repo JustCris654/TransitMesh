@@ -85,6 +85,10 @@ const BOLZANO: &[Row] = &[
     ("BZO", "BOLZANO OSPEDALE", 9_000.0, 0.0, &["R3"]),
     // More than 10 km from the others, and in the same town.
     ("BZS", "BOLZANO SUD", 13_500.0, -9_000.0, &["R1", "R2"]),
+    // Only its bus stop has the name of the town.
+    ("PA", "PONTE ADIGE", 8_000.0, 0.0, &["R3"]),
+    ("pa", "Bolzano Ponte Adige FS", 8_050.0, 0.0, &["B1"]),
+    ("vpa", "Bolzano Via Ponte Adige", 8_100.0, 0.0, &["B1", "B2"]),
 ];
 
 fn at(north_m: f64, east_m: f64) -> LatLon {
@@ -343,6 +347,10 @@ async fn finds_places_by_town() {
         (
             "bolzano centrale",
             &["BOLZANO: BZ BZC (Bolzano)", "Bolzano Via Centrale: bvc (Bolzano)"],
+        ),
+        (
+            "ponte adige bolzano",
+            &["PONTE ADIGE: PA pa (Bolzano)", "Bolzano Via Ponte Adige: vpa (Bolzano)"],
         ),
         // In a municipality that the extract cuts, in a province, and abroad.
         ("autostrada", &["Autostrada A1: a1 a2 ()"]),

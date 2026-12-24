@@ -314,7 +314,8 @@ impl StopSearch {
     /// 4. the fewest words of the query that are not in the own name of the
     ///    place, nor in one that another railway gives it, but only in that of a
     ///    bus stop merged into it: `venezia` does not find Vicenza first, for
-    ///    its stop `Vicenza FS Viale Venezia`;
+    ///    its stop `Vicenza FS Viale Venezia`. None when the query is one of its
+    ///    whole names, also with the town;
     /// 5. less than [`NEAR_M`] from `near`, if rule 3 holds: `ospedale` finds
     ///    the hospital of the city before a station `Ospedale` far away. For a
     ///    word that is not typed to its end the large stations help more;
@@ -425,7 +426,7 @@ impl StopSearch {
                         true,
                         if is_exact { 0 } else { by_town },
                         Reverse(is_whole),
-                        foreign,
+                        if is_exact { 0 } else { foreign },
                         // Rule 5, set below.
                         false,
                         Reverse(place.has_rail()),
