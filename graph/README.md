@@ -211,9 +211,8 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
 `tests/fixture.rs` against the hand-written feed in `tests/fixtures/tiny`
 (see its README), `tests/netex.rs`, which wants the same answers from
 `tests/fixtures/tiny-netex`, and `tests/actv_smoke.rs` against `data/gtfs/actv_aut.zip`
-(or `TM_GTFS_PATH`), which is skipped when the file is absent. The smoke test
-also checks the contract's ACTV examples when the zip is the one they came
-from. In a debug build it spends about 20 s loading the real feed.
+(or `TM_GTFS_PATH`), which is skipped when the file is absent. In a debug build
+the smoke test spends about 20 s loading the real feed.
 `tests/regional_smoke.rs` (ignored) loads the real MOM Treviso feed
 (`calendar_dates.txt` only; 4 358 stops, 1 185 patterns, 0.5 s) and the
 clipped Trenitalia Veneto feed (150 stations, 379 patterns, 0.1 s):
