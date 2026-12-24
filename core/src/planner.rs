@@ -983,12 +983,29 @@ impl Planner {
             let is_answered = direct.is_some()
                 || own.without_transit(direct).is_some()
                 || walked.iter().any(|j| asked.is_in_window(j));
-            for OwnSearch { vehicle_use, found, .. } in parked.iter_mut().chain(&mut carried) {
-                let Some(found) = found else { continue };
-                found.selection.journeys.retain(|j| {
+            // Keeps what is worth it: true when that is nothing of what was found.
+            let sift = |search: &mut Option<OwnSearch>| {
+                let Some(OwnSearch { vehicle_use, found: Some(found), .. }) = search else {
+                    return false;
+                };
+                let journeys = &mut found.selection.journeys;
+                let had_any = !journeys.is_empty();
+                journeys.retain(|j| {
                     (!is_answered || asked.is_in_window(j))
                         && own.is_worth_it(*vehicle_use, j, walked, direct)
                 });
+                had_any && journeys.is_empty()
+            };
+            sift(&mut carried);
+            // The search takes a long way on the vehicle to be there a minute earlier. One
+            // with short ways only can still be worth it.
+            if sift(&mut parked) && !own.is_parked() {
+                if let Some(OwnSearch { prepared, pg, .. }) = &mut parked {
+                    prepared.access.retain(|way| way.duration_s <= own.max_ride_s / 2);
+                    *pg = PlanGraphs::new(self.graphs.len());
+                }
+                OwnSearch::run(&mut parked, &self, &asked).await;
+                sift(&mut parked);
             }
         }
         let (described, ..) = tokio::join!(

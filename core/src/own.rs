@@ -320,7 +320,7 @@ impl Own {
     pub fn without_transit(&self, walk: Option<DirectWalk>) -> Option<(VehicleUse, u32)> {
         let [duration_s, moving_s] = self.door_to_door()?;
         // Who comes back for it does not leave it there to be home earlier.
-        let is_back = self.parked.is_some();
+        let is_back = self.is_parked();
         let is_worth_it =
             is_back || walk.is_none_or(|w| duration_s + MIN_WHOLE_WAY_GAIN_S <= w.duration_s);
         let is_for = |asked| self.uses.contains(&asked);
@@ -332,6 +332,11 @@ impl Own {
         } else {
             None
         }
+    }
+
+    /// Whether it waits somewhere.
+    pub fn is_parked(&self) -> bool {
+        self.parked.is_some()
     }
 
     /// Whether `journey` with the vehicle in this use is worth it next to those that are

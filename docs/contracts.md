@@ -1486,7 +1486,9 @@ because no timetable covers the date (`date_out_of_range`).
   itinerary of the answer without a vehicle, own or shared (2 more for each transfer it
   has more), and is 5 minutes shorter than the direct walk. A bicycle or a kick scooter
   must also spare at least 10 minutes, of travel time and time on the vehicle together,
-  next to the whole way on it, whether that was asked for or not. A car is left no nearer
+  next to the whole way on it, whether that was asked for or not. When no journey that was
+  found is worth it, there is a second search with ways of at most half of `max_ride_s`: a
+  shorter way can be worth it where a longer one that arrives earlier is not. A car is left no nearer
   to the destination than a third of the distance between the two ends, and no farther
   from the origin than the destination, as the crow flies: without traffic it is so much
   faster than the rest that journeys into a town would drive to its middle, or past it,
