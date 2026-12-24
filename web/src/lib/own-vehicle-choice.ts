@@ -18,8 +18,10 @@ export const MAX_RIDE_OPTIONS: readonly SearchOption[] = [5, 10, 15, 20, 30, 45,
 /** Where the traveller left a vehicle. */
 export interface ParkedVehicle extends LatLon {
   mode: OwnVehicleMode
-  /** `Bici Park Mestre`, or what kind of place it is. */
+  /** `Bici Park Mestre, VENEZIA MESTRE`: its name, or what kind of place it is, and the stop. */
   label: string
+  /** RFC 3339. */
+  left_at: string
   parking_id: string | null
 }
 
@@ -67,21 +69,21 @@ export function toOwnVehicle({ choice, ownVehicles }: { choice: OwnVehicleChoice
 
 const KEY = 'transitmesh.own-vehicle'
 
-/** A place is kept as long as the vehicle stands there. It is only in this browser, and goes to the core only within a search. */
+/** The place is only in this browser, until the traveller deletes it, and goes to the core only within a search. */
 export function saveOwnVehicle(choice: OwnVehicleChoice) {
-  writeStored(KEY, JSON.stringify(choice.isParked ? choice : { ...choice, parked: null }))
+  writeStored(KEY, JSON.stringify(choice))
 }
 
-/** The choice of the last visit, without what cannot be read. */
-export function loadOwnVehicle(): OwnVehicleChoice {
-  const { mode, uses, maxRideS, parked } = parse(readStored(KEY))
-  const isPlace = OWN_VEHICLE_MODES.includes(parked?.mode) && Number.isFinite(parked.lat) && Number.isFinite(parked.lon)
+/** The choice of the last visit, without what cannot be read. Who left the vehicle before `today` (`YYYY-MM-DD`) has it at home by now. */
+export function loadOwnVehicle(today: string): OwnVehicleChoice {
+  const { mode, uses, maxRideS, parked, isParked } = parse(readStored(KEY))
+  const isPlace = OWN_VEHICLE_MODES.includes(parked?.mode) && Number.isFinite(parked.lat) && Number.isFinite(parked.lon) && typeof parked.left_at === 'string'
   return {
     mode: OWN_VEHICLE_MODES.includes(mode) ? mode : null,
     uses: VEHICLE_USES.filter((use) => Array.isArray(uses) && uses.includes(use)),
     maxRideS: MAX_RIDE_OPTIONS.some(({ value }) => value === maxRideS) ? maxRideS : null,
     parked: isPlace ? parked : null,
-    isParked: isPlace,
+    isParked: isPlace && isParked === true && parked.left_at.slice(0, 10) >= today,
   }
 }
 

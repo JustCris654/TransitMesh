@@ -5,11 +5,13 @@ import { describeParking, getParkingLabel, getPushedMetres, isParkingPlace, NO_T
 import { LegChip } from './leg-chips.tsx'
 
 /** A way on the own vehicle, with the place where it is left or taken again. */
-export function OwnLegStep({ leg, fromName, toName, onGoBack }: { leg: Leg; fromName: string; toName: string; onGoBack: (parked: ParkedVehicle) => void }) {
+export function OwnLegStep({ leg, next, fromName, toName, onGoBack }: { leg: Leg; next: Leg | undefined; fromName: string; toName: string; onGoBack: (parked: ParkedVehicle) => void }) {
   const mode = leg.mode as OwnVehicleMode
   const { the, end } = OWN_VEHICLE_WORDS[mode]
   const [isTaken, isLeft] = [leg.from, leg.to].map(isParkingPlace)
   const { lat, lon, name, parking } = leg.to
+  // The stop tells one `Parcheggio bici` from another; where no place is known it is the place.
+  const stopName = next && (next.mode === 'walk' ? next.to : next.from).name
   const pushedM = getPushedMetres(leg)
   const facts = [
     formatDistance(leg.distance_m),
@@ -40,7 +42,7 @@ export function OwnLegStep({ leg, fromName, toName, onGoBack }: { leg: Leg; from
           <button
             type="button"
             className="button button--chip button--small step__action"
-            onClick={() => onGoBack({ mode, lat, lon, label: name || getParkingLabel(parking), parking_id: parking.parking_id })}
+            onClick={() => onGoBack({ mode, lat, lon, label: [...new Set([name || getParkingLabel(parking), stopName])].filter(Boolean).join(', '), left_at: leg.arrival, parking_id: parking.parking_id })}
           >
             Torna a riprenderl{end}
           </button>

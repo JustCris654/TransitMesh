@@ -36,7 +36,7 @@ import { loadOwnVehicle, saveOwnVehicle, toOwnVehicle, type OwnVehicleChoice, ty
 import { getAvailableTrips, type SampleTrip } from './lib/sample-trips.ts'
 import { ANY_TRANSFERS, DEFAULT_MAX_ACCESS_M, DEFAULT_SEARCH_WINDOW_S, DEFAULT_WALK_SPEED_MPS, TRANSIT_MODES } from './lib/search-options.ts'
 import { getAvailableSharingModes, loadSharingModes, saveSharingModes } from './lib/sharing.ts'
-import { toDatePart, toDateTimeInputValue, toDepartureParam } from './lib/time.ts'
+import { toDatePart, toDateTimeInputValue, toDepartureParam, toServiceDate } from './lib/time.ts'
 
 /** The contract allows 3 to 5 (`max_itineraries`, an upper bound); ask for the most. */
 const MAX_ITINERARIES = 5
@@ -80,7 +80,7 @@ export function App() {
   const [avoidModes, setAvoidModes] = useState<TransitMode[]>([])
   const sharingSystems = useSharingSystems()
   const [sharingModes, setSharingModes] = useState(loadSharingModes)
-  const [ownVehicle, setOwnVehicle] = useState(loadOwnVehicle)
+  const [ownVehicle, setOwnVehicle] = useState(() => loadOwnVehicle(toServiceDate({ epochMs: Date.now(), timeZone })))
   /** Service date (`YYYY-MM-DD`) of the last search, the base of the `+1` day marks. */
   const [searchDate, setSearchDate] = useState<string | null>(null)
   const [isCoverageVisible, setIsCoverageVisible] = useState(true)
