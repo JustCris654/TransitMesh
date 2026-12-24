@@ -12,6 +12,7 @@
   --danger-bg: #fdecea;
   --danger-ink: #a50e0e;
   --shared: #c2185b;
+  --own: #4b6a00;
   --live: #17723a;
   --late: #a8420a;
   --early: #1b5e9e;
@@ -814,7 +815,7 @@ select {
   animation: live-pulse 2s ease-in-out infinite;
 }
 
-.alert-count {
+.card-warnings {
   align-self: flex-start;
   font-size: 0.78rem;
   font-weight: 600;
@@ -1059,6 +1060,10 @@ select {
   border-radius: 0;
 }
 
+.step__rail--own {
+  background: var(--own);
+}
+
 .step__rail--wait {
   width: 0;
   border-left: 2px solid var(--line);
@@ -1152,6 +1157,34 @@ select {
 .step__alternatives ul {
   padding-left: 0;
   list-style: none;
+}
+
+.bicycle-note {
+  display: flex;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.bicycle-note .mode-icon {
+  margin-top: 1px;
+}
+
+.bicycle-note a {
+  white-space: nowrap;
+  color: inherit;
+}
+
+.bicycle-note--allowed {
+  color: var(--live);
+}
+
+.bicycle-note--not_allowed {
+  color: var(--danger-ink);
+}
+
+.bicycle-note--unknown {
+  color: var(--late);
 }
 
 .step__dot {
@@ -1445,6 +1478,22 @@ select {
   background: var(--shared);
   border: 2px solid #ffffff;
   border-radius: 50%;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 45%);
+  cursor: help;
+}
+
+.parking-marker {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  color: #ffffff;
+  background: var(--own);
+  border: 2px solid #ffffff;
+  border-radius: 6px;
   box-shadow: 0 1px 4px rgb(0 0 0 / 45%);
   cursor: help;
 }

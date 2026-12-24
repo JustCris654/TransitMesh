@@ -15,7 +15,7 @@ export interface GuidedJourney {
 
 const KEY = 'tm-guided-journey'
 /** To be raised when the shape of what is saved changes: a journey of another version is dropped. */
-const VERSION = 2
+const VERSION = 3
 
 export function saveJourney({ itinerary, request, timeZone }: Omit<GuidedJourney, 'isResumed'>) {
   writeStored(KEY, JSON.stringify({ version: VERSION, itinerary, request, timeZone, savedMs: Date.now() }))
@@ -43,6 +43,6 @@ function parse(text: string | null) {
 }
 
 /** Guidance follows walks and rides by public transport, today and not after their end. */
-export function canGuide({ departure, arrival, legs }: Itinerary, nowMs: number) {
-  return !legs.some(isSharedLeg) && Date.parse(arrival) > nowMs && Date.parse(departure) - nowMs < KEEP_JOURNEY_S * 1000
+export function canGuide({ departure, arrival, legs, vehicle_use }: Itinerary, nowMs: number) {
+  return vehicle_use === null && !legs.some(isSharedLeg) && Date.parse(arrival) > nowMs && Date.parse(departure) - nowMs < KEEP_JOURNEY_S * 1000
 }

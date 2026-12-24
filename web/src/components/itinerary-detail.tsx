@@ -19,6 +19,7 @@ import {
   resolveLineColors,
   type NetworkChange,
 } from '../lib/legs.ts'
+import { BICYCLE_STATE_LABELS, getParkingLabel } from '../lib/own-vehicle.ts'
 import { getArrivalTime, getDepartureTime, getLiveStatus } from '../lib/realtime.ts'
 import { describeRental } from '../lib/sharing.ts'
 import { AlertList } from './alert-list.tsx'
@@ -27,6 +28,7 @@ import { LegChip, LegChips, LineChip } from './leg-chips.tsx'
 import { LiveBadge } from './live-badge.tsx'
 import { LiveClock } from './live-clock.tsx'
 import { ModeIcon } from './mode-icon.tsx'
+import { BicycleNote, OwnLegStep } from './own-vehicle-steps.tsx'
 import { RentalLink } from './rental-link.tsx'
 
 const MIN_WAIT_SHOWN_S = 60
@@ -81,6 +83,7 @@ export function ItineraryDetail({ itinerary, origin, destination, referenceDate,
                 change={getNetworkChange({ legs, index })}
                 fromName={placeName(leg.from, previous ?? leg)}
                 toName={placeName(leg.to, legs[index + 1] ?? leg)}
+                isWithBicycle={itinerary.vehicle_use === 'on_board'}
               />
             </li>
           )
@@ -99,7 +102,17 @@ export function ItineraryDetail({ itinerary, origin, destination, referenceDate,
   )
 }
 
-function LegSteps({ leg, change, fromName, toName }: { leg: Leg; change: NetworkChange | null; fromName: string; toName: string }) {
+interface LegStepsProps {
+  leg: Leg
+  change: NetworkChange | null
+  fromName: string
+  toName: string
+  /** The traveller has it with them on the whole journey, in hand where they walk. */
+  isWithBicycle: boolean
+}
+
+function LegSteps({ leg, change, fromName, toName, isWithBicycle }: LegStepsProps) {
+  if (leg.own_vehicle) return <OwnLegStep leg={leg} fromName={fromName} toName={toName} />
   if (isSharedLeg(leg)) return <SharedLegStep leg={leg} />
   if (leg.mode === 'walk')
     return (
@@ -116,6 +129,7 @@ function LegSteps({ leg, change, fromName, toName }: { leg: Leg; change: Network
               {MODE_LABELS.walk} {formatDistance(leg.distance_m)} · {formatDuration(leg.duration_s)}
             </span>
           )}
+          {isWithBicycle && <span className="step__sub">Con la bici a mano</span>}
           <span className="step__sub">{getWalkDescription({ leg, fromName, toName })}</span>
         </span>
       </div>
@@ -148,6 +162,7 @@ function LegSteps({ leg, change, fromName, toName }: { leg: Leg; change: Network
           </span>
         )}
         {leg.tight_change && <span className="step__tight-change">{describeTightChange(leg)}</span>}
+        {leg.bicycles && <BicycleNote rule={leg.bicycles} operator={operator} isWithBicycle={isWithBicycle} />}
         <span className="step__stop">
           Sali a <strong>{fromName}</strong>
         </span>
@@ -221,6 +236,7 @@ function Alternatives({ leg }: { leg: Leg }) {
               {other.headsign && <span>direzione {other.headsign}</span>}
               {stop && <span>{stop}</span>}
               {other.to.name !== leg.to.name && <span>fino a {other.to.name}</span>}
+              {other.bicycles && other.bicycles.state !== leg.bicycles?.state && <em>{BICYCLE_STATE_LABELS[other.bicycles.state]}</em>}
               {!other.keeps_connections && <em>non arriva in tempo per il resto del viaggio</em>}
             </li>
           )
@@ -310,11 +326,12 @@ function NetworkChangeBadge({ change }: { change: NetworkChange }) {
 /**
  * The core names request points `Origin`/`Destination`: show the name of
  * the chosen place or address, else "Partenza" / "Destinazione". It has no name for a
- * shared vehicle in the street: show the kind of vehicle, that of the `neighbour` leg.
+ * vehicle in the street: show its kind, that of the `neighbour` leg. Some parking places
+ * have none either.
  */
 function getPlaceName({ place, neighbour, origin, destination }: { place: Place; neighbour: Leg; origin: Endpoint | null; destination: Endpoint | null }) {
   if (place.stop_id !== null || place.station_id !== null) return place.name
   if (place.name === 'Origin') return origin?.isNamed ? origin.label : 'Partenza'
   if (place.name === 'Destination') return destination?.isNamed ? destination.label : 'Destinazione'
-  return place.name || getLegLabel(neighbour)
+  return place.name || (place.parking ? getParkingLabel(place.parking) : getLegLabel(neighbour))
 }

@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import type { Itinerary, Leg, PlanRequest } from '../api/contract.ts'
+import type { Itinerary, Leg, OwnVehicle, PlanRequest } from '../api/contract.ts'
 import { buildMockPlan } from '../api/mock/mock-core.ts'
+import { canGuide } from '../lib/guided-journey.ts'
 import { toItineraryFeatures } from '../lib/map-features.ts'
 import { getLiveStatus } from '../lib/realtime.ts'
 import { ItineraryDetail } from './itinerary-detail.tsx'
@@ -154,5 +155,63 @@ describe('ItineraryDetail, shared vehicles', () => {
 
   it('offers no shared vehicle unless asked', () => {
     expect(plan({}).flatMap(({ legs }) => legs).every((leg) => leg.rental === null)).toBe(true)
+  })
+})
+
+describe('ItineraryDetail, own vehicle', () => {
+  const treviso = { lat: 45.666, lon: 12.2452 }
+  const find = ({ uses, ...own }: OwnVehicle, request: Partial<PlanRequest> = {}) =>
+    plan({ ...request, own_vehicle: { uses, ...own } }).find(({ vehicle_use }) => vehicle_use === uses[0])!
+
+  it('leaves the bicycle at a place, with what is known of it, and does not take it for a shared one', () => {
+    const itinerary = find({ mode: 'bicycle', uses: ['park'] })
+    expect(itinerary.legs.map((leg) => leg.mode)).toEqual(['bicycle', 'walk', 'rail', 'walk'])
+    const { text } = renderText(itinerary)
+    expect(text).toContain('La tua bici')
+    expect(text).toContain('di cui 1 min per parcheggiare')
+    expect(text).toContain('Lascia la bici a Bici Park Mestre')
+    // Nobody knows whether it is watched over.
+    expect(text).toContain('Parcheggio bici · coperto · a pagamento · 807 posti in tutto · lun-sab 06:00-23:00')
+    expect(text).toContain('Bici Park Mestre → VENEZIA MESTRE')
+    expect(text).not.toMatch(/mezzo in strada|traffico|Avvia/)
+    expect(canGuide(itinerary, NOW)).toBe(false)
+
+    const { rentals, parkings, stops } = toItineraryFeatures(itinerary)
+    expect(rentals).toEqual([])
+    expect(parkings).toEqual([{ point: [12.2311, 45.4822], isKnown: true, label: 'Parcheggio bici · Bici Park Mestre' }])
+    expect(stops.features.map(({ properties }) => properties.name)).toEqual(['VENEZIA MESTRE', 'PADOVA'])
+  })
+
+  it('says where no place is known, and that a car has no traffic', () => {
+    const back = { from: treviso, to: stazione }
+    const { text } = renderText(find({ mode: 'scooter', uses: ['park'] }, back))
+    expect(text).toContain('Lascia il monopattino a TREVISO CENTRALE Nessun parcheggio bici noto: cerca dove legarlo')
+    const car = renderText(find({ mode: 'car', uses: ['park'] }, back)).text
+    expect(car).toMatch(/m in auto · \d+ m a piedi · tempi senza traffico/)
+    expect(car).toContain("Lascia l&#x27;auto nel parcheggio Parcheggio pubblico vicino alla stazione")
+  })
+
+  it('goes back to where the bicycle waits, known to the core or not', () => {
+    const waiting = { mode: 'bicycle' as const, uses: ['park' as const], parked_at: { lat: 45.4822, lon: 12.2311 } }
+    const back = { from: padova, to: centro }
+    expect(renderText(find({ ...waiting, parking_id: 'way/88291078' }, back)).text).toContain('Riprendi la bici a Bici Park Mestre Parcheggio bici · coperto')
+    const { text } = renderText(find(waiting, back))
+    expect(text).toContain("Riprendi la bici dove l&#x27;hai lasciata")
+  })
+
+  it('names the rule of each ride with the bicycle on board, and no unknown one as a yes', () => {
+    const toPadova = find({ mode: 'bicycle', uses: ['on_board'] })
+    const { html, text } = renderText(toPadova)
+    expect(text).toContain('Bici ammessa. Solo sui treni con il pittogramma')
+    expect(html).toContain('href="https://www.trenitalia.com/it/regionale/bici-e-mezzi-elettrici.html"')
+    expect(text).toMatch(/di cui 1 min per salire · \d+ m con la bici a mano/)
+    // Ridden, then pushed to the platform.
+    const [ridden, pushed] = toItineraryFeatures(toPadova).legs.features
+    expect([ridden, pushed].map(({ properties }) => [properties.legIndex, properties.isWalk])).toEqual([[0, false], [0, true]])
+    expect(pushed.geometry.coordinates[0]).toEqual(ridden.geometry.coordinates.at(-1))
+
+    const unsure = renderText(find({ mode: 'bicycle', uses: ['on_board'], include_unknown: true }, { to: treviso })).text
+    expect(unsure).toContain('Non sappiamo se la bici è ammessa. Chiedi a Trenitalia.')
+    expect(unsure).not.toContain('Bici ammessa')
   })
 })
