@@ -217,7 +217,7 @@ phone (`src/device/`) and to the core: `RefreshItinerary` for all rides to come
 every 20 to 60 s, and `GetTrip` once for each, because only it has the line
 before and after the ride. A refresh sends no position, only since when the
 traveller is at the stop. Nothing is asked while the page is hidden, nor from
-half an hour after the last arrival on. On a core without `RefreshItinerary`,
+half an hour after the end of the journey on. On a core without `RefreshItinerary`,
 `GetTrip` and `ListVehiclePositions` do the same, and other journeys start from
 the next stop. The tests of the engine move simulated travellers
 (`src/guidance/simulation.ts`), whose phone can give a position every 1 to 10

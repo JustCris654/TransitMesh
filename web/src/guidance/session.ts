@@ -38,6 +38,7 @@ export function startSession({ journey, onChange }: { journey: GuidedJourney; on
   const controllers = new Set<AbortController>()
   let isRecording = isRecordingWanted()
   let stopPosition: (() => void) | null = null
+  let letScreenOff: (() => void) | null = null
   let isRefreshing = false
   let refreshedFor = ''
   let refreshAtMs = 0
@@ -94,7 +95,11 @@ export function startSession({ journey, onChange }: { journey: GuidedJourney; on
       void refresh(needs)
     }
     if (search && search !== searching && nowMs >= searchAtMs) void findJourneys(search)
-    if (isForgotten(view.state)) letScreenOff()
+    if (!isForgotten(view.state)) letScreenOff ??= keepScreenOn((isScreenKept) => update({ isScreenKept }))
+    else if (letScreenOff) {
+      letScreenOff()
+      letScreenOff = null
+    }
     // Long enough on the screen after the arrival.
     if (view.state.phase === 'done' && nowMs - view.state.phaseMs > set.CLOSE_AFTER_S * 1000) stopPosition?.()
   }
@@ -177,7 +182,6 @@ export function startSession({ journey, onChange }: { journey: GuidedJourney; on
   let isOver = false
   saveJourney(journey)
   followPosition()
-  const letScreenOff = keepScreenOn((isScreenKept) => update({ isScreenKept }))
   document.addEventListener('visibilitychange', handleVisibility)
   const timer = setInterval(tick, 1000)
   // Not in this call: the caller has nothing to show it with yet.
@@ -195,7 +199,7 @@ export function startSession({ journey, onChange }: { journey: GuidedJourney; on
       clearInterval(timer)
       document.removeEventListener('visibilitychange', handleVisibility)
       stopPosition?.()
-      letScreenOff()
+      letScreenOff?.()
       for (const controller of controllers) controller.abort()
     },
   }
