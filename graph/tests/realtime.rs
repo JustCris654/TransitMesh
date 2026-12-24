@@ -420,9 +420,9 @@ async fn a_stop_that_was_passed_keeps_its_time() {
 
     // The graph has just started: only the position tells that it has left A.
     let (state, app) = start(load_fixture());
-    apply(&state, hm(7, 54), seen(&[(3, hm(8, 6))], Some((3, 1.5))));
+    apply(&state, hm(7, 54), seen(&[(3, hm(8, 6))], Some((2, 0.5))));
     assert_eq!(departures(&app).await[0], hm(7, 54));
-    apply(&state, hm(7, 56), seen(&[(3, hm(8, 9))], Some((3, 1.5))));
+    apply(&state, hm(7, 56), seen(&[(3, hm(8, 9))], Some((2, 0.5))));
     assert_eq!(departures(&app).await[0], hm(7, 54));
 
     // The positions fail while the bus is at A, and then it passes B.
@@ -448,9 +448,9 @@ async fn a_stop_that_was_passed_keeps_its_time() {
         answer
     };
     // Then its position is gone too.
-    for (now, place) in [(hm(7, 55), Some((3, 1.5))), (hm(8, 17), None)] {
+    for (now, place) in [(hm(8, 1), Some((3, 1.5))), (hm(8, 17), None)] {
         apply(&state, now, one_delay(place));
-        assert_eq!(departures(&app).await, [hm(7, 55), hm(7, 55), hm(8, 16)]);
+        assert_eq!(departures(&app).await, [hm(8, 0), hm(8, 1), hm(8, 16)]);
     }
 
     // It left A when planned: that was a prediction too.
@@ -492,6 +492,10 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
     let (state, app) = start(load_fixture());
     apply(&state, hm(7, 55), seen(&[(1, hm(8, 0))], Some((1, 0.5))));
     assert_eq!(departures(&app).await[0], hm(8, 0));
+    // The source names the last stop before the bus has left the first one.
+    let (state, app) = start(load_fixture());
+    apply(&state, hm(7, 59), seen(&[(1, hm(8, 2)), (3, hm(8, 23))], Some((3, 2.0))));
+    assert_eq!(departures(&app).await, [hm(8, 2), hm(8, 12), hm(8, 23)]);
     // A bus that waits at its first stop is late at the others too, also at those that
     // had a prediction.
     let (state, app) = start(load_fixture());
@@ -548,10 +552,15 @@ async fn a_round_ends_where_it_began() {
     assert_eq!(departures(&app).await[..3], [hm(8, 23), hm(8, 33), hm(8, 43)]);
 
     // Before the start some sources name a stop too far ahead.
-    let (state, app) = start(load_fixture());
-    apply(&state, hm(7, 50), seen(&[(1, hm(8, 0))], Some((3, 0.5))));
-    apply(&state, hm(8, 5), seen(&[(1, hm(8, 9))], Some((1, 0.0))));
-    assert_eq!(departures(&app).await, [hm(8, 9), hm(8, 19), hm(8, 29)]);
+    let far = "R1_0800,08:20:00,08:20:00";
+    let (state, app) = start(feed_with("ahead", far, "R1_0800,08:12:00,08:12:00"));
+    for now in [hm(7, 54), hm(7, 55)] {
+        apply(&state, now, seen(&[(1, hm(8, 0))], Some((3, 0.5))));
+    }
+    for (now, departure) in [(hm(8, 6), hm(8, 9)), (hm(8, 12), hm(8, 13))] {
+        apply(&state, now, seen(&[(1, departure)], Some((1, 0.0))));
+        assert_eq!(departures(&app).await[0], departure);
+    }
 }
 
 /// `R1_LATE` leaves A at 24:30.

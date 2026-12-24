@@ -35,6 +35,10 @@ const POSITION_AGE_S: i64 = 180;
 /// A vehicle this near a stop is at it.
 const AT_STOP_M: f64 = 50.0;
 
+/// A vehicle is not this early: its source names a stop much later in the trip, one near by
+/// or the last one before the start.
+const TOO_EARLY_S: ServiceTime = 1200;
+
 /// How long after its position a vehicle leaves its first stop, and a ferry any stop,
 /// at the earliest: they wait there, a bus at a later stop is about to leave.
 const WAIT_S: ServiceTime = 60;
@@ -611,6 +615,9 @@ fn place_of(
     } else {
         named + usize::from(named + 1 < planned.len() && is_beyond())
     };
+    if planned[next_stop] - seen_at > TOO_EARLY_S {
+        return None;
+    }
     let waits = next_stop == 0 || is_ferry(feed, trip.route);
     let leaves_at = seen_at + if waits { WAIT_S } else { 0 };
     let leaves_at = is_at(next_stop).then_some(leaves_at);
