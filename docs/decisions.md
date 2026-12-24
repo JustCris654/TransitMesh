@@ -137,7 +137,7 @@ possible, what was chosen and why. Numbers are medians on an Apple M4 Max with t
 | A ride that is gone, a feed that is down | an error; a state of that ride | a state | the other rides are still worth an answer |
 | Whether a change still works | seconds only; a verdict of its own; the rule of the plan | seconds and a verdict with the rule of the plan | a change must not be safe in one call and tight in the other |
 | Age of the real-time data | when the graph read the source; when a vehicle last sent its position | the newest position of the feed | no change to the graphs. A source of predictions that stops is seen only when the graph drops it, after five minutes |
-| A trip that its source drops for a minute | the core remembers it; the client does | the client | the core would need a state per trip or per journey |
+| A trip that its source drops for some minutes | the core remembers it; the client does; the graph does | the graph, for 10 minutes | it has the last state at hand, and plans, boards and every client get the same. For so long the last times are nearer to the vehicle than the timetable |
 | A plan from on board | from the next stop, as a point; a first ride that is under way | a ride, from the stop before the next one | staying on board needs no change of vehicle, and the answer has the same form as the others |
 | A vehicle that should be further on | believe the timetable; believe the traveller | the traveller: it is late by the difference | they are on it |
 

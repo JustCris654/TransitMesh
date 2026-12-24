@@ -85,6 +85,7 @@ fn busy_day() -> Snapshot {
         ..CallUpdate::default()
     };
     Snapshot {
+        at: 0,
         trips: vec![
             // 15 minutes late from B on: the trips behind it are faster now.
             update("R1_0800", Some(DATE), vec![call(2, at(hm(8, 25)))]),
@@ -775,6 +776,37 @@ async fn next_departures_have_the_best_known_times() {
     assert_eq!(alert_ids(&trams), ["trams"]);
     let none = departures("D", saturday, hm(11, 0), hm(12, 0)).await;
     assert_eq!(none, json!({"departures": [[]], "routes": [], "alerts": []}));
+}
+
+/// Sources lose a run for some minutes, with its vehicle on its way all the time.
+#[tokio::test]
+async fn a_run_that_its_source_loses_keeps_its_times_for_a_while() {
+    let state = AppState::ready(load_fixture());
+    let app = app(state.clone());
+    let answer = |now: i32, trips: Vec<TripUpdate>| {
+        let at = MIDNIGHT + i64::from(now);
+        apply(&state, now, Snapshot { at, trips, ..Snapshot::default() });
+    };
+    let late = update("R1_0900", Some(DATE), vec![call(10, Some(Prediction::Delay(120)))]);
+    let extra = busy_day().trips.remove(4);
+    let canceled = TripUpdate { change: TripChange::Canceled, calls: vec![], ..late.clone() };
+    let from_a = || board(&app, "A", hm(8, 45), hm(9, 5));
+
+    answer(hm(8, 40), vec![late.clone(), extra]);
+    for lost in [hm(8, 41), hm(8, 50)] {
+        answer(lost, vec![]);
+        assert_eq!(from_a().await, ["EXTRA added", "R1_0900 updated"]);
+    }
+    answer(hm(8, 51), vec![]);
+    assert_eq!(from_a().await, ["R1_0900 scheduled"]);
+    // A new word counts at once, also for a run that was lost.
+    answer(hm(8, 52), vec![late]);
+    answer(hm(8, 53), vec![]);
+    answer(hm(8, 54), vec![canceled]);
+    assert_eq!(from_a().await, ["R1_0900 canceled"]);
+    // No source answers any more.
+    apply(&state, hm(8, 59), Snapshot::default());
+    assert_eq!(from_a().await, ["R1_0900 scheduled"]);
 }
 
 /// The trips on the board of `stop_id` from `from` to `to`, on the clock of

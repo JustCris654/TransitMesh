@@ -25,7 +25,8 @@ enum Mode {
 enum RealtimeState {
   // No real-time data: the times are those of the timetable.
   REALTIME_STATE_UNSPECIFIED = 0;
-  // The times are predicted or measured.
+  // The times are predicted or measured. What the source said last about the trip
+  // can be 10 minutes old.
   REALTIME_STATE_UPDATED = 1;
   // The trip does not run, or skips this stop.
   REALTIME_STATE_CANCELED = 2;

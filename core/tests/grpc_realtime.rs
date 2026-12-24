@@ -145,6 +145,7 @@ fn disrupted() -> Snapshot {
         measured_at: MIDNIGHT + 8 * 3600,
     };
     Snapshot {
+        at: 0,
         trips: vec![
             update(
                 "E1",

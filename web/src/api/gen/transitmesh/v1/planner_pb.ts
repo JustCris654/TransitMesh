@@ -1495,10 +1495,9 @@ export const RideUpdate_State = {
   UNSPECIFIED: 0,
 
   /**
-   * The times are those of the timetable: nothing else is known. A ride can go
-   * back to this from STATE_LIVE for a minute or two, because sources drop a trip
-   * now and then, often when it is about to leave. The vehicle is not on time
-   * again: keep its last live times for that long.
+   * The times are those of the timetable: nothing else is known. A ride goes back
+   * to this from STATE_LIVE when its source has not had the trip for 10 minutes.
+   * The vehicle is not on time again: on board, keep its last live times.
    *
    * @generated from enum value: STATE_SCHEDULED = 1;
    */

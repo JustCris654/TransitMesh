@@ -25,7 +25,10 @@ use proto::trip_update::{StopTimeEvent, StopTimeUpdate};
 pub fn read(body: &[u8], now: DateTime<Utc>) -> Result<Snapshot, String> {
     let message = proto::FeedMessage::decode(body).map_err(|e| e.to_string())?;
     let published = message.header.timestamp.unwrap_or(0) as i64;
-    let mut snapshot = Snapshot::default();
+    let mut snapshot = Snapshot {
+        at: now.timestamp(),
+        ..Snapshot::default()
+    };
     for entity in &message.entity {
         if entity.is_deleted() {
             continue;
