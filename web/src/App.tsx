@@ -241,6 +241,8 @@ export function App() {
     runSearch({
       from: origin.point,
       to: destination.point,
+      from_place: origin.place,
+      to_place: destination.place,
       departure,
       arrive_by: isArriveBy,
       max_itineraries: MAX_ITINERARIES,

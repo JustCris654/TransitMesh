@@ -884,6 +884,8 @@ function searchJourney(s: GuidanceState, mustArriveBeforeMs: number) {
   const request: PlanRequest = {
     ...s.request,
     from: { lat, lon },
+    // The traveller is not at the place where they started any more.
+    from_place: undefined,
     departure: toDeparture(next ? Math.max(s.nowMs, next.arrivalMs + s.lagMs) : s.nowMs),
     arrive_by: false,
     sharing_modes: undefined,

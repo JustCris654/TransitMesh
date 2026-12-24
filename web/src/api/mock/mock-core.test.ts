@@ -103,6 +103,14 @@ describe('buildMockPlan', () => {
     expect(itineraries.some((itinerary) => itinerary.legs.length === 1 && itinerary.legs[0].mode === 'walk')).toBe(true)
   })
 
+  it('walks nowhere between the stops of the places that are named', () => {
+    const [to, from] = [{ to_place: { feed_id: 'actv-aut', stop_id: '6027' } }, { from_place: { feed_id: 'actv-aut', stop_id: '5001' } }]
+    const { itineraries } = plan({ ...to, ...from })
+    for (const itinerary of itineraries) expectContractInvariants(itinerary, Date.parse(DEPARTURE))
+    const bus = itineraries.find(({ legs }) => legs[1]?.route?.short_name === '2')
+    expect(bus).toMatchObject({ walk_distance_m: 0, legs: [{ duration_s: 0 }, { to: { name: 'MESTRE CENTRO B2' } }, { duration_s: 0 }] })
+  })
+
   it('works in reverse and respects max_itineraries', () => {
     const { itineraries } = plan({ from: centro.point, to: stazione.point, max_itineraries: 3 })
     expect(itineraries).toHaveLength(3)
