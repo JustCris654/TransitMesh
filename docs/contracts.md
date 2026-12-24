@@ -1798,10 +1798,20 @@ in any feed:
 - the same name, at most 300 m from the main stop of the place;
 - or a name that contains the other, if both are stations: served by rail, or
   named so (`Stazione`, `F.S.`, `Ferrovia`, `Metro`, `M1`). Two stations can be
-  400 m apart if one of them is served by rail.
+  400 m apart if one of them is served by rail;
+- or two names of an airport (`Aeroporto`, `Airport`, `Flughafen`), at most 500 m
+  apart, whatever else they say: `Aeroporto Marco Polo` and `Venezia Aeroporto`. A
+  `Via Aeroporto`, `Bivio Aeroporto` or `Aeroporto Militare` is no airport;
+- or two names of a bus station (`Autostazione`, `Terminal`, `Movicentro`,
+  `Centro Intermodale`, `Bus Station`), at most 130 m apart, or one such name and
+  one that it contains: `Arezzo Terminal` and `Arezzo`.
 
 Names are compared without case, accents, the order of the words, the marks of a
 station and a platform code at the end (`C4`, `"B"`).
+
+The place has the name of its main stop. An airport or a bus station has that of
+its railway station, or else the one that most of its stops have, and an English
+one only if there is no other.
 
 `locality` is the municipality (*comune*) that holds the main stop, with its name
 in Italian. It is not set abroad, for a stop whose position is in the sea, in a
