@@ -337,7 +337,8 @@ impl Own {
             _ => None,
         };
         let moving_s = fed.or(self.way.as_ref().map(|way| way.moving_s)).unwrap_or(0);
-        saves_time(journey, walked, walk) && is_worth_it(moving_s)
+        // Who comes back for it does not leave it there to be home earlier.
+        (self.parked.is_some() || saves_time(journey, walked, walk)) && is_worth_it(moving_s)
     }
 
     /// The legs of the whole way. `at` has the time so many seconds after the start.

@@ -64,6 +64,9 @@ const BUSES: Trips = &[
     ("B,ALL,B2,,,", &[("Casa", "12:16:00"), ("Lontano bus", "12:49:59")]),
     ("B,ALL,B3,,,", &[("Casa", "14:16:00"), ("Lontano bus", "14:50:00")]),
     ("B,ALL,B4,,,", &[("Casa", "19:16:00"), ("Lontano bus", "20:00:00")]),
+    // Home before every train, without the vehicle that waits at the station.
+    ("B,ALL,B5,,,", &[("Lontano bus", "18:01:00"), ("Casa", "18:16:00")]),
+    ("B,ALL,B6,,,", &[("Lontano bus", "18:31:00"), ("Casa", "18:46:00")]),
 ];
 
 struct Stack {
@@ -344,6 +347,10 @@ async fn knows_where_the_vehicle_waits() {
         assert_eq!((&*place.name, place.lon, place.parking), ("", 12.2431, None));
         assert_eq!(unknown.arrival, known.arrival);
     }
+
+    // Home is farther than one would ride to a train.
+    let home_again = stack.plan(request(FAR, town(2.0, 10.0), "17:50", vehicle.clone())).await;
+    assert!(home_again[0].ends_with("bicycle 60+1388+0"), "{home_again:?}");
 
     // 1.7 km from the station: too far to walk, unless the traveller says so.
     let far = back(parked(Mode::Bicycle, &[Park], town(0.0, 4.0)));

@@ -60,7 +60,8 @@ export function toOwnVehicle({ choice, ownVehicles }: { choice: OwnVehicleChoice
     uses: chosen,
     parked_at: parked ? { lat: parked.lat, lon: parked.lon } : undefined,
     parking_id: parked?.parking_id ?? undefined,
-    max_ride_s: choice.maxRideS ?? undefined,
+    // From where it stands there is one way home, however long.
+    max_ride_s: (parked ? null : choice.maxRideS) ?? undefined,
   }
 }
 

@@ -76,7 +76,7 @@ export function OwnVehicleOptions({
               {parked && <span className="own-vehicle__note">{parked.label}</span>}
             </fieldset>
           )}
-          {(isOnBoard || chosen.includes('park')) && (
+          {!parked && (isOnBoard || chosen.includes('park')) && (
             <OptionSelect
               id="max-ride-select"
               label={`Tempo massimo ${RIDE_LABELS[mode]}`}
