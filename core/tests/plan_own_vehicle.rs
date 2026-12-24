@@ -51,6 +51,7 @@ const TRAINS: Trips = &[
     ("R,ALL,N3,,303,,1", &[("Nord", "21:30:00"), ("Est", "21:34:58")]),
     ("R,ALL,N4,,304,,1", &[("Nord", "22:30:00"), ("Est", "22:34:59")]),
     ("R,ALL,C1,,401,", &[("Centrale A1", "17:00:00"), ("Ovest", "17:02:00")]),
+    ("R,ALL,M1,,601,", &[("Nord", "06:30:00"), ("Mezzo", "06:32:10"), ("Est", "06:33:58")]),
     ("R,ALL,K1,,501,,1", &[("Lontano", "20:00:00"), ("Est", "20:15:00")]),
     ("R,ALL,K2,,502,", &[("Nord", "20:26:00"), ("Centrale A1", "20:29:00")]),
     ("R,ALL,K3,,503,,1", &[("Nord", "20:27:00"), ("Centrale A1", "20:30:00")]),
@@ -81,6 +82,7 @@ async fn stack(change: impl FnOnce(&mut Config)) -> Stack {
         stop("Centrale A2", [12.2445, 45.49]),
         stop("Ovest", town(1.8, 0.0)),
         stop("Nord", town(2.0, 8.0)),
+        stop("Mezzo", town(1.0, 8.0)),
         stop("Est", town(0.0, 10.0)),
         stop("Lontano", FAR_STOP),
     ];
@@ -479,7 +481,12 @@ async fn is_worth_taking_out() {
     assert_eq!(found.iter().map(text).collect::<Vec<_>>(), [expected]);
     let place = found[0].legs[0].to.as_ref().unwrap();
     assert_eq!((&*place.name, place.stop_id(), place.feed_id()), ("Stop Nord", "Nord", "rail"));
-    assert!(stack.plan(soon(home(), est, "16:10", bicycle)).await.is_empty());
+    assert!(stack.plan(soon(home(), est, "16:10", bicycle.clone())).await.is_empty());
+    // The latest way to a train goes to Mezzo, 2 minutes more on the bicycle than it is
+    // worth. The one to Nord is there all the same.
+    let short = OwnVehicle { max_ride_s: Some(840), ..bicycle };
+    let expected = "park 06:23:00-06:33:58: bicycle 0+300+120 @ none_known, walk 0, M1, walk 0";
+    assert_eq!(stack.plan(soon(home(), est, "06:10", short)).await, [expected]);
     // On board no time goes to lock it, but some to get to the platform.
     let on_board = own(Mode::Bicycle, &[OnBoard]);
     let expected = "on_board 21:24:00-21:34:58: bicycle 0+300+60, N3, walk 0";
