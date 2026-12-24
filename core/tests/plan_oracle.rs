@@ -13,6 +13,7 @@
 mod common;
 
 use std::fmt::Write as _;
+use std::future::Future;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
@@ -818,16 +819,18 @@ async fn ask_from(
     case
 }
 
-/// Plans `QUERIES` random requests on so many random networks, with `are_places`
-/// between places.
-async fn random_cases(seeds: usize, are_places: bool) -> Vec<Case> {
+/// The `cases_of` so many random networks, a few networks at a time.
+async fn random_cases<F>(seeds: usize, cases_of: impl Fn(u64) -> F + Copy + Send + 'static) -> Vec<Case>
+where
+    F: Future<Output = Vec<Case>> + Send,
+{
     let every = move |first| (first..=seeds).step_by(TASKS);
     let tasks: Vec<_> = (1..=TASKS)
         .map(|first| {
             tokio::spawn(async move {
                 let mut cases = Vec::new();
                 for seed in every(first) {
-                    cases.extend(cases_of(seed as u64, are_places).await);
+                    cases.extend(cases_of(seed as u64).await);
                 }
                 cases
             })
@@ -850,7 +853,9 @@ fn network(seed: u64, are_places: bool) -> (Rng, Arc<Network>) {
     (rng, Arc::new(net))
 }
 
-async fn cases_of(seed: u64, are_places: bool) -> Vec<Case> {
+/// Plans `QUERIES` random requests on a random network, with `are_places` between
+/// places.
+async fn point_cases(seed: u64, are_places: bool) -> Vec<Case> {
     let (mut rng, net) = network(seed, are_places);
     let (_mocks, router) = serve(&net).await;
     let mut out = Vec::new();
@@ -895,7 +900,7 @@ fn report(cases: &[Case]) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn random_plans_hold_the_best_journeys() {
-    let cases = random_cases(SEEDS, false).await;
+    let cases = random_cases(SEEDS, |seed| point_cases(seed, false)).await;
     report(&cases);
 
     // The random networks do ask the hard questions, in both directions.
@@ -932,7 +937,7 @@ async fn random_plans_hold_the_best_journeys() {
 /// The same between places.
 #[tokio::test(flavor = "multi_thread")]
 async fn plans_between_places_hold_the_best_journeys() {
-    let cases = random_cases(SEEDS / 2, true).await;
+    let cases = random_cases(SEEDS / 2, |seed| point_cases(seed, true)).await;
     report(&cases);
 
     let count = |is: &dyn Fn(&Case) -> bool| cases.iter().filter(|c| is(c)).count();
@@ -961,13 +966,7 @@ fn ends_at_other_stop(case: &Case) -> bool {
 /// The same from on board of random vehicles, to points and to places.
 #[tokio::test(flavor = "multi_thread")]
 async fn plans_from_on_board_hold_the_best_journeys() {
-    let tasks: Vec<_> = (1..=2 * SEEDS as u64)
-        .map(|seed| tokio::spawn(on_board_cases(seed, seed > SEEDS as u64)))
-        .collect();
-    let mut cases = Vec::new();
-    for task in tasks {
-        cases.extend(task.await.unwrap());
-    }
+    let cases = random_cases(2 * SEEDS, |seed| on_board_cases(seed, seed > SEEDS as u64)).await;
     report(&cases);
 
     let count = |is: &dyn Fn(&Case) -> bool| cases.iter().filter(|c| is(c)).count();
