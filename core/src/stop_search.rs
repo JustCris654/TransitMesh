@@ -6,15 +6,26 @@
 //! traveller sees as one station or stop, whatever the number of platforms,
 //! road sides and feeds behind it.
 //!
-//! Two stops can only share a place when their names agree and they are close.
+//! Two stops share a place when their names agree and they are close.
 //! Names are compared as sets of words, without the marks that say "this is a
-//! station" (`Stazione`, `F.S.`, `Ferrovia`) and without a platform code at the end:
+//! station" (`Stazione`, `F.S.`, `Metro`, `M1`) and without a platform code at the
+//! end:
 //!
 //! - equal names, at most [`SAME_NAME_M`] apart: one place;
-//! - one name contained in the other (`Trento` and `Trento Stazione Centrale`),
-//!   at most [`STATION_M`] apart: one place only if both are stations, that is
-//!   served by rail or marked as one. `Trento Via Roma` next to the station of
-//!   Trento is another place.
+//! - one name contained in the other (`Trento` and `Trento Stazione Centrale`):
+//!   one place only if both are stations, that is served by rail or marked as
+//!   one. `Trento Via Roma` next to the station of Trento is another place;
+//! - two stations of which one is served by rail can be [`STATION_M`] apart.
+//!
+//! Two operators can call one airport or bus station by names that do not agree
+//! (`Aeroporto Marco Polo`, `Venezia Aeroporto`). There it is enough that both say
+//! what the place is ([`Hub`]):
+//!
+//! - two airports, at most [`AIRPORT_M`] apart: one place. A stop `Via Aeroporto`
+//!   is no airport;
+//! - two bus stations, at most [`BUS_STATION_M`] apart: one place. The same for a
+//!   bus station and a stop or railway station whose name is contained in its own
+//!   (`Arezzo` and `Arezzo Terminal`).
 //!
 //! Distances are measured to the leading stop of the place and never from
 //! neighbour to neighbour, so stops of the same name along a road through two
@@ -39,16 +50,20 @@ use std::sync::Arc;
 
 use tm_contract::{Bbox, Mode};
 
-use crate::geo::haversine_m;
+use crate::geo::{grown, haversine_m};
 use crate::locality::{Localities, Town};
 use crate::stops::{LinkedStops, StopIdx};
 
 /// Farthest stop of the same name from the leading stop of its place.
 const SAME_NAME_M: f64 = 300.0;
-/// The same between two stations, whose forecourts are larger.
+/// The same for a station served by rail, whose forecourt is larger.
 const STATION_M: f64 = 400.0;
-/// Side of the cells that find the places near a stop, in degrees: more than
-/// [`STATION_M`] up to 68 degrees of latitude.
+/// The same between two stops of an airport, from its railway station to the
+/// other end of the terminal.
+const AIRPORT_M: f64 = 500.0;
+/// The same for a bus station: the next one can be 200 m away.
+const BUS_STATION_M: f64 = 130.0;
+/// Side of the cells that find the places near a stop, in degrees.
 const CELL_DEG: f64 = 0.01;
 
 /// Less far than this a place is near the traveller, or near a town.
@@ -58,6 +73,19 @@ const NO_PLACE: u32 = u32::MAX;
 
 /// Every form of "Saint", so that `S. Lucia` and `Santa Lucia` find each other.
 const SAINTS: [&str; 6] = ["s", "san", "sant", "santa", "santi", "santo"];
+/// Words that say "this is a station".
+const STATION_MARKS: [&str; 3] = ["ferrovia", "fs", "stazione"];
+/// The same for a metro: `Lampugnano M1` in Milan and `Anagnina (MA)` in Rome.
+const METRO_MARKS: [&str; 10] =
+    ["m1", "m2", "m3", "m4", "m5", "ma", "mb", "mb1", "mc", "metro"];
+/// What a word for an airport or for a bus station has in it. Some feeds write it
+/// together with the next word: `CataniaAeroporto`, `Autostazione1`.
+const AIRPORT: [&str; 5] = ["aeroport", "aereoport", "aerostazion", "airport", "flughafen"];
+const BUS_STATION: [&str; 6] =
+    ["autostazion", "autolinee", "busbahnhof", "intermodale", "movicentro", "terminal"];
+/// With one of these words a stop is near an airport or on the way to it.
+const NOT_THE_AIRPORT: [&str; 9] =
+    ["bivio", "dir", "direzione", "fs", "militare", "str", "strada", "via", "viale"];
 /// Words that carry no name and that travellers leave out.
 const CONNECTIVES: [&str; 10] = [
     "d", "degli", "dei", "del", "dell", "della", "delle", "dello", "di", "nell",
@@ -173,7 +201,17 @@ struct Unit {
     key: Vec<u32>,
     is_station: bool,
     has_rail: bool,
+    hub: Option<Hub>,
+    /// Named in English by an operator from abroad: `Venice Airport`.
+    is_english: bool,
     routes: usize,
+}
+
+/// A place that every operator names in its own way.
+#[derive(Clone, Copy, PartialEq)]
+enum Hub {
+    Airport,
+    BusStation,
 }
 
 impl StopSearch {
@@ -202,8 +240,11 @@ impl StopSearch {
         let id = |word: &str| word_id(&words, word).expect("a word of the vocabulary");
         let key = |stop: StopIdx| key_ids(&names[stop as usize], id);
 
-        let units = units(stops, routes_of, &names, key);
-        let groups = group(stops, &units);
+        let mut units = units(stops, routes_of, &names, key);
+        let alone = (0..units.len()).map(|u| vec![u]);
+        let groups = group(stops, &mut units, alone, name_reach_m);
+        // Whole places, so that no stop leaves those of its name for a nearer hub.
+        let groups = group(stops, &mut units, groups, hub_reach_m);
         let point = |stop: StopIdx| [stops.stop(stop).lon, stops.stop(stop).lat];
         let heads: Vec<[f64; 2]> = groups.iter().map(|m| point(units[m[0]].head)).collect();
         let town_of = localities.towns_of(&heads);
@@ -245,9 +286,11 @@ impl StopSearch {
             let words = all.iter().flat_map(|&s| &names[s as usize]);
             found_by.extend(words.flat_map(|w| spellings(w)).map(id));
             place_words.push(found_by);
-            let is_own = |u: &Unit| u.key == leader.key || u.has_rail;
+            let namesake = namesake(&units, &members);
+            let is_own = |u: &Unit| u.key == namesake.key || u.has_rail;
             let own = members.iter().filter(|&&u| is_own(&units[u]));
             let own = own.flat_map(|&u| &names[units[u].head as usize]);
+            let own = own.filter(|w| !METRO_MARKS.contains(&w.as_str()));
             place_own.push(own.map(|w| id(w)).collect());
             let keys: BTreeSet<Vec<u32>> = all.iter().map(|&s| key(s)).collect();
             let with_town = |key: &Vec<u32>, town: &Vec<u32>| {
@@ -262,7 +305,7 @@ impl StopSearch {
             });
             place_names.push(keys.iter().map(|key| key_hash(key)).chain(in_town).collect());
             places.push(Place {
-                name: place_name(stops, &units, &members).into(),
+                name: place_name(stops, &units, &members, namesake).into(),
                 point: point(leader.head),
                 town: town.map(|t| localities.towns[t].clone()),
                 modes: modes.into_iter().collect(),
@@ -314,7 +357,10 @@ impl StopSearch {
     /// 4. the fewest words of the query that are not in the own name of the
     ///    place, nor in one that another railway gives it, but only in that of a
     ///    bus stop merged into it: `venezia` does not find Vicenza first, for
-    ///    its stop `Vicenza FS Viale Venezia`;
+    ///    its stop `Vicenza FS Viale Venezia`, nor `me` a station for its stop
+    ///    `Metro A`. None when the query is one of its whole names, also with the
+    ///    town. A whole word for what the place is does not count: `terminal`
+    ///    next to the station `Arezzo` finds it, for its stop `Arezzo Terminal`;
     /// 5. less than [`NEAR_M`] from `near`, if rule 3 holds: `ospedale` finds
     ///    the hospital of the city before a station `Ospedale` far away. For a
     ///    word that is not typed to its end the large stations help more;
@@ -324,7 +370,9 @@ impl StopSearch {
     ///    stop `Brignole`, which has that name only with its town;
     /// 8. the number of routes, in steps (1 to 3, 4 to 15, 16 to 63, ...), so
     ///    that one route more does not hide a place much closer to `near`;
-    /// 9. the distance to `near` (`[lon, lat]`);
+    /// 9. the distance to `near` (`[lon, lat]`). For the name of a town all its
+    ///    places from [`NEAR_M`] on are equally far: from Venice, `milano` is
+    ///    Milano Centrale, and not the station on this side of Milan;
     /// 10. the number of routes.
     pub fn search(&self, query: &str, near: Option<[f64; 2]>, limit: usize) -> Vec<&Place> {
         let split = split_words(query);
@@ -406,22 +454,29 @@ impl StopSearch {
                     };
                     is_whole &= is_typed(first);
                     // Station marks and forms of "Saint", also half typed, are
-                    // not names.
+                    // not names. `Metro` and `Autostazione` are none when they
+                    // are typed whole or next to another word: `me` alone is
+                    // Mestre.
+                    let word = &*self.words[first as usize];
                     let is_name = !SAINTS.iter().any(|s| s.starts_with(wanted))
-                        && !is_station_mark(&self.words[first as usize]);
+                        && !STATION_MARKS.contains(&word)
+                        && !(is_kind(word)
+                            && (ranges.len() > 1 || word == *wanted && word.len() > 2));
                     foreign += u32::from(is_name && !own.iter().any(|w| (from..to).contains(w)));
                 }
                 let place = &self.places[i];
                 let is_exact =
                     is_whole && name.is_some_and(|n| self.place_names.range(i, i + 1).contains(&n));
-                let distance_m = near.map_or(0, |n| haversine_m(n, place.point) as u32);
+                let far_m = if is_in_town(place) { NEAR_M } else { u32::MAX };
+                let distance_m =
+                    near.map_or(0, |n| haversine_m(n, place.point) as u32).min(far_m);
                 Some((
                     (
                         // Rule 1, set below.
                         true,
                         if is_exact { 0 } else { by_town },
                         Reverse(is_whole),
-                        foreign,
+                        if is_exact { 0 } else { foreign },
                         // Rule 5, set below.
                         false,
                         Reverse(place.has_rail()),
@@ -547,13 +602,15 @@ fn units(
                 .iter()
                 .max_by_key(|&&s| (has_rail(s), routes(s), Reverse(s)))
                 .expect("a unit has a stop");
-            let is_marked = names[head as usize].iter().any(|w| is_station_mark(w));
+            let name = &names[head as usize];
             let has_rail = stops.iter().any(|&s| has_rail(s));
             Unit {
                 head,
                 key: key(head),
-                is_station: has_rail || is_marked,
+                is_station: has_rail || name.iter().any(|w| is_station_mark(w)),
                 has_rail,
+                hub: hub(name),
+                is_english: name.iter().any(|w| matches!(w.as_str(), "airport" | "station")),
                 routes: routes(head),
                 stops,
             }
@@ -563,68 +620,140 @@ fn units(
     units
 }
 
-/// Positions in `units` of the members of each place, its leader first.
-fn group(stops: &LinkedStops, units: &[Unit]) -> Vec<Vec<usize>> {
+/// Joins the groups that are one place, by the distance that `reach_m` allows
+/// between their leaders. A group is the positions in `units` of its members, its
+/// leader first; the groups are in the order of their leaders.
+fn group(
+    stops: &LinkedStops,
+    units: &mut [Unit],
+    groups: impl IntoIterator<Item = Vec<usize>>,
+    reach_m: fn(&Unit, &Unit) -> Option<f64>,
+) -> Vec<Vec<usize>> {
     let point = |u: &Unit| {
         let s = stops.stop(u.head);
         [s.lon, s.lat]
     };
-    let mut groups: Vec<Vec<usize>> = Vec::new();
-    let mut by_cell: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
-    for (i, unit) in units.iter().enumerate() {
+    let mut places: Vec<Vec<usize>> = Vec::new();
+    let mut by_cell: HashMap<[i32; 2], Vec<usize>> = HashMap::new();
+    for group in groups {
+        let unit = &units[group[0]];
         let at = point(unit);
-        let (x, y) = ((at[0] / CELL_DEG) as i32, (at[1] / CELL_DEG) as i32);
-        // The same name first, then rail, then the nearest.
-        let best = (x - 1..=x + 1)
-            .flat_map(|x| (y - 1..=y + 1).map(move |y| (x, y)))
+        let cell = |deg: f64| (deg / CELL_DEG) as i32;
+        // No reach is longer than that of an airport.
+        let near = grown([at[0], at[1], at[0], at[1]], AIRPORT_M);
+        let [west, south, east, north] = near.map(cell);
+        // The same name first, then the same hub, then rail, then the nearest.
+        let best = (west..=east)
+            .flat_map(|x| (south..=north).map(move |y| [x, y]))
             .filter_map(|cell| by_cell.get(&cell))
             .flatten()
-            .filter_map(|&g| {
-                let leader = &units[groups[g][0]];
+            .filter_map(|&p| {
+                let leader = &units[places[p][0]];
+                let reach_m = reach_m(leader, unit)?;
                 let distance_m = haversine_m(point(leader), at);
                 let rank = (
                     leader.key != unit.key,
+                    leader.hub != unit.hub,
                     !leader.has_rail,
                     distance_m as u32,
-                    g,
+                    p,
                 );
-                (distance_m <= reach_m(leader, unit)).then_some(rank)
+                (distance_m <= reach_m).then_some(rank)
             })
             .min();
         match best {
-            Some((.., g)) => groups[g].push(i),
+            Some((.., p)) => {
+                // With `Nuoro Centro Intermodale` in it `Nuoro` is a bus station,
+                // also for a stop that is only called `Autostazione`.
+                let hub = unit.hub;
+                let leader = &mut units[places[p][0]];
+                leader.hub = leader.hub.or(hub);
+                places[p].extend(group);
+            }
             None => {
-                by_cell.entry((x, y)).or_default().push(groups.len());
-                groups.push(vec![i]);
+                by_cell.entry(at.map(cell)).or_default().push(places.len());
+                places.push(group);
             }
         }
     }
-    groups
+    places
 }
 
 /// How far apart two units can be and still be one place, by their names.
-/// Negative: never one place.
-fn reach_m(a: &Unit, b: &Unit) -> f64 {
+fn name_reach_m(a: &Unit, b: &Unit) -> Option<f64> {
     let are_stations = a.is_station && b.is_station;
-    let is_in = |a: &Unit, b: &Unit| a.key.iter().all(|w| b.key.contains(w));
-    if are_stations && (is_in(a, b) || is_in(b, a)) {
-        STATION_M
-    } else if a.key == b.key {
-        SAME_NAME_M
-    } else {
-        -1.0
+    let is_same = a.key == b.key || are_stations && (is_in(a, b) || is_in(b, a));
+    let has_rail = are_stations && (a.has_rail || b.has_rail);
+    is_same.then_some(if has_rail { STATION_M } else { SAME_NAME_M })
+}
+
+/// The same by what the names say that the units are.
+fn hub_reach_m(a: &Unit, b: &Unit) -> Option<f64> {
+    match (a.hub, b.hub) {
+        (Some(Hub::Airport), Some(Hub::Airport)) => Some(AIRPORT_M),
+        (Some(Hub::BusStation), Some(Hub::BusStation)) => Some(BUS_STATION_M),
+        (Some(Hub::BusStation), None) if is_in(b, a) => Some(BUS_STATION_M),
+        (None, Some(Hub::BusStation)) if is_in(a, b) => Some(BUS_STATION_M),
+        _ => None,
     }
 }
 
-/// The shortest of the names that say the same as the leader's, in mixed case
-/// if there is a choice. Without the platform code when there are more stops.
-fn place_name<'a>(stops: &'a LinkedStops, units: &[Unit], members: &[usize]) -> &'a str {
+/// Whether the name of `b` has all words of that of `a`.
+fn is_in(a: &Unit, b: &Unit) -> bool {
+    a.key.iter().all(|w| b.key.contains(w))
+}
+
+/// Whether a word says what a place is, and not how it is called. The
+/// [`STATION_MARKS`] are not here.
+fn is_kind(word: &str) -> bool {
+    matches!(word, "bus" | "station")
+        || METRO_MARKS.contains(&word)
+        || AIRPORT.iter().chain(&BUS_STATION).any(|part| word.contains(part))
+}
+
+fn hub(name: &[String]) -> Option<Hub> {
+    let has = |parts: &[&str]| name.iter().any(|w| parts.iter().any(|p| w.contains(p)));
+    if has(&AIRPORT) {
+        let is_near = name.iter().any(|w| NOT_THE_AIRPORT.contains(&w.as_str()));
+        (!is_near).then_some(Hub::Airport)
+    } else if has(&BUS_STATION) || name.windows(2).any(|w| w == ["bus", "station"]) {
+        Some(Hub::BusStation)
+    } else {
+        None
+    }
+}
+
+/// The member whose name the place has: the leader, but an airport or a bus
+/// station can have a leader that is the only one with its name. There it is a
+/// railway station, or else one with the name that most members have, and one with
+/// an English name only if there is no other.
+fn namesake<'a>(units: &'a [Unit], members: &[usize]) -> &'a Unit {
     let leader = &units[members[0]];
-    let is_single = members.len() == 1 && leader.stops.len() == 1;
+    if leader.hub.is_none() {
+        return leader;
+    }
+    let members = || members.iter().map(|&u| &units[u]);
+    let rank = |u: &&Unit| {
+        let count = members().filter(|m| m.key == u.key).count();
+        (u.is_english, !u.has_rail, Reverse(count))
+    };
+    members().min_by_key(rank).expect("a place has a member")
+}
+
+/// The shortest of the names that say the same as that of `namesake`, with a
+/// capital first and in mixed case if there is a choice. Without the platform code
+/// when there are more stops.
+fn place_name<'a>(
+    stops: &'a LinkedStops,
+    units: &[Unit],
+    members: &[usize],
+    namesake: &Unit,
+) -> &'a str {
+    let is_single = members.len() == 1 && namesake.stops.len() == 1;
     members
         .iter()
         .map(|&u| &units[u])
-        .filter(|u| u.key == leader.key)
+        .filter(|u| u.key == namesake.key)
         .map(|u| {
             let name = stops.stop(u.head).name.trim();
             match is_single {
@@ -632,8 +761,11 @@ fn place_name<'a>(stops: &'a LinkedStops, units: &[Unit], members: &[usize]) -> 
                 false => without_platform(name),
             }
         })
-        .min_by_key(|name| (name.chars().count(), !name.contains(char::is_lowercase)))
-        .expect("the leader has its own name")
+        .min_by_key(|name| {
+            let is_small = name.starts_with(char::is_lowercase);
+            (is_small, name.chars().count(), !name.contains(char::is_lowercase))
+        })
+        .expect("a member has the name")
 }
 
 fn without_platform(name: &str) -> &str {
@@ -679,7 +811,7 @@ fn spellings(word: &str) -> impl Iterator<Item = &str> {
 }
 
 fn is_station_mark(word: &str) -> bool {
-    matches!(word, "ferrovia" | "fs" | "stazione")
+    STATION_MARKS.contains(&word) || METRO_MARKS.contains(&word)
 }
 
 fn word_id(words: &[Box<str>], word: &str) -> Option<u32> {
@@ -751,10 +883,13 @@ fn split_words(text: &str) -> Vec<String> {
             ("c", Some("so")) => Some("corso"),
             ("l", Some("go")) => Some("largo"),
             ("m", Some("te")) => Some("monte"),
+            // Not the metro line C.
+            ("mc", Some("donald" | "donalds")) => Some("mcdonald"),
             ("p", Some("le")) => Some("piazzale"),
             ("p", Some("ta")) => Some("porta"),
             ("p", Some("te")) => Some("ponte"),
             ("p", Some("za" | "zza")) => Some("piazza"),
+            ("staz", Some("ne")) => Some("stazione"),
             ("v", Some("le")) => Some("viale"),
             _ => None,
         };
