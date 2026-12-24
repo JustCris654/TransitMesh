@@ -170,11 +170,18 @@ impl Departures<'_> {
         rides
     }
 
-    /// Whether two rides between the same two stations are on one trip, or on two
-    /// versions of one train.
+    /// Whether two rides between the same two stations are one departure: on one trip,
+    /// on two versions of one train, or on one line at the same times.
     pub fn is_same(&self, a: &Ride, b: &Ride) -> bool {
         let trains = self.train(a).zip(self.train(b));
-        self.run(a) == self.run(b) || trains.is_some_and(|(a, b)| a.agrees_with(&b))
+        let line = |r: &Ride| {
+            let p = self.store.pattern(r.pattern);
+            let ends = [self.board_stop(r), self.alight_stop(r)];
+            (p.graph, p.route_id(), p.trip_short_name(r.trip as usize), ends, r.departure, r.arrival)
+        };
+        self.run(a) == self.run(b)
+            || trains.is_some_and(|(a, b)| a.agrees_with(&b))
+            || line(a) == line(b)
     }
 
     fn train(&self, ride: &Ride) -> Option<TrainCall<'_>> {

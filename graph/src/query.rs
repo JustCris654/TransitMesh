@@ -1,6 +1,7 @@
 //! Read-only queries over a loaded [`Feed`], one per graph endpoint.
 
 use std::collections::{BTreeMap, HashSet};
+use std::ops::RangeInclusive;
 
 use chrono::{Days, NaiveDate};
 use tm_contract::{
@@ -184,14 +185,13 @@ pub fn patterns_by_stops(
     }
 
     // Trips of service date `date + offset` run `offset` days later on the reference clock.
-    let service_days: Vec<(i32, Vec<bool>, Option<&[bool]>)> = [-1i32, 0, 1]
-        .into_iter()
-        .filter_map(|offset| {
-            let date = shift_date(request.date, offset)?;
-            let replaced = overlay.and_then(|o| o.replaced_on(date));
-            Some((offset, feed.calendar.active_services(date), replaced))
-        })
-        .collect();
+    let day = |offset| shift_date(request.date, offset).unwrap_or(request.date);
+    let dates = day(-1)..=day(1);
+    let service_days = [-1, 0, 1].map(|offset| {
+        let date = day(offset);
+        let replaced = overlay.and_then(|o| o.replaced_on(date));
+        (offset, date, feed.calendar.active_services(date), replaced)
+    });
     let (from_time, to_time) = (i64::from(request.from_time), i64::from(request.to_time));
 
     let mut patterns = Vec::new();
@@ -200,7 +200,7 @@ pub fn patterns_by_stops(
     let mut selected: Vec<(i32, u32, usize, i32)> = Vec::new();
     for (pattern, _) in feed.patterns.iter().zip(is_wanted).filter(|(_, w)| *w) {
         selected.clear();
-        for (offset, active, replaced) in &service_days {
+        for (offset, date, active, replaced) in &service_days {
             let shift = offset * DAY;
             let (from, to) = (from_time - i64::from(shift), to_time - i64::from(shift));
             let end = rows_departing_by(pattern, 0, to);
@@ -214,6 +214,7 @@ pub fn patterns_by_stops(
                 if i64::from(pattern.last_arrival(row)) < from
                     || !active[trip.service as usize]
                     || replaced.is_some_and(|r| r[index])
+                    || is_copy(feed, overlay, trip, *date, &dates)
                 {
                     continue;
                 }
@@ -229,15 +230,13 @@ pub fn patterns_by_stops(
             continue;
         }
         selected.sort_unstable_by_key(|&(first_departure, rank, _, _)| (first_departure, rank));
-        let service_date =
-            |shift: i32| shift_date(request.date, shift / DAY).unwrap_or(request.date);
         let trips = selected
             .iter()
             .map(|&(_, _, row, shift)| {
                 let trip = &feed.trips[pattern.trips[row] as usize];
                 PatternTrip {
                     trip_id: trip.trip_id.clone(),
-                    service_date: service_date(shift),
+                    service_date: day(shift / DAY),
                     headsign: trip.headsign.clone(),
                     trip_short_name: feed.train_number(trip).map(str::to_string),
                     arrivals: pattern.arrivals(row).iter().map(|t| t + shift).collect(),
@@ -331,6 +330,45 @@ pub(crate) fn rows_departing_by(pattern: &PatternRec, position: usize, to: i64) 
         }
     }
     lo
+}
+
+/// Whether the run of `trip` on `date` is not to be listed, because another trip has
+/// the same times at every stop of the same line: a traveller sees one departure.
+/// Rome has the runs after midnight twice, by the timetable of the evening before and
+/// by that of the day. Only runs on `dates` count, the ones that the answer can list.
+///
+/// A run that real time knows is always listed, and stands for the others. Without
+/// one it is that of the earliest service date, which is the one that Rome predicts,
+/// then the first by `trip_id`. A run that is canceled, also at one stop only, does
+/// not stand for one of its own date, which can be a second vehicle.
+pub(crate) fn is_copy(
+    feed: &Feed,
+    overlay: Option<&Overlay>,
+    trip: &TripRec,
+    date: NaiveDate,
+    dates: &RangeInclusive<NaiveDate>,
+) -> bool {
+    let live = |trip: &TripRec, date| {
+        let run = overlay.and_then(|o| o.run(&trip.trip_id, date));
+        run.filter(|r| r.state != RealtimeState::Scheduled)
+    };
+    if !trip.has_copies || live(trip, date).is_some() {
+        return false;
+    }
+    let pattern = &feed.patterns[trip.pattern as usize];
+    pattern.copies(trip.row as usize).any(|(row, days)| {
+        let other = &feed.trips[pattern.trips[row] as usize];
+        let Some(on) = shift_date(date, -days).filter(|on| dates.contains(on)) else {
+            return false;
+        };
+        feed.calendar.runs_on(other.service, on)
+            // Two trains can go as one.
+            && feed.train_number(other) == feed.train_number(trip)
+            && match live(other, on) {
+                Some(run) => on != date || !run.stop_states.contains(&RealtimeState::Canceled),
+                None => (on, other.id_rank) < (date, trip.id_rank),
+            }
+    })
 }
 
 fn shift_date(date: NaiveDate, offset: i32) -> Option<NaiveDate> {

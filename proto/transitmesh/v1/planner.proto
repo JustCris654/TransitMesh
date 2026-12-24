@@ -145,8 +145,9 @@ message Leg {
   optional string service_date = 19;
   // Transit legs, with `leg_alternatives`: other departures of any line between
   // the two stops or their stations, by departure. Up to 3 that fit between the
-  // legs before and after this one, and the next one after this leg's. A train is
-  // there once, and never when it is the one of this leg.
+  // legs before and after this one, and the next one after this leg's. A departure
+  // is there once, and never when it is the one of this leg, also when the feed has
+  // it as two trips.
   repeated LegAlternative alternatives = 20;
   // Transit legs after a change: there is little time to spare, and the next
   // departure arrives more than 30 minutes later.

@@ -28,8 +28,8 @@ use crate::{
     feed::{Feed, TripRec, DAY},
     geometry::segment_geometry,
     query::{
-        invalid_request, query_error, routes_at, rows_departing_by, stop_and_station, QueryError,
-        Ride,
+        invalid_request, is_copy, query_error, routes_at, rows_departing_by, stop_and_station,
+        QueryError, Ride,
     },
     realtime::{
         alerts::Subject,
@@ -258,6 +258,7 @@ fn stop_detail(
         .filter(|&s| feed.stops[s as usize].is_boarding)
         .ok_or_else(|| not_found("stop_id", stop_id))?;
     let active = feed.calendar.active_services(date);
+    let any_date = NaiveDate::MIN..=NaiveDate::MAX;
     let mut routes = routes_at(feed, stop);
     let mut departures: Vec<StopDeparture> = Vec::new();
     for &index in &feed.stop_patterns[stop as usize] {
@@ -265,16 +266,20 @@ fn stop_detail(
         for &trip in &pattern.trips {
             let trip = &feed.trips[trip as usize];
             let is_listed = active[trip.service as usize]
-                && overlay.is_none_or(|o| o.run(&trip.trip_id, date).is_none());
+                && overlay.is_none_or(|o| o.run(&trip.trip_id, date).is_none())
+                && !is_copy(feed, overlay, trip, date, &any_date);
             if is_listed {
                 departures.extend(departures_at(feed, &Ride::of_trip(feed, trip), stop));
             }
         }
     }
     for run in overlay.into_iter().flat_map(|o| o.runs_on(date)) {
-        if run.stops.contains(&stop) {
+        let ride = Ride::of_run(feed, run);
+        if run.stops.contains(&stop)
+            && !ride.trip.is_some_and(|t| is_copy(feed, overlay, t, date, &any_date))
+        {
             routes.push(run.route);
-            departures.extend(departures_at(feed, &Ride::of_run(feed, run), stop));
+            departures.extend(departures_at(feed, &ride, stop));
         }
     }
     // Routes are numbered by `route_id`.
@@ -446,6 +451,7 @@ fn calls_between<'a>(
     let first = date_of(from, tz)?.checked_sub_days(days_before)?;
     // A service day can start an hour before midnight.
     let last = date_of(to, tz)?.succ_opt()?;
+    let dates = first..=last;
 
     for date in first.iter_days().take_while(|&date| date <= last) {
         let start = day_start(date, tz);
@@ -459,7 +465,8 @@ fn calls_between<'a>(
                     for row in rows_before(from)..rows_before(to) {
                         let trip = &feed.trips[pattern.trips[row] as usize];
                         let is_listed = active[trip.service as usize]
-                            && overlay.is_none_or(|o| o.run(&trip.trip_id, date).is_none());
+                            && overlay.is_none_or(|o| o.run(&trip.trip_id, date).is_none())
+                            && !is_copy(feed, overlay, trip, date, &dates);
                         if is_listed {
                             calls.push(Call {
                                 at: start + i64::from(pattern.departures(row)[position]),
@@ -476,6 +483,9 @@ fn calls_between<'a>(
             for (position, stop) in run.stops.iter().enumerate() {
                 let Some(calls) = calls.get_mut(stop) else { continue };
                 let ride = Ride::of_run(feed, run);
+                if ride.trip.is_some_and(|t| is_copy(feed, overlay, t, date, &dates)) {
+                    continue;
+                }
                 let at = start + i64::from(ride.expected(position).1);
                 if (from..to).contains(&at) && ride.can_board(position) {
                     calls.push(Call { at, date, position, ride });

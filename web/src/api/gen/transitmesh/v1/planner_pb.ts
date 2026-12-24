@@ -439,8 +439,9 @@ export type Leg = Message<"transitmesh.v1.Leg"> & {
   /**
    * Transit legs, with `leg_alternatives`: other departures of any line between
    * the two stops or their stations, by departure. Up to 3 that fit between the
-   * legs before and after this one, and the next one after this leg's. A train is
-   * there once, and never when it is the one of this leg.
+   * legs before and after this one, and the next one after this leg's. A departure
+   * is there once, and never when it is the one of this leg, also when the feed has
+   * it as two trips.
    *
    * @generated from field: repeated transitmesh.v1.LegAlternative alternatives = 20;
    */
