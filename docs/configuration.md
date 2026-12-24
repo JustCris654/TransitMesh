@@ -1,0 +1,67 @@
+# Configuration
+
+The core is configured with environment variables, a graph with options or environment variables. An option wins over its variable.
+
+## Core (`tm-core`)
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `TM_CORE_ADDR` | `0.0.0.0:8080` | Address and port of the JSON and gRPC APIs. |
+| `TM_OSM_PATH` | `data/osm/actv-walk.osm.pbf` | Street map, an `.osm.pbf` file sorted by type and id, as the ones of Geofabrik are. |
+| `TM_GRAPHS` | | The graphs, `id=url,id=url`. `id?=url` marks one that the core can start without. `id` is the `--feed-id` of the graph. |
+| `TM_GRAPHS_FILE` | | The same list in a JSON file: `{"graphs": [{"id": "one", "url": "http://127.0.0.1:8081", "optional": false}]}`. Wins over `TM_GRAPHS`. |
+| `TM_GRAPH_URL` | `http://127.0.0.1:8081` | One graph with any id. Used when neither of the two above is set. |
+| `TM_REGISTER_TOKEN` | off | Secret that graphs send to register themselves. It turns on `/admin/graphs`, and lets the core start with an empty list. The list has to be set to nothing then (`TM_GRAPHS=`), else the core waits for the graph of `TM_GRAPH_URL`. |
+| `TM_OPTIONAL_GRAPH_WAIT_S` | `30` | How long the start waits for an optional graph, `0` to `3600` seconds. |
+| `TM_SHARING_FILE` | off | Catalog of the shared vehicles to read, for example `feeds/sharing.json`. Any public [GBFS](https://gbfs.org) system can be in it: [format](contracts.md#12-processes-and-configuration). |
+| `TM_BOUNDARIES_PATH` | off | `.osm.pbf` file with the Italian municipalities, for the town next to the name of a stop. `scripts/fetch-data.sh` makes it. |
+| `TM_MAX_TRANSFERS` | `10` | Most changes in a journey, `0` to `10`. A request can ask for fewer. |
+| `TM_CROSS_TRANSFER_M` | `1000` | Longest walk between stops of two networks, `0` to `2000` metres. |
+| `RUST_LOG` | `info` | What goes into the log, for example `tm_core=debug`. |
+
+## Graph (`tm-graph`)
+
+| Option | Variable | Default | Meaning |
+| --- | --- | --- | --- |
+| `--feed PATH` | `TM_FEED_PATH` | `data/gtfs/actv_aut.zip` | The timetable. GTFS: a zip or a directory of `.txt` files. NeTEx: an XML file, plain, gzipped or in a zip, or a directory with any number of them. `--gtfs` and `TM_GTFS_PATH` mean the same. |
+| `--feed-id ID` | `TM_FEED_ID` | `actv-aut` | Name of the network, unique under one core: letters, digits, `.`, `_` and `-`. |
+| `--addr HOST:PORT` | `TM_GRAPH_ADDR` | `0.0.0.0:8081` | Address and port. |
+| `--port PORT` | | | Only the port. |
+| `--name NAME` | `TM_FEED_NAME` | | Name for people. |
+| `--licence-name NAME` | `TM_FEED_LICENCE_NAME` | | Licence of the data. |
+| `--licence-url URL` | `TM_FEED_LICENCE_URL` | | Where its text is. |
+| `--attribution TEXT` | `TM_FEED_ATTRIBUTION` | | The credit that every client must show. |
+| `--realtime KIND=URL` | `TM_REALTIME` | none | A real-time source, see below. The option can be repeated, the variable takes a list with commas. |
+| `--realtime-interval-s N` | `TM_REALTIME_INTERVAL_S` | `30` | Seconds between two requests to the sources, `1` to `300`. |
+| `--register-url URL` | `TM_REGISTER_URL` | off | The core to register with, or several with commas. Plain `http` only. |
+| `--advertise-url URL` | `TM_ADVERTISE_URL` | from the address | Where that core reaches this graph. Set it in containers and across machines. |
+| `--register-interval-s N` | `TM_REGISTER_INTERVAL_S` | `30` | Seconds between two signs of life to the core, `1` to `3600`. |
+| | `TM_REGISTER_TOKEN` | | The secret of the core. There is no option for it, so that it does not show in the list of processes. |
+| | `RUST_LOG` | `info` | What goes into the log, for example `tm_graph=debug`. |
+
+The name and the licence have built-in texts for three ids of the catalogs (`actv-aut`, `mom-treviso`, `trenitalia-veneto`). Every other id gets those of `actv-aut` until you set your own.
+
+## Real time
+
+A graph lays delays, cancellations, added trips, alerts and vehicle positions over its own timetable. `KIND` says what the source speaks:
+
+| Kind | Source |
+| --- | --- |
+| `gtfs-rt` | GTFS Realtime, any mix of trip updates, vehicle positions and alerts |
+| `siri-et` | SIRI Lite, Estimated Timetable |
+| `siri-vm` | SIRI Lite, Vehicle Monitoring |
+| `siri-sx` | SIRI Lite, Situation Exchange |
+
+The feed of the buses and trams of Venice has two sources, for example:
+
+```bash
+target/release/tm-graph --feed data/gtfs/actv_aut.zip \
+  --realtime gtfs-rt=https://tpl.actv.it/aut/GTFSRT/tripUpdates \
+  --realtime gtfs-rt=https://tpl.actv.it/aut/GTFSRT/vehiclePositions
+```
+
+A source must speak of the feed that the graph has loaded. The requests carry no key and no header of their own, so a source that asks for one cannot be read. What the reader understands of SIRI, with public endpoints to try, is in [SIRI real time](internals/siri.md).
+
+## Web app
+
+The settings of the web app are in its [README](../web/README.md#configuration). The one that matters first is `TM_CORE_URL`, the core that the development server passes the calls to (`http://127.0.0.1:8080`).

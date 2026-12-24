@@ -1,51 +1,18 @@
 # tm-graph
 
-Regional graph service of the TransitMesh MVP: loads one GTFS or NeTEx feed and
-answers the transit data questions of [`docs/contracts.md`](../docs/contracts.md)
-section 2. No street data, no search.
+The graph of TransitMesh (Axum, port 8081): loads one GTFS or NeTEx feed and
+answers questions about it, section 2 of the [contract](../docs/contracts.md). No
+street data, no search.
 
-## Run
+These notes are for whoever changes the code, and for the details of a format. The
+ideas are in [The timetables](../docs/internals/graphs.md), how to run a graph is in
+[Use TransitMesh](../docs/index.md), its options and variables are in
+[Configuration](../docs/configuration.md#graph-tm-graph).
 
-```bash
-scripts/fetch-data.sh                        # or just download data/gtfs/actv_aut.zip
-cargo run --release -p tm-graph              # 0.0.0.0:8081, data/gtfs/actv_aut.zip
-cargo run --release -p tm-graph -- --port 9081 --feed path/to/feed.zip
-```
-
-| Flag | Env | Default |
-| --- | --- | --- |
-| `--addr HOST:PORT` | `TM_GRAPH_ADDR` | `0.0.0.0:8081` |
-| `--port PORT` (overrides only the port) | | |
-| `--feed PATH`, the GTFS or [NeTEx](#netex) data; `--gtfs` is the same | `TM_FEED_PATH`, else `TM_GTFS_PATH` | `data/gtfs/actv_aut.zip` |
-| `--feed-id ID` | `TM_FEED_ID` | `actv-aut` |
-| `--name NAME` | `TM_FEED_NAME` | preset for the feed id |
-| `--licence-name NAME` | `TM_FEED_LICENCE_NAME` | preset |
-| `--licence-url URL` | `TM_FEED_LICENCE_URL` | preset |
-| `--attribution TEXT` | `TM_FEED_ATTRIBUTION` | preset |
-| `--realtime KIND=URL` (repeatable) | `TM_REALTIME` (comma-separated) | no real time |
-| `--realtime-interval-s N` | `TM_REALTIME_INTERVAL_S` | 30 seconds (1..=300) |
-| `--register-url URL[,URL..]` | `TM_REGISTER_URL` | disabled |
-| `--advertise-url URL` | `TM_ADVERTISE_URL` | bind URL, wildcard hosts become 127.0.0.1 |
-| `--register-interval-s N` | `TM_REGISTER_INTERVAL_S` | 30 seconds (1..=3600) |
-| | `TM_REGISTER_TOKEN` | unset |
-
-`--feed-id` selects built-in name and licence texts for `actv-aut`,
-`mom-treviso` and `trenitalia-veneto` (`FeedMeta::preset`); any other id gets
-the ACTV texts unless overridden. Several regional graphs are just several
-processes, one feed each (`docs/interregional.md`):
-
-```bash
-cargo run --release -p tm-graph -- --port 8082 --feed data/gtfs/mom_treviso.zip --feed-id mom-treviso
-cargo run --release -p tm-graph -- --port 8083 --feed data/gtfs/trenitalia_veneto.zip --feed-id trenitalia-veneto
-```
-
-Flags win over env vars. `RUST_LOG=tm_graph=debug` logs every request with
-its latency. The port is bound before loading, so `/health` says `loading`
-(and `/v1/*` answers 503 `not_ready`) until the feed is in memory. A feed that
-fails to load exits the process with status 1.
-
-A GTFS feed is a zip or a directory of `.txt` files. The format is detected from
-the content, not from the name.
+The port is bound before loading, so `/health` says `loading` (and `/v1/*` answers
+503 `not_ready`) until the feed is in memory. A feed that fails to load exits the
+process with status 1. The format is detected from the content, not from the name.
+Several graphs are several processes, one feed each.
 
 ## NeTEx
 
@@ -135,7 +102,7 @@ cargo run --release -p tm-graph -- \
 
 Each source is a URL with its kind. `gtfs-rt` is a GTFS Realtime message with
 any mix of trip updates, vehicle positions and alerts; `siri-et`, `siri-vm` and
-`siri-sx` are SIRI Lite services ([`docs/siri.md`](../docs/siri.md)). All sources
+`siri-sx` are SIRI Lite services ([`siri.md`](../docs/internals/siri.md)). All sources
 are read at start and then every interval, with a conditional request when the
 server sends an `ETag` or a `Last-Modified`. A source that fails, takes more than
 20 seconds for an answer, or whose GTFS Realtime message is older than 5 minutes,
@@ -155,19 +122,6 @@ bus and tram, release build, medians of 200 interleaved requests)
 
 The feed catalogs have the open sources of their feeds (`realtime`), which
 `scripts/dev.sh` and the compose files pass on.
-
-## Registration
-
-Set `TM_REGISTER_TOKEN` to the core’s shared secret. On the same host, run:
-
-```bash
-cargo run -p tm-graph -- --register-url http://127.0.0.1:8080
-```
-
-Once ready, the graph registers with each configured core and repeats the request
-as a heartbeat. On SIGINT or SIGTERM it attempts to remove its registration.
-Core URLs require plain HTTP. In containers, set `--advertise-url` to an address
-reachable from the core. See [graph registration](../docs/graph-registration.md).
 
 ## Endpoints
 
@@ -246,7 +200,7 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
     task that asks all sources and builds the overlay. A new format is a new
     `Kind` there with a function from bytes to `Snapshot`.
   - `siri/` reads SIRI Estimated Timetable, Vehicle Monitoring and Situation
-    Exchange ([`docs/siri.md`](../docs/siri.md)).
+    Exchange ([`siri.md`](../docs/internals/siri.md)).
   - `AppState` holds the last two overlays. A request reads the `Arc` once; the
     calls of one search name the version of the first answer.
 

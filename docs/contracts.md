@@ -1,6 +1,6 @@
-# TransitMesh MVP: API contracts
+# API contract
 
-This is the normative contract between the three MVP components. The Rust
+This is the normative contract between the graph, the core and their clients. The Rust
 types in `contract/` (crate `tm-contract`) mirror it field for field. Every JSON
 example below is checked against the Rust types by
 `contract/tests/doc_examples.rs`, so a change here without a matching type
@@ -8,19 +8,18 @@ change fails `cargo test`.
 
 ```
 web (React + MapLibre) ---gRPC-web---> core (Rust/Axum) -----HTTP----> graph (Rust/Axum)
-                                       owns OSM street map,            loads ONE GTFS feed,
+                                       owns OSM street map,            loads ONE feed,
                                        stop linking, access/egress,    answers transit data
                                        walking transfers, RAPTOR       questions only
 ```
 
 - The graph has no street data and never searches.
-- The core never reads GTFS; everything transit comes from the graphs.
-- MVP: one graph (ACTV bus + tram, `actv_aut.zip`), walking only.
+- The core never reads a feed; everything transit comes from the graphs.
 - A graph can lay real-time data over its timetable (2.11).
-- M4a: the core can plan over N graphs, one GTFS feed each (e.g. ACTV, MOM
-  Treviso, Trenitalia Veneto). The graph API is unchanged apart from
-  `Route.agency_name`; core API changes are additive (marked "M4a" below).
-  Design: [`interregional.md`](interregional.md).
+- The core plans over any number of graphs, one feed each. How it does so is in
+  [The search](internals/search.md).
+
+[Examples](examples.md) has requests to a running core with their answers.
 
 ## 1. Conventions (both APIs)
 
@@ -72,10 +71,10 @@ Every non-2xx response from either service has this body:
 | Service | Default bind | Env vars |
 | --- | --- | --- |
 | graph (`tm-graph`) | `0.0.0.0:8081` | `TM_GRAPH_ADDR`, `TM_FEED_PATH` (default `TM_GTFS_PATH`, else `data/gtfs/actv_aut.zip`), `TM_FEED_ID` (default `actv-aut`; also selects built-in name and licence for `actv-aut`, `mom-treviso`, `trenitalia-veneto`), `TM_FEED_NAME`, `TM_FEED_LICENCE_NAME`, `TM_FEED_LICENCE_URL`, `TM_FEED_ATTRIBUTION`; real time (2.11): `TM_REALTIME`, `TM_REALTIME_INTERVAL_S`; registration (3.5): `TM_REGISTER_URL`, `TM_ADVERTISE_URL`, `TM_REGISTER_INTERVAL_S`, `TM_REGISTER_TOKEN` |
-| core (`tm-core`) | `0.0.0.0:8080` | `TM_CORE_ADDR`, `TM_GRAPH_URL` (default `http://127.0.0.1:8081`), `TM_OSM_PATH` (default `data/osm/actv-walk.osm.pbf`), `TM_BOUNDARIES_PATH` (below); M4a: `TM_GRAPHS`, `TM_GRAPHS_FILE`, `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` (below); registration (3.5): `TM_REGISTER_TOKEN`; shared vehicles (below): `TM_SHARING_FILE` |
+| core (`tm-core`) | `0.0.0.0:8080` | `TM_CORE_ADDR`, `TM_GRAPH_URL` (default `http://127.0.0.1:8081`), `TM_OSM_PATH` (default `data/osm/actv-walk.osm.pbf`), `TM_BOUNDARIES_PATH` (below); several graphs: `TM_GRAPHS`, `TM_GRAPHS_FILE`, `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` (below); registration (3.5): `TM_REGISTER_TOKEN`; shared vehicles (below): `TM_SHARING_FILE` |
 | web (Vite dev) | `localhost:5173` | `TM_CORE_URL` (default `http://127.0.0.1:8080`); the dev server proxies the gRPC-web calls to the core. `TM_GEOCODER_URL` (optional): a Pelias geocoder, outside this contract. |
 
-Several graphs (M4a). `TM_GRAPHS` is a comma-separated list of `id=url`;
+Several graphs. `TM_GRAPHS` is a comma-separated list of `id=url`;
 `id?=url` marks an optional graph. `id` must equal the graph's `feed_id`
 (else the core exits at startup). `TM_GRAPHS_FILE` names a JSON file
 `{"graphs": [{"id": "actv-aut", "url": "http://127.0.0.1:8081", "optional": false}, ...]}`.
@@ -122,7 +121,7 @@ describes none. A file that cannot be read stops the core at startup.
 `kind=url` (`http` or `https`), read every `TM_REALTIME_INTERVAL_S` seconds
 (default 30). The kind `gtfs-rt` is a GTFS Realtime feed with any mix of trip
 updates, vehicle positions and alerts; `siri-et`, `siri-vm` and `siri-sx` are
-SIRI Lite services ([siri.md](siri.md)). Example:
+SIRI Lite services ([SIRI real time](internals/siri.md)). Example:
 
 ```
 TM_REALTIME=gtfs-rt=https://tpl.actv.it/aut/GTFSRT/tripUpdates,gtfs-rt=https://tpl.actv.it/aut/GTFSRT/vehiclePositions
@@ -134,7 +133,7 @@ TM_REALTIME=gtfs-rt=https://tpl.actv.it/aut/GTFSRT/tripUpdates,gtfs-rt=https://t
 ### 1.3 Binary bodies (graph API)
 
 Every `/v1` endpoint of the graph also reads and writes its bodies as
-[rkyv](https://rkyv.org) 0.8 archives of the same types: little-endian, 32-bit
+[rkyv](https://docs.rs/rkyv/0.8) 0.8 archives of the same types: little-endian, 32-bit
 relative pointers, aligned. Such a body can be read in place, without decoding
 it. JSON is the default, and the form described in section 2.
 
@@ -287,7 +286,7 @@ the offsets of its own answers (1).
 ### 2.4 `GET /v1/routes`
 
 All routes, sorted by `route_id`. Small (ACTV: 96 routes); the core may fetch
-it once at startup. `agency_name` (M4a) is the `agency_name` of the route's
+it once at startup. `agency_name` is the `agency_name` of the route's
 agency in `agency.txt` (the only agency when `agency_id` is empty or
 unknown); older graphs may omit it, which reads as `null`. The same `Route` objects are embedded in
 `/v1/patterns-by-stops` responses.
@@ -1032,7 +1031,7 @@ list, `"loading"` lasts until the first registered graph is built in.
 `attributions` must be shown on the map: OSM, then one line per feed.
 `timezone` is the first graph's.
 
-M4a, one `feeds` entry per graph that answered at startup, in configuration
+There is one `feeds` entry per graph that answered at startup, in configuration
 order (`feed_id` = graph id):
 
 - `bbox`: coverage, the bbox of the graph's stops linked to the street
@@ -1218,13 +1217,13 @@ because no timetable covers the date (`date_out_of_range`).
 - `from` / `to` places: request points are named `"Origin"` / `"Destination"`
   with `stop_id: null`, `feed_id: null` and the request coordinates, or those of the
   stop where the journey starts or ends in a `from_place` or `to_place`; stops
-  carry `stop_id`, `feed_id` (the graph the id belongs to, M4a), the GTFS name
+  carry `stop_id`, `feed_id` (the graph the id belongs to), the GTFS name
   and the stop coordinates. Intermediate stops (`StopCall`) belong to their
   leg's `feed_id`.
 - Walk legs: `feed_id`, `route`, `trip_id`, `headsign` are `null`,
   `intermediate_stops` is `[]`, `geometry` is the OSM path, `distance_m` its
   length.
-- Transit legs: `feed_id` = the graph of the trip (M4a); a walk leg between
+- Transit legs: `feed_id` = the graph of the trip; a walk leg between
   two transit legs of different feeds is an interchange.
   `service_date` is the one of the trip, `null` for walk legs: after midnight it
   can be the day before `departure`.
@@ -1364,7 +1363,7 @@ because no timetable covers the date (`date_out_of_range`).
 - `timing.total_ms`: wall time of the whole request; `graph_ms`: summed wall
   time of graph calls made for this request; `graph_calls`: their count (cache
   hits are not counted).
-- M4a `timing` fields: `graph_wall_ms`, the wall time spent waiting on graphs
+- `timing` fields: `graph_wall_ms`, the wall time spent waiting on graphs
   (below `graph_ms` when calls to several graphs overlapped); `rounds`, RAPTOR
   rounds scanned; `graphs`, one entry per graph selected for the plan (graphs
   not listed were not called) with `role` (`endpoint`: has a stop within
@@ -1372,7 +1371,7 @@ because no timetable covers the date (`date_out_of_range`).
   corridor and
   connected to an endpoint graph), `status` (`used`, `no_service`,
   `out_of_range`, `failed`), and its `calls` and summed `ms`.
-- `warnings` (M4a): non-fatal problems, `[]` normally. `code`
+- `warnings`: non-fatal problems, `[]` normally. `code`
   `graph_unavailable` (a graph failed or timed out: the plan was made without
   it, or its legs got straight-line geometry if only `trip-segments` failed)
   or `graph_out_of_range` (the date is outside that graph's validity), with
@@ -1598,7 +1597,7 @@ Errors: missing, malformed or inverted `bbox`, or an unknown `graph_id`: 400
 
 ### 3.5 Graph registration (`/admin/graphs`)
 
-Design and rationale: [`graph-registration.md`](graph-registration.md).
+How it works inside: [Networks at run time](internals/hot-reload.md).
 A graph started with `TM_REGISTER_URL` announces itself to the core; the core
 pulls the graph's `/v1/feed`, `/v1/stops` and `/v1/routes`, rebuilds its
 planner (stop linking, transfers, adjacency; the street network is shared)
@@ -1997,10 +1996,10 @@ large or cannot be decoded, has no `tm-error-code`.
 
 ## 4. How the core uses the graph (non-normative)
 
-With several graphs (M4a) each step below happens per graph, in parallel:
+With several graphs each step below happens per graph, in parallel:
 startup fetches every graph; per plan, only the graphs selected for it are
 called, with at most one `patterns-by-stops` per graph and round and one
-`trip-segments` per graph. Details in [`interregional.md`](interregional.md).
+`trip-segments` per graph. Details in [The search](internals/search.md).
 
 Startup:
 
@@ -2068,9 +2067,9 @@ graph.
 | Graph call timeout | 5 s |
 | Snap radius for origin/destination | 500 m |
 
-## 6. Out of scope for the MVP
+## 6. Out of scope
 
-The ACTV ferry feed (`actv_nav.zip`), the traveller's own bicycle or car, fares,
+The traveller's own bicycle or car, fares,
 accessibility, GTFS `transfers.txt`, auth and deployment.
 
 When the clocks change, `/plan` is an hour wrong about the trips of the service

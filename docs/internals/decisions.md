@@ -1,7 +1,7 @@
-# Design decisions, December 2026
+# Design decisions
 
-The choices behind the binary graph API, the gRPC API, the search, real time and shared vehicles: what was
-possible, what was chosen and why. Numbers are medians on an Apple M4 Max with the ten north-east Italy feeds.
+What was possible, what was chosen and why. Each row is one choice; [How TransitMesh is built](index.md) puts them
+together. Numbers are medians on an Apple M4 Max with the ten north-east Italy feeds.
 
 ## Graph API: rkyv
 
@@ -20,7 +20,7 @@ possible, what was chosen and why. Numbers are medians on an Apple M4 Max with t
 | Algorithm | contraction or transfer patterns with long preparation; RAPTOR | RAPTOR, forward and back | a graph can be reloaded at any time; the preparation of the others would start again |
 | Later departures | one search per departure (range RAPTOR); a search back from every arrival | search back, then again after the departure found | the second search reads only stops the first one reached and calls no graph |
 | Hours of timetable to load | a fixed window; one that grows | starts with 1.5 h plus the length of the trip, grows until the arrival is certain | a fixed one either misses long trips or loads too much for short ones |
-| Change time | 60 s at one stop and only the walk between two; the longer of walk and 60 s; walk plus 60 s | walk plus 60 s | the first one, used before, allowed changes in 21 s; the second leaves nothing to spare after a walk of a minute |
+| Change time | 60 s at one stop and only the walk between two; the longer of walk and 60 s; walk plus 60 s | walk plus 60 s | the first one allows changes in 21 s; the second leaves nothing to spare after a walk of a minute |
 | Extra changes | every option on the Pareto front; a price | an extra change must save 2 minutes; one with fewer changes may arrive 30 minutes later per change | the plain front offered changes that save seconds |
 | The same train in two feeds | match by train number; hide by time | later departures leave at least 2 minutes after the fastest option | train numbers differ between feeds |
 | A departure that a feed has as two trips | list both; leave out one when the feed is loaded; leave out one in every answer | in every answer, by service date and real-time state | which one runs depends on the date, and only real time tells which one counts: Rome has every run after midnight twice and predicts that of the evening before |

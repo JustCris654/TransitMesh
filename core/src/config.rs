@@ -2,7 +2,7 @@
 //! planner tunables (section 5).
 //!
 //! Graphs: `TM_GRAPHS_FILE` (JSON) wins over `TM_GRAPHS`, which wins over
-//! `TM_GRAPH_URL` (the single-graph MVP setting). See `docs/interregional.md`.
+//! `TM_GRAPH_URL` (one graph). See `docs/configuration.md`.
 //! `TM_REGISTER_TOKEN` turns on graph registration (`docs/contracts.md` 3.5)
 //! and then also allows an empty or all-optional static graph list.
 //! `TM_BOUNDARIES_PATH` names the boundaries of the towns and `TM_SHARING_FILE`

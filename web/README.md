@@ -1,8 +1,8 @@
 # TransitMesh web
 
-React + TypeScript (Vite) planner for the Venezia / Padova / Treviso area: a
-full-screen MapLibre map on OSM raster tiles. It calls the core with gRPC-web
-(binary format, `proto/transitmesh/v1/`): `PlannerService.GetInfo`,
+React + TypeScript (Vite) app of TransitMesh, in Italian: a full-screen MapLibre
+map on OSM raster tiles. It calls the core with gRPC-web (binary format,
+`proto/transitmesh/v1/`): `PlannerService.GetInfo`,
 `PlannerService.Plan`, `MobilityService.ListStopsInBbox`, `SearchStops`,
 `GetStop`, `GetTrip` and `ListRoutes`, all
 of `SharingService`, and `RealtimeService.ListVehiclePositions`. The sharing
@@ -11,18 +11,9 @@ data) the app says nothing about shared vehicles and live positions.
 Addresses come from a Pelias geocoder that runs apart, also optional: see
 "Addresses and places".
 
-By default the app talks to the real core (`tm-core`), which plans across the
-regional graphs (`tm-graph`, one per GTFS feed: `actv-aut`, `mom-treviso`,
-`trenitalia-veneto`; `docs/interregional.md`). From the repo root:
-
-```bash
-scripts/fetch-data.sh    # once: data/gtfs, data/osm
-scripts/dev.sh           # builds, starts the 3 graphs, the core and the web on :5173
-TM_SINGLE=1 scripts/dev.sh   # the single-graph MVP stack (ACTV only)
-```
-
-or, with the services already running, `cd web && npm ci && npm run dev`
-(http://localhost:5173, proxies the gRPC-web calls to :8080).
+`npm ci && npm run dev` starts it on http://localhost:5173 and passes the gRPC-web
+calls on to a core on :8080. [Use TransitMesh](../docs/index.md) says how to run one,
+and `scripts/dev.sh` starts everything together ([Deploy](../docs/deploy.md)).
 The UI follows `GetInfo`: with one graph it is the Mestre/Venezia planner, with
 several it opens on the whole region and shows the networks.
 
