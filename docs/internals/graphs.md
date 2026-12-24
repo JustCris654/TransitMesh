@@ -40,7 +40,7 @@ Delays need no special case in the search this way: it reads patterns, and a lat
 
 The overlay is built aside and swapped in one step. An answer names the version it was made with, the other calls of the same plan ask for that version, and the graph keeps the last two. So a plan sees one state of the world, unless two updates arrive while it runs.
 
-Sources lose vehicles for minutes at a time. A trip that its source drops keeps its last predicted times for 10 minutes, because they are still nearer to the truth than the timetable. Added and cancelled trips go back at once, and so does everything when all sources are silent for some minutes.
+Sources lose vehicles for minutes at a time. A trip that its source drops keeps its last predicted times for 10 minutes, because they are still nearer to the truth than the timetable. It goes back to the timetable when all sources are silent for some minutes. A cancellation does not get old: like an added trip it holds until its own source answers without it.
 
 ## Not read
 
