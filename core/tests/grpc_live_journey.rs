@@ -51,8 +51,15 @@ fn town(row: u32, col: u32) -> [f64; 2] {
     [12.24 + 0.0064 * f64::from(col), 45.49 + 0.0045 * f64::from(row)]
 }
 
+/// The place that is so many metres east of a crossing.
+fn east(m: f64, [lon, lat]: [f64; 2]) -> [f64; 2] {
+    [lon + m * 0.0064 / 500.0, lat]
+}
+
 /// `city` has buses: `bus` goes 3 km from A to C, and `ring` calls at A and B
 /// twice. From R, close to C, the trains of `rail` go to S, and two to Z, far away.
+/// In the afternoon `mill` goes from D to one stop of Mill, and from the other one,
+/// 200 m east of it, to Dock. Some of its buses use the other stops of both places.
 async fn stack() -> Stack {
     let stop = |id, [lon, lat]: [f64; 2]| (id, lat, lon);
     let ring = [("A", "08:00:00"), ("B", "08:05:00"), ("C", "08:10:00"), ("D", "08:15:00")];
@@ -64,13 +71,22 @@ async fn stack() -> Stack {
             stop("B", town(0, 3)),
             stop("C", town(0, 6)),
             stop("D", town(2, 0)),
+            stop("Mill A1", town(2, 4)),
+            stop("Mill A2", east(200.0, town(2, 4))),
+            stop("Dock A1", town(2, 8)),
+            stop("Dock A2", east(200.0, town(2, 8))),
         ],
-        &["bus", "ring"],
+        &["bus", "ring", "mill"],
         &[
             ("bus,ALL,B1,C,18365364,", &[("A", "08:00:00"), ("B", "08:06:00"), ("C", "08:10:00")]),
             ("bus,ALL,B2,C,,", &[("A", "08:30:00"), ("B", "08:36:00"), ("C", "08:40:00")]),
             ("bus,ALL,N1,C,,", &[("A", "24:30:00"), ("B", "24:36:00"), ("C", "24:40:00")]),
             ("ring,ALL,L1,,17,", &ring),
+            ("mill,ALL,F1,,,", &[("D", "14:00:00"), ("Mill A1", "14:10:00")]),
+            ("mill,ALL,M1,,,", &[("Mill A1", "14:13:00"), ("Dock A2", "14:20:00")]),
+            ("mill,ALL,M2,,,", &[("Mill A2", "14:14:00"), ("Dock A1", "14:24:00")]),
+            ("mill,ALL,M3,,,", &[("Mill A2", "14:25:00"), ("Dock A2", "14:35:00")]),
+            ("mill,ALL,M4,,,", &[("Mill A2", "14:35:00"), ("Dock A1", "14:45:00")]),
         ],
     );
     let rail = load_feed(
@@ -363,6 +379,91 @@ async fn no_alternative_has_left() {
     assert_eq!((change(&answer.rides[0]), others(&answer.rides[0])), (Some((300, Safe)), vec![]));
 }
 
+/// Trip, walk before and walk after: `M1 0 385`.
+fn walks(ride: &RideUpdate) -> Vec<String> {
+    let others = ride.alternatives.iter();
+    others.map(|a| format!("{} {} {}", a.trip_id, a.walk_before_s(), a.walk_after_s())).collect()
+}
+
+/// The first bus ends at one stop of Mill, and the next one leaves from the other.
+#[tokio::test]
+async fn walks_to_and_from_other_stops_of_a_place() {
+    let stack = stack().await;
+    let rides = [ride("city", "F1", [0, 1], 154), ride("city", "M2", [0, 1], 231)];
+
+    // M1 leaves where the first bus ends, sooner than anybody is at the other stop. A
+    // minute after that bus should be there it is a minute back to it, a minute later too
+    // far, and in the end the traveller waits for what still leaves. Who is on board of a
+    // bus that is late has the whole way before them. The change is as tight as before.
+    for (ready_at, now, expected) in [
+        ("13:55", "14:10", &["M1 0 385", "M3 154 385", "M4 154 231"][..]),
+        ("13:55", "14:11", &["M1 60 385", "M3 94 385", "M4 94 231"]),
+        ("13:55", "14:12", &["M3 34 385", "M4 34 231"]),
+        ("13:55", "14:25", &["M3 0 385", "M4 0 231"]),
+        ("13:55", "14:26", &["M4 0 231"]),
+        ("13:55", "14:36", &[]),
+        ("", "14:22", &["M4 154 231"]),
+    ] {
+        let answer = stack.ask(asked(ready_at, &rides), now).await;
+        assert_eq!(walks(&answer.rides[1]), expected, "{now}");
+        assert_eq!(change(&answer.rides[1]), Some((86, Safe)));
+    }
+    // Who is at the stop of M2 has to walk back for it.
+    for (ready_at, expected) in [
+        ("14:10", &["M1 154 385", "M3 0 385", "M4 0 231"][..]),
+        ("14:12", &["M3 0 385", "M4 0 231"]),
+    ] {
+        let answer = stack.refresh(ready_at, &rides[1..]).await;
+        assert_eq!(walks(&answer.rides[0]), expected, "{ready_at}");
+    }
+}
+
+/// With the destination the walks of a refresh are those of the plan, and without it the
+/// ones after the last ride go by way of its stop.
+#[tokio::test]
+async fn a_refresh_lists_the_departures_of_the_plan() {
+    let stack = stack().await;
+    let dock = StopRef { feed_id: "city".into(), stop_id: "Dock A1".into() };
+    for (to_place, expected) in [
+        (None, ["M2 154 231", "M3 154 77", "M4 154 231"]),
+        (Some(dock), ["M2 154 0", "M3 154 0", "M4 154 0"]),
+    ] {
+        let request = PlanRequest {
+            from: point(town(2, 0)),
+            to: point(east(300.0, town(2, 8))),
+            to_place,
+            departure: at("13:55"),
+            leg_alternatives: true,
+            ..Default::default()
+        };
+        let plan = stack.client.clone().plan(request.clone()).await.unwrap().into_inner();
+        let [_, first, last, egress] = &plan.itineraries[0].legs[..] else { panic!("{plan:#?}") };
+        assert_eq!([first.trip_id(), last.trip_id()], ["F1", "M1"]);
+        let rides = [
+            ride("city", "F1", [0, 1], 0),
+            ride("city", "M1", [0, 1], egress.duration_s),
+        ];
+        let known = asked("13:55", &rides);
+        let known =
+            RefreshItineraryRequest { to: request.to, to_place: request.to_place, ..known };
+        let refreshed = stack.ask(known.clone(), "13:55").await;
+        assert_eq!(walks(&refreshed.rides[1]), expected);
+        assert_eq!(refreshed.rides[1].alternatives, last.alternatives);
+        assert_eq!(refreshed.arrival(), plan.itineraries[0].arrival);
+
+        let far = RefreshItineraryRequest { to: point([12.9, 45.9]), ..known };
+        let refused = stack.client.clone().refresh_itinerary(far).await;
+        assert_eq!(refused.unwrap_err().code(), Code::FailedPrecondition);
+    }
+
+    // A bicycle at the stop of the ride is worth the way to it.
+    let rides = [ride("city", "F1", [0, 1], 0), ride("city", "M1", [0, 1], 10)];
+    let to = point(east(300.0, town(2, 8)));
+    let known = RefreshItineraryRequest { to, ..asked("13:55", &rides) };
+    let refreshed = stack.ask(known, "13:55").await;
+    assert_eq!(walks(&refreshed.rides[1]), ["M2 154 164", "M3 154 10", "M4 154 164"]);
+}
+
 #[tokio::test]
 async fn a_refresh_survives_what_goes_wrong() {
     let stack = stack().await;
@@ -375,7 +476,8 @@ async fn a_refresh_survives_what_goes_wrong() {
     assert_eq!(line(bus), (Canceled, "08:00 08:10".into()));
     assert_eq!((change(bus), change(train), &answer.arrival), (None, None, &None));
     assert_eq!(others(bus), ["L1 08:00 true", "B2 08:30 false"]);
-    assert_eq!(line(train), (Scheduled, "08:20 08:50".into()));
+    // When the traveller is at the train depends on what they take instead.
+    assert_eq!((line(train), others(train)), ((Scheduled, "08:20 08:50".into()), vec![]));
 
     // It runs, but does not stop where the traveller wants to get off.
     stack.set(vec![skips("B1", "C")]);
