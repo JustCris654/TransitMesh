@@ -790,9 +790,9 @@ source, or while no source answers, every endpoint answers from it alone.
   before it, and gives way to the next prediction when that is earlier. The
   stops before the first prediction keep the timetable until the run has left. A
   single delay for the whole run counts from the stop where the vehicle is or
-  heads for; without a position, from the first one. Times never go back along a
-  run: a stop is never earlier than the one before it. A prediction more than
-  12 h away from the timetable is ignored.
+  heads for; without a position, from the first one whose time has not gone by.
+  Times never go back along a run: a stop is never earlier than the one before it.
+  A prediction more than 12 h away from the timetable is ignored.
 - **Stops already passed.** A source leaves out the stops that the vehicle has
   passed, but also others: often it drops a stop when the predicted time has
   gone by, with the vehicle still on its way there. Once a run has left, a stop

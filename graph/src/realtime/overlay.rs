@@ -530,10 +530,12 @@ fn apply_calls(
         (delay.abs() <= MAX_OFFSET_S).then_some(delay as ServiceTime)
     };
     let count = run.stops.len();
+    // Without a position the vehicle has passed the stops whose time has gone by.
+    let passed = before.map_or(0, |b| b.departures.partition_point(|&t| t <= now));
     let mut updates: Vec<Option<&CallUpdate>> = vec![None; count];
     let mut next = 0;
     for call in calls {
-        if let Some(position) = position_of(feed, run, call, next, next_stop) {
+        if let Some(position) = position_of(feed, run, call, next, next_stop.unwrap_or(passed)) {
             updates[position] = Some(call);
             next = position + usize::from(call.stop_sequence.is_some() || call.stop_id.is_some());
         }
@@ -554,9 +556,9 @@ fn apply_calls(
             }
         }
     }
-    // Without any prediction the position alone tells what was passed.
+    // Without any prediction only the position tells what was passed, or the time.
     let first = (0..count).find(|&i| predicted(i, updates[i]).is_some());
-    let first = first.unwrap_or(next_stop.map_or(0, |next| next + 1));
+    let first = first.unwrap_or(next_stop.map_or(passed, |next| next + 1));
     // Before its planned departure only the position tells that a run has left.
     let has_left = next_stop > Some(0) || run.departures[0] <= now;
 
@@ -649,13 +651,13 @@ fn restrict<'a>(positions: &mut Vec<u32>, more: impl Iterator<Item = &'a u32>) {
 /// number and the stop disagree the stop counts, if the run still calls there.
 /// If not, the number counts only for a stop that is unknown or another
 /// platform: any other one is of another version of the trip. An update without
-/// a stop is about `next_stop`, where the vehicle is, or else the first one.
+/// a stop is about `reached`, where the vehicle is.
 fn position_of(
     feed: &Feed,
     run: &Run,
     call: &CallUpdate,
     next: usize,
-    next_stop: Option<usize>,
+    reached: usize,
 ) -> Option<usize> {
     let trip: &TripRec = &feed.trips[run.trip? as usize];
     let is_stop = |i: usize, id: &str| feed.stop_id(run.stops[i]) == id;
@@ -672,7 +674,7 @@ fn position_of(
                     || other_platform(feed, run.stops[i], call).is_some()
             })),
         (None, _) if call.stop_sequence.is_some() => by_sequence,
-        (None, _) => (next == 0).then_some(next_stop.unwrap_or(0)),
+        (None, _) => (next == 0 && reached < run.stops.len()).then_some(reached),
     }
 }
 
