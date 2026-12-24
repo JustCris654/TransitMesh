@@ -36,10 +36,18 @@ A journey on a shared vehicle is a walk, a ride and a walk. One search looks at 
 
 The rules of the operators count: zones where a ride may not end or pass, stations that must have a free dock, the range that is left. Where an operator says nothing, a vehicle found on the street may be left on a street in the area of its system, and one found at a station goes back to a station.
 
+## The traveller's own vehicle
+
+The places to park come from OpenStreetMap too, in [a file of their own](../more-data.md#the-travellers-own-bicycle-or-car): stands for bicycles, park and rides, and public car parks beside a station. Every planner links them to its stops. A station or a landing stage without a stand on the map is still offered for a bicycle, with the remark that no place is known there, because most stations have none on the map and somebody will find a post.
+
+Where riding is not allowed a bicycle is pushed, at walking speed, and the answer says on which stretches. Where even that is forbidden, by `bicycle:pushing=no` on the map or by an [area of the configuration](../configuration.md#areas-without-bicycles), the street does not exist for it.
+
+A street for the vehicle has to be within 200 metres of where the way on it starts or ends. Otherwise the core does not guess a way over a canal or a field.
+
 ## What the network does not know
 
 - Hills. A climb costs as much as a flat street.
 - Forbidden turns. A car or a moped can be sent through one.
-- Traffic, parking, and streets that close at certain hours.
+- Traffic, free places in a car park, and streets that close at certain hours.
 
 It is a network for reaching a stop, and no navigation for drivers.
