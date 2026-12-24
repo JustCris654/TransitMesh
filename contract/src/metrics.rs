@@ -4,7 +4,7 @@
 //! place of a request.
 
 use std::collections::BTreeMap;
-use std::fmt::Write;
+use std::fmt::{self, Write};
 
 use axum::http::header::CONTENT_TYPE;
 use axum::response::{IntoResponse, Response};
@@ -97,9 +97,14 @@ impl Samples<'_> {
     }
 }
 
+impl fmt::Display for Page {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.values().try_for_each(|m| write!(f, "{}{}", m.head, m.samples))
+    }
+}
+
 impl IntoResponse for Page {
     fn into_response(self) -> Response {
-        let text: String = self.0.into_values().flat_map(|m| [m.head, m.samples]).collect();
-        ([(CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")], text).into_response()
+        ([(CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")], self.to_string()).into_response()
     }
 }
