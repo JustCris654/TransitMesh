@@ -247,7 +247,7 @@ fn stop_ids(json: &serde_json::Value) -> Vec<&str> {
 }
 
 #[tokio::test]
-async fn stops_in_bbox_lists_loaded_stops_sorted() {
+async fn stops_in_a_box() {
     let (mock, router) = ready_app().await;
     let calls_after_startup = mock.call_count();
     let (status, headers, json) = send(&router, get(&format!("/stops?bbox={GRID_BBOX}"))).await;
@@ -259,31 +259,19 @@ async fn stops_in_bbox_lists_loaded_stops_sorted() {
         ["S1", "S2", "S3", "S4", "S5"],
         "FAR is outside"
     );
-    assert!(stops.stops.iter().all(|s| s.feed_id == "actv-aut"));
     let s2 = &stops.stops[1];
     assert_eq!(
-        (s2.name.as_str(), s2.lat, s2.lon),
-        ("Fixture Centro", 45.4911, 12.2421)
+        (s2.name.as_str(), s2.lat, s2.lon, s2.feed_id.as_str()),
+        ("Fixture Centro", 45.4911, 12.2421, "actv-aut")
     );
-    // Served from memory: no graph call.
-    assert_eq!(mock.call_count(), calls_after_startup);
-
+    let (_, _, same) = send(&router, get(&format!("/stops?bbox={GRID_BBOX}&graph_id=actv-aut"))).await;
+    assert_eq!(same, json);
+    let (_, _, json) = send(&router, get("/stops?bbox=12.2420,45.4910,12.2422,45.4912")).await;
+    assert_eq!(stop_ids(&json), ["S2"]);
     // Inclusive bounds around the far stop, which is unlinked but listed.
     let (_, _, json) = send(&router, get("/stops?bbox=12.3,45.52,12.3,45.52")).await;
     assert_eq!(stop_ids(&json), ["FAR"]);
-}
 
-#[tokio::test]
-async fn stops_tight_bbox_returns_one_stop() {
-    let (_mock, router) = ready_app().await;
-    let (status, _, json) = send(&router, get("/stops?bbox=12.2420,45.4910,12.2422,45.4912")).await;
-    assert_eq!(status, StatusCode::OK, "{json}");
-    assert_eq!(stop_ids(&json), ["S2"]);
-}
-
-#[tokio::test]
-async fn stops_reject_bad_bbox_and_graph_id() {
-    let (_mock, router) = ready_app().await;
     for uri in [
         "/stops",
         "/stops?bbox=1,2,3",
@@ -295,15 +283,8 @@ async fn stops_reject_bad_bbox_and_graph_id() {
         assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}: {json}");
         assert_eq!(error_code(json), ErrorCode::InvalidRequest, "{uri}");
     }
-}
-
-#[tokio::test]
-async fn stops_filter_by_graph_id() {
-    let (_mock, router) = ready_app().await;
-    let uri = format!("/stops?bbox={GRID_BBOX}&graph_id=actv-aut");
-    let (status, _, json) = send(&router, get(&uri)).await;
-    assert_eq!(status, StatusCode::OK, "{json}");
-    assert_eq!(stop_ids(&json), ["S1", "S2", "S3", "S4", "S5"]);
+    // Served from memory: no graph call.
+    assert_eq!(mock.call_count(), calls_after_startup);
 }
 
 #[tokio::test]

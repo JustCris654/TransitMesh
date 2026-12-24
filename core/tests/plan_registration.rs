@@ -424,10 +424,12 @@ async fn synchronous_checks() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.local_addr().unwrap()
     };
-    let body = registration("rail-b", &format!("http://{closed}"), VERSION);
-    let (status, _, json) = send(&router, post(body)).await;
-    assert_eq!(status, StatusCode::BAD_GATEWAY, "{json}");
-    assert_eq!(error_code(json), ErrorCode::GraphUnavailable);
+    for url in ["http://{}", "https://{}", "http://{}/x"] {
+        let url = url.replace("{}", &closed.to_string());
+        let (status, _, json) = send(&router, post(registration("rail-b", &url, VERSION))).await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY, "{url}: {json}");
+        assert_eq!(error_code(json), ErrorCode::GraphUnavailable);
+    }
     // Non-2xx from the graph: 502.
     rail.set_down(true);
     let (status, _, _) = send(&router, post(registration("rail-b", &rail.url(), VERSION))).await;
@@ -470,6 +472,7 @@ async fn url_conflict_and_takeover() {
     // Another live process claims rail-b: 409, nothing changes.
     let (status, json) = register(&router, "rail-b", &rail_b.url()).await;
     assert_eq!(status, StatusCode::CONFLICT, "{json}");
+    assert!(json["error"]["message"].as_str().unwrap().contains(&rail_a.url()));
     assert_eq!(error_code(json), ErrorCode::Conflict);
     assert_eq!(
         entry(&registry(&router).await, "rail-b").unwrap().url,
