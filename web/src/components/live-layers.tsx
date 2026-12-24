@@ -143,7 +143,8 @@ export function addTransitVehicleLayers(map: MapLibreMap) {
   addPointer(map, TRANSIT_LAYERS)
 }
 
-function addPointer(map: MapLibreMap, layers: string[]) {
+/** The hand of a link over what can be clicked. */
+export function addPointer(map: MapLibreMap, layers: string[]) {
   map.on('mouseenter', layers, () => {
     map.getCanvas().style.cursor = 'pointer'
   })

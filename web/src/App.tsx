@@ -17,9 +17,7 @@ import { useSharingSystems } from './hooks/use-sharing-systems.ts'
 import {
   assignNextEndpoint,
   getNextRole,
-  setEndpoint,
   toMapEndpoint,
-  toSampleEndpoint,
   toStopEndpoint,
   type Endpoint,
   type EndpointPair,
@@ -62,13 +60,7 @@ export function App() {
       const [first] = response.itineraries
       // Earlier and later itineraries leave the selection alone.
       if (first) setSelectedKey((key) => key ?? getItineraryKey(first))
-      void refreshIfUnknown(collectPlanFeedIds(response))
-    },
-    [refreshIfUnknown],
-  )
-  const handleStopsFeedIds = useCallback(
-    (feedIds: string[]) => {
-      void refreshIfUnknown(feedIds)
+      refreshIfUnknown(collectPlanFeedIds(response))
     },
     [refreshIfUnknown],
   )
@@ -112,7 +104,7 @@ export function App() {
   const credits = useMemo(() => getCredits(feeds, sharingSystems), [feeds, sharingSystems])
   const availableTransitModes = useMemo(() => TRANSIT_MODES.filter((mode) => feeds.some((feed) => feed.modes.includes(mode))), [feeds])
   const availableSharingModes = useMemo(() => getAvailableSharingModes(sharingSystems), [sharingSystems])
-  const sampleTrips = useMemo(() => getAvailableTrips(info?.bbox), [info])
+  const sampleTrips = useMemo(() => getAvailableTrips(info?.bbox ?? null), [info])
   const unavailableGraphs = info?.unavailable_graphs ?? NO_GRAPHS
   const ownVehicles = info?.own_vehicles ?? NO_VEHICLES
   const visibleStopFeeds = useMemo(
@@ -153,21 +145,19 @@ export function App() {
 
   /** A dragged pin, or «Parti da qui» / «Arriva qui» of the right-click menu: that role exactly. */
   const handleUsePoint = useCallback(
-    ({ role, point }: { role: EndpointRole; point: LatLon }) =>
-      updateEndpoints((pair) => setEndpoint({ pair, role, endpoint: toMapEndpoint(point) })),
+    ({ role, point }: { role: EndpointRole; point: LatLon }) => updateEndpoints((pair) => ({ ...pair, [role]: toMapEndpoint(point) })),
     [updateEndpoints],
   )
 
   /** «Parti da qui» / «Arriva qui» of a stop popup: that role exactly, whatever is already set. */
   const handleUseStop = useCallback(
-    ({ role, stop }: { role: EndpointRole; stop: MapStop }) =>
-      updateEndpoints((pair) => setEndpoint({ pair, role, endpoint: toStopEndpoint(stop) })),
+    ({ role, stop }: { role: EndpointRole; stop: MapStop }) => updateEndpoints((pair) => ({ ...pair, [role]: toStopEndpoint(stop) })),
     [updateEndpoints],
   )
 
   /** A place found by name can be anywhere: show it, together with the other end. */
   function handlePickPlace({ role, endpoint }: { role: EndpointRole; endpoint: Endpoint }) {
-    const pair = setEndpoint({ pair: endpoints, role, endpoint })
+    const pair = { ...endpoints, [role]: endpoint }
     updateEndpoints(() => pair)
     setPointsToShow([pair.origin, pair.destination].flatMap((end) => end?.point ?? []))
   }
@@ -180,7 +170,7 @@ export function App() {
 
   /** A sample trip sets the form: both endpoints, departure, search window and walk, and no limit that could hide it. */
   function handlePickTrip(trip: SampleTrip) {
-    updateEndpoints(() => ({ origin: toSampleEndpoint(trip.origin), destination: toSampleEndpoint(trip.destination) }))
+    updateEndpoints(() => ({ origin: trip.origin, destination: trip.destination }))
     handleDepartureChange(trip.departure)
     setIsArriveBy(false)
     setSearchWindowS(trip.searchWindowS)
@@ -303,7 +293,7 @@ export function App() {
         onUseStop={handleUseStop}
         onUsePoint={handleUsePoint}
         onStopsZoomChange={setIsStopsZoom}
-        onStopsFeedIds={handleStopsFeedIds}
+        onStopsFeedIds={refreshIfUnknown}
         onEndpointDrag={handleUsePoint}
         onMove={handleMapMove}
         pointsToShow={pointsToShow}

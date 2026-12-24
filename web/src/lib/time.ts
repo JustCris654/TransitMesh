@@ -21,7 +21,7 @@ const HAS_OFFSET = /(Z|[+-]\d{2}:\d{2})$/i
 const formatters = new Map<string, Intl.DateTimeFormat>()
 
 /** Wall-clock parts of `epochMs` in `timeZone`. */
-export function getWallTime({ epochMs, timeZone }: { epochMs: number; timeZone: string }): WallTime {
+function getWallTime({ epochMs, timeZone }: { epochMs: number; timeZone: string }): WallTime {
   const parts = getFormatter(timeZone).formatToParts(new Date(epochMs))
   const valueOf = (type: Intl.DateTimeFormatPartTypes) =>
     Number(parts.find((part) => part.type === type)?.value ?? 0)
@@ -43,7 +43,7 @@ export function getZoneOffsetMinutes({ epochMs, timeZone }: { epochMs: number; t
 }
 
 /** Epoch ms of a wall-clock time in `timeZone`. */
-export function wallTimeToEpoch({ wall, timeZone }: { wall: WallTime; timeZone: string }) {
+function wallTimeToEpoch({ wall, timeZone }: { wall: WallTime; timeZone: string }) {
   const wallAsUtc = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute, wall.second)
   const firstGuess = wallAsUtc - getZoneOffsetMinutes({ epochMs: wallAsUtc, timeZone }) * 60_000
   const offset = getZoneOffsetMinutes({ epochMs: firstGuess, timeZone })
@@ -91,8 +91,7 @@ export function formatAtStop({ epochMs, stopTime }: { epochMs: number; stopTime:
 
 /** Value for `<input type="datetime-local">`: `YYYY-MM-DDTHH:MM` in `timeZone`. */
 export function toDateTimeInputValue({ epochMs, timeZone }: { epochMs: number; timeZone: string }) {
-  const wall = getWallTime({ epochMs, timeZone })
-  return `${formatWallDate(wall)}T${pad(wall.hour)}:${pad(wall.minute)}`
+  return formatRfc3339({ epochMs, timeZone }).slice(0, 16)
 }
 
 /**
@@ -112,7 +111,7 @@ export function toDatePart(value: string) {
 
 /** `YYYY-MM-DD` of `epochMs` in `timeZone`. */
 export function toServiceDate({ epochMs, timeZone }: { epochMs: number; timeZone: string }) {
-  return formatWallDate(getWallTime({ epochMs, timeZone }))
+  return formatRfc3339({ epochMs, timeZone }).slice(0, 10)
 }
 
 function getFormatter(timeZone: string) {

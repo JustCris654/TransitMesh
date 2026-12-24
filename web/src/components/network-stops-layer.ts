@@ -1,20 +1,20 @@
 import type { GeoJSONSource, MapLibreMap, Point as ScreenPoint } from 'maplibre-gl'
-import { useEffect, useRef, type RefObject } from 'react'
-import { apiClient, isAbortError } from '../api/client.ts'
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import { apiClient } from '../api/client.ts'
 import type { Bbox, MapStop } from '../api/contract.ts'
 import { collectStopsFeedIds } from '../lib/feeds.ts'
 import { getMapBbox } from '../lib/map-features.ts'
 import {
-  STOPS_MIN_ZOOM,
   containsBbox,
   getStopColors,
   padBbox,
   shouldShowStops,
-  toMapStop,
+  STOPS_MIN_ZOOM,
   toNetworkStopFeatures,
   toStopFeedFilter,
 } from '../lib/network-stops.ts'
 import type { CoverageEntry } from '../lib/networks.ts'
+import { addPointer } from './live-layers.tsx'
 
 /**
  * The stops of every loaded graph (`ListStopsInBbox`), as one GeoJSON source and
@@ -23,7 +23,7 @@ import type { CoverageEntry } from '../lib/networks.ts'
  */
 
 const NETWORK_STOPS_SOURCE = 'network-stops'
-export const NETWORK_STOPS_LAYER = 'network-stops'
+const NETWORK_STOPS_LAYER = 'network-stops'
 /** Wait for the map to settle before asking for the stops of the new view. */
 const FETCH_DEBOUNCE_MS = 250
 /** Half side, in pixels, of the square searched around a click (the circles are small). */
@@ -49,12 +49,7 @@ export function addNetworkStopsLayer(map: MapLibreMap) {
       'circle-stroke-color': '#FFFFFF',
     },
   })
-  map.on('mouseenter', NETWORK_STOPS_LAYER, () => {
-    map.getCanvas().style.cursor = 'pointer'
-  })
-  map.on('mouseleave', NETWORK_STOPS_LAYER, () => {
-    map.getCanvas().style.cursor = ''
-  })
+  addPointer(map, [NETWORK_STOPS_LAYER])
 }
 
 /** The network stop drawn at (or within a few pixels of) a screen point, the nearest one when several are. */
@@ -67,26 +62,17 @@ export function findNetworkStop({ map, point }: { map: MapLibreMap; point: Scree
     ],
     { layers: [NETWORK_STOPS_LAYER] },
   )
-  let nearest: MapStop | null = null
-  let nearestDistance = Infinity
-  for (const feature of features) {
-    const stop = toMapStop(feature.properties)
-    if (!stop) continue
-    const distance = map.project([stop.lon, stop.lat]).dist(point)
-    if (distance < nearestDistance) {
-      nearest = stop
-      nearestDistance = distance
-    }
-  }
-  return nearest
+  const getDistance = ({ lon, lat }: MapStop) => map.project([lon, lat]).dist(point)
+  const stops = features.map((feature) => feature.properties as MapStop)
+  return stops.sort((a, b) => getDistance(a) - getDistance(b))[0] ?? null
 }
 
 /**
  * Keeps the layer in step with the map and the legend:
- * - from zoom 14, fetches the stops of the (padded) view on `moveend` /
- *   `zoomend`, debounced, aborting the request it replaces; a view still
- *   inside the last fetched bbox needs no request. Below zoom 14 nothing is
- *   fetched and the layer's `minzoom` hides the stale stops;
+ * - from zoom 14, fetches the stops of the (padded) view once the map has
+ *   settled, aborting the request it replaces; a view still inside the last
+ *   fetched bbox needs no request. Below zoom 14 nothing is fetched and the
+ *   layer's `minzoom` hides the stale stops;
  * - filters by network with `setFilter`, without refetching;
  * - reports whether the zoom shows stops (for the legend hint).
  */
@@ -103,52 +89,36 @@ export function useNetworkStops({
   coverage: CoverageEntry[]
   /** Networks whose stops are drawn; `[]` switches the layer (and its requests) off. */
   visibleFeedIds: string[]
-  onZoomVisibilityChange?: (isZoomedIn: boolean) => void
+  /** This and the next one must stay the same function from render to render. */
+  onZoomVisibilityChange: (isZoomedIn: boolean) => void
   /** Called with the `feed_id`s of each `ListStopsInBbox` response so `GetInfo` can refresh on a new graph. */
-  onStopsFeedIds?: (feedIds: string[]) => void
+  onStopsFeedIds: (feedIds: string[]) => void
 }) {
-  const stopsRef = useRef<MapStop[]>([])
+  const [stops, setStops] = useState<MapStop[]>([])
   const loadedBboxRef = useRef<Bbox | null>(null)
-  const coverageRef = useRef(coverage)
-  const onZoomVisibilityChangeRef = useRef(onZoomVisibilityChange)
-  const onStopsFeedIdsRef = useRef(onStopsFeedIds)
   const isEnabled = visibleFeedIds.length > 0
 
   useEffect(() => {
-    onZoomVisibilityChangeRef.current = onZoomVisibilityChange
-    onStopsFeedIdsRef.current = onStopsFeedIds
-  })
-
-  // Legend colours arrive with `GetInfo`: repaint the stops already loaded.
-  useEffect(() => {
-    coverageRef.current = coverage
-    const map = mapRef.current
-    if (!map || !isStyleReady) return
-    setStopsData({ map, stops: stopsRef.current, coverage })
-  }, [mapRef, coverage, isStyleReady])
+    if (!isStyleReady) return
+    const data = toNetworkStopFeatures({ stops, colors: getStopColors(coverage) })
+    mapRef.current?.getSource<GeoJSONSource>(NETWORK_STOPS_SOURCE)?.setData(data)
+  }, [mapRef, stops, coverage, isStyleReady])
 
   useEffect(() => {
-    const map = mapRef.current
-    if (!map || !isStyleReady) return
-    map.setFilter(NETWORK_STOPS_LAYER, toStopFeedFilter(visibleFeedIds))
+    if (!isStyleReady) return
+    mapRef.current?.setFilter(NETWORK_STOPS_LAYER, toStopFeedFilter(visibleFeedIds))
   }, [mapRef, visibleFeedIds, isStyleReady])
 
   useEffect(() => {
     const map = mapRef.current
     if (!map || !isStyleReady) return
-    let wasZoomedIn: boolean | null = null
-    const report = () => {
-      const isZoomedIn = shouldShowStops(map.getZoom())
-      if (isZoomedIn === wasZoomedIn) return
-      wasZoomedIn = isZoomedIn
-      onZoomVisibilityChangeRef.current?.(isZoomedIn)
-    }
+    const report = () => onZoomVisibilityChange(shouldShowStops(map.getZoom()))
     report()
     map.on('zoom', report)
     return () => {
       map.off('zoom', report)
     }
-  }, [mapRef, isStyleReady])
+  }, [mapRef, isStyleReady, onZoomVisibilityChange])
 
   useEffect(() => {
     const map = mapRef.current
@@ -157,52 +127,44 @@ export function useNetworkStops({
     let controller: AbortController | null = null
     let hasLoggedFailure = false
 
-    function load(target: MapLibreMap) {
-      const view = getMapBbox(target)
+    const load = async () => {
+      const view = getMapBbox(map)
       if (loadedBboxRef.current && containsBbox({ outer: loadedBboxRef.current, inner: view })) return
-      const bbox = padBbox({ bbox: view })
-      const request = new AbortController()
-      controller = request
-      apiClient
-        .fetchStops({ bbox, signal: request.signal })
-        .then((response) => {
-          if (request.signal.aborted) return
-          const stops = response.stops
-          hasLoggedFailure = false
-          stopsRef.current = stops
-          loadedBboxRef.current = bbox
-          setStopsData({ map: target, stops, coverage: coverageRef.current })
-          onStopsFeedIdsRef.current?.(collectStopsFeedIds(response))
-        })
-        .catch((reason: unknown) => {
-          if (isAbortError(reason) || request.signal.aborted) return
-          // The stops stay as they were; the next move asks again.
-          if (!hasLoggedFailure) console.error('ListStopsInBbox failed', reason)
-          hasLoggedFailure = true
-        })
+      const bbox = padBbox(view)
+      controller = new AbortController()
+      const { signal } = controller
+      try {
+        const response = await apiClient.fetchStops({ bbox, signal })
+        if (signal.aborted) return
+        hasLoggedFailure = false
+        loadedBboxRef.current = bbox
+        setStops(response.stops)
+        onStopsFeedIds(collectStopsFeedIds(response))
+      } catch (error) {
+        if (signal.aborted) return
+        // The stops stay as they were; the next move asks again.
+        if (!hasLoggedFailure) console.error('ListStopsInBbox failed', error)
+        hasLoggedFailure = true
+      }
     }
 
-    function schedule() {
+    const cancel = () => {
       clearTimeout(timer)
       controller?.abort()
-      controller = null
-      const target = mapRef.current
-      if (!target || !shouldShowStops(target.getZoom())) return
-      timer = setTimeout(() => load(target), FETCH_DEBOUNCE_MS)
+    }
+    const schedule = () => {
+      cancel()
+      if (shouldShowStops(map.getZoom())) timer = setTimeout(load, FETCH_DEBOUNCE_MS)
     }
 
     schedule()
     map.on('moveend', schedule)
+    // The wheel can zoom while a button still holds the map: that move has not ended.
     map.on('zoomend', schedule)
     return () => {
       map.off('moveend', schedule)
       map.off('zoomend', schedule)
-      clearTimeout(timer)
-      controller?.abort()
+      cancel()
     }
-  }, [mapRef, isStyleReady, isEnabled])
-}
-
-function setStopsData({ map, stops, coverage }: { map: MapLibreMap; stops: MapStop[]; coverage: CoverageEntry[] }) {
-  map.getSource<GeoJSONSource>(NETWORK_STOPS_SOURCE)?.setData(toNetworkStopFeatures({ stops, colors: getStopColors(coverage) }))
+  }, [mapRef, isStyleReady, isEnabled, onStopsFeedIds])
 }
