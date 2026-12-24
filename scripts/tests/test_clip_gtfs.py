@@ -120,6 +120,22 @@ class ClipTest(unittest.TestCase):
             self.assertEqual(ids, ["A", "B"])
             self.assertIn("2 boarding stops inside", out)
 
+    def test_stops_go_back_to_their_place_in_the_shape(self):
+        def line(*places):
+            return [
+                {"shape_pt_lon": str(lon), "shape_pt_lat": str(lat), "shape_pt_sequence": str(i)}
+                for i, (lon, lat) in enumerate(places)
+            ]
+
+        a, b, c, d = (0, 0), (1, 0), (2, 0), (3, 0)
+        ab, bc, cd = (0.5, 0.1), (1.5, 0.1), (2.5, 0.1)
+        right = line(a, ab, b, bc, c, cd, d)
+        early = line(a, b, ab, c, bc, cd, d)
+        self.assertEqual(clip.shape_order_fix(early, [a, b, c, d]), right)
+        self.assertIsNone(clip.shape_order_fix(right, [a, b, c, d]))
+        # Who does not call at a point of the line says nothing about it.
+        self.assertIsNone(clip.shape_order_fix(early, [a, (1, 1), d]))
+
 
 if __name__ == "__main__":
     unittest.main()
