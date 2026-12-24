@@ -9,6 +9,10 @@ web/node_modules/
 web/dist/
 *.local
 
+# Documentation site
+site/node_modules/
+site/dist/
+
 # Editors / OS
 .DS_Store
 .idea/
