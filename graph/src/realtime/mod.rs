@@ -27,8 +27,7 @@ pub const MAX_AGE: Duration = Duration::from_secs(300);
 pub struct Snapshot {
     /// Unix time of the answer; 0 without one.
     pub at: i64,
-    /// Unix time when the source last renewed it, as far as it says so; for the
-    /// page of metrics.
+    /// Unix time when the source last renewed it, as far as it says so.
     pub renewed_at: i64,
     pub trips: Vec<TripUpdate>,
     pub vehicles: Vec<Vehicle>,

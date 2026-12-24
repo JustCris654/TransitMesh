@@ -204,6 +204,11 @@ impl Overlay {
         // all of them are silent its trip has the timetable again. A canceled or added one does
         // not get old: only its own source takes it back, with an answer without it.
         let is_answered = snapshots.iter().any(|s| s.at > 0);
+        let max_age = MAX_AGE.as_secs() as i64;
+        // A source that has stopped can still answer, with an old message without anything.
+        let is_silent = |s: &Arc<Snapshot>| {
+            s.trips.is_empty() && now.timestamp() - s.renewed_at > max_age
+        };
         let mut left_out = Vec::new();
         for run in before.iter().flat_map(|b| b.runs.iter().chain(&b.left_out)) {
             let key = (run.date, run.trip_id.clone());
@@ -216,8 +221,7 @@ impl Overlay {
             let is_kept = if is_updated {
                 is_answered && now.timestamp() - run.said_at <= KEEP_S
             } else {
-                let its_source = snapshots.get(run.source);
-                its_source.is_some_and(|s| **s == Snapshot::default()) && now.timestamp() <= end
+                snapshots.get(run.source).is_some_and(is_silent) && now.timestamp() <= end
             };
             if is_kept {
                 let mut run = run.clone();
@@ -227,7 +231,7 @@ impl Overlay {
                 }
                 wait_at_first_stop(feed, &clock, &mut run);
                 found.insert(key, run);
-            } else if is_updated && now.timestamp() - end <= MAX_AGE.as_secs() as i64 {
+            } else if is_updated && now.timestamp() - end <= max_age {
                 // It can still come back, without the stops passed meanwhile.
                 left_out.push(run.clone());
             }
