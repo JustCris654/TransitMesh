@@ -139,7 +139,7 @@ export interface GuidanceState {
   hiddenMs: number | null
   /** The page is back, or was loaded again: find the traveller from nothing. */
   placingMs: number | null
-  /** Asked after that. Not clear: the first of `options` is only a little more likely than another. */
+  /** Asked after that. Not clear: the traveller picks one of `options`. */
   question: { atMs: number; options: Placement[]; isClear: boolean } | null
   /** Where the traveller was before the clock alone placed them: the first position looks again from there. */
   guessedFrom: Pick<GuidanceState, 'phase' | 'legIndex' | 'alongM' | 'alongMs' | 'furthestM' | 'lagMs'> | null
