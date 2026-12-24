@@ -161,8 +161,9 @@ without the vehicle.
   of one that leaves it at the station.
 - "Torna a riprenderla", where an itinerary leaves the vehicle, swaps the two ends and
   asks for the way back from that place. "Dove l'ho lasciato" is then chosen in the form,
-  also at the next visit. The place is only in the `localStorage` of the browser and goes
-  to the core with the search. "Con me" deletes it.
+  also at the next visit, and the longest time on the vehicle is not asked: there is one
+  way home. The place is only in the `localStorage` of the browser and goes to the core
+  with the search. "Con me" deletes it.
 - "Prima" and "Dopo" go on from the itineraries without the vehicle.
 
 ## Live guidance

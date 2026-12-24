@@ -18,7 +18,7 @@ it('asks only for what the core can do with the vehicle, and where it is', () =>
   // What was chosen for the bicycle, and its place, are not for the car.
   expect(toRequest({ mode: 'car', uses: ['on_board'], isParked: true })).toEqual({ mode: 'car', uses: ['park'] })
   // The core refuses to take on board a bicycle that stands somewhere else.
-  expect(toRequest({ uses: ['on_board'], isParked: true })).toEqual({
+  expect(toRequest({ uses: ['on_board'], isParked: true, maxRideS: 600 })).toEqual({
     mode: 'bicycle',
     uses: ['whole_way', 'park'],
     parked_at: { lat: 45.4822, lon: 12.2311 },

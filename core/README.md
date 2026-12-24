@@ -490,9 +490,10 @@ with `PatternStore::with_bicycle` a graph leaves out trips of patterns that keep
 `pattern_id`. `on_board` asks only the graphs that have a route with `bicycles`. After
 `describe` a journey with a ride that does not say `bicycles` is dropped
 (`keep_with_bicycle`), because a graph from before the filter answers with every trip.
-`Own::is_worth_it` compares what was found with the journeys on foot, the walk and the
-whole way on the vehicle; `end_legs` and `ridden_legs` make the legs in place of the
-walks.
+`Own::is_worth_it` compares what was found with the whole way on the vehicle, and, when
+it is left near a stop on the way out, with the journeys on foot and the walk: on the way
+back, or with the bicycle on board, who walks comes home without it. `end_legs` and
+`ridden_legs` make the legs in place of the walks.
 
 With `sharing_modes`, the search with the stops that a vehicle feeds first guesses
 for each end whether the journey is there within 30 minutes from now, and so what

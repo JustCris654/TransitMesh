@@ -110,7 +110,8 @@ pub struct OwnVehicle {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parking_id: Option<String>,
     /// 300..=3600. Longest way on the vehicle to a stop, from one or between two,
-    /// in seconds. Default: `bicycle` 1200, `scooter` 900, `car` 1800.
+    /// in seconds. Default: `bicycle` 1200, `scooter` 900, `car` 1800, and 3600 with
+    /// `parked_at`, where there is only one way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_ride_s: Option<u32>,
 }
@@ -214,6 +215,7 @@ impl OwnVehicle {
     /// The effective `max_ride_s`, or an error message for a 400.
     pub fn max_ride(&self) -> Result<u32, String> {
         let default = match self.mode {
+            Mode::Bicycle | Mode::Scooter | Mode::Car if self.parked_at.is_some() => MAX_RIDE_S,
             Mode::Bicycle => 1200,
             Mode::Scooter => 900,
             Mode::Car => 1800,

@@ -639,7 +639,7 @@ function checkOwnVehicle({ mode, uses, parked_at, parking_id, max_ride_s = DEFAU
 
 /** One itinerary for each use of the own vehicle, or none. */
 function planOwn({
-  own: { mode, uses, parked_at, parking_id, max_ride_s = DEFAULT_MAX_RIDE_S[mode] },
+  own: { mode, uses, parked_at, parking_id, max_ride_s = parked_at ? MAX_RIDE_MAX_S : DEFAULT_MAX_RIDE_S[mode] },
   origin,
   destination,
   named,
