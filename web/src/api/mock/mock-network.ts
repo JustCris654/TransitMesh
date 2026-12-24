@@ -1,4 +1,4 @@
-import type { Alert, InfoResponse, LegRoute, TransitMode } from '../contract.ts'
+import type { Alert, BicycleRule, InfoResponse, LegRoute, TransitMode } from '../contract.ts'
 
 /**
  * A small hand-drawn slice of three regional networks (one graph each):
@@ -34,6 +34,8 @@ export interface MockPattern {
    * delay (negative: early), or a state. Left out: the feed has no such data.
    */
   realtime?: (number | 'canceled' | 'added')[]
+  /** Left out: nobody says whether it takes a bicycle. */
+  bicycles?: BicycleRule
 }
 
 export interface MockTemplate {
@@ -47,6 +49,8 @@ export const MOCK_TIME_ZONE = 'Europe/Rome'
 const ACTV = 'actv-aut'
 const MOM = 'mom-treviso'
 const TRENITALIA = 'trenitalia-veneto'
+
+const NO_BICYCLES: BicycleRule = { state: 'not_allowed', note: 'Solo pieghevole, nella sua custodia.', source_url: 'https://actv.avmspa.it/it/condizioni-generali-trasporto-AVM-Actv' }
 
 const BUS_2: MockPattern = {
   feed_id: ACTV,
@@ -73,6 +77,7 @@ const BUS_2: MockPattern = {
   headway_s: 600,
   phase_s: 180,
   realtime: [250, 120, 0, 30],
+  bicycles: NO_BICYCLES,
 }
 
 const TRAM_T2: MockPattern = {
@@ -100,6 +105,7 @@ const TRAM_T2: MockPattern = {
   headway_s: 480,
   phase_s: 120,
   realtime: [-70, 0, 'canceled', 0, 60],
+  bicycles: NO_BICYCLES,
 }
 
 const BUS_7: MockPattern = {
@@ -124,6 +130,7 @@ const BUS_7: MockPattern = {
   headway_s: 900,
   phase_s: 300,
   realtime: ['added', 0],
+  bicycles: NO_BICYCLES,
 }
 
 const TRAM_T1: MockPattern = {
@@ -154,6 +161,7 @@ const TRAM_T1: MockPattern = {
   headway_s: 600,
   phase_s: 180,
   realtime: [0, 180, 0, -60],
+  bicycles: NO_BICYCLES,
 }
 
 const RAIL_MESTRE: MockStop = { stop_id: 'IT::ScheduledStopPoint:otherTRENITALIA:830002589', name: 'VENEZIA MESTRE', lat: 45.482031, lon: 12.23208 }
@@ -180,9 +188,14 @@ const RAIL_PADOVA: MockPattern = {
   headway_s: 1800,
   phase_s: 660,
   realtime: [0, 'canceled', 720],
+  bicycles: {
+    state: 'allowed',
+    note: "Solo sui treni con il pittogramma della bici, finché c'è posto. Supplemento bici 3,50 €.",
+    source_url: 'https://www.trenitalia.com/it/regionale/bici-e-mezzi-elettrici.html',
+  },
 }
 
-/** Regionale Venezia Mestre - Treviso Centrale. */
+/** Regionale Venezia Mestre - Treviso Centrale: here without a rule for bicycles, to have a train of which nothing is known. */
 const RAIL_TREVISO: MockPattern = {
   feed_id: TRENITALIA,
   mode: 'rail',
@@ -324,7 +337,7 @@ export const MOCK_TEMPLATES: MockTemplate[] = [
   },
 ]
 
-/** `GetInfo` of the real three-graph stack (`scripts/dev.sh`), 2026-11-28. */
+/** `GetInfo` of the real three-graph stack (`scripts/dev.sh`), 2026-11-28, with all that an own vehicle can do. */
 export const MOCK_INFO: InfoResponse = {
   bbox: [11.494333, 44.986422, 12.897796, 46.220498],
   timezone: MOCK_TIME_ZONE,
@@ -385,5 +398,9 @@ export const MOCK_INFO: InfoResponse = {
     'Dati ferroviari: Trenitalia S.p.A. / CCISS MMTIS, GTFS by deryclem/trenitalia-gtfs (CC BY 4.0)',
   ],
   unavailable_graphs: [],
-  own_vehicles: [],
+  own_vehicles: [
+    { mode: 'bicycle', uses: ['whole_way', 'park', 'on_board'] },
+    { mode: 'scooter', uses: ['whole_way', 'park'] },
+    { mode: 'car', uses: ['park'] },
+  ],
 }

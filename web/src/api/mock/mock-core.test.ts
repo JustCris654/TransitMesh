@@ -181,6 +181,42 @@ describe('buildMockPlan', () => {
   })
 })
 
+describe('buildMockPlan, own vehicle', () => {
+  const bicycle = { mode: 'bicycle' as const, uses: ['whole_way' as const, 'park' as const, 'on_board' as const] }
+  const toTreviso = { from: centro.point, to: treviso.point, departure: '2026-12-01T08:00:00+01:00' }
+
+  it('adds one itinerary for each use and leaves the others alone, also by time of arrival', () => {
+    for (const request of [toTreviso, { ...toTreviso, arrive_by: true }]) {
+      const usual = plan(request).itineraries
+      const { itineraries } = plan({ ...request, own_vehicle: { ...bicycle, include_unknown: true } })
+      const uses = itineraries.flatMap(({ vehicle_use }) => vehicle_use ?? [])
+      expect(new Set(uses)).toEqual(new Set(['whole_way', 'park', 'on_board']))
+      expect(uses.filter((use) => use === 'whole_way')).toHaveLength(1)
+      const withoutRules = itineraries.filter(({ vehicle_use }) => vehicle_use === null).map((itinerary) => ({ ...itinerary, legs: itinerary.legs.map((leg) => ({ ...leg, bicycles: null })) }))
+      expect(withoutRules).toEqual(usual)
+      const states = itineraries.flatMap(({ legs }) => legs.flatMap(({ route, bicycles }) => (route ? [bicycles?.state] : [])))
+      expect(new Set(states)).toEqual(new Set(['unknown', 'not_allowed']))
+      for (const { legs, walk_distance_m } of itineraries) {
+        expect(walk_distance_m).toBe(legs.reduce((sum, leg) => (leg.mode === 'walk' ? sum + leg.distance_m : sum), 0))
+        for (const [index, leg] of legs.entries()) {
+          expect(leg.own_vehicle !== null).toBe(leg.mode === 'bicycle')
+          if (index > 0) expect(leg.from).toEqual(legs[index - 1].to)
+          if (index > 0) expect(Date.parse(leg.departure)).toBeGreaterThanOrEqual(Date.parse(legs[index - 1].arrival))
+        }
+      }
+    }
+  })
+
+  it('takes a train of which nothing is known only when asked, and refuses what the core refuses', () => {
+    const uses = (own_vehicle: PlanRequest['own_vehicle']) => plan({ ...toTreviso, own_vehicle }).itineraries.flatMap(({ vehicle_use }) => vehicle_use ?? [])
+    expect(uses({ ...bicycle, uses: ['on_board'] })).toEqual([])
+    expect(uses({ ...bicycle, uses: ['park'], max_ride_s: 300 })).toEqual([])
+    const parked_at = stazione.point
+    for (const bad of [{ ...bicycle, uses: [] }, { ...bicycle, parked_at }, { ...bicycle, parking_id: 'way/1' }, { ...bicycle, mode: 'car' as const }, { ...bicycle, max_ride_s: 60 }])
+      expect(() => uses(bad)).toThrow(expect.objectContaining({ code: 'invalid_request' }))
+  })
+})
+
 describe('buildMockPlan, interregional', () => {
   const DAY = '2026-12-01T08:00:00+01:00'
   const day = (request: Partial<PlanRequest>) => plan({ departure: DAY, ...request })
