@@ -447,6 +447,20 @@ fn parked_place(planner: &Planner, asked: &OwnVehicle, at: LatLon) -> Option<(Pl
     Some((place, foot))
 }
 
+/// Where the vehicle waits, and the seconds on it from there to `destination`. `None`
+/// when the traveller has left it behind, or that is too far.
+pub fn way_from_parking(
+    planner: &Planner,
+    asked: &OwnVehicle,
+    destination: &Snap,
+) -> Option<(Snap, u32)> {
+    let (_, foot) = parked_place(planner, asked, asked.parked_at?)?;
+    let vehicle = Vehicle::new(planner, asked.mode);
+    let (start, max_ride_s) = (vehicle.snap(planner, foot.query)?, asked.max_ride().ok()?);
+    let way = vehicle.way_to(planner, destination, start, true, max_ride_s)?;
+    Some((foot, way.duration_s()))
+}
+
 /// What a plan can ask for.
 pub fn known_uses(planner: &Planner) -> Vec<OwnVehicleUses> {
     let uses = |mode| {

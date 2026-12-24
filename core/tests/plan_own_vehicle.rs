@@ -9,8 +9,9 @@ use axum::http::StatusCode;
 use chrono::DateTime;
 use common::{load_feed, parking_path, post_json, send, serve, Trips};
 use serde_json::{json, Value};
+use tm_core::grpc::{realtime::Realtime, refresh::refresh};
 use tm_core::sharing::parse_catalog;
-use tm_core::{Config, GraphSpec};
+use tm_core::{AppState, Config, GraphSpec};
 use tm_proto::v1::own_vehicle::Use::{self, Park, WholeWay};
 use tm_proto::v1::planner_service_client::PlannerServiceClient;
 use tm_proto::v1::*;
@@ -55,6 +56,7 @@ const BUSES: Trips = &[
 ];
 
 struct Stack {
+    core: AppState,
     client: PlannerServiceClient<Channel>,
     router: axum::Router,
 }
@@ -87,10 +89,10 @@ async fn stack(change: impl FnOnce(&mut Config)) -> Stack {
     while core.current_planner().is_none() {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
-    let router = tm_core::app(core);
+    let router = tm_core::app(core.clone());
     let url = serve(router.clone()).await;
     let channel = Endpoint::from_shared(url).unwrap().connect().await.unwrap();
-    Stack { client: PlannerServiceClient::new(channel), router }
+    Stack { core, client: PlannerServiceClient::new(channel), router }
 }
 
 fn point([lon, lat]: [f64; 2]) -> Option<LatLon> {
@@ -458,7 +460,8 @@ async fn starts_and_ends_at_places() {
     assert_eq!(stack.plan(back).await[0], expected);
 }
 
-/// The other departures of a ride count the way with the vehicle.
+/// The other departures of a ride count the way with the vehicle, in a plan and in a
+/// refresh.
 #[tokio::test]
 async fn knows_what_else_can_be_taken() {
     let stack = stack(|_| {}).await;
@@ -470,9 +473,35 @@ async fn knows_what_else_can_be_taken() {
     // T2 leaves from another platform.
     assert_eq!(others(&out[0].legs[2]), ["T2 1011 384", "T3 981 384", "T4 981 384"]);
 
-    let back = request(FAR, home(), "17:50", parked(Mode::Bicycle, &[Park], PARKING));
-    let back = stack.used(back).await;
-    assert_eq!(others(&back[0].legs[1]), ["U2 384 1011"]);
+    let vehicle = parked(Mode::Bicycle, &[Park], PARKING);
+    let back = request(FAR, home(), "17:50", vehicle.clone());
+    let itinerary = &stack.used(back.clone()).await[0];
+    let ride = &itinerary.legs[1];
+    assert_eq!(others(ride), ["U2 384 1011"]);
+    let left_s = itinerary.legs[2..].iter().map(|leg| leg.duration_s).sum();
+    let known = RefreshItineraryRequest {
+        rides: vec![ItineraryRide {
+            feed_id: "rail".into(),
+            trip_id: "U1".into(),
+            service_date: "2026-12-16".into(),
+            from_index: 0,
+            to_index: 1,
+            walk_after_s: left_s,
+            ..Default::default()
+        }],
+        ready_at: "2026-12-16T18:00:00".into(),
+        alternatives: true,
+        to: back.to,
+        own_vehicle: Some(vehicle),
+        ..Default::default()
+    };
+    let planner = stack.core.current_planner().unwrap();
+    let now = DateTime::parse_from_rfc3339("2026-12-16T17:50:00+01:00").unwrap().to_utc();
+    let live = Realtime::new(stack.core.clone());
+    let refreshed = refresh(&planner, &live, known, now).await.unwrap();
+    assert_eq!(refreshed.arrival(), itinerary.arrival);
+    let other = &refreshed.rides[0].alternatives[0];
+    assert_eq!((&*other.trip_id, other.walk_after_s()), ("U2", 1011));
 }
 
 #[tokio::test]

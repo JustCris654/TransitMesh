@@ -24,6 +24,7 @@ use super::realtime::Realtime;
 use crate::alternatives::{enough_to_spare_s, place, Departures, Gap, Other};
 use crate::graph_client::{CallStats, GraphError};
 use crate::graphs::RegionalGraph;
+use crate::own::way_from_parking;
 use crate::plan::{check_own_vehicle, check_point, resolve_departure, ServiceClock};
 use crate::planner::{PlanGraphs, Segments};
 use crate::raptor::{PatternStore, Ride};
@@ -142,6 +143,11 @@ pub async fn refresh(
     own_vehicle.as_ref().map(check_use).transpose()?;
     let to_place = request.to_place.map(convert::stop_ref);
     let to_place = to_place.map_or(Vec::new(), |stop| planner.stops_of_place(&stop));
+    // The way to a vehicle that waits leads there, also from a stop of the place.
+    let (end, to_place) = match own_vehicle.filter(|own| own.parked_at.is_some()) {
+        Some(own) => (destination.and_then(|to| way_from_parking(planner, &own, &to)), Vec::new()),
+        None => (destination.map(|to| (to, 0)), to_place),
+    };
     let mut feeds: Vec<_> = rides.iter().filter_map(|r| graph_of(planner, r)).collect();
     feeds.sort_by_key(|g| g.idx);
     feeds.dedup_by_key(|g| g.idx);
@@ -155,7 +161,7 @@ pub async fn refresh(
     let journey = Journey {
         avoid_modes,
         walk_mps,
-        destination,
+        end,
         to_place,
         ..Journey::new(planner, rides, &seen, ready_at.transpose()?, now.fixed_offset())
     };
@@ -379,7 +385,9 @@ struct Journey<'a> {
     /// Those of the request, for other departures.
     avoid_modes: Vec<Mode>,
     walk_mps: Option<f64>,
-    destination: Option<Snap>,
+    /// Where the last walk leads: to the destination, or to the own vehicle that waits
+    /// so many seconds from it.
+    end: Option<(Snap, u32)>,
     to_place: Vec<StopIdx>,
 }
 
@@ -410,7 +418,7 @@ impl<'a> Journey<'a> {
             enough_s: enough_to_spare_s(on_board.sum::<i64>() as ServiceTime).into(),
             avoid_modes: Vec::new(),
             walk_mps: None,
-            destination: None,
+            end: None,
             to_place: Vec::new(),
         }
     }
@@ -507,16 +515,16 @@ impl<'a> Journey<'a> {
         self.planner.stops.idx(seen.graph.idx, &seen.stop(pos).stop_id)
     }
 
-    /// The walk from a stop to the destination, if the request has it.
+    /// The way from a stop to the destination, if the request has it.
     fn to_destination_s(&self, stop: StopIdx) -> Option<ServiceTime> {
         if self.to_place.contains(&stop) {
             return Some(0);
         }
         let Planner { street, stops, params, .. } = self.planner;
-        let (end, start) = (self.destination.as_ref()?, stops.snaps[stop as usize].as_ref()?);
-        let walk = shortest_path(street, start, end, MAX_ACCESS_M.into())?;
+        let ((end, from_there_s), start) = (self.end?, stops.snaps[stop as usize].as_ref()?);
+        let walk = shortest_path(street, start, &end, MAX_ACCESS_M.into())?;
         let speed = self.walk_mps.unwrap_or(params.walk_speed_mps);
-        Some(walk_duration_s(walk.distance_m, speed) as ServiceTime)
+        Some((walk_duration_s(walk.distance_m, speed) + from_there_s) as ServiceTime)
     }
 
     /// The rides that can take the place of the `i`-th one, and whether missing it
