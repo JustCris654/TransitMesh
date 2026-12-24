@@ -160,6 +160,11 @@ def save_state(data_dir, state):
     os.replace(path + ".part", path)
 
 
+def polygon(catalog, data_dir):
+    """The extract polygon, where fetch-data.sh puts it."""
+    return os.path.join(data_dir, "osm", f"{catalog.get('extract', {}).get('name')}.poly")
+
+
 def rel(data_dir, path):
     return os.path.relpath(path, data_dir)
 
@@ -182,26 +187,43 @@ def human(n):
         n /= 1024
 
 
-def curl(url, dest, timeout_s=None):
-    """Downloads url to dest atomically; raises FeedError on failure."""
+def curl(url, dest, known=None):
+    """Downloads url to dest; raises FeedError on failure.
+
+    Returns the record of the file for the state: its url and the ETag and
+    Last-Modified of the server. known is the record of a copy that is already
+    here: the answer is None when the server says that nothing changed.
+    """
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     cmd = [
         "curl", "-fL", "--retry", "3", "--retry-delay", "5",
         "--connect-timeout", "30",
         # A stalled transfer (seen on Open Data Hub) aborts and is retried.
         "--speed-limit", "20000", "--speed-time", "60",
-        "-sS", "-o", dest + ".part", url,
+        "-sS", "-o", dest, "-D", "-", "-w", "\n%{http_code}", url,
     ]
-    if timeout_s:
-        cmd[1:1] = ["--max-time", str(timeout_s)]
-    res = subprocess.run(cmd)
-    if res.returncode != 0:
-        try:
-            os.remove(dest + ".part")
-        except OSError:
-            pass
+    if known and known.get("url") == url:
+        for key, header in (("etag", "If-None-Match"), ("last_modified", "If-Modified-Since")):
+            if key in known:
+                cmd += ["-H", f"{header}: {known[key]}"]
+    res = subprocess.run(cmd, stdout=subprocess.PIPE)
+    head, _, status = res.stdout.decode("latin-1").rpartition("\n")
+    if res.returncode != 0 or status == "304":
+        if os.path.exists(dest):
+            os.remove(dest)
+        if res.returncode == 0:
+            return None
         raise FeedError(f"download failed (curl exit {res.returncode}): {url}")
-    os.replace(dest + ".part", dest)
+    record = {
+        "url": url,
+        "downloaded_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    # The headers of the last answer, after the redirects.
+    for line in re.split("^HTTP/", head, flags=re.M)[-1].splitlines():
+        name, _, value = line.partition(":")
+        if name.lower() in ("etag", "last-modified"):
+            record[name.lower().replace("-", "_")] = value.strip()
+    return record
 
 
 def fetch_text(url):
@@ -215,20 +237,17 @@ def fetch_text(url):
 
 
 def resolve_url(feed):
-    """Returns (url, note). Falls back to the catalog url on any problem."""
+    """Returns (url, note); raises FeedError when the publisher's page does not tell."""
     spec = feed.get("resolve")
     if not spec:
         return feed["url"], ""
     if spec.get("kind") != "tper-open-data":
-        return feed["url"], f"unknown resolve kind {spec.get('kind')!r}, using catalog url"
-    try:
-        page = fetch_text(spec["page"])
-    except FeedError as e:
-        return feed["url"], f"{e}; using catalog url"
+        raise FeedError(f"unknown resolve kind {spec.get('kind')!r}")
+    page = fetch_text(spec["page"])
     name = re.escape(spec["filename"])
     versions = re.findall(rf"filename={name}&(?:amp;)?version=(\d+)", page)
     if not versions:
-        return feed["url"], f"no version for {spec['filename']} on {spec['page']}; using catalog url"
+        raise FeedError(f"no version for {spec['filename']} on {spec['page']}")
     version = max(versions)
     url = re.sub(r"version=\d+", f"version={version}", feed["url"])
     return url, f"resolved {spec['filename']} version {version} from {spec['page']}"
@@ -332,9 +351,10 @@ def summary(path):
 # ---------------------------------------------------------------- gtfs
 
 
-def clip_signature(feed, src_sha, poly_sha):
+def clip_signature(feed, src_sha, poly):
     with open(CLIP_SCRIPT, "rb") as f:
         script_sha = hashlib.sha256(f.read()).hexdigest()
+    poly_sha = sha256(poly) if os.path.exists(poly) else ""
     spec = {k: v for k, v in feed["clip"].items() if k != "source_file"}
     blob = json.dumps(
         {"src": src_sha, "clip": spec, "poly": poly_sha, "script": script_sha}, sort_keys=True
@@ -345,22 +365,73 @@ def clip_signature(feed, src_sha, poly_sha):
 def clip_args(feed, poly):
     to = feed["clip"].get("to")
     if to == "extract":
-        if not poly or not os.path.exists(poly):
-            raise FeedError(f"clip to extract needs the polygon file (--poly), got {poly!r}")
+        if not os.path.exists(poly):
+            raise FeedError(f"clip to extract needs the polygon {poly}")
         return ["--poly", poly]
     if to == "bbox":
         return [",".join(str(v) for v in feed["clip"]["bbox"])]
     raise FeedError(f"unsupported clip.to {to!r} (use \"extract\" or \"bbox\")")
 
 
-def process_feed(feed, args, state, catalog_poly_sha):
+def download(feed, url, data_dir, outputs, known=None):
+    """Downloads the file of a feed, which takes its place only when it is one.
+
+    Returns False when it is the one of the record known (see curl).
+    """
+    raw = data_path(data_dir, raw_file(feed))
+    part = raw + ".part"
+    log(f"{feed['id']}: asking for {url}")
+    record = curl(url, part, known)
+    if record is None:
+        return False
+    try:
+        check_file(feed, part)
+    except FeedError:
+        os.remove(part)  # an error page, for example
+        raise
+    os.replace(part, raw)
+    outputs[rel(data_dir, raw)] = record
+    return True
+
+
+def check_file(feed, path):
+    return validate_netex(path) if is_netex(feed) else validate(path)
+
+
+def clip_feed(feed, data_dir, outputs, poly, force=False):
+    """Clips the downloaded file when the catalog says so; returns a note."""
+    if not feed.get("clip"):
+        return "none (file used as published)"
+    raw = data_path(data_dir, raw_file(feed))
+    final = data_path(data_dir, feed["file"])
+    sig = clip_signature(feed, sha256(raw), poly)
+    record = outputs.get(rel(data_dir, final), {})
+    if os.path.exists(final) and record.get("clip_sig") == sig and not force:
+        log(f"{feed['id']}: keeping existing clip {rel(data_dir, final)}")
+        return record.get("clip_summary", "kept existing clip")
+    cmd = [sys.executable, "-I", CLIP_SCRIPT, raw, final, *clip_args(feed, poly)]
+    log(f"{feed['id']}: clipping {rel(data_dir, raw)} -> {rel(data_dir, final)}")
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        raise FeedError(f"clip failed: {res.stderr.strip() or res.stdout.strip()}")
+    note = res.stdout.strip().replace(data_dir.rstrip("/") + "/", "")
+    log(f"{feed['id']}: {note}")
+    validate(final)
+    outputs[rel(data_dir, final)] = {"clip_sig": sig, "clip_summary": note}
+    return note
+
+
+def process_feed(feed, args, state, poly):
     data_dir = args.data_dir
     outputs = state.setdefault("outputs", {})
     raw = data_path(data_dir, raw_file(feed))
     final = data_path(data_dir, feed["file"])
     lines = []
 
-    url, note = resolve_url(feed)
+    try:
+        url, note = resolve_url(feed)
+    except FeedError as e:
+        url, note = feed["url"], f"{e}; using catalog url"
     if note:
         log(f"{feed['id']}: {note}")
     rec = outputs.get(rel(data_dir, raw), {})
@@ -369,42 +440,10 @@ def process_feed(feed, args, state, catalog_poly_sha):
         log(f"{feed['id']}: keeping existing {rel(data_dir, raw)} (FORCE=1 to re-download)")
         download_note = "kept existing file"
     else:
-        if new_version:
-            log(f"{feed['id']}: new version at {url}")
-        log(f"{feed['id']}: downloading {url}")
-        curl(url, raw)
-        outputs[rel(data_dir, raw)] = {
-            "url": url,
-            "downloaded_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        }
+        download(feed, url, data_dir, outputs)
         download_note = "downloaded"
-    check = validate_netex if is_netex(feed) else validate
-    try:
-        raw_boarding = check(raw)
-    except FeedError:
-        if download_note == "downloaded":
-            os.remove(raw)  # do not keep an error page as "existing file"
-            outputs.pop(rel(data_dir, raw), None)
-        raise
-    raw_sha = sha256(raw)
-
-    clip_note = "none (file used as published)"
-    if feed.get("clip"):
-        sig = clip_signature(feed, raw_sha, catalog_poly_sha)
-        out_rec = outputs.get(rel(data_dir, final), {})
-        if os.path.exists(final) and out_rec.get("clip_sig") == sig and not args.force:
-            clip_note = out_rec.get("clip_summary", "kept existing clip")
-            log(f"{feed['id']}: keeping existing clip {rel(data_dir, final)}")
-        else:
-            cmd = [sys.executable, "-I", CLIP_SCRIPT, raw, final, *clip_args(feed, args.poly)]
-            log(f"{feed['id']}: clipping {rel(data_dir, raw)} -> {rel(data_dir, final)}")
-            res = subprocess.run(cmd, capture_output=True, text=True)
-            if res.returncode != 0:
-                raise FeedError(f"clip failed: {res.stderr.strip() or res.stdout.strip()}")
-            clip_note = res.stdout.strip().replace(data_dir.rstrip("/") + "/", "")
-            outputs[rel(data_dir, final)] = {"clip_sig": sig, "clip_summary": clip_note}
-            log(f"{feed['id']}: {clip_note}")
-        validate(final)
+    raw_boarding = check_file(feed, raw)
+    clip_note = clip_feed(feed, data_dir, outputs, poly, args.force)
 
     s = {} if is_netex(feed) else summary(final)
     lines += [
@@ -420,7 +459,7 @@ def process_feed(feed, args, state, catalog_poly_sha):
     lines += [
         f"licence: {feed['licence_name']} <{feed['licence_url']}>",
         f"attribution: {feed['attribution']}",
-        f"download: {rel(data_dir, raw)} ({download_note}, {human(os.path.getsize(raw))}, sha256 {raw_sha})",
+        f"download: {rel(data_dir, raw)} ({download_note}, {human(os.path.getsize(raw))}, sha256 {sha256(raw)})",
         f"raw_boarding_stops: {'unknown (NeTEx)' if is_netex(feed) else raw_boarding}",
         f"clip: {clip_note}",
         f"file: {rel(data_dir, final)} ({human(os.path.getsize(final))}"
@@ -450,13 +489,13 @@ def cleanup(catalog, data_dir, state):
 def cmd_gtfs(args):
     catalog = load_catalog(args.catalog)
     state = load_state(args.data_dir)
-    poly_sha = sha256(args.poly) if args.poly and os.path.exists(args.poly) else ""
+    poly = polygon(catalog, args.data_dir)
     report = []
     failed = []
     feeds = selected(catalog, args.only)
     for feed in feeds:
         try:
-            report += process_feed(feed, args, state, poly_sha)
+            report += process_feed(feed, args, state, poly)
         except FeedError as e:
             save_state(args.data_dir, state)
             if feed.get("optional"):
@@ -940,7 +979,6 @@ def main():
     g.set_defaults(fn=cmd_get)
 
     g = sub.add_parser("gtfs")
-    g.add_argument("--poly", help="extract polygon (.poly) for clip.to = extract")
     g.add_argument("--force", action="store_true")
     g.add_argument("--only")
     g.add_argument("--report", required=True)
