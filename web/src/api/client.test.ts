@@ -57,9 +57,8 @@ describe('config', () => {
 })
 
 describe('describeError', () => {
-  const validity = { from: '2026-11-16', to: '2027-01-15' }
   const describeCode = (code: Parameters<typeof createApiError>[0]['code'], message: string) =>
-    describeError({ error: createApiError({ code, message }), validity })
+    describeError({ error: createApiError({ code, message }) })
 
   it('says which end is outside the coverage, from the core message', () => {
     expect(describeCode('outside_coverage', 'origin is more than 500 m from the street network').title).toBe(
@@ -75,15 +74,14 @@ describe('describeError', () => {
   })
 
   it('names the dates with a timetable for date_out_of_range', () => {
-    const message = 'departure date 2027-03-01 is outside the timetable validity 2026-11-16..2027-01-15'
+    const message = 'departure date 2027-03-01 is outside the timetable validity 2026-12-02..2027-01-15, 2026-11-16..2027-01-04'
     expect(describeCode('date_out_of_range', message)).toEqual({
       title: "La data scelta è fuori dal periodo di validità dell'orario.",
       hint: 'Orari disponibili dal 16 novembre 2026 al 15 gennaio 2027.',
       technical: `date_out_of_range: ${message}`,
       isRetryable: false,
     })
-    const withoutInfo = describeError({ error: createApiError({ code: 'date_out_of_range', message }) })
-    expect(withoutInfo.hint).toBe('Scegli una data più vicina a oggi.')
+    expect(describeCode('date_out_of_range', 'no dates').hint).toBe('Scegli una data più vicina a oggi.')
   })
 
   it('offers a retry only for failures that can pass', () => {
@@ -176,6 +174,8 @@ describe('fetchPlan', () => {
                         route: { routeId: 'r2', feedId: 'trenitalia-veneto', mode: Mode.RAIL, shortName: 'R' },
                         tripId: 't2',
                         headsign: 'PADOVA',
+                        realtimeState: RealtimeState.UPDATED,
+                        scheduledDeparture: '2026-12-01T08:39:00+01:00',
                       },
                     ],
                     tightChange: true,
@@ -328,6 +328,9 @@ describe('fetchPlan', () => {
                   from_index: null,
                   to_index: null,
                   headsign: 'PADOVA',
+                  realtime_state: 'updated',
+                  scheduled_departure: '2026-12-01T08:39:00+01:00',
+                  scheduled_arrival: null,
                   keeps_connections: false,
                 },
               ],

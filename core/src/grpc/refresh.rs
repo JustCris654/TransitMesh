@@ -20,11 +20,11 @@ use tm_proto::v1::{self, ItineraryRide};
 use super::convert;
 use super::mobility::{check_id, parse_date};
 use super::realtime::Realtime;
-use crate::alternatives::{enough_to_spare_s, station, Departures, Gap, Other};
+use crate::alternatives::{enough_to_spare_s, place, Departures, Gap, Other};
 use crate::graph_client::{CallStats, GraphError};
 use crate::graphs::RegionalGraph;
 use crate::plan::{resolve_departure, ServiceClock};
-use crate::planner::PlanGraphs;
+use crate::planner::{PlanGraphs, Segments};
 use crate::raptor::{PatternStore, Ride};
 use crate::stops::StopIdx;
 use crate::{ApiError, Planner};
@@ -148,18 +148,30 @@ pub async fn refresh(
         ..Journey::new(planner, rides, &seen, ready_at.transpose()?, now.fixed_offset())
     };
     let others = journey.others(request.alternatives).await;
+    let found = (0..rides.len()).map(|i| journey.other_rides(others.as_ref()?, i));
+    let mut found: Vec<_> = found.map(Option::unwrap_or_default).collect();
+    if !request.alternatives {
+        found.iter_mut().for_each(|(listed, _)| listed.clear());
+    }
+    let mut segments = Segments::new();
+    if let Some(o) = &others {
+        let listed: Vec<Ride> = found.iter().flat_map(|(l, _)| l).map(|other| other.ride).collect();
+        let mut graphs = PlanGraphs::new(planner.graphs.len());
+        let answer =
+            planner.trip_segments(&o.store, listed, &mut graphs, &mut CallStats::default()).await;
+        // Without an answer the times count as those of the timetable.
+        segments = answer.unwrap_or_default();
+    }
 
     let refreshed = |i: usize| {
         let seen = match &seen[i] {
             Ok(seen) => seen,
             Err(state) => return v1::RideUpdate { state: *state as i32, ..Default::default() },
         };
-        let found = others.as_ref().and_then(|o| Some((o, journey.other_rides(o, i)?)));
-        let is_costly = found.as_ref().is_some_and(|(_, (_, is_costly))| *is_costly);
-        let listed = found.into_iter().filter(|_| request.alternatives);
-        let alternatives = listed.flat_map(|(o, (rides, _))| {
-            rides.into_iter().map(|other| {
-                let other = planner.leg_alternative(&o.store, &o.clock, other);
+        let (listed, is_costly) = &found[i];
+        let alternatives = others.iter().flat_map(|o| {
+            listed.iter().map(|other| {
+                let other = planner.leg_alternative(&o.store, &o.clock, other, &segments);
                 convert::leg_alternative(other, planner)
             })
         });
@@ -168,7 +180,7 @@ pub async fn refresh(
         let in_force = of_feed(&alerts, seen.graph).map_or(&[][..], |a| &a.alerts);
         v1::RideUpdate {
             vehicle: vehicle.map(|v| convert::vehicle(seen.graph, v)),
-            change: journey.change(i, is_costly),
+            change: journey.change(i, *is_costly),
             alternatives: alternatives.collect(),
             ..update(seen, in_force)
         }
@@ -447,7 +459,7 @@ impl<'a> Journey<'a> {
             let is_near = (seen.departure() - at_stop).num_seconds().abs() <= MAX_SPARE_S;
             if let (true, Some(from)) = (is_near, self.stop(seen, seen.from)) {
                 of.push(i);
-                stops.extend(station(&planner.stops, from));
+                stops.extend(place(&planner.stops, &planner.search, from));
                 // The one after a long ride can leave before this one ends.
                 times.extend([at_stop, seen.departure(), seen.arrival()]);
             }
@@ -479,13 +491,14 @@ impl<'a> Journey<'a> {
         let time = |at: Time| clock.service_time(&at.with_timezone(&self.planner.tz));
         let trips = Departures {
             linked: &self.planner.stops,
+            places: &self.planner.search,
             store,
             walk_mps: self.walk_mps,
             latest: ServiceTime::MAX / 2,
         };
         let change_s = self.change_s as ServiceTime;
         // What has left while the traveller waits is no choice any more. The walk to
-        // another platform starts where the ride before ends.
+        // another stop starts where the ride before ends.
         let at_stop = self.at_stop(i)?;
         let at_stop = time(if i == 0 { at_stop.max(self.now) } else { at_stop });
         let before = i.checked_sub(1).and_then(|b| self.seen[b].as_ref().ok());

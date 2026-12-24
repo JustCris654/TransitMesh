@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiClient, isAbortError } from '../api/client.ts'
 import type { PlanRequest, PlanResponse } from '../api/contract.ts'
+import { isApiError } from '../api/errors.ts'
 import { mergeItineraries, toMoreRequest, type Direction } from '../lib/more-itineraries.ts'
 
 /** The last search for earlier or later itineraries: under way, how many it added, or failed. */
@@ -59,6 +60,8 @@ export function usePlan({ onSuccess }: { onSuccess?: (response: PlanResponse) =>
       onSuccessRef.current?.(response)
     } catch (error) {
       if (isAbortError(error) || controller.signal.aborted) return
+      // Outside the days of the timetable there is nothing more.
+      if (isApiError(error) && error.code === 'date_out_of_range') return setState({ ...current, more: { direction, status: 'success', added: 0 } })
       console.error('Plan failed', error)
       setState({ ...current, more: { direction, status: 'error' } })
     }

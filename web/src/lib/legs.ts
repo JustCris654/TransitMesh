@@ -1,4 +1,4 @@
-import type { Itinerary, Leg, LegRoute, Mode } from '../api/contract.ts'
+import type { Itinerary, Leg, LegAlternative, LegRoute, Mode } from '../api/contract.ts'
 import { getNetworkColor, getOperatorName } from './networks.ts'
 import { getSharedModeLabel, isSharingMode, SHARING_COLOR, SHARING_MODE_LABELS } from './sharing.ts'
 
@@ -108,6 +108,16 @@ export function describeTransitLeg(leg: Leg) {
   const parts = [MODE_LABELS[leg.mode], operator, label === MODE_LABELS[leg.mode] ? null : label].filter(Boolean)
   const isLongNameShown = leg.mode === 'rail' && longName && longName !== label
   return isLongNameShown ? `${parts.join(' ')} (${longName})` : parts.join(' ')
+}
+
+/**
+ * `da F.te Nove "C"`: where another departure leaves from, `null` when that is the stop of `leg`.
+ * Another platform of a station is no other stop: who waits for a train looks at the boards.
+ */
+export function describeOtherStop({ leg, other }: { leg: Leg; other: LegAlternative }) {
+  if (other.from.name !== leg.from.name) return `da ${other.from.name}`
+  const isPlatform = leg.mode === 'rail' && other.mode === 'rail'
+  return isPlatform || other.from.stop_id === leg.from.stop_id ? null : "da un'altra fermata"
 }
 
 /** A change between two regional networks (graphs), with the walk it takes. */

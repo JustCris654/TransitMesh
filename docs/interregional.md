@@ -205,7 +205,10 @@ After access and egress stops are known (walks up to the request's
    through the adjacency, moving only through endpoint or corridor graphs
    (breadth-first search from the endpoint graphs).
 4. Graphs whose validity does not include the date are dropped with a
-   `graph_out_of_range` warning.
+   `graph_out_of_range` warning. When they are all the endpoint graphs of the
+   origin, or of the destination, and there is no way on foot or with a shared
+   vehicle either, the answer is the error `date_out_of_range` with their dates. When
+   it is so at both ends, the dates are those of the end whose timetable ends first.
 
 No other graph is called for the plan: none of its stops can be reached on
 foot from the origin, the destination, or a graph that can, while staying in

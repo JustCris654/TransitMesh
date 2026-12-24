@@ -176,6 +176,11 @@ struct Run {
 }
 
 impl Run {
+    /// The calls at `stop` without those `closed` to getting on or off.
+    fn calls<'a>(&'a self, stop: usize, closed: &'a [u32]) -> impl Iterator<Item = usize> + 'a {
+        (0..self.nodes.len()).filter(move |&i| self.nodes[i] == stop && !closed.contains(&(i as u32)))
+    }
+
     /// The run seen with time going back.
     fn mirrored(self) -> Run {
         let back = |times: Vec<i64>| times.into_iter().rev().map(|t| -t).collect();
@@ -602,19 +607,34 @@ impl Case {
         self.net.walk_m[self.from.node][self.to.node]
     }
 
-    /// Arrival of a walk from the origin at `departure` (`i64::MAX`: no way), to
-    /// the nearest stop when the other end is a place.
-    fn walk_arrival(&self, departure: i64) -> i64 {
+    /// The shortest walk from one end to the other (infinite: no way), to the
+    /// nearest stop when that is a place.
+    fn on_foot_m(&self) -> f64 {
+        if self.on_board.is_some() {
+            return f64::INFINITY;
+        }
         let to_place = |end, other: &End| {
             let near = other.place.iter().filter_map(|&stop| self.net.access_m(end, stop));
             near.fold(f64::INFINITY, f64::min)
         };
-        let distance = self.direct_m().min(to_place(&self.from, &self.to)).min(to_place(&self.to, &self.from));
-        if distance.is_finite() && self.on_board.is_none() {
+        self.direct_m().min(to_place(&self.from, &self.to)).min(to_place(&self.to, &self.from))
+    }
+
+    /// Arrival of a walk from the origin at `departure`, `i64::MAX` without a way.
+    fn walk_arrival(&self, departure: i64) -> i64 {
+        let distance = self.on_foot_m();
+        if distance.is_finite() {
             departure + self.options.walk_s(distance)
         } else {
             i64::MAX
         }
+    }
+
+    /// Seconds between an end and `stop`, another one than `known`, which a journey
+    /// has there. None when that is as far as the other end.
+    fn access_s(&self, end: &End, stop: usize, known: usize) -> Option<i64> {
+        let is_near = stop == known || self.net.access_m(end, stop)? < self.on_foot_m();
+        self.net.access_s(&self.options, end, stop).filter(|_| is_near)
     }
 
     /// The reference options that the response has to hold: those that do not
@@ -1070,9 +1090,9 @@ fn worth_offering(case: &Case) -> Result<(), String> {
     Ok(())
 }
 
-/// The alternatives of a ride are other trips between its two stops, up to four,
-/// which say whether they miss what comes next. No trip after the ride arrives
-/// before those listed after it. A tight change has little time to spare and
+/// The alternatives of a ride are other trips between the places of its two stops,
+/// up to four, which say whether they miss what comes next. No trip after the ride
+/// arrives before those listed after it. A tight change has little time to spare and
 /// nothing to fall back on.
 fn alternatives(case: &Case) -> Result<(), String> {
     let (net, options) = (&case.net, &case.options);
@@ -1080,7 +1100,14 @@ fn alternatives(case: &Case) -> Result<(), String> {
     // Instead of a later ride the traveller can stay on board.
     let on_board = case.on_board.iter().map(|b| b.run.clone());
     runs.extend(on_board.map(|run| Run { no_pickup: vec![], ..run }));
-    let node = |p: &Place| (0..NODES).find(|&n| coord(n) == [p.lon, p.lat]);
+    let node = |p: &Place| (0..NODES).find(|&n| coord(n) == [p.lon, p.lat]).unwrap();
+    // The stops of the same place and feed that can be walked to, `stop` first.
+    let place = |stop: usize| {
+        let mut stops = net.place(stop);
+        stops.retain(|&s| net.owner[s] == net.owner[stop] && net.walk_m[stop][s] <= TRANSFER_M);
+        stops.sort_by_key(|&s| s != stop);
+        stops
+    };
     for it in case.transit() {
         let is_ride = |l: &&Leg| l.mode != Mode::Walk;
         let rides: Vec<&Leg> = it.legs.iter().filter(is_ride).collect();
@@ -1096,71 +1123,82 @@ fn alternatives(case: &Case) -> Result<(), String> {
                 }
                 continue;
             }
-            let (from, to) = (node(&ride.from).unwrap(), node(&ride.to).unwrap());
-            let ready = match i.checked_sub(1).map(|before| rides[before]) {
+            let (from, to) = (node(&ride.from), node(&ride.to));
+            let ready = |stop| match i.checked_sub(1).map(|before| rides[before]) {
                 Some(last) => {
-                    let change_s = net.change_s(options, node(&last.to).unwrap(), from);
-                    last.arrival.timestamp() + change_s.unwrap()
+                    let change_s = net.change_s(options, node(&last.to), stop)?;
+                    Some(last.arrival.timestamp() + change_s)
                 }
-                None if case.arrive_by => i64::MIN,
-                None => case.at + net.access_s(options, &case.from, from).unwrap(),
+                None => {
+                    let earliest = if case.arrive_by { i64::MIN / 2 } else { case.at };
+                    Some(earliest + case.access_s(&case.from, stop, from)?)
+                }
             };
-            let due = match rides.get(i + 1) {
-                Some(next) => {
-                    let change_s = net.change_s(options, to, node(&next.from).unwrap());
-                    next.departure.timestamp() - change_s.unwrap()
-                }
-                None if case.arrive_by => case.at - net.access_s(options, &case.to, to).unwrap(),
+            let next = rides.get(i + 1);
+            let onward_s = |stop| match next {
+                Some(next) => net.change_s(options, stop, node(&next.from)),
+                None => case.access_s(&case.to, stop, to),
+            };
+            let due = match next {
+                Some(next) => next.departure.timestamp(),
+                None if case.arrive_by => case.at,
                 None => i64::MAX,
             };
-            let last_walk_s = net.access_s(options, &case.to, to).filter(|_| i == rides.len() - 1);
-            // (is held, departure, arrival) of the trips from `from` to `to`.
-            let trips: Vec<(bool, i64, i64, &str)> = runs
-                .iter()
-                .flat_map(|run| {
-                    let is_held = run.departures[0] <= *held.end()
-                        && *run.arrivals.last().unwrap() >= *held.start();
-                    let boards = (0..run.nodes.len())
-                        .filter(|&b| run.nodes[b] == from && !run.no_pickup.contains(&(b as u32)));
-                    boards.filter_map(move |b| {
-                        let alight = (b + 1..run.nodes.len()).find(|&a| {
-                            run.nodes[a] == to && !run.no_drop_off.contains(&(a as u32))
-                        })?;
-                        let times = (run.departures[b], run.arrivals[alight]);
-                        Some((is_held, times.0, times.1, run.id.as_str()))
-                    })
-                })
-                .collect();
+            // (is held, departure, arrival, time after the way onward, trip, stops) of
+            // the rides. Nobody walks to the other stop for a vehicle that comes by.
+            let (starts, ends) = (place(from), place(to));
+            let mut trips = Vec::new();
+            for run in &runs {
+                let is_held = run.departures[0] <= *held.end()
+                    && *run.arrivals.last().unwrap() >= *held.start();
+                let known = trips.len();
+                for &start in &starts {
+                    if trips.len() > known {
+                        break;
+                    }
+                    let Some(ready) = ready(start) else { continue };
+                    for b in run.calls(start, &run.no_pickup).filter(|&b| ready <= run.departures[b]) {
+                        trips.extend(ends.iter().filter_map(|&end| {
+                            let arrival = run.arrivals[run.calls(end, &run.no_drop_off).find(|&a| a > b)?];
+                            let there = arrival + onward_s(end)?;
+                            Some((is_held, run.departures[b], arrival, there, run.id.as_str(), [start, end]))
+                        }));
+                    }
+                }
+            }
             let shown = (ride.departure.timestamp(), ride.arrival.timestamp());
             let mut after = i64::MAX;
             for a in &ride.alternatives {
                 let (left, arrival) = (a.departure.timestamp(), a.arrival.timestamp());
-                let exists = trips
-                    .iter()
-                    .any(|t| (t.1, t.2, t.3) == (left, arrival, a.trip_id.as_str()));
-                let is_wrong_walk = last_walk_s.is_some_and(|s| s != i64::from(a.walk_after_s));
-                if !exists || left < ready || a.keeps_connections != (arrival <= due) || is_wrong_walk {
+                let ends = [node(&a.from), node(&a.to)];
+                let listed = (left, arrival, a.trip_id.as_str(), ends);
+                let Some(trip) = trips.iter().find(|t| (t.1, t.2, t.4, t.5) == listed) else {
+                    return Err(format!("no such ride: {a:?} for {ride:?}"));
+                };
+                let is_wrong_walk = next.is_none() && trip.3 - arrival != i64::from(a.walk_after_s);
+                if a.keeps_connections != (trip.3 <= due) || is_wrong_walk {
                     return Err(format!("wrong alternative {a:?} of {ride:?}"));
                 }
                 if left > shown.0 {
-                    after = after.min(arrival);
+                    after = after.min(trip.3);
                 }
             }
             if ride.alternatives.len() > 4 {
                 return Err(format!("too many alternatives of {ride:?}"));
             }
             if ride.tight_change {
-                let spare_s = shown.0 - ready + CHANGE_S;
-                let next = trips.iter().filter(|t| t.1 > shown.0).map(|t| t.2).min();
-                if i == 0 || spare_s >= 300 || next.is_some_and(|next| next <= shown.1 + 1800) {
+                let spare_s = shown.0 - ready(from).unwrap() + CHANGE_S;
+                let there = shown.1 + onward_s(to).unwrap();
+                let next = trips.iter().filter(|t| t.1 > shown.0).map(|t| t.3).min();
+                if i == 0 || spare_s >= 300 || next.is_some_and(|next| next <= there + 1800) {
                     return Err(format!("not a tight change to {ride:?}"));
                 }
             }
             let known = trips.iter().filter(|t| t.0 && t.1 > shown.0);
-            let best = known.map(|t| t.2).min();
+            let best = known.map(|t| t.3).min();
             if best.is_some_and(|best| best < after) {
                 return Err(format!(
-                    "no departure after {ride:?} that arrives at {best:?}"
+                    "no departure after {ride:?} that is there at {best:?}"
                 ));
             }
         }

@@ -237,7 +237,7 @@ async fn the_nearer_copy_stays() {
     assert_eq!(plan(&channel, "08:45", town(2, 0), [lon + 0.0005, lat]).await, [["N7"]]);
     // The same the other way round, in the last place of the list. The walk has one too.
     let trips = plan(&channel, "08:30", town(1, 0), [lon, lat]).await;
-    assert_eq!(trips, [vec!["N5-bis"], vec![], vec!["L7"]]);
+    assert_eq!(trips, [vec!["N5"], vec![], vec!["L7"]]);
 }
 
 /// `local-rail` has the nearer point of E, but its train 107 ends at B.

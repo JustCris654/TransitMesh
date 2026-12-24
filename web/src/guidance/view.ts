@@ -1,7 +1,7 @@
 import type { Direction, LatLon } from '../api/contract.ts'
 import { formatAge, formatClock, formatDistance, formatDuration, formatStopCount } from '../lib/format.ts'
 import { getBearing, haversineMetres } from '../lib/geo.ts'
-import { isTransitLeg } from '../lib/legs.ts'
+import { describeOtherStop, isTransitLeg } from '../lib/legs.ts'
 import { nameStop } from './messages.ts'
 import * as set from './settings.ts'
 import {
@@ -160,7 +160,7 @@ function describeWait(s: GuidanceState): Parts {
   const leg = getLeg(s)
   const departureMs = getDepartureMs(s, index)
   const waitS = (departureMs - s.nowMs) / 1000
-  const others = leg.alternatives.filter((other) => Date.parse(other.departure) > departureMs).slice(0, 3)
+  const others = leg.alternatives.filter((other) => Date.parse(other.departure) > departureMs && describeOtherStop({ leg, other }) === null).slice(0, 3)
   const before = countStopsToVehicle(s)
   return {
     context: capitalize(nameStop(leg.from.name)),

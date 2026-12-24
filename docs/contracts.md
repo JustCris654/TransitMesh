@@ -62,7 +62,7 @@ Every non-2xx response from either service has this body:
 | `conflict` | 409 | core | Registration of a `feed_id` that a live graph at another URL already serves, or removal of a static graph (3.5). |
 | `payload_too_large` | 413 | graph | A documented list limit is exceeded. |
 | `outside_coverage` | 422 | core | Origin or destination is outside the street network or more than 500 m from any walkable way. |
-| `date_out_of_range` | 422 | core | Departure date outside the `valid_from..=valid_to` of every feed (with several graphs, a graph out of its validity is only left out with a warning). |
+| `date_out_of_range` | 422 | core | Departure date outside the `valid_from..=valid_to` of every feed. Also when nothing was found and the date is outside that of every feed with a stop near the origin, or near the destination: `message` has the dates of those feeds (`2026-11-16..2027-01-15, ...`), when that is so at both only of the end whose timetable ends first. Any other graph out of its validity is only left out with a warning. |
 | `not_ready` | 503 | both | Still loading data at startup. |
 | `graph_unavailable` | 502 | core | A graph call failed, returned non-2xx, or timed out, and no other graph of the plan answered. With several graphs, a failing graph is left out with a `warnings` entry (3.3) instead. |
 | `internal` | 500 | both | Anything else. |
@@ -382,7 +382,14 @@ with those trips of the pattern that
    span `[departures[0], arrivals[last]]` that intersects `[from_time, to_time]`.
 
 A trip can appear at most once per service date; trips of different service
-dates are distinct entries (`service_date` tells them apart). Trip selection is
+dates are distinct entries (`service_date` tells them apart). Two trips of one
+pattern that are at every stop at the same moment are one departure for a
+traveller, and only one is there: some feeds have the runs after midnight in the
+timetable of the evening before (28:36) and again in that of the day (04:36), and
+some have two vehicles of a line that go together. It is the one that real time
+knows, then the one of the earliest service date, then the first by `trip_id`. Two
+trains with different numbers stay two, and so do two runs of one service date of
+which one is canceled or skips a stop. Trip selection is
 per pattern, not per requested stop, so a pattern fetched in round 1 is valid
 for every later round of the same search. Patterns with no selected trips are
 omitted. Each pattern lists its full stop sequence; `arrivals` and
@@ -471,7 +478,9 @@ Response (one pattern and two of its trips shown):
 ### 2.7 `POST /v1/trip-segments` (legs of the answer)
 
 Called once per `/plan`, after the search, for all transit legs of all
-returned itineraries. At most 200 segments (more: 413).
+returned itineraries and their `alternatives` (3.3), and once per
+`RefreshItinerary` that asks for `alternatives` (3.6). At most 200 segments (more:
+413).
 
 - `from_index` / `to_index`: 0-based positions in the trip's stop sequence
   (identical to its pattern's `stop_ids`). `from_index < to_index <= last`,
@@ -694,8 +703,10 @@ of a station or entrance: 404.
   take passengers at the stop, so not those that end there, also when real time
   cuts them short. Times are graph times of `date`, sorted by `departure`, then
   `trip_id`. A trip that passes twice is listed twice, but one that has the stop
-  several times in a row stands there and is listed once, when it leaves. Empty on
-  a date without service.
+  several times in a row stands there and is listed once, when it leaves. Of two
+  trips that are one departure only one is listed (2.6): a run that `date` has at
+  04:36 and the day before at 28:36 is in the list of the day before. Empty on a
+  date without service.
 - `trip_short_name`: the number of the train (`route_type` 2 or 100 to 199),
   without the line that some feeds write before it (`RE_80 - 25528`).
   `null` for any other vehicle, metro included, where the feeds have codes of the
@@ -1053,7 +1064,7 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
 | `from`, `to` | `{lat, lon}` | Required. Outside coverage: 422 `outside_coverage`. `from` is not used with `on_board`, and can then be left out. |
 | `from_place`, `to_place` | `{feed_id, stop_id}` | Optional. The end is the place that this stop belongs to, see below. `from_place` is not used with `on_board`. |
 | `on_board` | object | Optional. The plan starts on a vehicle under way instead of at `from`, see below. Not with `arrive_by` (400); `sharing_modes` has no effect. |
-| `departure` | string | Optional, default now. RFC 3339 with offset, or a local wall-clock time without offset (`2026-11-30T06:15:00`) interpreted in the timezone of `/info`. Unparseable: 400. Local date outside feed validity: 422 `date_out_of_range`. |
+| `departure` | string | Optional, default now. RFC 3339 with offset, or a local wall-clock time without offset (`2026-11-30T06:15:00`) interpreted in the timezone of `/info`. Unparseable: 400. Local date without a timetable: 422 `date_out_of_range` (section 1). |
 | `arrive_by` | bool | Optional, default false. True: `departure`, then required (else 400), is the latest arrival at `to` instead of the earliest departure from `from`. |
 | `max_itineraries` | int | Optional, `3..=5`, default 3, else 400. An upper bound. |
 | `search_window_s` | int | Optional, `1800..=43200` (30 min to 12 h), default 10800 (3 h), else 400 `invalid_request`. Itineraries leave in `[departure, departure + search_window_s]` and may arrive after it. With `arrive_by` they arrive in `[departure - search_window_s, departure]`. |
@@ -1131,7 +1142,8 @@ for.
 }
 ```
 
-**Response.** HTTP 200 even when nothing is found (`itineraries: []`).
+**Response.** HTTP 200 even when nothing is found (`itineraries: []`), unless that is
+because no timetable covers the date (`date_out_of_range`).
 
 - `itineraries`: at most `max_itineraries`, departing at or after the
   requested time, sorted by `arrival` then `transfers`. The core returns the
@@ -1207,8 +1219,8 @@ for.
   transit leg is `scheduled`, `updated` or `added`; when `updated`,
   `scheduled_departure` and `scheduled_arrival` are the timetable. An
   intermediate stop has its own `realtime_state`: `canceled` when the trip passes
-  without stopping. `alerts` are those of 2.7, with the ids of the leg's
-  `feed_id`.
+  without stopping. Each of the `alternatives` has the same three fields as the
+  leg. `alerts` are those of 2.7, with the ids of the leg's `feed_id`.
 - With `on_board` every itinerary begins with a transit leg on that trip, without
   a walk before it. Its `from` is the stop before the next one (`from_index` is
   `next_index - 1`), its `departure` the requested time or, when the vehicle still
@@ -1233,8 +1245,10 @@ for.
   where the other calls: the parts of a train that splits on the way stay two
   trains, with a change between them.
 - With `leg_alternatives` a transit leg has `alternatives`, left out when there
-  are none: other departures of any line between its two stops, or other stops
-  of the same stations (`parent_station`), by `departure`. Those with
+  are none: other departures of any line of its feed between its two stops, or
+  others of the same places (3.6), by `departure`. A vehicle that comes by the stop of
+  the leg is there from that stop, else from the nearest one, and to the stop that
+  brings the traveller on first. Those with
   `keeps_connections: true` fit between the legs around it, changes included;
   before the first leg the limit is the requested time, after the last one it is
   the requested arrival with `arrive_by`. At most 3 of them are listed, the
@@ -1242,13 +1256,15 @@ for.
   other one beats at both ends. The best departure after the leg's own is always
   there, with `keeps_connections: false` when it is too late for the rest of the
   itinerary: it tells what a missed connection costs. `walk_after_s` are the
-  seconds from its arrival to the stop of the next ride, or to the destination: at
-  another platform not those of the leg. A train that the feed has in more than
-  one version is there once, and never when it is the train of the leg: versions
-  have the same `trip_short_name` and leave within 2 minutes of each other. All of
+  seconds from its arrival to the stop of the next ride, or to the destination: from
+  another stop not those of the leg. A departure is there once, and never when
+  it is the one of the leg: two trips are one departure when they are of the same
+  line (`route_id`) and at the same two stops at the same times, or when they are
+  versions of one train, with the same `trip_short_name` and less than 2 minutes
+  between them. All of
   them are trips that the search has looked at, at their best known times and
   without canceled ones, so a leg near the end of these can have no later
-  departure.
+  departure, or only one that is slower than the next that runs.
 - `tight_change: true`, left out when false, marks a transit leg after a change
   that is a risk: after the walk there is less time than a fifteenth of the time
   on vehicles (at least 2 minutes, at most 5), and as far as the search knows the
@@ -1291,7 +1307,8 @@ for.
   operator does not say is `null`. The leg begins when the traveller is at the
   vehicle and ends when it is given back, so its duration includes the time to
   take it and to return it. Its `from` and `to` have the name of the station and
-  its `station_id`, or the name of the system for a vehicle in the street.
+  its `station_id`. In the street the `name` is empty, also in the walk to the
+  vehicle or from it.
 - With `sharing_modes` the answer has, for each mode, the fastest trip from door
   to door on a shared vehicle: a walk, a ride and a walk, without the walks of no
   length. It leaves at the requested time, or arrives then with `arrive_by`. A
@@ -1443,6 +1460,9 @@ for.
               "trip_id": "AUT_ACTV_798_2604",
               "service_date": "2026-11-30",
               "headsign": "VENEZIA CORSIA C",
+              "realtime_state": "updated",
+              "scheduled_departure": "2026-11-30T06:33:00+01:00",
+              "scheduled_arrival": "2026-11-30T06:53:00+01:00",
               "from_index": 13,
               "to_index": 22,
               "walk_after_s": 180,
@@ -1741,6 +1761,9 @@ cover the day of `from`. Such a feed is still asked: the last night goes on into
 the next day. A stop that is repeated in its request has departures only at its
 first place.
 
+A departure that a feed has as two trips is listed once in `ListDepartures` and
+`GetStop`, by the rules of 2.6.
+
 **A train is listed once** in `ListDepartures`, also when several feeds have it, or
 one feed has it in several versions. Two departures are one train when all of this
 is true:
@@ -1816,14 +1839,14 @@ the JSON API has the three calls it had before the gRPC API, and no later one.
   known.
 - **Arrival.** The last arrival plus the last walk, only while every ride can be
   taken and no change is lost.
-- **Alternatives.** The rules of 3.3, between the two stops of the ride and from
+- **Alternatives.** The rules of 3.3, between the two places of the ride and from
   the moment when the traveller can be there (for the first ride `ready_at`, or
   now if that is later), for departures up to two hours after the end of the last
-  ride asked about. For that one `walk_after_s` goes from another platform by way of
+  ride asked about. For that one `walk_after_s` goes from another stop by way of
   that of the ride. A canceled or missed ride has them too. When the ride after it
   cannot be taken or is not known, none of them has `keeps_connections`.
 - **Options.** `avoid_modes` and `walk_speed_mps` have the rules of 3.3 and are for
-  the other departures: none is of these modes, and the walks to another platform
+  the other departures: none is of these modes, and the walks to another stop
   take as long as at this speed. `walk_after_s` and the rides stay as they are.
   A change is tight by what is left without these modes, as in a plan.
 - **State.** Every ride is from one real-time state (2.11), the current one. The
@@ -1954,7 +1977,7 @@ Per `POST /plan` (departure resolved to local service date `D` and time `t`):
    the search starts again from round 1.
    With `arrive_by` rounds go back from the egress stops, with `alighting`.
 4. One `POST /v1/trip-segments` for all transit legs of the chosen
-   itineraries.
+   itineraries, and with `leg_alternatives` for the other departures listed.
 
 So `graph_calls` is about rounds + 1 (typically 4 to 7). Caching patterns
 across requests is allowed (keyed by `feed_version`, `date`, window) but cache
@@ -1964,7 +1987,8 @@ Per `RefreshItinerary`: one `GET /v1/trips/{trip_id}` per ride, all at once,
 next to the answers of `/v1/vehicles` and `/v1/alerts` that the core keeps for 10
 seconds. Only when `alternatives` are asked for, or when a change has little time
 to spare, one `POST /v1/patterns-by-stops` per graph with the stops where these
-rides start.
+rides start; for the `alternatives` found, then one `POST /v1/trip-segments` per
+graph.
 
 ## 5. Defaults (non-normative, core tunables)
 
