@@ -228,6 +228,9 @@ async fn register_use_and_remove_a_graph() {
     assert_eq!(status, StatusCode::OK, "{json}");
     assert_eq!(json["status"], "active");
     assert_eq!(json["graphs_version"], 2);
+    let beat = entry(&registry(&router).await, "rail-b").unwrap().clone();
+    assert_eq!(beat.registered_at, e.registered_at);
+    assert!(beat.last_seen > e.last_seen);
 
     // Removal.
     let (status, json) = delete(&router, "rail-b").await;
