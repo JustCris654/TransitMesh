@@ -545,13 +545,15 @@ impl<'a> Journey<'a> {
         let last = i.checked_sub(1).and_then(|b| self.seen[b].as_ref().ok());
         let got_off = last.map_or(at_stop, |b| time(b.arrival()));
         let came_to = last.map_or(Some(from), |b| self.stop(b, b.to));
+        let is_aboard = i == 1 && self.ready_at.is_none();
         // What has left while the traveller waits is no choice any more. Who should have
         // got off the ride before is on the way to the stop of this one, or there: to
         // another stop they go on from it, or back, whichever is shorter. Until then only
-        // the way from where that ride ends counts, as in a plan.
+        // the way from where that ride ends counts, as in a plan, also for who says that
+        // they are still on board: they get off now at the earliest.
         let gap = |now: ServiceTime| {
             let start = got_off.max(now);
-            let gone_s = start - got_off;
+            let gone_s = if is_aboard { 0 } else { start - got_off };
             let left_s = at_stop - got_off - gone_s;
             let to_stop_s = left_s.max(0);
             let before = move |stop: StopIdx| {

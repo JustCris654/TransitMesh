@@ -972,9 +972,10 @@ export type LegAlternative = Message<"transitmesh.v1.LegAlternative"> & {
    * that leave at least 60 seconds later still, the time to change vehicles.
    *
    * A ride whose arrival is over can still be in a refresh, because the vehicle may be
-   * late. The traveller is then on the way to the stop of the ride after it, or there:
-   * these are the seconds left to that stop, and to another one those on from there, or
-   * back to where the ride ends and from there, whichever is shorter.
+   * late. Who is on board of it, with an empty `ready_at`, gets off now at the
+   * earliest. Else the traveller is on the way to the stop of the ride after it, or
+   * there: these are then the seconds left to that stop, and to another one those on
+   * from there, or back to where the ride ends and from there, whichever is shorter.
    *
    * @generated from field: optional uint32 walk_before_s = 17;
    */

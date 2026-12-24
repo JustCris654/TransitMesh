@@ -393,17 +393,18 @@ async fn walks_to_and_from_other_stops_of_a_place() {
 
     // M1 leaves where the first bus ends, sooner than anybody is at the other stop. A
     // minute after that bus should be there it is a minute back to it, a minute later too
-    // far, and in the end the traveller waits for what still leaves. The change is as
-    // tight as before.
-    for (now, expected) in [
-        ("14:10", &["M1 0 385", "M3 154 385", "M4 154 231"][..]),
-        ("14:11", &["M1 60 385", "M3 94 385", "M4 94 231"]),
-        ("14:12", &["M3 34 385", "M4 34 231"]),
-        ("14:25", &["M3 0 385", "M4 0 231"]),
-        ("14:26", &["M4 0 231"]),
-        ("14:36", &[]),
+    // far, and in the end the traveller waits for what still leaves. Who is on board of a
+    // bus that is late has the whole way before them. The change is as tight as before.
+    for (ready_at, now, expected) in [
+        ("13:55", "14:10", &["M1 0 385", "M3 154 385", "M4 154 231"][..]),
+        ("13:55", "14:11", &["M1 60 385", "M3 94 385", "M4 94 231"]),
+        ("13:55", "14:12", &["M3 34 385", "M4 34 231"]),
+        ("13:55", "14:25", &["M3 0 385", "M4 0 231"]),
+        ("13:55", "14:26", &["M4 0 231"]),
+        ("13:55", "14:36", &[]),
+        ("", "14:22", &["M4 154 231"]),
     ] {
-        let answer = stack.ask(asked("13:55", &rides), now).await;
+        let answer = stack.ask(asked(ready_at, &rides), now).await;
         assert_eq!(walks(&answer.rides[1]), expected, "{now}");
         assert_eq!(change(&answer.rides[1]), Some((86, Safe)));
     }
