@@ -12,36 +12,39 @@ use serde_json::Value;
 
 const CONTRACT_DOC: &str = include_str!("../../docs/contracts.md");
 
-const EXPECTED_EXAMPLES: &[&str] = &[
-    "common.error",
-    "common.health",
-    "graph.feed.response",
-    "graph.stops.response",
-    "graph.routes.response",
-    "graph.calendar.response",
-    "graph.patterns_by_stops.request",
-    "graph.patterns_by_stops.response",
-    "graph.trip_segments.request",
-    "graph.trip_segments.response",
-    "graph.trips.response",
-    "graph.trip.response",
-    "graph.stop.response",
-    "graph.alerts.response",
-    "graph.vehicles.response",
-    "graph.departures.request",
-    "graph.departures.response",
-    "core.info.response",
-    "core.stops.response",
-    "core.plan.request",
-    "core.plan.request_minimal",
-    "core.plan.request_to_place",
-    "core.plan.request_on_board",
-    "core.plan.response",
-    "core.plan.error",
-    "core.admin.register.request",
-    "core.admin.register.response",
-    "core.admin.graphs.response",
-    "core.admin.error",
+/// How to check an example: its name, its JSON and the archives so far.
+type Check = fn(&str, &str, &mut Vec<u8>);
+
+const CHECKS: &[(&str, Check)] = &[
+    ("common.error", json_round_trip::<ErrorBody>),
+    ("common.health", json_round_trip::<Health>),
+    ("graph.feed.response", wire_round_trip::<graph::FeedInfo>),
+    ("graph.stops.response", wire_round_trip::<graph::StopsResponse>),
+    ("graph.routes.response", wire_round_trip::<graph::RoutesResponse>),
+    ("graph.calendar.response", wire_round_trip::<graph::CalendarResponse>),
+    ("graph.patterns_by_stops.request", wire_round_trip::<graph::PatternsByStopsRequest>),
+    ("graph.patterns_by_stops.response", wire_round_trip::<graph::PatternsByStopsResponse>),
+    ("graph.trip_segments.request", wire_round_trip::<graph::TripSegmentsRequest>),
+    ("graph.trip_segments.response", wire_round_trip::<graph::TripSegmentsResponse>),
+    ("graph.trips.response", wire_round_trip::<mobility::TripsResponse>),
+    ("graph.trip.response", wire_round_trip::<mobility::TripDetail>),
+    ("graph.stop.response", wire_round_trip::<mobility::StopDetail>),
+    ("graph.alerts.response", wire_round_trip::<realtime::AlertsResponse>),
+    ("graph.vehicles.response", wire_round_trip::<realtime::VehiclesResponse>),
+    ("graph.departures.request", wire_round_trip::<mobility::DeparturesRequest>),
+    ("graph.departures.response", wire_round_trip::<mobility::DeparturesResponse>),
+    ("core.info.response", json_round_trip::<plan::InfoResponse>),
+    ("core.stops.response", json_round_trip::<plan::StopsResponse>),
+    ("core.plan.request", json_round_trip::<plan::PlanRequest>),
+    ("core.plan.request_minimal", json_round_trip::<plan::PlanRequest>),
+    ("core.plan.request_to_place", json_round_trip::<plan::PlanRequest>),
+    ("core.plan.request_on_board", json_round_trip::<plan::PlanRequest>),
+    ("core.plan.response", json_round_trip::<plan::PlanResponse>),
+    ("core.plan.error", json_round_trip::<ErrorBody>),
+    ("core.admin.register.request", json_round_trip::<admin::RegisterRequest>),
+    ("core.admin.register.response", json_round_trip::<admin::RegisterResponse>),
+    ("core.admin.graphs.response", json_round_trip::<admin::RegistryResponse>),
+    ("core.admin.error", json_round_trip::<ErrorBody>),
 ];
 
 fn extract_examples(doc: &str) -> Vec<(String, String)> {
@@ -67,7 +70,8 @@ fn extract_examples(doc: &str) -> Vec<(String, String)> {
     examples
 }
 
-fn assert_round_trip<T: DeserializeOwned + Serialize>(name: &str, json: &str) {
+/// The same JSON after a way through the type.
+fn json_round_trip<T: DeserializeOwned + Serialize>(name: &str, json: &str, _: &mut Vec<u8>) {
     let original: Value =
         serde_json::from_str(json).unwrap_or_else(|e| panic!("{name}: invalid JSON: {e}"));
     let typed: T = serde_json::from_value(original.clone())
@@ -79,14 +83,14 @@ fn assert_round_trip<T: DeserializeOwned + Serialize>(name: &str, json: &str) {
     );
 }
 
-/// [`assert_round_trip`], then through the archive of the same value. Adds the
-/// archived bytes to `layout` and damages them in every way that one wrong
-/// byte or a short read can: that must give an error or some other value.
-fn assert_wire_round_trip<T>(name: &str, json: &str, layout: &mut Vec<u8>)
+/// [`json_round_trip`], then through the archive of the same value. Adds the archived bytes
+/// to `layout` and damages them in every way that one wrong byte or a short read
+/// can: that must give an error or some other value.
+fn wire_round_trip<T>(name: &str, json: &str, layout: &mut Vec<u8>)
 where
     T: WireType + PartialEq + Debug,
 {
-    assert_round_trip::<T>(name, json);
+    json_round_trip::<T>(name, json, layout);
     let value: T = serde_json::from_str(json).unwrap();
     let archive = ValidatedArchive::from_value(&value).unwrap();
     assert_eq!(archive.to_value().unwrap(), value, "{name}");
@@ -121,81 +125,13 @@ fn fingerprint(bytes: &[u8]) -> String {
 fn doc_examples_match_types() {
     let mut layout = Vec::new();
     let examples = extract_examples(CONTRACT_DOC);
-    let names: Vec<&str> = examples.iter().map(|(n, _)| n.as_str()).collect();
-    for expected in EXPECTED_EXAMPLES {
-        assert!(names.contains(expected), "missing example {expected}");
+    for (name, _) in CHECKS {
+        assert!(examples.iter().any(|(n, _)| n == name), "missing example {name}");
     }
     for (name, json) in &examples {
-        match name.as_str() {
-            "common.error" | "core.plan.error" | "core.admin.error" => {
-                assert_round_trip::<ErrorBody>(name, json)
-            }
-            "common.health" => assert_round_trip::<Health>(name, json),
-            "graph.feed.response" => {
-                assert_wire_round_trip::<graph::FeedInfo>(name, json, &mut layout)
-            }
-            "graph.stops.response" => {
-                assert_wire_round_trip::<graph::StopsResponse>(name, json, &mut layout)
-            }
-            "graph.routes.response" => {
-                assert_wire_round_trip::<graph::RoutesResponse>(name, json, &mut layout)
-            }
-            "graph.calendar.response" => {
-                assert_wire_round_trip::<graph::CalendarResponse>(name, json, &mut layout)
-            }
-            "graph.patterns_by_stops.request" => {
-                assert_wire_round_trip::<graph::PatternsByStopsRequest>(name, json, &mut layout)
-            }
-            "graph.patterns_by_stops.response" => {
-                assert_wire_round_trip::<graph::PatternsByStopsResponse>(name, json, &mut layout)
-            }
-            "graph.trip_segments.request" => {
-                assert_wire_round_trip::<graph::TripSegmentsRequest>(name, json, &mut layout)
-            }
-            "graph.trip_segments.response" => {
-                assert_wire_round_trip::<graph::TripSegmentsResponse>(name, json, &mut layout)
-            }
-            "graph.trips.response" => {
-                assert_wire_round_trip::<mobility::TripsResponse>(name, json, &mut layout)
-            }
-            "graph.trip.response" => {
-                assert_wire_round_trip::<mobility::TripDetail>(name, json, &mut layout)
-            }
-            "graph.stop.response" => {
-                assert_wire_round_trip::<mobility::StopDetail>(name, json, &mut layout)
-            }
-            "graph.alerts.response" => {
-                assert_wire_round_trip::<realtime::AlertsResponse>(name, json, &mut layout)
-            }
-            "graph.vehicles.response" => {
-                assert_wire_round_trip::<realtime::VehiclesResponse>(name, json, &mut layout)
-            }
-            "graph.departures.request" => {
-                assert_wire_round_trip::<mobility::DeparturesRequest>(name, json, &mut layout)
-            }
-            "graph.departures.response" => {
-                assert_wire_round_trip::<mobility::DeparturesResponse>(name, json, &mut layout)
-            }
-            "core.info.response" => assert_round_trip::<plan::InfoResponse>(name, json),
-            "core.stops.response" => assert_round_trip::<plan::StopsResponse>(name, json),
-            "core.plan.request"
-            | "core.plan.request_minimal"
-            | "core.plan.request_to_place"
-            | "core.plan.request_on_board" => {
-                assert_round_trip::<plan::PlanRequest>(name, json)
-            }
-            "core.plan.response" => assert_round_trip::<plan::PlanResponse>(name, json),
-            "core.admin.register.request" => {
-                assert_round_trip::<admin::RegisterRequest>(name, json)
-            }
-            "core.admin.register.response" => {
-                assert_round_trip::<admin::RegisterResponse>(name, json)
-            }
-            "core.admin.graphs.response" => {
-                assert_round_trip::<admin::RegistryResponse>(name, json)
-            }
-            other => panic!("unknown example name {other}; add it to this test"),
-        }
+        let check = CHECKS.iter().find(|(n, _)| n == name);
+        let (_, check) = check.unwrap_or_else(|| panic!("unknown example name {name}; add it to this test"));
+        check(name, json, &mut layout);
     }
     // The examples do not have every mode.
     let modes = vec![Mode::Walk, Mode::Bus, Mode::Tram, Mode::Rail, Mode::Ferry];
@@ -207,31 +143,23 @@ fn doc_examples_match_types() {
     );
 }
 
-#[test]
-fn pattern_example_arrays_align() {
+fn example<T: DeserializeOwned>(name: &str) -> T {
     let examples = extract_examples(CONTRACT_DOC);
-    let (_, json) = examples
-        .iter()
-        .find(|(n, _)| n == "graph.patterns_by_stops.response")
-        .unwrap();
-    let response: graph::PatternsByStopsResponse = serde_json::from_str(json).unwrap();
-    for pattern in &response.patterns {
+    let (_, json) = examples.iter().find(|(n, _)| n == name).unwrap();
+    serde_json::from_str(json).unwrap()
+}
+
+#[test]
+fn examples_make_sense() {
+    let found: graph::PatternsByStopsResponse = example("graph.patterns_by_stops.response");
+    for pattern in &found.patterns {
         for trip in &pattern.trips {
             assert_eq!(trip.arrivals.len(), pattern.stop_ids.len());
             assert_eq!(trip.departures.len(), pattern.stop_ids.len());
         }
     }
-}
-
-#[test]
-fn plan_example_is_consistent() {
-    let examples = extract_examples(CONTRACT_DOC);
-    let (_, json) = examples
-        .iter()
-        .find(|(n, _)| n == "core.plan.response")
-        .unwrap();
-    let response: plan::PlanResponse = serde_json::from_str(json).unwrap();
-    for itinerary in &response.itineraries {
+    let found: plan::PlanResponse = example("core.plan.response");
+    for itinerary in &found.itineraries {
         let span = (itinerary.arrival - itinerary.departure).num_seconds();
         assert_eq!(span, i64::from(itinerary.duration_s));
         for leg in &itinerary.legs {
@@ -245,7 +173,7 @@ fn plan_example_is_consistent() {
         let walk: u32 = itinerary
             .legs
             .iter()
-            .filter(|l| l.mode == tm_contract::Mode::Walk)
+            .filter(|l| l.mode == Mode::Walk)
             .map(|l| l.distance_m)
             .sum();
         assert_eq!(walk, itinerary.walk_distance_m);
