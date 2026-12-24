@@ -320,8 +320,8 @@ export function buildMockPlan({
   })
 
   const startS = Math.ceil(departureMs / 1000)
-  const origin: Place = { name: 'Origin', lat: request.from.lat, lon: request.from.lon, stop_id: null, feed_id: null, station_id: null }
-  const destination: Place = { name: 'Destination', lat: request.to.lat, lon: request.to.lon, stop_id: null, feed_id: null, station_id: null }
+  const origin: Place = { name: 'Origin', lat: request.from.lat, lon: request.from.lon, stop_id: null, feed_id: null, station_id: null, parking: null }
+  const destination: Place = { name: 'Destination', lat: request.to.lat, lon: request.to.lon, stop_id: null, feed_id: null, station_id: null, parking: null }
   const directM = haversineMetres(origin, destination)
 
   /** The answer to a departure at `fromS`: the first choices, and the runs after them. */
@@ -595,9 +595,9 @@ function buildSharedLegs({
   const directM = haversineMetres(from, to)
   if (!found || directM < MIN_TRANSIT_DIRECT_M || directM > maxM) return null
   const { rental, pickUp, dropOff } = found
-  const start: Place = { name: pickUp.station?.name ?? '', lat: pickUp.lat, lon: pickUp.lon, stop_id: null, feed_id: null, station_id: pickUp.station?.station_id ?? null }
+  const start: Place = { name: pickUp.station?.name ?? '', lat: pickUp.lat, lon: pickUp.lon, stop_id: null, feed_id: null, station_id: pickUp.station?.station_id ?? null, parking: null }
   const end: Place = dropOff
-    ? { name: dropOff.name, lat: dropOff.lat, lon: dropOff.lon, stop_id: null, feed_id: null, station_id: dropOff.station_id }
+    ? { name: dropOff.name, lat: dropOff.lat, lon: dropOff.lon, stop_id: null, feed_id: null, station_id: dropOff.station_id, parking: null }
     : to
   const access = buildWalkLeg({ from, to: start, departureS })
   if (access.distance_m > maxAccessM) return null
@@ -685,6 +685,8 @@ function buildRideLeg({ ride, earliestS, skippedTrips, nowS }: { ride: Ride; ear
     scheduled_arrival: hasSchedule ? formatTime(tripStartS + offsets[alight]) : null,
     alerts: findMockAlerts({ feedId: pattern.feed_id, routeId: pattern.route.route_id, stopIds: [stops[board].stop_id, stops[alight].stop_id], nowS }),
     rental: null,
+    own_vehicle: null,
+    bicycles: null,
     alternatives: [],
     tight_change: false,
     steps: [],
@@ -772,6 +774,7 @@ function listOtherTrips({ leg, nowS }: { leg: Leg; nowS: number }): LegAlternati
           scheduled_departure: realtime_state && scheduled_departure,
           scheduled_arrival: realtime_state && scheduled_departure && formatTime(toEpochS(scheduled_departure) + rideS),
           keeps_connections: true,
+          bicycles: null,
         }),
       )
   })
@@ -836,6 +839,8 @@ function buildWalkLeg({ from, to, departureS, walkMps = DEFAULT_WALK_SPEED_MPS }
     scheduled_arrival: null,
     alerts: [],
     rental: null,
+    own_vehicle: null,
+    bicycles: null,
     alternatives: [],
     tight_change: false,
     steps: [],
@@ -883,6 +888,7 @@ function toItinerary(legs: Leg[]): Itinerary {
     duration_s: (Date.parse(arrival) - Date.parse(departure)) / 1000,
     transfers: Math.max(0, transitLegs - 1),
     walk_distance_m: legs.filter((leg) => leg.mode === 'walk').reduce((sum, leg) => sum + leg.distance_m, 0),
+    vehicle_use: null,
     legs,
   }
 }
@@ -912,7 +918,7 @@ function stopIndex({ pattern, stopId }: { pattern: MockPattern; stopId: string }
 }
 
 function toPlace(stop: MockStop, feedId: string): Place {
-  return { name: stop.name, lat: stop.lat, lon: stop.lon, stop_id: stop.stop_id, feed_id: feedId, station_id: null }
+  return { name: stop.name, lat: stop.lat, lon: stop.lon, stop_id: stop.stop_id, feed_id: feedId, station_id: null, parking: null }
 }
 
 function toEpochS(dateTime: string) {
