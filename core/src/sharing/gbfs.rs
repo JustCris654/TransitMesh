@@ -11,8 +11,8 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 use super::{
-    zones, Index, Links, Modes, RentalMode, ReturnRule, Station, StationVehicles, System,
-    SystemSpec, Vehicle, VehicleType, Zones,
+    zones, Links, Modes, RentalMode, ReturnRule, Station, StationVehicles, System, SystemSpec,
+    Vehicle, VehicleType, Zones,
 };
 use crate::geo::extent;
 
@@ -425,8 +425,8 @@ impl Documents {
         vehicles.sort_by(|a, b| a.id.cmp(&b.id));
         vehicles.dedup_by(|a, b| a.id == b.id);
 
-        let vehicle_points = vehicles.iter().map(|v| [v.lon, v.lat]);
-        let station_points = stations.iter().map(|s| [s.lon, s.lat]);
+        let points = vehicles.iter().map(|v| [v.lon, v.lat]);
+        let points = points.chain(stations.iter().map(|s| [s.lon, s.lat]));
         let updated_at = [
             self.vehicles.as_ref().map(|r| r.at),
             self.station_status.as_ref().map(|r| r.at),
@@ -441,10 +441,8 @@ impl Documents {
                 attribution: spec.attribution.clone(),
             },
             modes: types.list.iter().map(|t| t.mode).collect(),
-            bbox: extent(vehicle_points.clone().chain(station_points.clone())),
+            bbox: extent(points),
             updated_at: updated_at.into_iter().flatten().min(),
-            vehicle_index: Index::new(vehicle_points),
-            station_index: Index::new(station_points),
             types: types.list,
             vehicles,
             stations,
