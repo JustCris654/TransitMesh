@@ -5,7 +5,6 @@ import { basename, dirname, join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Marked } from 'marked'
 import { apiPages } from './api/pages.mjs'
-import { textVersion } from './motion/describe.js'
 import { slugger } from './slug.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -170,7 +169,7 @@ function render(page, markdown) {
     .parse(markdown)
     // A drawing is a figure of its own, not a line of text.
     .replace(/<p>(<figure[\s\S]*?<\/figure>)<\/p>/g, '$1')
-    .replace(/<!-- interactive: ([\w-]+) -->([\s\S]*?)<!-- \/interactive -->/g, (_, name, still) => interactive(page, name, still))
+    .replace(/<!-- interactive: ([\w-]+) -->[\s\S]*?<!-- \/interactive -->/g, (_, name) => interactive(page, name))
   return { html, headings }
 }
 
@@ -225,21 +224,10 @@ function highlight(text, lang) {
   return code.replace(/(^|\s)(#.*)$/gm, '$1<span class="comment">$2</span>')
 }
 
-const recordings = ['lagoon', 'airport', 'dolomites'].map((id) => json(`motion/recordings/${id}.json`))
-const { networks } = json('motion/recordings/networks.json')
-
-function json(file) {
-  return JSON.parse(readFileSync(join(here, file), 'utf8'))
-}
-
-function interactive(page, name, still) {
+/** On GitHub a picture stands in its place, between the two comments. */
+function interactive(page, name) {
   if (name !== 'plan-in-motion') throw new Error(`no interactive part ${name}`)
-  const picture = /<img[^>]*>/.exec(still)[0]
-  const text = recordings.map((r) => textVersion(r, networks, escape)).join('')
-  return readFileSync(join(here, 'motion/motion.html'), 'utf8')
-    .replaceAll('{{base}}', relative(page.out, 'motion/'))
-    .replace('{{still}}', picture)
-    .replace('{{text}}', text)
+  return readFileSync(join(here, 'motion/motion.html'), 'utf8').replaceAll('{{base}}', relative(page.out, 'motion/'))
 }
 
 function menu(page, section) {

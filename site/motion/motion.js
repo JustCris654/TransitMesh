@@ -1,698 +1,938 @@
-// Plays a recorded plan: the core in the middle, a graph for each network around
-// it, and the calls between them as dots. The recordings say what happened, in
-// which order; the speed is that of somebody who reads along.
-import { describe, exchange, rides, sentence, size } from './describe.js'
+// Plays a recorded plan: the core, ten timetables around it, and the data between them.
+// Everything on the stage is a function of one number, the time `now` in seconds, so
+// the time line can go forward and back and always shows the same picture.
+
+const JOURNEYS = [
+  { id: 'airport', label: 'Three rides', from: 'Bologna airport', to: 'Treviso' },
+  { id: 'dolomites', label: 'Seven rides', from: 'Canazei', to: 'Chioggia' },
+  { id: 'lagoon', label: 'One ferry', from: 'San Marco', to: 'Lido' },
+]
+const SHORT = {
+  'actv-aut': 'Venice buses', 'mom-treviso': 'Treviso buses', trenitalia: 'Trains', 'actv-nav': 'Venice ferries', 'tt-urbano': 'Trento town',
+  'tt-extra': 'Trentino', sta: 'South Tyrol', 'tper-bo': 'Bologna buses', 'tper-fe': 'Ferrara buses', 'tper-mx': 'Airport shuttle',
+}
+/** Around the core: an arch on a wide page (in halves of its width and in its height),
+    where the largest timetable gets a long way, and a ring on a phone. */
+const ARCH = [
+  ['sta', -0.98, -0.02], ['trenitalia', -0.85, 0.63], ['tt-urbano', -0.58, 0.25], ['tt-extra', -0.45, 0.86], ['tper-mx', -0.15, 1],
+  ['actv-nav', 0.15, 0.9], ['tper-bo', 0.5, 0.88], ['actv-aut', 0.76, 0.56], ['mom-treviso', 0.99, 0.32], ['tper-fe', 0.84, -0.05],
+]
+const RING = [
+  ['tt-extra', 0.13, 0.15], ['trenitalia', 0.385, 0.135], ['tper-bo', 0.64, 0.12], ['actv-aut', 0.88, 0.15],
+  ['sta', 0.11, 0.4], ['mom-treviso', 0.89, 0.4], ['tt-urbano', 0.11, 0.66], ['tper-fe', 0.89, 0.66],
+  ['actv-nav', 0.27, 0.9], ['tper-mx', 0.73, 0.9],
+]
+const BALL = 4000 // bytes of an answer that one ball stands for
+const SEED = 20 // lines of a timetable that one of its dots stands for
+const OUT = 0.85 // seconds that a question travels
+const BACK = 1.35 // seconds that a ball of an answer travels
+const REST = 7
+const CORE = 10 // in the place of a network, when the core is under the pointer
 
 const root = document.getElementById('motion')
-const base = new URL(`${root.dataset.base}/recordings/`, location.href)
-const load = (name) => fetch(new URL(`${name}.json`, base)).then((r) => r.json())
 const find = (selector) => root.querySelector(selector)
 const make = (tag, props = {}, ...children) => {
   const element = Object.assign(document.createElement(tag), props)
   element.append(...children)
   return element
 }
+const base = new URL(`${root.dataset.base}/recordings/`, location.href)
+const load = (name) => fetch(new URL(`${name}.json`, base)).then((r) => r.json())
 
-const canvas = find('canvas')
+const stage = find('.motion-stage')
+const canvas = find('.motion-stage canvas')
 const pen = canvas.getContext('2d')
+const wave = find('.motion-wave canvas')
+const range = find('input')
+const playButton = find('.motion-play')
+const trip = find('.motion-trip')
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
-const JOURNEYS = [
-  ['lagoon', 'San Marco to the Lido', 'one ferry'],
-  ['airport', 'Bologna airport to Treviso', 'three networks'],
-  ['dolomites', 'Canazei to Chioggia', 'five networks'],
-]
-/** Places to find one's way on the map: name, then position in cells. */
-const TOWNS = [
-  ['Bolzano', 46.498, 11.355], ['Trento', 46.07, 11.121], ['Verona', 45.429, 10.982], ['Venezia', 45.437, 12.332],
-  ['Treviso', 45.666, 12.245], ['Padova', 45.417, 11.88], ['Bologna', 44.494, 11.343], ['Ferrara', 44.838, 11.62],
-  ['Chioggia', 45.219, 12.279], ['Merano', 46.671, 11.16],
-]
-const YELLOW = '#ffcc00'
-/** Order around the core: down the left side, then down the right one. */
-const LEFT = ['sta', 'tt-extra', 'tt-urbano', 'trenitalia', 'tper-bo']
-const RIGHT = ['mom-treviso', 'actv-aut', 'actv-nav', 'tper-fe', 'tper-mx']
-/** Names that fit below a small circle. */
-const SHORT = {
-  'actv-aut': 'ACTV buses', 'mom-treviso': 'MOM', trenitalia: 'Trenitalia', 'actv-nav': 'ACTV ferries', 'tt-urbano': 'Trento',
-  'tt-extra': 'Trentino', sta: 'South Tyrol', 'tper-bo': 'Bologna', 'tper-fe': 'Ferrara', 'tper-mx': 'Marconi Exp.',
-}
-// Milliseconds of a step: the stops light up, the question goes out, the answer comes.
-const LIGHT = 700
-const OUT = 800
-const REPLY = 1300
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v))
+const smooth = (t) => { const v = clamp(t); return v * v * (3 - 2 * v) }
+const mix = (a, b, t) => a + (b - a) * t
+/** Goes a little past its goal and comes back: something that clicks into place. */
+const click = (t) => { const v = clamp(t) - 1; return 1 + 2.7 * v * v * v + 1.7 * v * v }
+/** The same number between 0 and 1 for the same input, always. */
+const chance = (n) => { const v = Math.sin(n * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v) }
+const number = (n) => n.toLocaleString('en-GB')
+const count = (n, one) => `${number(n)} ${one}${n === 1 ? '' : 's'}`
+const size = (b) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b >= 1000 ? `${Math.round(b / 1000)} kB` : `${b} bytes`)
+const sum = (list, key) => list.reduce((total, c) => total + (c[key] ?? 0), 0)
 
-let networks, cell
-let plan = null
-let words = []
-let at = 0
+let networks
+let colour = {}
+let layout
+let show // the plan on the stage, see `direct`
+let option = 0 // which of the journeys found is drawn
+let now = 0
 let playing = false
-let since = 0 // when the step began to move
+let last = 0
 let frame = 0
-let chosen = -1
-let layout = null
-let view = null
-let still = document.createElement('canvas')
+let held = -1 // the network under the pointer or with the focus
+let pinned = -1
+let seen = false
 
-const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t))
-const part = (now, from, length) => Math.min(1, Math.max(0, (now - from) / length))
+// ---- the script: from a recording to moments --------------------------------
 
-// ---- data -------------------------------------------------------------------
+/** Turns a recording into balls, stops and words that each have their time. */
+function direct(plan, journey) {
+  const script = { plan, journey, asks: [], balls: [], stops: networks.map(() => []), words: [], streams: networks.map(() => []) }
+  const { steps } = plan
+  const marks = networks.map((n) => (plan.asked[n.id] ? Array.from(plan.asked[n.id], (c) => parseInt(c, 36)) : null))
+  const start = plan.origin
+  const say = (at, text, more = '') => script.words.push({ at, text, more })
+  const roles = steps.find((s) => s.kind === 'choose').roles
+  script.takesPart = networks.map((n) => n.id in roles)
 
-function toCell(lat, lon) {
-  // As in the recordings: cells from 10.2 E and 47.1 N.
-  return [(lon - 10.2) * Math.cos((45.6 * Math.PI) / 180) * cell, (47.1 - lat) * cell]
-}
+  // The stops by the step in which they were asked about, near ones first.
+  const asked = steps.map(() => networks.map(() => []))
+  marks.forEach((list, g) => list?.forEach((mark, i) => {
+    if (!mark) return
+    const x = networks[g].points[2 * i], y = networks[g].points[2 * i + 1]
+    asked[mark - 1][g].push([x, y, Math.hypot(x - start[0], y - start[1])])
+  }))
+  asked.forEach((step) => step.forEach((list) => list.sort((a, b) => a[2] - b[2])))
 
-async function open(id) {
-  const loaded = await load(id)
-  plan = loaded
-  plan.askedAt = networks.map((n) => {
-    const marks = plan.asked[n.id]
-    return marks ? Array.from(marks, (c) => parseInt(c, 36)) : null
-  })
-  words = plan.steps.map((_, i) => describe(plan, i, networks))
-  view = journeyView()
-  buildTrack()
-  chosen = -1
-  showDetail()
-  go(0)
-}
+  let at = 0.5
+  let before = null // the exchange before this one: its lines lead to the stops of this one
+  let foundAt = 0
+  const ends = [] // when the answers of a step are in
+  say(0, `${journey.from} to ${journey.to}`, `Leaving after ${plan.departure.slice(11)}`)
 
-/** Stops asked about in step `i` are marked with `i + 1`. */
-const isLit = (mark, i) => mark > 0 && mark <= i + 1
+  const exchange = (index, step, { quick = false, haste = 1 } = {}) => {
+    const answers = []
+    let end = at
+    for (const [n, call] of step.calls.entries()) {
+      const calls = call.calls ?? 1
+      const leave = at + (quick ? 0 : 0.05 * n)
+      for (let i = 0; i < Math.min(calls, 6); i++) {
+        script.asks.push({ g: call.g, at: leave + i * 0.14, out: OUT * haste, stops: (call.stops ?? 0) / calls })
+      }
+      const from = leave + OUT * haste + 0.12
+      const long = 0.2 + 3.1 * haste * (call.bytes / 1e6) ** 0.62
+      const balls = Math.max(1, Math.round(call.bytes / BALL))
+      const stream = { g: call.g, from, to: from + long, end: from + long + BACK * haste, call, step, index }
+      for (let i = 0; i < balls; i++) {
+        const seed = script.balls.length + 1
+        script.balls.push({
+          g: call.g, at: from + (long * (i + 0.7 * chance(seed))) / balls, lane: (chance(seed * 3.1) + chance(seed * 7.7) - 1),
+          r: balls === 1 ? clamp(1.2 + Math.sqrt(call.bytes / BALL) * 1.6, 1.4, 2.8) : 2.6, pace: haste * (0.88 + 0.24 * chance(seed * 5.3)), seed, x: 0, y: 0, has: false,
+        })
+        stream.first ??= script.balls.length - 1
+      }
+      stream.balls = balls
+      script.streams[call.g].push(stream)
+      answers.push(stream)
+      end = Math.max(end, stream.end)
+    }
+    ends[index] = end
+    // The stops asked about now were reached on the lines of the exchange before.
+    if (before) light(before, asked[index])
+    before = { answers, end }
+    return { answers, end }
+  }
 
-// ---- layout -----------------------------------------------------------------
-
-function measure() {
-  const stage = find('.stage')
-  const width = stage.clientWidth
-  const isNarrow = width < 700
-  // On a large screen the picture, the buttons and the words below it fit together.
-  const room = Math.max(430, Math.min(660, window.innerHeight - 350))
-  const height = Math.round(isNarrow ? width * 1.335 : Math.min(width * 0.66, room))
-  stage.style.height = `${height}px`
-  const ratio = Math.min(window.devicePixelRatio || 1, 2)
-  canvas.width = width * ratio
-  canvas.height = height * ratio
-  layout = { width, height, ratio, isNarrow, graphs: [] }
-  if (isNarrow) {
-    const r = width * 0.36
-    layout.core = { x: width / 2, y: r + 10, r }
-    const rows = [LEFT, RIGHT]
-    const top = layout.core.y + r + width * 0.115
-    rows.forEach((ids, row) => ids.forEach((id, i) => {
-      layout.graphs[index(id)] = { x: (width * (i + 0.5)) / 5, y: top + row * width * 0.265, r: width * 0.066 }
-    }))
-  } else {
-    layout.core = { x: width / 2, y: height * 0.465, r: Math.min(height * 0.4, width * 0.215) }
-    // Two columns on each side, so that the names have room.
-    const place = (ids, side) => ids.forEach((id, i) => {
-      layout.graphs[index(id)] = {
-        x: width / 2 + side * width * (i % 2 ? 0.415 : 0.3),
-        y: height * [0.095, 0.275, 0.455, 0.69, 0.84][i],
-        r: height * 0.072,
+  /** Each ball that gets to the core lights up the stops that its lines lead to. */
+  const light = ({ answers, end }, reached) => reached.forEach((list, g) => {
+    const stream = answers.find((s) => s.g === g)
+    list.forEach(([x, y], i) => {
+      if (stream) {
+        const ball = script.balls[stream.first + Math.floor((i / list.length) * stream.balls)]
+        if (!ball.has) Object.assign(ball, { x, y, has: true })
+        script.stops[g].push({ x, y, at: ball.at + BACK * ball.pace + 0.25 * chance(i) })
+      } else {
+        script.stops[g].push({ x, y, at: end - 0.5 + 0.6 * (i / list.length) })
       }
     })
-    place(LEFT, -1)
-    place(RIGHT, 1)
-  }
-  layout.graphs.forEach((g, i) => {
-    const button = graphButtons[i]
-    button.style.left = `${g.x}px`
-    button.style.top = `${g.y - g.r}px`
-    button.style.setProperty('--r', `${g.r}px`)
-    g.fit = fit(networks[i].box, g.r * 0.8)
   })
-  stage.classList.toggle('narrow', isNarrow)
+
+  const rounds = steps.filter((s) => s.kind === 'round')
+  steps.forEach((step, i) => {
+    const calls = step.calls ?? []
+    const active = calls.filter((c) => c.patterns)
+    const numbers = `${count(calls.length, 'timetable')}, ${count(sum(calls, 'stops'), 'stop')}`
+    if (step.kind === 'streets') {
+      asked[steps.findIndex((s) => s.kind === 'round')].forEach((list, g) => list.forEach(([x, y], n) => script.stops[g].push({ x, y, at: 0.9 + 0.5 * (n / list.length) })))
+      at = 1.8
+    } else if (step.kind === 'round') {
+      const quick = step.k > 2 && sum(calls, 'bytes') < 1e5
+      if (step.k === 1) say(at - 0.1, 'Which lines leave near the start?', numbers)
+      else if (foundAt || quick) {
+        if (!script.doubt) say(at, foundAt ? 'Is there anything faster?' : 'Any more lines?', numbers)
+        script.doubt = true
+      } else if (!quick) say(at, step.k === 2 ? 'And at the stops they reach?' : `And from ${count(sum(calls, 'stops'), 'new stop')}?`, step.k === 2 ? numbers : `${count(calls.length, 'timetable')} at the same time`)
+      const { end } = exchange(i, step, { quick, haste: foundAt || step.k > 3 ? 0.75 : 1 })
+      const answered = Math.min(...before.answers.map((a) => a.from))
+      if (step.k > 1 && !quick && !foundAt) say(answered + 0.5, `${count(sum(active, 'patterns'), 'line')} come back`, `${size(sum(calls, 'bytes'))} of timetable`)
+      at = end + (quick ? -1.1 : -0.1)
+      if (step.found && !foundAt) {
+        foundAt = end
+        script.found = step.found
+        say(end, `${journey.to} is reached, at ${step.found}`, 'The core has a journey. It goes on looking')
+        at = end + 1.5
+      }
+      if (step === rounds.at(-1)) at = end + 0.2
+    } else if (step.kind === 'more') {
+      say(at, 'Not there yet. What runs later today?', `Timetables until ${step.until}`)
+      at = exchange(i, step).end + 0.05
+      say(before.answers[0].from + 0.6, `${count(sum(active, 'patterns'), 'line')} come back`, `${size(sum(calls, 'bytes'))} of timetable`)
+    } else if (step.kind === 'again') {
+      say(at, 'The same search, with more hours', numbers)
+      const { end } = exchange(i, step)
+      foundAt = end
+      script.found = step.found
+      say(end, `${journey.to} is reached, at ${step.found}`, 'The core has a journey')
+      at = end + 1.6
+    } else if (step.kind === 'back') {
+      say(at, 'How late can one leave for that?', 'The search again, backwards, from the arrival')
+      script.back = at + 0.3
+      at += 2.6
+    } else if (step.kind === 'later') {
+      say(at, 'And who leaves later?', calls.length ? numbers : 'The core has all the lines it needs')
+      const from = at
+      at = calls.length ? exchange(i, step, { quick: true, haste: 0.8 }).end + 0.1 : at + 1.8
+      script.later = [from + 0.6, at]
+    } else if (step.kind === 'shapes') {
+      say(at, 'The exact way of each ride, please', count(calls.length, 'timetable'))
+      at = exchange(i, step, { quick: true, haste: 0.8 }).end
+    }
+  })
+  script.end = at + 0.4
+  say(script.end - 0.4, null, null)
+  script.length = script.end + 1.2
+  script.asks.sort((a, b) => a.at - b.at)
+  script.balls.sort((a, b) => a.at - b.at)
+
+  // Balls whose lines lead nowhere new go to a stop that the core knows already.
+  const known = networks.map((n, g) => script.stops[g].filter((s) => s.at < script.end))
+  for (const ball of script.balls) {
+    if (ball.has) continue
+    const stop = known[ball.g][Math.floor(chance(ball.seed * 9.1) * known[ball.g].length)]
+    if (stop) Object.assign(ball, { x: stop.x, y: stop.y })
+    else Object.assign(ball, { x: start[0], y: start[1] })
+  }
+
+  // A ride is known when the graph has answered about the stop where it begins.
+  script.journeys = plan.itineraries.map((itinerary, n) => {
+    const legs = itinerary.legs
+    const rides = legs.filter((l) => l.mode !== 'walk')
+    let least = 0
+    rides.forEach((ride, r) => {
+      ride.known = script.later[0] + ((script.later[1] - script.later[0]) * (r + 0.5)) / rides.length
+      if (n) return
+      const { points } = networks[ride.g]
+      let best = Infinity, step = 0
+      for (let i = 0; i < points.length; i += 2) {
+        const far = Math.hypot(points[i] - ride.line[0], points[i + 1] - ride.line[1])
+        const mark = marks[ride.g][i / 2]
+        if (mark && (far < best - 0.4 || (far < 1.2 && mark - 1 < step))) { best = Math.min(best, far); step = mark - 1 }
+      }
+      const more = steps.findIndex((s) => s.kind === 'more')
+      if (more > 0 && ride.dep > steps[more].from) step = Math.max(step, more)
+      least = Math.max(least + 0.45, ends[step] ?? foundAt)
+      ride.known = least
+    })
+    return { ...itinerary, rides }
+  })
+  // All rides of the first journey are there when the core says that it arrived.
+  const first = script.journeys[0].rides
+  first.forEach((ride, i) => { ride.known = Math.min(ride.known - 0.25, foundAt - 0.4 * (first.length - 1 - i)) })
+  script.foundAt = foundAt
+  return script
 }
 
+// ---- the journey as a line with stops ---------------------------------------
+
+function tidy(name) {
+  const plain = name.replace(/["“”]/g, '').replace(/\s+/g, ' ')
+  return /[a-z]{2}/.test(plain) ? plain : plain.toLowerCase().replace(/(^|[\s.'-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()).replace(/C\.Le/, 'Centrale').replace(/S\.L/, 'S. L')
+}
+const minutes = (a, b) => (Number(b.slice(0, 2)) - Number(a.slice(0, 2))) * 60 + Number(b.slice(3)) - Number(a.slice(3))
+
+let parts = { stops: [], ways: [] }
+function buildTrip() {
+  const { journey } = show
+  const { rides, legs, dep, arr } = show.journeys[option]
+  const stops = [{ name: journey.from, times: [dep], kind: 'end first' }]
+  const ways = [{ walk: true, weight: 1.05 }]
+  rides.forEach((ride, i) => {
+    stops.push({ name: tidy(ride.frm), times: i ? [rides[i - 1].arr, ride.dep] : [ride.dep], kind: i ? 'change' : '' })
+    ways.push({ ride, weight: 1 + Math.sqrt(minutes(ride.dep, ride.arr)) / 14 })
+  })
+  stops.push({ name: tidy(rides.at(-1).to), times: [rides.at(-1).arr], kind: '' })
+  ways.push({ walk: true, weight: 1.05 })
+  stops.push({ name: journey.to, times: [arr], kind: 'end last' })
+
+  const { width, narrow } = layout
+  const crowded = !narrow && width / stops.length < 90
+  trip.classList.toggle('crowded', crowded)
+  if (crowded) ways[0].weight = ways.at(-1).weight = 1.5
+  const total = sum(ways, 'weight')
+  let place = 0
+  parts = { stops: [], ways: [] }
+  trip.replaceChildren()
+  const put = (element, a, b) => {
+    element.style.setProperty('--a', a / total)
+    if (b !== undefined) element.style.setProperty('--b', b / total)
+    trip.append(element)
+  }
+  const places = [0]
+  for (const way of ways) {
+    const line = make('i')
+    const element = make('li', { className: way.walk ? 'way walk' : 'way' }, line)
+    if (way.ride) {
+      const badge = make('b', { textContent: way.ride.route })
+      element.style.setProperty('--c', `var(--m-${networks[way.ride.g].id})`)
+      element.append(badge)
+      element.addEventListener('pointerenter', () => hold(way.ride.g))
+      element.addEventListener('pointerleave', () => hold(-1))
+      way.badge = badge
+    } else element.setAttribute('aria-hidden', 'true')
+    put(element, place, place + way.weight)
+    place += way.weight
+    places.push(place)
+    parts.ways.push({ ...way, line, p: -1 })
+  }
+  stops.forEach((stop, i) => {
+    const dot = make('i')
+    const at = make('span', { className: 'at' }, ...stop.times.map(() => make('span')))
+    const name = make('span', { className: 'name', textContent: stop.name })
+    const element = make('li', { className: `stop ${stop.kind}` }, dot, at, name)
+    const gap = (n) => (Math.abs(places[i] - places[n]) / total) * width
+    // Half of the room to each side, or what the name of an end leaves. An end
+    // leaves its neighbour at least half of 64 pixels, and goes on a second line.
+    const isEnd = !i || i === stops.length - 1
+    const ending = (n) => Math.min(stops[n].name.length * 7.4, Math.max(64, gap(n) - 40))
+    const half = (n) => (n < 0 || n >= stops.length ? 99 : n && n < stops.length - 1 ? gap(n) / 2 - 3 : gap(n) - ending(n))
+    const room = isEnd ? gap(i ? i - 1 : 1) - 40 : 2 * Math.min(half(i - 1), half(i + 1))
+    element.style.setProperty('--room', `${clamp(room, 64, 150)}px`)
+    put(element, places[i])
+    parts.stops.push({ ...stop, dot, spans: [...at.children], name, texts: stop.times.map(() => ''), a: places[i] / total, s: -1 })
+  })
+  trip.style.setProperty('--tall', `${Math.round(total * 33)}px`)
+}
+
+/** A time turns up like on a departure board: the digits tumble, then stand. */
+function digits(text, from, at) {
+  if (at < from) return ''
+  if (at >= from + 0.5) return text
+  return text.replace(/\d/g, (d, i) => (at > from + 0.18 + i * 0.07 ? d : Math.floor(chance(Math.floor(at * 22) + i * 13) * 10)))
+}
+
+function drawTrip() {
+  const journey = show.journeys[option]
+  const { rides } = journey
+  const { ways, stops } = parts
+  const firstWalk = 1.1
+  const arrived = option ? rides.at(-1).known + 0.5 : show.foundAt
+  const begun = (i) => (i === 0 ? firstWalk : i > rides.length ? arrived - 0.1 : rides[i - 1].known)
+  ways.forEach((way, i) => {
+    const p = smooth((now - begun(i)) / 0.55)
+    if (p !== way.p) {
+      way.p = p
+      way.line.style.setProperty('--p', p)
+      way.badge?.style.setProperty('--s', click((now - begun(i) - 0.25) / 0.4))
+    }
+  })
+  const lock = option ? arrived : show.back
+  stops.forEach((stop, i) => {
+    const isEnd = i === 0 || i === stops.length - 1
+    const at = i === 0 ? 0.3 : i === stops.length - 1 ? arrived + 0.1 : i === 1 ? firstWalk + 0.4 : begun(i - 1) + 0.4
+    const s = isEnd ? (now >= at ? 1 + 0.35 * (1 - clamp((now - at) / 0.4)) : 0.8) : click((now - at) / 0.4)
+    if (s !== stop.s) {
+      stop.s = s
+      stop.dot.style.setProperty('--s', now < at && !isEnd ? 0 : s)
+      stop.dot.parentNode.classList.toggle('dim', now < at)
+      stop.name.style.setProperty('--o', isEnd ? 1 : clamp((now - at) / 0.4))
+    }
+    stop.spans.forEach((span, n) => {
+      // The arrival is what the search finds first. The rest comes from the way back.
+      const from = i === stops.length - 1 ? arrived + 0.1 : lock + (1 - stop.a) * 1.1 - n * 0.1
+      const text = digits(stop.times[n], from, now)
+      if (text !== stop.texts[n]) span.textContent = stop.texts[n] = text
+    })
+  })
+}
+
+// ---- words ------------------------------------------------------------------
+
+const sayLine = find('.say')
+const moreLine = find('.more')
+let told = ''
+function drawWords() {
+  const g = held >= 0 ? held : pinned
+  let word = show.words[0]
+  for (const w of show.words) if (w.at <= now) word = w
+  const key = g === CORE ? 'core' : g >= 0 ? `g${g}` : word.text === null ? `end${option}` : `w${word.at}`
+  if (key === told) return
+  told = key
+  if (g === CORE) {
+    sayLine.textContent = 'The streets and the search'
+    moreLine.textContent = 'The core holds no timetable. It asks.'
+  } else if (g >= 0) {
+    const n = networks[g]
+    const calls = show.streams[g].map((s) => s.call)
+    sayLine.textContent = n.name
+    const whole = layout.narrow ? '' : `${number(n.stops)} stops, ${number(n.trips)} trips. `
+    moreLine.textContent = whole + (!calls.length ? 'It cannot help here, so nobody asks it.' : `Asked about ${count(sum(calls, 'stops'), 'stop')}, it sent ${count(sum(calls, 'patterns'), 'line')}: ${size(sum(calls, 'bytes'))}.`)
+  } else if (word.text === null) {
+    const j = show.journeys[option]
+    sayLine.textContent = `Leave at ${j.dep}, be there at ${j.arr}`
+    moreLine.replaceChildren(layout.narrow ? '' : 'Found:', ...show.journeys.map((o, i) => {
+      const button = make('button', { type: 'button', textContent: `${o.dep} to ${o.arr}` })
+      button.setAttribute('aria-pressed', i === option)
+      button.addEventListener('click', () => { option = i; buildTrip(); told = ''; paint(); moreLine.children[i].focus() })
+      return button
+    }))
+  } else {
+    sayLine.textContent = word.text
+    moreLine.textContent = word.more
+  }
+}
+
+// ---- the stage --------------------------------------------------------------
+
+/** The network that stands out, or -1. */
+const focused = () => { const g = held >= 0 ? held : pinned; return g === CORE ? -1 : g }
 const index = (id) => networks.findIndex((n) => n.id === id)
 
-function boxOf(points) {
-  const box = [Infinity, Infinity, -Infinity, -Infinity]
-  for (let i = 0; i < points.length; i += 2) {
-    box[0] = Math.min(box[0], points[i])
-    box[1] = Math.min(box[1], points[i + 1])
-    box[2] = Math.max(box[2], points[i])
-    box[3] = Math.max(box[3], points[i + 1])
+function measure() {
+  const width = root.clientWidth
+  const narrow = width < 680
+  root.classList.toggle('narrow', narrow)
+  const around = narrow ? 0 : root.offsetTop + 380
+  const height = narrow ? Math.round(clamp(width * 1.14, 390, 520)) : clamp(innerHeight - around, 430, 640)
+  stage.style.height = `${height}px`
+  const ratio = Math.min(devicePixelRatio || 1, 2)
+  canvas.width = Math.round(width * ratio)
+  canvas.height = Math.round(height * ratio)
+  layout = { width, height, narrow, ratio, graphs: [] }
+  const R = narrow ? width * 0.215 : clamp(height * 0.262, 100, 160)
+  layout.core = narrow ? { x: width / 2, y: height * 0.515, r: R } : { x: width / 2, y: height - R - 34, r: R }
+  const grain = narrow ? 1.95 : clamp(height / 165, 2.7, 3.5)
+  const put = (id, x, y) => {
+    const g = index(id)
+    const seeds = Math.max(1, Math.round(networks[g].patterns / SEED))
+    layout.graphs[g] = { x, y, seeds, grain, r: Math.max(5, grain * Math.sqrt(seeds) + 2) }
   }
-  return box
-}
-
-/** Centre and scale that put a box into a circle of radius `r`. */
-function fit([x0, y0, x1, y1], r) {
-  const half = Math.hypot(x1 - x0, y1 - y0) / 2
-  return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, scale: r / Math.max(half, 4) }
-}
-
-function journeyView() {
-  const [a, b] = [plan.origin, plan.destination]
-  const line = plan.itineraries[0].legs.flatMap((l) => l.line)
-  const [x0, y0, x1, y1] = boxOf([...a, ...b, ...line])
-  const room = Math.max(12, Math.hypot(x1 - x0, y1 - y0) * 0.12)
-  // In radii of the core, so that it holds for every size of the window.
-  return fit([x0 - room, y0 - room, x1 + room, y1 + room], 1)
-}
-
-// ---- drawing ----------------------------------------------------------------
-
-const onCore = (x, y) => {
+  if (narrow) for (const [id, x, y] of RING) put(id, x * width, y * height + 6)
+  else {
+    const rx = Math.min(width / 2 - 52, 640), top = 52
+    for (const [id, x, y] of ARCH) put(id, layout.core.x + x * rx, layout.core.y - y * (layout.core.y - top))
+  }
   const { core } = layout
-  const scale = view.scale * core.r
-  return [core.x + (x - view.x) * scale, core.y + (y - view.y) * scale]
+  Object.assign(buttons[CORE].style, { left: `${core.x}px`, top: `${core.y - R}px`, width: `${2 * R}px`, height: `${2 * R}px` })
+  layout.graphs.forEach((g, i) => {
+    g.angle = Math.atan2(g.y - core.y, g.x - core.x)
+    g.px = core.x + Math.cos(g.angle) * core.r
+    g.py = core.y + Math.sin(g.angle) * core.r
+    // The link leaves downwards and meets the core straight on.
+    const far = Math.hypot(g.x - g.px, g.y - g.py)
+    g.far = far
+    g.cx = g.px + Math.cos(g.angle) * far * 0.5 + (narrow ? 0 : (g.x - core.x) * 0.03)
+    g.cy = g.py + Math.sin(g.angle) * far * 0.5 - (narrow ? 0 : far * 0.13 * Math.abs(Math.cos(g.angle)))
+    const button = buttons[i]
+    const line = narrow ? 15 : 18
+    button.style.left = `${g.x}px`
+    // The names stand outside, where no link goes.
+    const isBelow = narrow && g.y > core.y + R
+    button.classList.toggle('below', isBelow)
+    button.style.top = `${g.y - g.r - (isBelow ? 6 : line + 5)}px`
+    button.style.height = `${2 * g.r + line + 11}px`
+  })
 }
 
-function disc(target, { x, y, r }, colour, draw) {
-  target.save()
-  target.beginPath()
-  target.arc(x, y, r, 0, 2 * Math.PI)
-  target.fillStyle = colour
-  target.fill()
-  target.clip()
-  draw()
-  target.restore()
-}
+/** From the cells of the recording to the inside of the core. */
+function frameMap() {
+  const box = [Infinity, Infinity, -Infinity, -Infinity]
+  for (const it of show.journeys) for (const leg of it.legs) leg.line.forEach((v, i) => {
+    box[i % 2] = Math.min(box[i % 2], v)
+    box[2 + (i % 2)] = Math.max(box[2 + (i % 2)], v)
+  })
+  const { r } = layout.core
+  const scale = (1.42 * r) / Math.max(7, Math.hypot(box[2] - box[0], box[3] - box[1]))
+  const mx = (box[0] + box[2]) / 2, my = (box[1] + box[3]) / 2
+  const map = { scale, x: (x) => (x - mx) * scale, y: (y) => (y - my) * scale, layers: [], ghost: null, grain: clamp(scale * 0.22, 1.5, 3.2) }
+  show.map = map
 
-/** The stops of a network inside a circle: those that were asked about are yellow. */
-function drawStops(target, n, project, isDark, dot, only) {
-  const points = networks[n].points
-  const marks = plan.askedAt[n]
-  const length = only ?? points.length / 2
-  for (const wantsLit of [false, true]) {
-    target.fillStyle = wantsLit ? YELLOW : '#fff'
-    for (let i = 0; i < length; i++) {
-      const mark = marks ? marks[i] : 0
-      const isOn = isLit(mark, at)
-      if (isOn !== wantsLit) continue
-      const [x, y] = project(points[2 * i], points[2 * i + 1])
-      const isNew = mark === at + 1
-      if (isOn) target.globalAlpha = isNew ? 0 : 0.62
-      else target.globalAlpha = isDark ? 0.13 : 0.24
-      if (target.globalAlpha === 0) continue
-      const size = isOn ? dot * 1.25 : dot
-      target.fillRect(x - size / 2, y - size / 2, size, size)
+  // Stops of one network that fall on the same pixel are one dot. At a large scale
+  // the cells of the recording would make a grid, so the dots move a little in theirs.
+  const jitter = scale > 2.5 ? 0.9 : 0
+  const spot = (x, y, i) => [map.x(x + jitter * (chance(i) - 0.5)), map.y(y + jitter * (chance(i * 1.7) - 0.5))]
+  const dots = (list) => {
+    const used = new Set(), out = []
+    list.forEach((stop, i) => {
+      const [x, y] = spot(stop.x, stop.y, i)
+      if (Math.hypot(x, y) > r - 5) return
+      const key = Math.round(x * 1.1) * 4096 + Math.round(y * 1.1)
+      if (used.has(key)) return
+      used.add(key)
+      out.push({ x, y, at: stop.at })
+    })
+    return out
+  }
+  map.dots = show.stops.map((list) => dots([...list].sort((a, b) => a.at - b.at)))
+  const side = Math.ceil(2 * r * layout.ratio)
+  const sheet = () => { const c = make('canvas', { width: side, height: side }); const p = c.getContext('2d'); p.setTransform(layout.ratio, 0, 0, layout.ratio, side / 2, side / 2); return { c, p } }
+  map.ghost = sheet()
+  map.ghost.p.fillStyle = colour.ghost
+  networks.forEach((n) => {
+    const all = []
+    for (let i = 0; i < n.points.length; i += 2) all.push({ x: n.points[i], y: n.points[i + 1] })
+    for (const d of dots(all)) map.ghost.p.fillRect(d.x - map.grain / 3, d.y - map.grain / 3, map.grain / 1.5, map.grain / 1.5)
+  })
+  map.layers = networks.map((_, g) => ({ ...sheet(), done: 0, colour: colour[g] }))
+  for (const ball of show.balls) [ball.tx, ball.ty] = inside(map.x(ball.x), map.y(ball.y), r)
+  for (const it of show.journeys) for (const leg of it.legs) {
+    leg.path = []
+    let long = 0
+    for (let i = 0; i < leg.line.length; i += 2) {
+      const x = map.x(leg.line[i]), y = map.y(leg.line[i + 1])
+      if (i) long += Math.hypot(x - leg.path.at(-1)[0], y - leg.path.at(-1)[1])
+      leg.path.push([x, y, long])
     }
   }
-  target.globalAlpha = 1
+}
+const inside = (x, y, r) => { const far = Math.hypot(x, y), most = r - 7; return far > most ? [(x * most) / far, (y * most) / far] : [x, y] }
+
+function readColours() {
+  const probe = make('i')
+  root.append(probe)
+  const read = (name) => { probe.style.color = `var(--m-${name})`; return getComputedStyle(probe).color }
+  colour = { paper: read('paper'), core: read('core'), ink: read('ink'), quiet: read('quiet'), rule: read('rule'), ghost: read('ghost') }
+  networks.forEach((n, i) => { colour[i] = read(n.id) })
+  probe.remove()
 }
 
-function drawNewStops(n, project, dot, alpha, only) {
-  const marks = plan.askedAt[n]
-  if (!marks || alpha <= 0) return
-  const points = networks[n].points
-  pen.fillStyle = YELLOW
-  pen.globalAlpha = alpha
-  for (let i = 0; i < (only ?? marks.length); i++) {
-    if (marks[i] !== at + 1) continue
-    const [x, y] = project(points[2 * i], points[2 * i + 1])
-    pen.fillRect(x - dot, y - dot, dot * 2, dot * 2)
-  }
-  pen.globalAlpha = 1
+const dot = (x, y, r) => { pen.beginPath(); pen.arc(x, y, r, 0, 7); pen.fill() }
+
+/** A place on the link of `g`: 0 at the timetable, 1 at the edge of the core. */
+function onLink(g, u, x = g.x, y = g.y) {
+  const v = 1 - u
+  return [v * v * x + 2 * v * u * g.cx + u * u * g.px, v * v * y + 2 * v * u * g.cy + u * u * g.py]
 }
 
-/** Everything that does not move during a step, drawn once. */
-function drawStill() {
-  const { width, height, ratio, core } = layout
-  still.width = width * ratio
-  still.height = height * ratio
-  const target = still.getContext('2d')
-  target.scale(ratio, ratio)
-  const roles = at >= 1 ? plan.steps[1].roles : null
-  disc(target, core, '#062561', () => {
-    const dot = Math.min(4, Math.max(1.3, view.scale * core.r * 0.75))
-    networks.forEach((n, i) => drawStops(target, i, onCore, roles && !roles[n.id], dot, n.linked))
-  })
-  target.lineWidth = 2
-  target.strokeStyle = '#fff'
-  target.beginPath()
-  target.arc(core.x, core.y, core.r, 0, 2 * Math.PI)
-  target.stroke()
-  networks.forEach((n, i) => {
-    const g = layout.graphs[i]
-    const isOut = roles && !roles[n.id]
-    disc(target, g, isOut ? '#0a357f' : '#062561', () => {
-      const project = (x, y) => [g.x + (x - g.fit.x) * g.fit.scale, g.y + (y - g.fit.y) * g.fit.scale]
-      drawStops(target, i, project, isOut, Math.max(1.1, Math.min(4, g.fit.scale * 0.8)))
-    })
-    graphButtons[i].classList.toggle('out', Boolean(isOut))
-  })
-}
-
-/** The names of towns, beside their place where nothing else is written. */
-function drawTowns() {
-  const { core } = layout
-  pen.font = '500 12px Archivo, sans-serif'
-  pen.textBaseline = 'middle'
-  pen.lineJoin = 'round'
-  const taken = [plan.origin, plan.destination].map((end) => {
-    const [x, y] = onCore(...end)
-    return [x - 12, y - 12, x + 12, y + 12]
-  })
-  for (const [name, lat, lon] of TOWNS) {
-    const [x, y] = onCore(...toCell(lat, lon))
-    const { width } = pen.measureText(name)
-    const box = [x + 6, x + 18, x - width - 6, x - width - 18]
-      .map((left) => [left, y - 8, left + width, y + 8])
-      .find(([x0, y0, x1, y1]) => [x0, x1].every((edge) => Math.hypot(edge - core.x, y - core.y) < core.r - 6)
-        && taken.every((t) => x1 < t[0] || x0 > t[2] || y1 < t[1] || y0 > t[3]))
-    if (!box) continue
-    taken.push(box)
-    pen.strokeStyle = '#062561'
-    pen.lineWidth = 4
-    pen.strokeText(name, box[0], y)
-    pen.fillStyle = '#c9d8ff'
-    pen.fillText(name, box[0], y)
-  }
-}
-
-/** From the rim of the core to the rim of a graph. */
-function link(i) {
-  const { core } = layout
-  const g = layout.graphs[i]
-  const [dx, dy] = [g.x - core.x, g.y - core.y]
-  const distance = Math.hypot(dx, dy)
-  const [ux, uy] = [dx / distance, dy / distance]
-  return [core.x + ux * core.r, core.y + uy * core.r, g.x - ux * g.r, g.y - uy * g.r]
-}
-
-function draw(now) {
-  const step = plan.steps[at]
-  const { ratio, core, width, height } = layout
+function draw() {
+  const { width, height, ratio, core, graphs, narrow } = layout
+  const focus = focused()
+  const lit = (g) => (focus < 0 || focus === g ? 1 : 0.16)
   pen.setTransform(ratio, 0, 0, ratio, 0, 0)
   pen.clearRect(0, 0, width, height)
+  const done = smooth((now - show.end + 0.4) / 0.9) // the end: the data goes quiet, the journey stays
 
-  // Links first, so that the circles cover their ends.
-  const roles = at >= 1 ? plan.steps[1].roles : null
-  const calls = step.calls ?? []
-  networks.forEach((n, i) => {
-    const [x0, y0, x1, y1] = link(i)
-    const isActive = calls.some((c) => c.g === i)
-    pen.strokeStyle = '#fff'
-    pen.globalAlpha = isActive ? 0.85 : roles && !roles[n.id] ? 0.12 : 0.35
-    pen.lineWidth = isActive ? 2 : 1.25
-    pen.beginPath()
-    pen.moveTo(x0, y0)
-    pen.lineTo(x1, y1)
-    pen.stroke()
-  })
-  pen.globalAlpha = 1
-  pen.setTransform(1, 0, 0, 1, 0, 0)
-  pen.drawImage(still, 0, 0)
-  pen.setTransform(ratio, 0, 0, ratio, 0, 0)
-
-  pen.save()
-  pen.beginPath()
-  pen.arc(core.x, core.y, core.r - 1, 0, 2 * Math.PI)
-  pen.clip()
-  const dot = Math.min(3, Math.max(1.1, view.scale * core.r * 0.6))
-  networks.forEach((n, i) => drawNewStops(i, onCore, dot, smooth(part(now, 0, LIGHT)), n.linked))
-  drawCorridor(step, now)
-  drawEnds(step, now)
-  drawJourney(step, now)
-  drawTowns()
-  pen.restore()
-
-  networks.forEach((n, i) => {
-    const g = layout.graphs[i]
-    const isAsked = calls.some((c) => c.g === i)
-    if (isAsked && step.kind !== 'calendar' && step.kind !== 'shapes') {
-      pen.save()
-      pen.beginPath()
-      pen.arc(g.x, g.y, g.r, 0, 2 * Math.PI)
-      pen.clip()
-      const project = (x, y) => [g.x + (x - g.fit.x) * g.fit.scale, g.y + (y - g.fit.y) * g.fit.scale]
-      drawNewStops(i, project, Math.max(1, Math.min(2.5, g.fit.scale * 0.6)), smooth(part(now, LIGHT + OUT * 0.8, 300)))
-      pen.restore()
-    }
-    const isOn = isAsked && now > LIGHT + OUT * 0.8
-    pen.strokeStyle = isOn || chosen === i ? YELLOW : '#fff'
-    pen.globalAlpha = roles && !roles[n.id] && chosen !== i ? 0.4 : 1
-    pen.lineWidth = isOn || chosen === i ? 3 : 1.5
-    pen.beginPath()
-    pen.arc(g.x, g.y, g.r, 0, 2 * Math.PI)
-    pen.stroke()
-    pen.globalAlpha = 1
-  })
-  for (const call of calls) drawCall(step, call, now)
-}
-
-function drawCall(step, call, now) {
-  const [x0, y0, x1, y1] = link(call.g)
-  const along = (t) => [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]
-  const asking = part(now, LIGHT, OUT)
-  if (asking > 0 && asking < 1) {
-    const [x, y] = along(smooth(asking))
-    pen.beginPath()
-    pen.arc(x, y, 5.5, 0, 2 * Math.PI)
-    pen.fillStyle = '#0b3d91'
-    pen.fill()
-    pen.strokeStyle = '#fff'
-    pen.lineWidth = 2.5
-    pen.stroke()
-  }
-  // One dot for the answer, and one more for every fifteen lines in it.
-  const dots = Math.min(34, 1 + Math.round((call.patterns ?? call.rides ?? 0) / 15))
-  const reply = LIGHT + OUT + 100
-  const [nx, ny] = [-(y1 - y0), x1 - x0].map((d) => d / Math.hypot(x1 - x0, y1 - y0))
-  pen.fillStyle = YELLOW
-  for (let i = 0; i < dots; i++) {
-    const t = part(now, reply + (i / dots) * REPLY * 0.55, REPLY * 0.45)
-    if (t <= 0 || t >= 1) continue
-    const [x, y] = along(1 - smooth(t))
-    // The dots of a large answer spread over the width of the link.
-    const aside = ((i * 7) % 5) - 2
-    const spread = Math.min(1, dots / 8) * 2.6
-    pen.beginPath()
-    pen.arc(x + nx * aside * spread, y + ny * aside * spread, 3, 0, 2 * Math.PI)
-    pen.fill()
-  }
-}
-
-function drawCorridor(step, now) {
-  if (step.kind !== 'choose') return
-  const [ax, ay] = onCore(...plan.origin)
-  const [bx, by] = onCore(...plan.destination)
-  const kilometre = (cell / 111.2) * view.scale * layout.core.r
-  const between = Math.hypot(bx - ax, by - ay)
-  const long = (1.5 * between + 2 * kilometre) / 2
-  const short = Math.sqrt(long ** 2 - (between / 2) ** 2)
-  const grown = smooth(part(now, 100, 900))
-  pen.beginPath()
-  pen.ellipse((ax + bx) / 2, (ay + by) / 2, long * grown, short * grown, Math.atan2(by - ay, bx - ax), 0, 2 * Math.PI)
-  pen.fillStyle = 'rgb(255 204 0 / 12%)'
-  pen.fill()
-  pen.setLineDash([6, 5])
-  pen.strokeStyle = YELLOW
-  pen.lineWidth = 1.5
-  pen.stroke()
-  pen.setLineDash([])
-}
-
-function drawEnds(step, now) {
-  if (step.kind === 'streets') {
-    const grown = smooth(part(now, 200, 900))
-    const reach = (cell / 111.2) * view.scale * layout.core.r // 1 km
-    for (const end of [plan.origin, plan.destination]) {
-      const [x, y] = onCore(...end)
-      pen.beginPath()
-      pen.arc(x, y, Math.max(reach, 16) * grown, 0, 2 * Math.PI)
-      pen.strokeStyle = YELLOW
-      pen.lineWidth = 2
-      pen.stroke()
-    }
-  }
-  pen.font = '700 13px Archivo, sans-serif'
-  pen.textBaseline = 'middle'
-  for (const [end, name] of [[plan.origin, 'A'], [plan.destination, 'B']]) {
-    const [x, y] = onCore(...end)
-    pen.beginPath()
-    pen.arc(x, y, 9, 0, 2 * Math.PI)
-    pen.fillStyle = '#fff'
-    pen.fill()
-    pen.strokeStyle = '#062561'
-    pen.lineWidth = 2
-    pen.stroke()
-    pen.fillStyle = '#062561'
-    pen.textAlign = 'center'
-    pen.fillText(name, x, y + 0.5)
-    pen.textAlign = 'left'
-  }
-}
-
-/** Follows the journey: back from the destination, then along the way. */
-function drawJourney(step, now) {
-  if (!['back', 'shapes', 'answer'].includes(step.kind)) return
-  const legs = plan.itineraries[0].legs
-  const points = legs.flatMap((leg) => {
-    const own = []
-    for (let i = 0; i < leg.line.length; i += 2) own.push([...onCore(leg.line[i], leg.line[i + 1]), leg.mode === 'walk'])
-    return own
-  })
-  const isBack = step.kind === 'back'
-  if (isBack) points.reverse()
-  const lengths = points.map((p, i) => (i ? Math.hypot(p[0] - points[i - 1][0], p[1] - points[i - 1][1]) : 0))
-  const total = lengths.reduce((a, b) => a + b, 0)
-  let left = total * (step.kind === 'answer' ? 1 : smooth(part(now, isBack ? 200 : LIGHT + OUT + REPLY * 0.6, 1700)))
-  if (left <= 0) return
-  const path = new Path2D()
-  path.moveTo(points[0][0], points[0][1])
-  let tip = points[0]
-  for (let i = 1; i < points.length && left > 0; i++) {
-    const share = lengths[i] ? Math.min(1, left / lengths[i]) : 1
-    tip = [0, 1].map((k) => points[i - 1][k] + (points[i][k] - points[i - 1][k]) * share)
-    path.lineTo(tip[0], tip[1])
-    left -= lengths[i]
-  }
-  pen.lineJoin = 'round'
+  // Links.
+  const busy = networks.map((_, g) => show.streams[g].reduce((most, s) => Math.max(most, clamp((now - s.from + 0.1) / 0.3) * clamp((s.end + 0.3 - now) / 0.5)), 0))
   pen.lineCap = 'round'
-  if (isBack) {
-    pen.setLineDash([3, 8])
-    pen.strokeStyle = '#fff'
-    pen.lineWidth = 3
-    pen.stroke(path)
+  graphs.forEach((g, i) => {
+    const on = show.takesPart[i]
+    pen.beginPath()
+    const from = Math.min(0.5, (g.r + 6) / g.far / 1.05)
+    pen.moveTo(...onLink(g, from))
+    pen.quadraticCurveTo(mix(g.cx, g.px, from), mix(g.cy, g.py, from), g.px, g.py)
+    pen.globalAlpha = lit(i) * (on ? 1 : 0.55)
+    pen.strokeStyle = colour.rule
+    pen.lineWidth = 1.25
+    pen.setLineDash(on ? [] : [2, 6])
+    pen.stroke()
     pen.setLineDash([])
-  } else {
-    pen.strokeStyle = '#062561'
-    pen.lineWidth = 9
-    pen.stroke(path)
-    pen.strokeStyle = '#fff'
-    pen.lineWidth = 5
-    pen.stroke(path)
+    if (busy[i] > 0) {
+      pen.globalAlpha = lit(i) * busy[i] * 0.55
+      pen.strokeStyle = colour[i]
+      pen.lineWidth = 1.5
+      pen.stroke()
+    }
+  })
+
+  // Timetables: one dot for every twenty lines. Those that the core has got are lit.
+  graphs.forEach((g, i) => {
+    let got = 0, wake = 9
+    for (const s of show.streams[i]) got += (s.call.patterns ?? 0) * clamp((now - s.from) / (s.to - s.from))
+    for (const a of show.asks) if (a.g === i && now >= a.at + a.out) wake = Math.min(wake, now - a.at - a.out)
+    const share = Math.ceil(got / SEED - 0.001)
+    const turn = now * 0.05 * (i % 2 ? 1 : -1)
+    const on = show.takesPart[i]
+    const front = wake * 130
+    pen.fillStyle = on ? colour[i] : colour.ghost
+    const bead = g.grain * 0.58
+    for (let k = 0; k < g.seeds; k++) {
+      const far = g.seeds === 1 ? 0 : g.grain * Math.sqrt(k + 0.5)
+      const angle = k * 2.399963 + turn
+      const near = clamp(1 - Math.abs(front - far) / 14)
+      const isLit = k < share
+      pen.globalAlpha = lit(i) * (isLit ? 1 : on ? 0.4 + 0.6 * near : 0.9)
+      dot(g.x + Math.cos(angle) * far, g.y + Math.sin(angle) * far, (g.seeds === 1 ? 4 : bead) * (1 + 0.45 * near + (isLit ? 0.12 : 0)))
+    }
+  })
+
+  // The balls that are on their way, and how hard they push at the edge of the core.
+  const push = networks.map(() => 0)
+  const flying = []
+  const time = show.still ?? now
+  for (const ball of show.balls) {
+    if (ball.at > time) break
+    const age = (time - ball.at) / (BACK * ball.pace)
+    if (age >= 1) continue
+    const g = graphs[ball.g]
+    const cross = 0.68
+    let x, y, r = ball.r * (narrow ? 0.82 : 1.08)
+    if (age < cross) {
+      const u = age / cross
+      const eased = u * (0.45 + 0.55 * u)
+      const home = Math.sqrt(chance(ball.seed * 2.3)) * g.r * 0.75
+      const turn = chance(ball.seed * 4.9) * 6.283;
+      [x, y] = onLink(g, eased, g.x + Math.cos(turn) * home, g.y + Math.sin(turn) * home)
+      const wide = ball.lane * Math.sin(Math.PI * u) ** 0.8 * (narrow ? 9 : 15) + ball.lane * 7 * u
+      x += -Math.sin(g.angle) * wide
+      y += Math.cos(g.angle) * wide
+      r *= clamp(u * 6, 0.3, 1)
+    } else {
+      const u = (age - cross) / (1 - cross)
+      const slow = 1 - (1 - u) ** 2
+      const sx = g.px - Math.sin(g.angle) * ball.lane * 7, sy = g.py + Math.cos(g.angle) * ball.lane * 7
+      const mx = core.x + Math.cos(g.angle) * core.r * 0.55, my = core.y + Math.sin(g.angle) * core.r * 0.55
+      const v = 1 - slow
+      x = v * v * sx + 2 * v * slow * mx + slow * slow * (core.x + ball.tx)
+      y = v * v * sy + 2 * v * slow * my + slow * slow * (core.y + ball.ty)
+      r *= mix(1, 0.6, u)
+    }
+    push[ball.g] += Math.exp(-(((age - cross) / 0.07) ** 2)) * 1.5
+    flying.push(ball.g, x, y, r)
   }
-  if (step.kind !== 'answer') return
-  for (const leg of legs.filter((l) => l.mode !== 'walk')) {
-    for (const [x, y] of [onCore(leg.line[0], leg.line[1]), onCore(leg.line.at(-2), leg.line.at(-1))]) {
-      pen.beginPath()
-      pen.arc(x, y, 5, 0, 2 * Math.PI)
-      pen.fillStyle = YELLOW
-      pen.fill()
-      pen.strokeStyle = '#062561'
-      pen.lineWidth = 2
+  for (const ask of show.asks) push[ask.g] += 5 * Math.exp(-(((time - ask.at - 0.08) / 0.11) ** 2))
+
+  // The core, with its map inside.
+  traceSkin(push)
+  pen.globalAlpha = 1
+  pen.fillStyle = colour.core
+  pen.fill()
+  drawMap(focus, done)
+  pen.globalAlpha = 1
+  pen.strokeStyle = colour.ink
+  pen.lineWidth = narrow ? 2 : 2.5
+  traceSkin(push)
+  pen.stroke()
+
+  for (let k = 0; k < flying.length; k += 4) {
+    pen.globalAlpha = lit(flying[k])
+    pen.fillStyle = colour[flying[k]]
+    dot(flying[k + 1], flying[k + 2], flying[k + 3])
+  }
+  // Questions, in ink because they are the core's.
+  pen.fillStyle = colour.ink
+  for (const ask of show.asks) {
+    const u = (time - ask.at) / ask.out
+    if (u < 0 || u > 1) continue
+    const g = graphs[ask.g]
+    const eased = smooth(u) * 0.6 + u * 0.4
+    pen.globalAlpha = lit(ask.g)
+    pen.strokeStyle = colour.ink
+    pen.lineWidth = 2
+    pen.beginPath()
+    for (let n = 0; n <= 6; n++) {
+      const [x, y] = onLink(g, 1 - Math.max(0, eased - 0.16 * (1 - u) * (n / 6)))
+      n ? pen.lineTo(x, y) : pen.moveTo(x, y)
+    }
+    pen.stroke()
+    const [x, y] = onLink(g, 1 - eased)
+    dot(x, y, (narrow ? 3 : 4) + Math.sqrt(ask.stops) * (narrow ? 0.05 : 0.075))
+  }
+  pen.globalAlpha = 1
+}
+
+/** The edge of the core: a skin that gives way where data comes in. */
+function traceSkin(push) {
+  const steps = 120
+  const { core, graphs } = layout
+  pen.beginPath()
+  for (let k = 0; k <= steps; k++) {
+    const angle = (k / steps) * Math.PI * 2
+    let r = core.r + 1.1 * Math.sin(angle * 3 + now * 0.9) + 0.9 * Math.sin(angle * 5 - now * 1.3)
+    for (let i = 0; i < 10; i++) {
+      if (push[i] < 0.05) continue
+      const away = Math.abs(((angle - graphs[i].angle + 9.4248) % 6.2832) - 3.1416)
+      if (away < 0.6) r += Math.min(11, push[i]) * Math.exp(-((away / 0.19) ** 2)) - Math.min(3, push[i] * 0.3) * Math.exp(-(((away - 0.33) / 0.12) ** 2))
+    }
+    const x = core.x + Math.cos(angle) * r, y = core.y + Math.sin(angle) * r
+    k ? pen.lineTo(x, y) : pen.moveTo(x, y)
+  }
+}
+
+/** Inside the core: the stops as the search gets to them, and the journey over them. */
+function drawMap(focus, done) {
+  const { core, ratio, narrow } = layout
+  const { map } = show
+  const half = map.ghost.c.width / ratio / 2
+  const paste = (sheet) => pen.drawImage(sheet.c, core.x - half, core.y - half, 2 * half, 2 * half)
+  pen.globalAlpha = 1
+  paste(map.ghost)
+  map.dots.forEach((dots, g) => {
+    const layer = map.layers[g]
+    const settled = now - 0.5
+    if (layer.done && dots[layer.done - 1].at > settled) {
+      layer.p.clearRect(-half, -half, 2 * half, 2 * half)
+      layer.done = 0
+    }
+    layer.p.fillStyle = colour[g]
+    while (layer.done < dots.length && dots[layer.done].at <= settled) {
+      const d = dots[layer.done++]
+      layer.p.fillRect(d.x - map.grain / 2, d.y - map.grain / 2, map.grain, map.grain)
+    }
+    const alpha = focus >= 0 ? (focus === g ? 1 : 0.08) : mix(0.85, 0.32, done)
+    pen.globalAlpha = alpha
+    paste(layer)
+    pen.fillStyle = colour[g]
+    for (let i = layer.done; i < dots.length && dots[i].at <= now; i++) {
+      const s = map.grain + 2.2 * (1 - (now - dots[i].at) / 0.5)
+      pen.fillRect(core.x + dots[i].x - s / 2, core.y + dots[i].y - s / 2, s, s)
+    }
+  })
+
+  const journey = show.journeys[option]
+  const { rides } = journey
+  pen.lineJoin = 'round'
+  pen.globalAlpha = focus >= 0 ? 0.25 : 1
+  let ride = -1
+  const arrived = option ? rides.at(-1).known + 0.5 : show.foundAt
+  const trace = (path, p) => {
+    const until = path.at(-1)[2] * p
+    pen.beginPath()
+    path.forEach(([x, y, far], i) => {
+      if (!i) return pen.moveTo(core.x + x, core.y + y)
+      const [ax, ay, was] = path[i - 1]
+      if (was > until) return
+      const t = far > until ? (until - was) / (far - was || 1) : 1
+      pen.lineTo(core.x + mix(ax, x, t), core.y + mix(ay, y, t))
+    })
+  }
+  for (const pass of [0, 1]) {
+    ride = -1
+    for (const leg of journey.legs) {
+      if (leg.mode === 'walk') continue
+      ride++
+      const p = smooth((now - rides[ride].known) / 0.7)
+      if (!p) continue
+      trace(leg.path, p)
+      const thick = (narrow ? 2.5 : 3) + (narrow ? 1 : 1.5) * done
+      pen.strokeStyle = pass ? colour[leg.g] : colour.core
+      pen.globalAlpha = focus >= 0 && focus !== leg.g ? 0.2 : 1
+      pen.lineWidth = pass ? thick : thick + 4
       pen.stroke()
     }
   }
+  pen.globalAlpha = focus >= 0 ? 0.4 : 1
+  const mark = (x, y, r, on) => {
+    pen.fillStyle = on ? colour.ink : colour.quiet
+    dot(core.x + x, core.y + y, r + 2)
+    pen.fillStyle = colour.core
+    dot(core.x + x, core.y + y, r)
+  }
+  journey.legs.forEach((leg) => {
+    if (leg.mode === 'walk' || leg === rides.at(-1) || now < leg.known + 0.6) return
+    mark(leg.path.at(-1)[0], leg.path.at(-1)[1], 1.4, true)
+  })
+  const a = [map.x(show.plan.origin[0]), map.y(show.plan.origin[1])]
+  const b = [map.x(show.plan.destination[0]), map.y(show.plan.destination[1])]
+  const ring = (t) => (t > 0 && t < 1 ? 1 + 1.4 * Math.sin(Math.PI * t) : 1)
+  mark(...a, 3.2 * ring((now - 0.3) / 0.5), true)
+  mark(...b, 3.2 * ring((now - (now > arrived - 0.2 ? arrived : 0.6)) / 0.5), true)
+  // The names, until the first answers cover them and once more at the end.
+  const said = Math.max(clamp((now - 0.4) / 0.4) * clamp((show.asks[0].at + 1.6 - now) / 0.5), done)
+  if (said > 0) {
+    pen.globalAlpha = said * (focus >= 0 ? 0.2 : 1)
+    pen.font = `650 ${narrow ? 11 : 13}px ${getComputedStyle(root).fontFamily}`
+    pen.lineWidth = 4
+    pen.strokeStyle = colour.core
+    pen.fillStyle = colour.ink
+    for (const [p, name, side] of [[a, show.journey.from, a[1] > b[1] ? 1 : -1], [b, show.journey.to, a[1] > b[1] ? -1 : 1]]) {
+      pen.textAlign = 'center'
+      // Beside the place, and never over the edge of the core.
+      const dy = p[1] + (side > 0 ? 19 : -11)
+      const most = Math.max(0, Math.sqrt(Math.max(0, core.r ** 2 - (Math.abs(dy - 4) + 4) ** 2)) - pen.measureText(name).width / 2 - 7)
+      const x = core.x + clamp(p[0], -most, most), y = core.y + dy
+      pen.strokeText(name, x, y)
+      pen.fillText(name, x, y)
+    }
+  }
 }
 
-// ---- time -------------------------------------------------------------------
+// ---- the time line: how much data arrives when, in the colours of the networks
 
-/** How long the picture of the present step moves. */
-function moving() {
-  const { kind, calls = [] } = plan.steps[at]
-  if (kind === 'shapes') return LIGHT + OUT + REPLY + 1800
-  if (calls.length) return LIGHT + OUT + REPLY + 200
-  return kind === 'back' ? 2000 : 1100
+let pulse = null
+function buildPulse() {
+  const width = wave.clientWidth, height = 48, ratio = Math.min(devicePixelRatio || 1, 2)
+  wave.width = width * ratio
+  wave.height = height * ratio
+  const bins = Math.floor(width / 4)
+  const table = networks.map(() => new Float32Array(bins))
+  for (const ball of show.balls) {
+    const at = ((ball.at + BACK * 0.68) / show.length) * bins
+    for (let k = -3; k <= 3; k++) {
+      const b = Math.floor(at) + k
+      if (b >= 0 && b < bins) table[ball.g][b] += Math.exp(-((b + 0.5 - at) ** 2) / 1.6) * ball.r
+    }
+  }
+  const total = (b) => table.reduce((all, row) => all + row[b], 0)
+  let most = 1
+  for (let b = 0; b < bins; b++) most = Math.max(most, total(b))
+  const paintInto = () => {
+    const c = make('canvas', { width: wave.width, height: wave.height })
+    const p = c.getContext('2d')
+    p.scale(ratio, ratio)
+    for (let b = 0; b < bins; b++) {
+      const all = total(b)
+      const tall = all ? 3 + (height - 9) * Math.sqrt(all / most) : 0
+      let y = height / 2 - tall / 2
+      table.forEach((row, g) => {
+        const h = (row[b] / (all || 1)) * tall
+        p.fillStyle = colour[g]
+        p.fillRect(b * 4, y, 3, h)
+        y += h
+      })
+    }
+    return c
+  }
+  pulse = { c: paintInto(), ratio, width, height }
+  range.max = show.length.toFixed(2)
+}
+function drawPulse() {
+  const p = wave.getContext('2d')
+  const x = Math.round(clamp(now / show.length) * wave.width)
+  p.clearRect(0, 0, wave.width, wave.height)
+  p.fillStyle = colour.rule
+  p.fillRect(0, wave.height / 2 - 0.5 * pulse.ratio, wave.width, pulse.ratio)
+  p.globalAlpha = 0.28
+  p.drawImage(pulse.c, 0, 0)
+  p.globalAlpha = 1
+  p.clearRect(0, 0, x, wave.height)
+  p.fillStyle = colour.ink
+  p.fillRect(0, wave.height / 2 - 0.75 * pulse.ratio, x, 1.5 * pulse.ratio)
+  if (x > 0) p.drawImage(pulse.c, 0, 0, x, wave.height, 0, 0, x, wave.height)
 }
 
-/** And how long the step stays: long enough to read its text. */
-const staying = () => Math.max(moving() + 700, 1500 + words[at].text.split(' ').length * 205)
+// ---- running ----------------------------------------------------------------
 
-function tick() {
-  const now = performance.now() - since
-  draw(calm.matches ? 1e9 : now)
+function paint() {
+  draw()
+  drawTrip()
+  drawWords()
+  drawPulse()
+  range.value = Math.min(now, show.length)
+  const isBusy = networks.map((_, g) => show.streams[g].some((s) => now > s.from - 0.1 && now < s.end))
+  const focus = focused()
+  trip.classList.toggle('done', now > show.end)
+  buttons.forEach((b, g) => {
+    if (g === CORE) return
+    b.classList.toggle('away', focus >= 0 && focus !== g)
+    b.classList.toggle('busy', isBusy[g])
+    b.classList.toggle('on', focus === g)
+    b.classList.toggle('out', !show.takesPart[g])
+  })
+}
+
+function tick(time) {
   frame = 0
-  if (playing && now > staying()) {
-    if (at + 1 < plan.steps.length) return go(at + 1)
-    setPlaying(false)
-  }
-  if (playing || (!calm.matches && now < moving())) frame = requestAnimationFrame(tick)
+  const passed = Math.min(0.05, (time - last) / 1000)
+  last = time
+  now += passed
+  if (now > show.length + REST) { now = 0; if (option) { option = 0; buildTrip() } }
+  // The end fades away before the next beginning.
+  const fade = Math.min(clamp((show.length + REST - now) / 0.5), clamp(now / 0.4))
+  stage.style.opacity = trip.style.opacity = fade
+  paint()
+  run()
 }
-
-function go(to) {
-  at = Math.max(0, Math.min(plan.steps.length - 1, to))
-  since = performance.now()
-  drawStill()
-  tell()
-  if (!frame) frame = requestAnimationFrame(tick)
+function run() {
+  if (!playing || !seen || document.hidden || frame) return
+  frame = requestAnimationFrame(tick)
 }
-
-function setPlaying(on) {
+function start() { last = performance.now(); run() }
+function play(on) {
   playing = on
-  find('.play').textContent = on ? 'Pause' : at + 1 === plan.steps.length ? 'Play again' : 'Play'
-  if (on && !frame) frame = requestAnimationFrame(tick)
-}
-
-function redraw() {
-  if (!plan) return
-  measure()
-  drawStill()
-  if (!frame) frame = requestAnimationFrame(tick)
-}
-
-// ---- words and controls -----------------------------------------------------
-
-function tell() {
-  find('.step-title').textContent = words[at].title
-  find('.step-text').textContent = words[at].text
-  const done = plan.steps.slice(0, at + 1).flatMap((s) => s.calls ?? [])
-  const add = (key) => done.reduce((total, c) => total + (c[key] ?? 0), 0)
-  const shown = [
-    ['Calls', add('calls')],
-    ['Stops asked about', add('stops')],
-    ['Lines received', add('patterns')],
-    ['Data', size(add('bytes'))],
-  ]
-  find('.counters').replaceChildren(...shown.map(([name, value]) => make('div', {},
-    make('dt', { textContent: name }), make('dd', { textContent: value.toLocaleString('en-GB') }))))
-  for (const button of root.querySelectorAll('.track button')) {
-    const step = Number(button.dataset.step)
-    button.classList.toggle('past', step < at)
-    if (step !== at) button.removeAttribute('aria-current')
-    else {
-      button.setAttribute('aria-current', 'step')
-      // The track is wider than a phone. Only the track moves, not the page.
-      const track = find('.track')
-      track.scrollLeft = button.parentElement.offsetLeft - track.offsetLeft - track.clientWidth / 2
-    }
-  }
-  find('.back').disabled = at === 0
-  find('.forward').disabled = at + 1 === plan.steps.length
-  setPlaying(playing)
-  const calls = plan.steps[at].calls ?? []
-  const roles = plan.steps[1].roles
-  networks.forEach((n, i) => {
-    const call = calls.find((c) => c.g === i)
-    const unit = (value, name) => make('span', { textContent: `${value.toLocaleString('en-GB')} ${name}${value === 1 ? '' : 's'}` })
-    const note = !call ? [at >= 1 && !roles[n.id] ? 'not asked' : '']
-      : call.stops ? [unit(call.stops, 'stop'), ' ', unit(call.patterns ?? 0, 'line')]
-        : call.rides ? [unit(call.rides, 'ride')] : ['runs today']
-    graphButtons[i].querySelector('.note').replaceChildren(...note)
-  })
-  showDetail()
-}
-
-function showDetail() {
-  const box = find('.detail')
-  graphButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(i === chosen)))
-  if (chosen >= 0) {
-    const n = networks[chosen]
-    const role = plan.steps[1].roles[n.id]
-    const said = plan.steps.flatMap((s, i) => (s.calls ?? []).filter((c) => c.g === chosen).map((c) => [i, s, c]))
-    const does = role === 'endpoint' ? 'It has stops near the origin or the destination.'
-      : role ? 'It lies between the two ends and could carry part of the way.' : 'It has nothing to do with this journey, so nobody asks it anything.'
-    box.replaceChildren(
-      make('h2', { textContent: n.name }),
-      make('p', { textContent: `${n.where}. One process with one timetable: ${n.stops.toLocaleString('en-GB')} stops and ${n.trips.toLocaleString('en-GB')} trips. ${does}` }),
-      make('ol', {}, ...said.map(([i, s, c]) => {
-        const item = make('li', {}, make('strong', { textContent: `${sentence(words[i].title)} ` }), exchange(s.kind, c))
-        item.classList.toggle('now', i === at)
-        return item
-      })),
-    )
-    box.hidden = false
-  } else if (at + 1 === plan.steps.length) {
-    const rows = rides(plan.itineraries[0], networks).map((r) => make('tr', {},
-      ...[r.dep, r.frm, r.line, r.to, r.arr, r.network].map((textContent) => make('td', { textContent }))))
-    const head = make('tr', {}, ...['Leaves', 'From', 'Line', 'To', 'Arrives', 'Network'].map((textContent) => make('th', { textContent })))
-    const table = make('table', {}, make('thead', {}, head), make('tbody', {}, ...rows))
-    box.replaceChildren(make('figure', { className: 'board' }, make('div', { className: 'table', tabIndex: 0 }, table)))
-    box.hidden = false
+  playButton.setAttribute('aria-label', on ? 'Pause' : 'Play')
+  playButton.querySelector('path').setAttribute('d', on ? 'M5 3h3.5v14H5zM11.5 3H15v14h-3.5z' : 'M6 2.5 17 10 6 17.5z')
+  if (on) {
+    show.still = undefined
+    if (now >= show.length) now = 0
+    start()
   } else {
-    box.hidden = true
+    cancelAnimationFrame(frame)
+    frame = 0
   }
 }
-
-function buildTrack() {
-  find('.track').replaceChildren(...words.map(({ label, title }, i) => {
-    const button = make('button', { type: 'button', textContent: label, title })
-    button.setAttribute('aria-label', `Step ${i + 1}: ${title}`)
-    button.dataset.step = i
-    button.onclick = () => {
-      setPlaying(false)
-      go(i)
-    }
-    return make('li', {}, button)
-  }))
+function jump(to) {
+  show.still = undefined
+  now = clamp(to, 0, show.length)
+  stage.style.opacity = trip.style.opacity = 1
+  paint()
+}
+function hold(g) {
+  held = g
+  if (!playing) paint()
 }
 
-function zoom(factor) {
-  if (!factor) view = journeyView()
-  else view = { ...view, scale: Math.min(0.4, Math.max(0.002, view.scale * factor)) }
-  redraw()
-}
-
-/** The map in the core can be moved with the mouse. A finger scrolls the page. */
-function letDrag() {
-  let from = null
-  const isInside = (e) => {
-    const box = canvas.getBoundingClientRect()
-    return Math.hypot(e.clientX - box.left - layout.core.x, e.clientY - box.top - layout.core.y) < layout.core.r
-  }
-  canvas.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'touch' || !isInside(e)) return
-    from = [e.clientX, e.clientY]
-    canvas.setPointerCapture(e.pointerId)
-  })
-  canvas.addEventListener('pointermove', (e) => {
-    canvas.style.cursor = from ? 'grabbing' : isInside(e) ? 'grab' : ''
-    if (!from) return
-    const scale = view.scale * layout.core.r
-    view = { ...view, x: view.x - (e.clientX - from[0]) / scale, y: view.y - (e.clientY - from[1]) / scale }
-    from = [e.clientX, e.clientY]
-    redraw()
-  })
-  for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, () => (from = null))
-}
-
-// ---- start ------------------------------------------------------------------
-
-let graphButtons = []
-
-async function start() {
-  ;({ networks, cell } = await load('networks'))
-  for (const n of networks) n.box = boxOf(n.points)
-  graphButtons = networks.map((n, i) => {
-    const name = make('span', { className: 'graph-name', textContent: n.name })
-    name.dataset.short = SHORT[n.id]
-    const button = make('button', { type: 'button', className: 'graph' }, name, make('span', { className: 'note' }))
-    button.onclick = () => {
-      chosen = chosen === i ? -1 : i
-      showDetail()
-      if (!frame) frame = requestAnimationFrame(tick)
-    }
-    return button
-  })
-  // In the order in which they stand, for who goes through them with the keyboard.
-  find('.graphs').append(...[...LEFT, ...RIGHT].map((id) => graphButtons[index(id)]))
-  find('.journeys').append(...JOURNEYS.map(([id, title, note], i) => {
-    const input = make('input', { type: 'radio', name: 'journey', value: id, checked: i === 1 })
-    input.onchange = async () => {
-      setPlaying(false)
-      await open(id)
-    }
-    return make('label', {}, input, make('span', {}, title, make('small', { textContent: note })))
-  }))
-  find('.play').onclick = () => {
-    if (!playing && at + 1 === plan.steps.length) {
-      setPlaying(true)
-      go(0)
-    } else {
-      // Go on with the text that is there instead of waiting for it again.
-      if (!playing) since = Math.min(since, performance.now() - moving())
-      setPlaying(!playing)
-    }
-  }
-  find('.back').onclick = () => (setPlaying(false), go(at - 1))
-  find('.forward').onclick = () => (setPlaying(false), go(at + 1))
-  for (const button of root.querySelectorAll('.zoom button')) button.onclick = () => zoom(Number(button.dataset.zoom))
-  root.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || chosen < 0) return
-    chosen = -1
-    showDetail()
-    redraw()
-  })
-  letDrag()
-  root.classList.add('ready')
-  await document.fonts.ready
-  // The layout needs a plan for the marks of the stops.
-  plan = await load('airport')
-  plan.askedAt = networks.map(() => null)
+function arrange() {
   measure()
-  await open('airport')
-  new ResizeObserver(() => {
-    if (find('.stage').clientWidth !== layout.width) redraw()
-  }).observe(find('.stage'))
-  calm.addEventListener('change', redraw)
+  frameMap()
+  buildTrip()
+  buildPulse()
+  told = ''
+  paint()
 }
 
-start()
+let wanted
+async function open(journey) {
+  wanted = journey
+  const plan = await load(journey.id)
+  if (wanted !== journey) return // another one was chosen in the meantime
+  option = 0
+  pinned = held = -1
+  show = direct(plan, journey)
+  now = 0
+  find('.motion-real').textContent = `In reality ${plan.ms}\u00a0ms`
+  for (const b of find('.motion-journeys').children) b.setAttribute('aria-pressed', b.value === journey.id)
+  if (calm.matches) {
+    // One picture that says it all: the data of the busiest moment and the journey.
+    now = show.length
+    const heavy = show.streams.flat().reduce((a, b) => (b.call.bytes > a.call.bytes ? b : a))
+    show.still = heavy.from + 1.3
+  }
+  arrange()
+  play(!calm.matches)
+}
+
+let buttons = []
+async function begin() {
+  ({ networks } = await load('networks'))
+  readColours()
+  buttons = [...networks.map((n) => SHORT[n.id]), 'Core'].map((name, g) => {
+    const b = make('button', { type: 'button', textContent: name })
+    b.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && hold(g))
+    b.addEventListener('pointerleave', () => hold(-1))
+    b.addEventListener('focus', () => b.matches(':focus-visible') && hold(g))
+    b.addEventListener('blur', () => { pinned = -1; hold(-1) })
+    b.addEventListener('click', () => { pinned = pinned === g ? -1 : g; hold(-1) })
+    return b
+  })
+  // In the order in which they stand, for the keyboard.
+  find('.motion-graphs').append(buttons[CORE], ...ARCH.map(([id]) => buttons[index(id)]))
+  buttons[CORE].className = 'heart'
+  buttons[CORE].replaceChildren(make('span', { textContent: 'Core' }))
+  find('.motion-journeys').append(...JOURNEYS.map((j) => {
+    const b = make('button', { type: 'button', value: j.id, textContent: j.label })
+    b.addEventListener('click', () => open(j))
+    return b
+  }))
+  playButton.addEventListener('click', () => play(!playing))
+  range.addEventListener('input', () => { play(false); jump(Number(range.value)); range.setAttribute('aria-valuetext', sayLine.textContent) })
+  root.addEventListener('keydown', (e) => { if (e.key === 'Escape') { pinned = -1; hold(-1) } })
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readColours(); arrange() })
+  document.addEventListener('visibilitychange', () => (document.hidden ? 0 : start()))
+  new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; if (seen) start() }, { threshold: 0.15 }).observe(stage)
+  await document.fonts?.ready
+  await open(JOURNEYS.find((j) => `#${j.id}` === location.hash) ?? JOURNEYS[0])
+  let width = root.clientWidth
+  new ResizeObserver(() => { if (root.clientWidth !== width) { width = root.clientWidth; arrange() } }).observe(root)
+  root.motion = { jump, play, direct: () => show } // for tests
+}
+begin().catch((error) => { root.classList.add('plain'); throw error })
