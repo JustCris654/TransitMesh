@@ -70,7 +70,7 @@ Every non-2xx response from either service has this body:
 
 | Service | Default bind | Env vars |
 | --- | --- | --- |
-| graph (`tm-graph`) | `0.0.0.0:8081` | `TM_GRAPH_ADDR`, `TM_FEED_PATH` (default `TM_GTFS_PATH`, else `data/gtfs/actv_aut.zip`), `TM_FEED_ID` (default `actv-aut`; also selects built-in name and licence for `actv-aut`, `mom-treviso`, `trenitalia-veneto`), `TM_FEED_NAME`, `TM_FEED_LICENCE_NAME`, `TM_FEED_LICENCE_URL`, `TM_FEED_ATTRIBUTION`; real time (2.11): `TM_REALTIME`, `TM_REALTIME_INTERVAL_S`; registration (3.5): `TM_REGISTER_URL`, `TM_ADVERTISE_URL`, `TM_REGISTER_INTERVAL_S`, `TM_REGISTER_TOKEN` |
+| graph (`tm-graph`) | `0.0.0.0:8081` | `TM_GRAPH_ADDR`, `TM_FEED_PATH` (default `TM_GTFS_PATH`, else `data/gtfs/actv_aut.zip`), `TM_FEED_ID` (default `actv-aut`; also selects built-in name and licence for `actv-aut`, `mom-treviso`, `trenitalia-veneto`), `TM_FEED_NAME`, `TM_FEED_LICENCE_NAME`, `TM_FEED_LICENCE_URL`, `TM_FEED_ATTRIBUTION`; bicycles on board (below): `TM_BICYCLES`; real time (2.11): `TM_REALTIME`, `TM_REALTIME_INTERVAL_S`; registration (3.5): `TM_REGISTER_URL`, `TM_ADVERTISE_URL`, `TM_REGISTER_INTERVAL_S`, `TM_REGISTER_TOKEN` |
 | core (`tm-core`) | `0.0.0.0:8080` | `TM_CORE_ADDR`, `TM_GRAPH_URL` (default `http://127.0.0.1:8081`), `TM_OSM_PATH` (default `data/osm/actv-walk.osm.pbf`), `TM_BOUNDARIES_PATH` (below); several graphs: `TM_GRAPHS`, `TM_GRAPHS_FILE`, `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` (below); registration (3.5): `TM_REGISTER_TOKEN`; shared vehicles (below): `TM_SHARING_FILE` |
 | web (Vite dev) | `localhost:5173` | `TM_CORE_URL` (default `http://127.0.0.1:8080`); the dev server proxies the gRPC-web calls to the core. `TM_GEOCODER_URL` (optional): a Pelias geocoder, outside this contract. |
 
@@ -126,6 +126,29 @@ SIRI Lite services ([SIRI real time](internals/siri.md)). Example:
 ```
 TM_REALTIME=gtfs-rt=https://tpl.actv.it/aut/GTFSRT/tripUpdates,gtfs-rt=https://tpl.actv.it/aut/GTFSRT/vehiclePositions
 ```
+
+`TM_BICYCLES` says which rides of the graph take a bicycle, where the operator tells it
+on its site and the feed does not. It is a JSON array of rules, and the first one that
+fits a trip holds for it, also against the feed:
+
+```
+[
+  {"routes": ["REG", "RV"], "state": "allowed", "note": "Supplemento bici 3,50 €.",
+   "source_url": "https://www.trenitalia.com/it/regionale/bici-e-mezzi-elettrici.html"},
+  {"mode": "rail", "state": "not_allowed", "note": "Solo pieghevole, chiusa.",
+   "source_url": "https://www.trenitalia.com/it/servizi/bici-al-seguito.html"}
+]
+```
+
+`routes` (the `route_short_name` or the `route_id`) and `mode` say for which trips it
+is, both are optional. `state` is `allowed` where the operator takes bicycles as a rule,
+with the conditions in the `note`; `not_allowed`; or `unknown` where it depends on the
+single ride and the feed does not say on which: only a few trains, only some hours.
+`note` (optional) is shown to the traveller, `source_url` (required) is the page of the
+operator. For a trip without a rule the feed counts: `bikes_allowed` of GTFS (1 and 2),
+the `LuggageCarriageFacility` of a NeTEx journey or its line (`cyclesAllowed` and the
+values that begin with it, `noCycles`). A graph with a value that cannot be read does not
+start.
 
 `RUST_LOG` controls logging for both Rust services. The core sends
 `Access-Control-Allow-Origin: *` so the web app can also call it directly.
@@ -291,6 +314,10 @@ agency in `agency.txt` (the only agency when `agency_id` is empty or
 unknown); older graphs may omit it, which reads as `null`. The same `Route` objects are embedded in
 `/v1/patterns-by-stops` responses.
 
+`bicycles` is what holds for the trips of the route together: `allowed` when at least
+one takes a bicycle, else `unknown` when that is not known of one, else `not_allowed`.
+Older graphs may omit it, which reads as `unknown`.
+
 <!-- example: graph.routes.response -->
 ```json
 {
@@ -304,7 +331,8 @@ unknown); older graphs may omit it, which reads as `null`. The same `Route` obje
       "route_type": 3,
       "mode": "bus",
       "color": "#5B5B5B",
-      "text_color": "#FFFFFF"
+      "text_color": "#FFFFFF",
+      "bicycles": "not_allowed"
     },
     {
       "route_id": "T1_UM",
@@ -315,7 +343,8 @@ unknown); older graphs may omit it, which reads as `null`. The same `Route` obje
       "route_type": 0,
       "mode": "tram",
       "color": "#E31E24",
-      "text_color": "#FFFFFF"
+      "text_color": "#FFFFFF",
+      "bicycles": "not_allowed"
     }
   ]
 }
@@ -368,6 +397,7 @@ a RAPTOR "route". `pattern_id` is opaque.
 | `exclude_pattern_ids` | string[] | Optional. Patterns the caller already holds; they are omitted from the response. |
 | `alighting` | bool | Optional, default false. For a search back in time: selects the patterns that can be left at one or more of `stop_ids` instead of those that can be boarded there. |
 | `realtime_version` | int | Optional. `realtime_version` of an earlier response, to go on with the same real-time state (2.11). |
+| `bicycles` | string[] | Optional. Only the trips in one of these states: `["allowed"]`, or `["allowed", "unknown"]`. Empty or left out: every trip. |
 
 **Semantics.** The response contains every pattern that can be boarded at one
 or more of `stop_ids`, except excluded ones: a pattern that only ends there, or
@@ -404,6 +434,12 @@ position none can be left (`drop_off_type` 1). Stops on request (types 2 and 3)
 are ordinary stops. The last position is never in `no_pickup` and the first is
 never in `no_drop_off`, because there the restriction means nothing.
 
+**Bicycles.** With `bicycles` the answer is that of a graph that has no other trips: a
+pattern keeps its `pattern_id` and has fewer trips, and of two trips that are one
+departure the one that is left counts. So a search with a bicycle holds its own patterns
+and does not mix them with those of another one. Every other request is answered as if
+the field did not exist.
+
 **Trains.** `trip_short_name` of a trip is the number of the train, by the rules
 of 2.10. It is left out when there is none.
 
@@ -419,7 +455,8 @@ the graph has none and answers from the timetable.
   "from_time": 22500,
   "to_time": 33300,
   "exclude_pattern_ids": ["T2_UM:0"],
-  "realtime_version": 412
+  "realtime_version": 412,
+  "bicycles": ["allowed"]
 }
 ```
 
@@ -466,7 +503,8 @@ Response (one pattern and two of its trips shown):
       "route_type": 0,
       "mode": "tram",
       "color": "#E31E24",
-      "text_color": "#FFFFFF"
+      "text_color": "#FFFFFF",
+      "bicycles": "not_allowed"
     }
   ],
   "unknown_stop_ids": [],
@@ -501,6 +539,10 @@ returned itineraries and their `alternatives` (3.3), and once per
   stop.
 - `alerts` (2.12): those about the trip, its route, its agency, one of the two
   stops, their stations or the whole feed that are in force during the ride.
+- `bicycles`: whether the trip takes a bicycle that is not folded. `state` is
+  `allowed`, `not_allowed` or `unknown`; `note` and `source_url` are those of the rule
+  (`TM_BICYCLES` in 1.2), `null` when the feed says it or nobody does. Older graphs may
+  omit it, which reads as `unknown`.
 
 <!-- example: graph.trip_segments.request -->
 ```json
@@ -543,7 +585,12 @@ returned itineraries and their `alternatives` (3.3), and once per
             { "agency_name": null, "route_id": "T1_UM", "trip_id": null, "stop_id": null }
           ]
         }
-      ]
+      ],
+      "bicycles": {
+        "state": "not_allowed",
+        "note": "Solo pieghevole, nella sua custodia.",
+        "source_url": "https://actv.avmspa.it/it/condizioni-generali-trasporto-AVM-Actv"
+      }
     }
   ]
 }
@@ -623,6 +670,8 @@ With a `date` the answer has the real-time state of that run (2.11):
 - `alerts` (2.12): those about the trip, its route (also at one stop only), its
   agency or the whole feed, in force during the run, or now without a `date`.
 
+`bicycles` says whether the trip takes a bicycle, as in 2.7, with or without a `date`.
+
 `GET /v1/trips/AUT_ACTV_799_33759?date=2026-12-16` (two of its stops shown)
 
 <!-- example: graph.trip.response -->
@@ -647,7 +696,8 @@ With a `date` the answer has the real-time state of that run (2.11):
     "route_type": 0,
     "mode": "tram",
     "color": "#E31E24",
-    "text_color": "#FFFFFF"
+    "text_color": "#FFFFFF",
+    "bicycles": "not_allowed"
   },
   "stop_times": [
     {
@@ -686,7 +736,8 @@ With a `date` the answer has the real-time state of that run (2.11):
     "coordinates": [[12.290858, 45.505959], [12.28606, 45.505257]]
   },
   "realtime_state": "updated",
-  "alerts": []
+  "alerts": [],
+  "bicycles": { "state": "unknown", "note": null, "source_url": null }
 }
 ```
 
@@ -741,7 +792,8 @@ of a station or entrance: 404.
       "route_type": 0,
       "mode": "tram",
       "color": "#E31E24",
-      "text_color": "#FFFFFF"
+      "text_color": "#FFFFFF",
+      "bicycles": "not_allowed"
     }
   ],
   "departures": [
@@ -997,7 +1049,8 @@ Response (at 23:30, two departures of the first stop shown):
       "route_type": 0,
       "mode": "tram",
       "color": "#E31E24",
-      "text_color": "#FFFFFF"
+      "text_color": "#FFFFFF",
+      "bicycles": "not_allowed"
     }
   ],
   "alerts": []
@@ -1041,6 +1094,8 @@ order (`feed_id` = graph id):
   `rail` < `ferry`).
 - `connected_feeds`: graphs reachable by at least one interchange walk
   (adjacency used for graph selection).
+- `bicycles`: `allowed` when at least one trip of the graph takes a bicycle on board,
+  else `unknown` or `not_allowed`, as for a route (2.4).
 
 `unavailable_graphs`: ids of static optional graphs that did not answer
 before the startup deadline; they are not used until the core restarts, or
@@ -1071,7 +1126,8 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
       "bbox": [11.882432, 45.044678, 12.384969, 45.661823],
       "stop_count": 2230,
       "modes": ["bus", "tram"],
-      "connected_feeds": []
+      "connected_feeds": [],
+      "bicycles": "not_allowed"
     }
   ],
   "attributions": [

@@ -12,7 +12,7 @@ use tm_contract::{
         MAX_STOP_IDS_PER_REQUEST, MAX_WINDOW_SECONDS,
     },
     realtime::RealtimeState,
-    Bbox, ErrorCode, Geometry,
+    Bbox, BicycleRule, ErrorCode, Geometry,
 };
 
 use crate::{
@@ -549,6 +549,7 @@ pub fn trip_segments(
                 scheduled_arrival,
                 stop_states: (from..=to).map(|i| ride.state(i)).collect(),
                 alerts,
+                bicycles: BicycleRule::default(),
             })
         })
         .collect::<Result<Vec<_>, _>>()?;

@@ -4,7 +4,7 @@ use chrono::{DateTime, Datelike, FixedOffset, SecondsFormat, TimeZone};
 use chrono_tz::Tz;
 use tm_contract::plan::{self, GraphPlanStatus, GraphRole, WarningCode};
 use tm_contract::realtime::{Alert, Effect, RealtimeState, Vehicle};
-use tm_contract::{Bbox, Geometry, LatLon, Mode};
+use tm_contract::{Bbox, BicycleRule, BicycleState, Geometry, LatLon, Mode};
 use tm_proto::v1;
 
 use super::mobility::{check_id, parse_date};
@@ -68,6 +68,20 @@ pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
         leg_alternatives: r.leg_alternatives,
         walk_steps: r.walk_steps,
     })
+}
+
+fn bicycle_state(state: BicycleState) -> i32 {
+    use v1::bicycle_rule::State;
+    let state = match state {
+        BicycleState::Unknown => State::Unknown,
+        BicycleState::Allowed => State::Allowed,
+        BicycleState::NotAllowed => State::NotAllowed,
+    };
+    state as i32
+}
+
+pub fn bicycle_rule(BicycleRule { state, note, source_url }: BicycleRule) -> v1::BicycleRule {
+    v1::BicycleRule { state: bicycle_state(state), note, source_url }
 }
 
 pub fn stop_ref(v1::StopRef { feed_id, stop_id }: v1::StopRef) -> plan::StopRef {
@@ -139,6 +153,7 @@ pub fn info_response(r: plan::InfoResponse) -> v1::GetInfoResponse {
                 stop_count: f.stop_count,
                 modes: f.modes.into_iter().map(|m| mode(m) as i32).collect(),
                 connected_feeds: f.connected_feeds,
+                bicycles: bicycle_state(f.bicycles),
             })
             .collect(),
         attributions: r.attributions,

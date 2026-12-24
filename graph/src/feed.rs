@@ -10,7 +10,7 @@ use std::{
 use chrono_tz::Tz;
 use tm_contract::{
     graph::{FeedCounts, FeedInfo, Licence, Route, Stop},
-    Bbox, Mode,
+    Bbox, BicycleState, Mode,
 };
 
 use crate::{
@@ -699,6 +699,7 @@ fn read_routes(source: &Source) -> Result<Vec<Route>, LoadError> {
                 mode: Mode::from_gtfs_route_type(route_type),
                 color: parse_color(color),
                 text_color: parse_color(text_color),
+                bicycles: BicycleState::Unknown,
             });
             Ok(())
         },

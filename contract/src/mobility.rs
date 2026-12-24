@@ -6,7 +6,7 @@ use chrono::NaiveDate;
 use rkyv::Archive;
 use serde::{Deserialize, Serialize};
 
-use crate::common::{Geometry, RouteId, ServiceId, ServiceTime, StopId, TripId};
+use crate::common::{BicycleRule, Geometry, RouteId, ServiceId, ServiceTime, StopId, TripId};
 use crate::graph::{Route, Stop};
 use crate::realtime::{Alert, RealtimeState};
 use crate::wire::DateAsDays;
@@ -74,6 +74,8 @@ pub struct TripDetail {
     /// the run on the requested date, or now without a date.
     #[serde(default)]
     pub alerts: Vec<Alert>,
+    #[serde(default)]
+    pub bicycles: BicycleRule,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

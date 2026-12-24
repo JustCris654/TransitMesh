@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use chrono::{Datelike, NaiveDate, TimeDelta, Utc};
 use tm_contract::{
     graph::{Route, Stop},
-    Mode,
+    BicycleState, Mode,
 };
 
 use super::records::{Dates, Day, Line, Link, Pattern, Place, Records};
@@ -261,6 +261,7 @@ impl<'a> Linker<'a> {
                 mode: Mode::from_gtfs_route_type(line.route_type),
                 color: line.color.clone(),
                 text_color: line.text_color.clone(),
+                bicycles: BicycleState::Unknown,
             }
         };
         lines.into_iter().map(route).collect()

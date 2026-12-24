@@ -6,7 +6,7 @@ use std::ops::RangeInclusive;
 use chrono::{DateTime, FixedOffset, NaiveDate};
 use serde::{Deserialize, Serialize};
 
-use crate::common::{Bbox, Geometry, LatLon, Mode, RouteId, StopId, TripId};
+use crate::common::{Bbox, BicycleState, Geometry, LatLon, Mode, RouteId, StopId, TripId};
 use crate::graph::Licence;
 use crate::realtime::{Alert, RealtimeState};
 
@@ -580,6 +580,9 @@ pub struct FeedSummary {
     /// Graphs reachable from this one by an interchange walk.
     #[serde(default)]
     pub connected_feeds: Vec<String>,
+    /// The best of its trips ([`BicycleState::best`]).
+    #[serde(default)]
+    pub bicycles: BicycleState,
 }
 
 #[cfg(test)]

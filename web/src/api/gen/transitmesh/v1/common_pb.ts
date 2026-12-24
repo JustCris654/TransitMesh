@@ -10,7 +10,82 @@ import type { Message, UnknownEnum } from "@bufbuild/protobuf";
  * Describes the file transitmesh/v1/common.proto.
  */
 export const file_transitmesh_v1_common: GenFile = /*@__PURE__*/
-  fileDesc("Cht0cmFuc2l0bWVzaC92MS9jb21tb24ucHJvdG8SDnRyYW5zaXRtZXNoLnYxIiIKBkxhdExvbhILCgNsYXQYASABKAESCwoDbG9uGAIgASgBIlEKC0JvdW5kaW5nQm94Eg8KB21pbl9sb24YASABKAESDwoHbWluX2xhdBgCIAEoARIPCgdtYXhfbG9uGAMgASgBEg8KB21heF9sYXQYBCABKAEiGgoIUG9seWxpbmUSDgoGcG9pbnRzGAEgASgJIqIBCgRTdG9wEg8KB2ZlZWRfaWQYASABKAkSDwoHc3RvcF9pZBgCIAEoCRIMCgRuYW1lGAMgASgJEgsKA2xhdBgEIAEoARILCgNsb24YBSABKAESEQoEY29kZRgGIAEoCUgAiAEBEh4KEXBhcmVudF9zdGF0aW9uX2lkGAcgASgJSAGIAQFCBwoFX2NvZGVCFAoSX3BhcmVudF9zdGF0aW9uX2lkIqACCgVSb3V0ZRIPCgdmZWVkX2lkGAEgASgJEhAKCHJvdXRlX2lkGAIgASgJEhcKCnNob3J0X25hbWUYAyABKAlIAIgBARIWCglsb25nX25hbWUYBCABKAlIAYgBARIiCgRtb2RlGAUgASgOMhQudHJhbnNpdG1lc2gudjEuTW9kZRISCgpyb3V0ZV90eXBlGAYgASgFEhgKC2FnZW5jeV9uYW1lGAcgASgJSAKIAQESEgoFY29sb3IYCCABKAlIA4gBARIXCgp0ZXh0X2NvbG9yGAkgASgJSASIAQFCDQoLX3Nob3J0X25hbWVCDAoKX2xvbmdfbmFtZUIOCgxfYWdlbmN5X25hbWVCCAoGX2NvbG9yQg0KC190ZXh0X2NvbG9yIjkKB0xpY2VuY2USDAoEbmFtZRgBIAEoCRILCgN1cmwYAiABKAkSEwoLYXR0cmlidXRpb24YAyABKAkqqQEKBE1vZGUSFAoQTU9ERV9VTlNQRUNJRklFRBAAEg0KCU1PREVfV0FMSxABEgwKCE1PREVfQlVTEAISDQoJTU9ERV9UUkFNEAMSDQoJTU9ERV9SQUlMEAQSDgoKTU9ERV9GRVJSWRAFEhAKDE1PREVfQklDWUNMRRAGEhAKDE1PREVfU0NPT1RFUhAHEg4KCk1PREVfTU9QRUQQCBIMCghNT0RFX0NBUhAJKoIBCg1SZWFsdGltZVN0YXRlEh4KGlJFQUxUSU1FX1NUQVRFX1VOU1BFQ0lGSUVEEAASGgoWUkVBTFRJTUVfU1RBVEVfVVBEQVRFRBABEhsKF1JFQUxUSU1FX1NUQVRFX0NBTkNFTEVEEAISGAoUUkVBTFRJTUVfU1RBVEVfQURERUQQA2IGcHJvdG8z");
+  fileDesc("Cht0cmFuc2l0bWVzaC92MS9jb21tb24ucHJvdG8SDnRyYW5zaXRtZXNoLnYxIuABCgtCaWN5Y2xlUnVsZRIwCgVzdGF0ZRgBIAEoDjIhLnRyYW5zaXRtZXNoLnYxLkJpY3ljbGVSdWxlLlN0YXRlEhEKBG5vdGUYAiABKAlIAIgBARIXCgpzb3VyY2VfdXJsGAMgASgJSAGIAQEiWwoFU3RhdGUSFQoRU1RBVEVfVU5TUEVDSUZJRUQQABIRCg1TVEFURV9BTExPV0VEEAESFQoRU1RBVEVfTk9UX0FMTE9XRUQQAhIRCg1TVEFURV9VTktOT1dOEANCBwoFX25vdGVCDQoLX3NvdXJjZV91cmwiIgoGTGF0TG9uEgsKA2xhdBgBIAEoARILCgNsb24YAiABKAEiUQoLQm91bmRpbmdCb3gSDwoHbWluX2xvbhgBIAEoARIPCgdtaW5fbGF0GAIgASgBEg8KB21heF9sb24YAyABKAESDwoHbWF4X2xhdBgEIAEoASIaCghQb2x5bGluZRIOCgZwb2ludHMYASABKAkiogEKBFN0b3ASDwoHZmVlZF9pZBgBIAEoCRIPCgdzdG9wX2lkGAIgASgJEgwKBG5hbWUYAyABKAkSCwoDbGF0GAQgASgBEgsKA2xvbhgFIAEoARIRCgRjb2RlGAYgASgJSACIAQESHgoRcGFyZW50X3N0YXRpb25faWQYByABKAlIAYgBAUIHCgVfY29kZUIUChJfcGFyZW50X3N0YXRpb25faWQioAIKBVJvdXRlEg8KB2ZlZWRfaWQYASABKAkSEAoIcm91dGVfaWQYAiABKAkSFwoKc2hvcnRfbmFtZRgDIAEoCUgAiAEBEhYKCWxvbmdfbmFtZRgEIAEoCUgBiAEBEiIKBG1vZGUYBSABKA4yFC50cmFuc2l0bWVzaC52MS5Nb2RlEhIKCnJvdXRlX3R5cGUYBiABKAUSGAoLYWdlbmN5X25hbWUYByABKAlIAogBARISCgVjb2xvchgIIAEoCUgDiAEBEhcKCnRleHRfY29sb3IYCSABKAlIBIgBAUINCgtfc2hvcnRfbmFtZUIMCgpfbG9uZ19uYW1lQg4KDF9hZ2VuY3lfbmFtZUIICgZfY29sb3JCDQoLX3RleHRfY29sb3IiOQoHTGljZW5jZRIMCgRuYW1lGAEgASgJEgsKA3VybBgCIAEoCRITCgthdHRyaWJ1dGlvbhgDIAEoCSqpAQoETW9kZRIUChBNT0RFX1VOU1BFQ0lGSUVEEAASDQoJTU9ERV9XQUxLEAESDAoITU9ERV9CVVMQAhINCglNT0RFX1RSQU0QAxINCglNT0RFX1JBSUwQBBIOCgpNT0RFX0ZFUlJZEAUSEAoMTU9ERV9CSUNZQ0xFEAYSEAoMTU9ERV9TQ09PVEVSEAcSDgoKTU9ERV9NT1BFRBAIEgwKCE1PREVfQ0FSEAkqggEKDVJlYWx0aW1lU3RhdGUSHgoaUkVBTFRJTUVfU1RBVEVfVU5TUEVDSUZJRUQQABIaChZSRUFMVElNRV9TVEFURV9VUERBVEVEEAESGwoXUkVBTFRJTUVfU1RBVEVfQ0FOQ0VMRUQQAhIYChRSRUFMVElNRV9TVEFURV9BRERFRBADYgZwcm90bzM");
+
+/**
+ * What is known of bicycles that are not folded on board of a ride.
+ *
+ * @generated from message transitmesh.v1.BicycleRule
+ */
+export type BicycleRule = Message<"transitmesh.v1.BicycleRule"> & {
+  /**
+   * @generated from field: transitmesh.v1.BicycleRule.State state = 1;
+   */
+  state: BicycleRule_State;
+
+  /**
+   * The rule in words, to show with the ride: the ticket, which trains have room,
+   * the hours. In Italian for the feeds of this project.
+   *
+   * @generated from field: optional string note = 2;
+   */
+  note?: string | undefined;
+
+  /**
+   * Page of the operator with the rule.
+   *
+   * @generated from field: optional string source_url = 3;
+   */
+  sourceUrl?: string | undefined;
+};
+
+/**
+ * Describes the message transitmesh.v1.BicycleRule.
+ * Use `create(BicycleRuleSchema)` to create a new message.
+ */
+export const BicycleRuleSchema: GenMessage<BicycleRule> = /*@__PURE__*/
+  messageDesc(file_transitmesh_v1_common, 0);
+
+/**
+ * @generated from enum transitmesh.v1.BicycleRule.State
+ */
+export const BicycleRule_State = {
+  /**
+   * @generated from enum value: STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED: 0,
+
+  /**
+   * The operator takes them, under the conditions of the `note`.
+   *
+   * @generated from enum value: STATE_ALLOWED = 1;
+   */
+  ALLOWED: 1,
+
+  /**
+   * @generated from enum value: STATE_NOT_ALLOWED = 2;
+   */
+  NOT_ALLOWED: 2,
+
+  /**
+   * Neither the feed nor the operator decides it for this ride. Never show it
+   * as a yes: the traveller has to ask the operator.
+   *
+   * @generated from enum value: STATE_UNKNOWN = 3;
+   */
+  UNKNOWN: 3,
+} as const;
+
+/**
+ * @generated from enum transitmesh.v1.BicycleRule.State
+ */
+export type BicycleRule_State = (typeof BicycleRule_State)[keyof typeof BicycleRule_State] | UnknownEnum;
+
+/**
+ * Describes the enum transitmesh.v1.BicycleRule.State.
+ */
+export const BicycleRule_StateSchema: GenEnum<BicycleRule_State> = /*@__PURE__*/
+  enumDesc(file_transitmesh_v1_common, 0, 0);
 
 /**
  * WGS84 degrees.
@@ -34,7 +109,7 @@ export type LatLon = Message<"transitmesh.v1.LatLon"> & {
  * Use `create(LatLonSchema)` to create a new message.
  */
 export const LatLonSchema: GenMessage<LatLon> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_common, 0);
+  messageDesc(file_transitmesh_v1_common, 1);
 
 /**
  * WGS84 degrees, bounds included. A box cannot cross the antimeridian.
@@ -68,7 +143,7 @@ export type BoundingBox = Message<"transitmesh.v1.BoundingBox"> & {
  * Use `create(BoundingBoxSchema)` to create a new message.
  */
 export const BoundingBoxSchema: GenMessage<BoundingBox> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_common, 1);
+  messageDesc(file_transitmesh_v1_common, 2);
 
 /**
  * A line in the encoded polyline format (precision 5), as OpenTripPlanner and
@@ -88,7 +163,7 @@ export type Polyline = Message<"transitmesh.v1.Polyline"> & {
  * Use `create(PolylineSchema)` to create a new message.
  */
 export const PolylineSchema: GenMessage<Polyline> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_common, 2);
+  messageDesc(file_transitmesh_v1_common, 3);
 
 /**
  * Where vehicles pick up passengers (GTFS `location_type` 0). Stations and
@@ -142,7 +217,7 @@ export type Stop = Message<"transitmesh.v1.Stop"> & {
  * Use `create(StopSchema)` to create a new message.
  */
 export const StopSchema: GenMessage<Stop> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_common, 3);
+  messageDesc(file_transitmesh_v1_common, 4);
 
 /**
  * @generated from message transitmesh.v1.Route
@@ -205,7 +280,7 @@ export type Route = Message<"transitmesh.v1.Route"> & {
  * Use `create(RouteSchema)` to create a new message.
  */
 export const RouteSchema: GenMessage<Route> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_common, 4);
+  messageDesc(file_transitmesh_v1_common, 5);
 
 /**
  * Licence of a data source, and the text to show with its data.
@@ -234,7 +309,7 @@ export type Licence = Message<"transitmesh.v1.Licence"> & {
  * Use `create(LicenceSchema)` to create a new message.
  */
 export const LicenceSchema: GenMessage<Licence> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_common, 5);
+  messageDesc(file_transitmesh_v1_common, 6);
 
 /**
  * @generated from enum transitmesh.v1.Mode
