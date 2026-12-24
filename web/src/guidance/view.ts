@@ -252,7 +252,7 @@ function describeAfter(s: GuidanceState) {
   const ride = index > 0 ? `prendi il ${nameVehicle(s, index)} delle ${getDepartureClock(s, index)}` : null
   const after = [walk, ride].filter(Boolean).join(' e ')
   const turns = describeFirstTurns(s)
-  return [after ? `Poi ${after}.` : 'Poi sei arrivato.', ...(turns ? [`Appena sceso ${turns}.`] : [])]
+  return [after ? `Poi ${after}.` : 'Poi sei arrivato.', ...(turns ? [`Dalla fermata ${turns}.`] : [])]
 }
 
 function describeLost(s: GuidanceState): Parts {
