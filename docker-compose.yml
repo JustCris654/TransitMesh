@@ -230,6 +230,8 @@ services:
       TM_OSM_PATH: "data/osm/region-walk.osm.pbf"
       # Municipalities, for the town of every place; without the file there is none.
       TM_BOUNDARIES_PATH: "data/osm/boundaries.osm.pbf"
+      # Where an own vehicle can be left; without the file no car can.
+      TM_PARKING_PATH: "data/osm/parking.osm.pbf"
       # Shared vehicles, read live from public GBFS feeds; empty turns them off.
       TM_SHARING_FILE: "feeds/sharing.json"
       # id=url per graph; id?=url marks a graph flagged optional in the catalog.

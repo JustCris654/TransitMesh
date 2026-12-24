@@ -6,7 +6,7 @@ Called by scripts/fetch-data.sh; standard library only (plus curl for
 downloads and scripts/clip-gtfs.py for clipping).
 
   feeds.py get KEY                  print a catalog value, e.g. extract.poly_url
-  feeds.py gtfs --report FILE       download, validate and clip every feed
+  feeds.py gtfs --report FILE       download, validate and prepare every feed
   feeds.py smoke --report FILE      load every feed output in tm-graph
   feeds.py renew [--restart CMD]    put the new edition of every timetable in place
                                     of the old one (see below)
@@ -34,15 +34,22 @@ public ones, under the licence of the feed.
 
 A feed is GTFS unless it says "format": "netex". A NeTEx feed is a zip of XML
 files or one XML file, plain or gzipped, and is used as published: it cannot be
-clipped, and the "cells" command cannot read its stops.
+clipped nor have rules for bicycles, and the "cells" command cannot read its
+stops.
+
+"bicycles" lists rules for routes, by short name or id, on which a bicycle that is
+not folded can be taken ("allowed": true) or not (false), with the page of the
+operator that says so. They go into bikes_allowed of trips.txt, against what the
+publisher says there. The file as published is kept beside, as x_published.zip.
 
 Downloads are skipped when the file exists (--force re-downloads). Feeds
 with a "resolve" block get their current URL from the publisher's page first;
 when the resolved URL differs from the one recorded for the existing file, a
-new version is out and the file is downloaded again. Clipped outputs are
-redone when the source, the clip spec, the polygon or clip-gtfs.py changed
-(signatures in DATA_DIR/.fetch-state.json, which also lists the files this
-script wrote so stale ones can be removed when the catalog drops them).
+new version is out and the file is downloaded again. Prepared files (clipped, or
+with rules for bicycles) are redone when the source, the clip spec, the polygon,
+clip-gtfs.py or the rules changed (signatures in DATA_DIR/.fetch-state.json,
+which also lists the files this script wrote so stale ones can be removed when
+the catalog drops them).
 
 "renew" is for a timer, every night. It asks each source for its file only if
 it changed (ETag and Last-Modified in the state file, else the content),
@@ -51,7 +58,8 @@ in use and loads it in tm-graph when --binary is there. A good one takes the
 place of the old one, which stays in DATA_DIR/previous/, and CMD runs with
 {service} replaced by the compose service of the feed, from the repo root. When
 the graph is not ready on its port of the catalog after that, the old file comes
-back and the new one is refused. When CMD fails, it runs again the next time.
+back and the new one is refused. When CMD fails, it runs again the next time. The
+file in use goes the same way when the catalog prepares it differently.
 
 One that starts later waits in DATA_DIR/waiting/ for its first day, whatever
 comes in the meantime, unless that is good and starts no later. A refused one
@@ -95,6 +103,10 @@ class FeedError(Exception):
     pass
 
 
+# What a broken GTFS zip raises.
+UNREADABLE = (KeyError, ValueError, csv.Error, zipfile.BadZipFile, zlib.error)
+
+
 # ---------------------------------------------------------------- catalog
 
 
@@ -132,8 +144,17 @@ def check_feed(feed):
         raise SystemExit(f"{feed['id']}: request_headers are not allowed")
     if feed.get("format", "gtfs") not in ("gtfs", "netex"):
         raise SystemExit(f"{feed['id']}: format must be 'gtfs' or 'netex'")
-    if is_netex(feed) and feed.get("clip"):
-        raise SystemExit(f"{feed['id']}: a NeTEx feed cannot be clipped")
+    if is_netex(feed) and (feed.get("clip") or feed.get("bicycles")):
+        raise SystemExit(f"{feed['id']}: a NeTEx feed is used as published, without clip or bicycles")
+    for rule in feed.get("bicycles", []):
+        if not (
+            rule.keys() == {"routes", "allowed", "source_url"}
+            and rule["routes"]
+            and isinstance(rule["routes"], list)
+            and isinstance(rule["allowed"], bool)
+            and rule["source_url"].startswith("https://")
+        ):
+            raise SystemExit(f"{feed['id']}: invalid rule for bicycles {rule!r}")
     for source in feed.get("realtime", []):
         if not REALTIME_SOURCE.fullmatch(source):
             raise SystemExit(f"{feed['id']}: invalid realtime source {source!r}")
@@ -158,8 +179,12 @@ def selected(catalog, only=None):
 
 
 def raw_file(feed):
-    clip = feed.get("clip")
-    return clip["source_file"] if clip else feed["file"]
+    """The file as published: the one in use, unless that has to be prepared."""
+    if feed.get("clip"):
+        return feed["clip"]["source_file"]
+    if feed.get("bicycles"):
+        return "_published".join(os.path.splitext(feed["file"]))
+    return feed["file"]
 
 
 # ---------------------------------------------------------------- state
@@ -372,15 +397,16 @@ def summary(path):
 # ---------------------------------------------------------------- gtfs
 
 
-def clip_signature(feed, src_sha, poly):
-    with open(CLIP_SCRIPT, "rb") as f:
-        script_sha = hashlib.sha256(f.read()).hexdigest()
-    poly_sha = sha256(poly) if os.path.exists(poly) else ""
-    spec = {k: v for k, v in feed["clip"].items() if k != "source_file"}
-    blob = json.dumps(
-        {"src": src_sha, "clip": spec, "poly": poly_sha, "script": script_sha}, sort_keys=True
-    )
-    return hashlib.sha256(blob.encode()).hexdigest()
+def signature(feed, src_sha, poly):
+    """Tells whether a prepared file was made of the same things in the same way."""
+    made_of = {"src": src_sha}
+    if feed.get("clip"):
+        made_of["clip"] = {k: v for k, v in feed["clip"].items() if k != "source_file"}
+        made_of["poly"] = sha256(poly) if os.path.exists(poly) else ""
+        made_of["script"] = sha256(CLIP_SCRIPT)
+    if feed.get("bicycles"):
+        made_of["bicycles"] = feed["bicycles"]
+    return hashlib.sha256(json.dumps(made_of, sort_keys=True).encode()).hexdigest()
 
 
 def clip_args(feed, poly):
@@ -422,26 +448,75 @@ def check_file(feed, path):
     return validate_netex(path) if is_netex(feed) else validate(path)
 
 
-def clip_feed(feed, data_dir, outputs, poly, force=False):
-    """Clips the downloaded file when the catalog says so; returns a note."""
-    if not feed.get("clip"):
-        return "none (file used as published)"
+def set_bicycles(source, target, rules):
+    """Copies a GTFS zip and writes into bikes_allowed of trips.txt what the rules say of
+    a route; returns a note."""
+    allowed = {name: "1" if rule["allowed"] else "2" for rule in rules for name in rule["routes"]}
+    with zipfile.ZipFile(source) as z, zipfile.ZipFile(target + ".part", "w", zipfile.ZIP_DEFLATED) as out:
+        by_route, found = {}, set()
+        for route in read_csv(z, "routes.txt"):
+            for name in {route["route_id"], route.get("route_short_name")} & allowed.keys():
+                by_route[route["route_id"]] = allowed[name]
+                found.add(name)
+        trips = read_csv(z, "trips.txt")
+        before = sum(t.get("bikes_allowed") == "1" for t in trips)
+        for t in trips:
+            t["bikes_allowed"] = by_route.get(t["route_id"], t.get("bikes_allowed"))
+        for name in z.namelist():
+            if name == "trips.txt" and trips:
+                text = io.StringIO()
+                writer = csv.DictWriter(text, list(trips[0]), lineterminator="\n")
+                writer.writeheader()
+                writer.writerows(trips)
+                out.writestr(name, text.getvalue())
+            else:
+                with z.open(name) as a, out.open(name, "w") as b:
+                    shutil.copyfileobj(a, b, 1 << 20)
+    os.replace(target + ".part", target)
+    after = sum(t["bikes_allowed"] == "1" for t in trips)
+    note = f"bicycles on {after} of {len(trips)} trips (published: {before})"
+    missing = sorted(allowed.keys() - found)
+    return note + (f", no route {', '.join(missing)}" if missing else "")
+
+
+def is_prepared(feed, data_dir, outputs, poly):
+    """Whether the file in use is what the catalog makes of the one as published."""
     raw = data_path(data_dir, raw_file(feed))
     final = data_path(data_dir, feed["file"])
-    sig = clip_signature(feed, sha256(raw), poly)
-    record = outputs.get(rel(data_dir, final), {})
-    if os.path.exists(final) and record.get("clip_sig") == sig and not force:
-        log(f"{feed['id']}: keeping existing clip {rel(data_dir, final)}")
-        return record.get("clip_summary", "kept existing clip")
-    cmd = [sys.executable, "-I", CLIP_SCRIPT, raw, final, *clip_args(feed, poly)]
-    log(f"{feed['id']}: clipping {rel(data_dir, raw)} -> {rel(data_dir, final)}")
-    res = subprocess.run(cmd, capture_output=True, text=True)
-    if res.returncode != 0:
-        raise FeedError(f"clip failed: {res.stderr.strip() or res.stdout.strip()}")
-    note = res.stdout.strip().replace(data_dir.rstrip("/") + "/", "")
+    if raw == final:
+        return True
+    made_as = outputs.get(rel(data_dir, final), {}).get("clip_sig")
+    return os.path.exists(final) and made_as == signature(feed, sha256(raw), poly)
+
+
+def prepare_feed(feed, data_dir, outputs, poly, force=False):
+    """Makes the file in use from the one as published, as the catalog says; returns a note."""
+    raw = data_path(data_dir, raw_file(feed))
+    final = data_path(data_dir, feed["file"])
+    if raw == final:
+        return "none (file used as published)"
+    if not force and is_prepared(feed, data_dir, outputs, poly):
+        log(f"{feed['id']}: keeping existing {rel(data_dir, final)}")
+        return outputs[rel(data_dir, final)].get("clip_summary", "kept existing file")
+    log(f"{feed['id']}: preparing {rel(data_dir, raw)} -> {rel(data_dir, final)}")
+    source, new, notes = raw, final + ".new", []
+    if feed.get("clip"):
+        cmd = [sys.executable, "-I", CLIP_SCRIPT, raw, new, *clip_args(feed, poly)]
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode != 0:
+            raise FeedError(f"clip failed: {res.stderr.strip() or res.stdout.strip()}")
+        notes.append(res.stdout.strip().replace(data_dir.rstrip("/") + "/", ""))
+        source = new
+    if feed.get("bicycles"):
+        try:
+            notes.append(set_bicycles(source, new, feed["bicycles"]))
+        except UNREADABLE as e:
+            raise FeedError(f"cannot read the trips of {source}: {e!r}")
+    note = "; ".join(notes)
     log(f"{feed['id']}: {note}")
-    validate(final)
-    outputs[rel(data_dir, final)] = {"clip_sig": sig, "clip_summary": note}
+    validate(new)
+    os.replace(new, final)
+    outputs[rel(data_dir, final)] = {"clip_sig": signature(feed, sha256(raw), poly), "clip_summary": note}
     return note
 
 
@@ -460,14 +535,16 @@ def process_feed(feed, args, state, poly):
         log(f"{feed['id']}: {note}")
     rec = outputs.get(rel(data_dir, raw), {})
     new_version = bool(feed.get("resolve")) and rec.get("url") not in (None, url)
-    if os.path.exists(raw) and os.path.getsize(raw) > 0 and not args.force and not new_version:
+    # A prepared file in its place: the catalog has nothing to prepare any more.
+    old = new_version or "clip_sig" in rec
+    if os.path.exists(raw) and os.path.getsize(raw) > 0 and not args.force and not old:
         log(f"{feed['id']}: keeping existing {rel(data_dir, raw)} (FORCE=1 to re-download)")
         download_note = "kept existing file"
     else:
         download(feed, url, data_dir, outputs)
         download_note = "downloaded"
     raw_boarding = check_file(feed, raw)
-    clip_note = clip_feed(feed, data_dir, outputs, poly, args.force)
+    prepared = prepare_feed(feed, data_dir, outputs, poly, args.force)
 
     s = {} if is_netex(feed) else summary(final)
     lines += [
@@ -485,7 +562,7 @@ def process_feed(feed, args, state, poly):
         f"attribution: {feed['attribution']}",
         f"download: {rel(data_dir, raw)} ({download_note}, {human(os.path.getsize(raw))}, sha256 {sha256(raw)})",
         f"raw_boarding_stops: {'unknown (NeTEx)' if is_netex(feed) else raw_boarding}",
-        f"clip: {clip_note}",
+        f"prepared: {prepared}",
         f"file: {rel(data_dir, final)} ({human(os.path.getsize(final))}"
         + (f", sha256 {sha256(final)})" if final != raw else ", same as download)"),
     ]
@@ -722,7 +799,7 @@ def read_edition(path):
                 if c["service_id"] in days:
                     change = set.add if c["exception_type"] == "1" else set.discard
                     change(days[c["service_id"]], c["date"])
-    except (KeyError, ValueError, csv.Error, zipfile.BadZipFile, zlib.error) as e:
+    except UNREADABLE as e:
         raise FeedError(f"cannot read the timetable of {path}: {e!r}")
     # The calendars of a new edition often begin long before the edition does.
     start = info[0].get("feed_start_date") or "" if info else ""
@@ -834,6 +911,13 @@ def renew_feed(feed, args, states, poly, today):
         download(feed, url, coming, states[coming]["outputs"], known)
     except FeedError as e:
         yield "failed", str(e)  # and go on: the one that waits may start today
+    # The catalog prepares the one in use differently now: it comes once more.
+    again = os.path.exists(raw[used]) and not is_prepared(feed, used, states[used]["outputs"], poly)
+    if again and not os.path.exists(raw[coming]):
+        os.makedirs(os.path.dirname(raw[coming]), exist_ok=True)
+        shutil.copy2(raw[used], raw[coming])
+        record = states[used]["outputs"].get(key, {})
+        states[coming]["outputs"][key] = {k: v for k, v in record.items() if k != "refused"}
     save_state(coming, states[coming])
 
     for place in (coming, waiting):
@@ -841,7 +925,8 @@ def renew_feed(feed, args, states, poly, today):
             continue
         record, in_use = (states[p]["outputs"].get(key, {}) for p in (place, used))
         content = sha256(raw[place])
-        if os.path.exists(raw[used]) and content == sha256(raw[used]):
+        same = os.path.exists(raw[used]) and content == sha256(raw[used])
+        if same and not (again and place == coming):
             if content != in_use.get("sha256"):
                 states[used]["outputs"][key] = record
             drop(feed, place, states)
@@ -851,7 +936,7 @@ def renew_feed(feed, args, states, poly, today):
             drop(feed, place, states)  # a newer one was good at once
             continue
         try:
-            clip_feed(feed, place, states[place]["outputs"], poly)
+            prepare_feed(feed, place, states[place]["outputs"], poly)
             new = edition(feed, place, args)
             verdict, reason = decide(edition_in_use(feed, args), new, today)
             if verdict != "refused" and has_binary(args):
@@ -860,6 +945,8 @@ def renew_feed(feed, args, states, poly, today):
                     raise FeedError(line)
         except FeedError as e:
             verdict, reason = "refused", str(e)
+        if same:
+            reason = f"prepared again, {reason}"
         if verdict == "renewed":
             final, previous = (data_path(d, feed["file"]) for d in (used, os.path.join(used, "previous")))
             pending = states[used].setdefault("restart", [])
@@ -1044,6 +1131,7 @@ DEFAULT_DATA_DIR = "data"
 GRAPH_IMAGE = "transitmesh-graph"
 CORE_OSM_PATH = "data/osm/region-walk.osm.pbf"
 CORE_BOUNDARIES_PATH = "data/osm/boundaries.osm.pbf"
+CORE_PARKING_PATH = "data/osm/parking.osm.pbf"
 # GBFS systems of the core (shared vehicles), the same for every catalog.
 SHARING_CATALOG = "feeds/sharing.json"
 
@@ -1175,6 +1263,8 @@ def compose_text(catalog, out_name=None, catalog_path=DEFAULT_CATALOG):
     w(f"      TM_OSM_PATH: {yq(CORE_OSM_PATH)}")
     w("      # Municipalities, for the town of every place; without the file there is none.")
     w(f"      TM_BOUNDARIES_PATH: {yq(CORE_BOUNDARIES_PATH)}")
+    w("      # Where an own vehicle can be left; without the file no car can.")
+    w(f"      TM_PARKING_PATH: {yq(CORE_PARKING_PATH)}")
     w("      # Shared vehicles, read live from public GBFS feeds; empty turns them off.")
     w(f"      TM_SHARING_FILE: {yq(SHARING_CATALOG)}")
     w("      # id=url per graph; id?=url marks a graph flagged optional in the catalog.")
