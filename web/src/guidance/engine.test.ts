@@ -81,7 +81,7 @@ describe('a whole journey', () => {
       'Sei a bordo del bus 4L. Scendi a VENEZIA, tra 7 fermate',
       'Scendi tra 2 fermate: VENEZIA',
       'Scendi alla prossima: VENEZIA',
-      'Scendi qui: VENEZIA. Poi gira a sinistra e attraversa la strada al semaforo',
+      'Scendi qui: VENEZIA. Poi dopo 40 m gira a sinistra e attraversa la strada al semaforo',
       'Attraversa la strada al semaforo, poi subito a sinistra',
       'Sei arrivato',
     ])
@@ -104,7 +104,7 @@ describe('a whole journey', () => {
     expect(show('16:53:00')).toBe('Via Mestrina | Gira a destra in Corso del Popolo | tra 170 m | Fermata Corso del Popolo Mestrina a 240 m | Bus 4L tra 5 min, arrivi con 2 min di anticipo')
     expect(show('16:56:00')).toBe('Fermata Corso del Popolo Mestrina | Aspetta | tra 2 min | Passa alle 16:58 | Dopo: 17:08, 17:18, 17:28')
     expect(show('17:02:00')).toBe('A bordo del bus 4L | Scendi a VENEZIA | tra 5 fermate | Arrivo alla fermata alle 17:11')
-    expect(show('17:12:00')).toBe('A bordo del bus 4L | Scendi alla prossima | VENEZIA | Poi cammina 106 m. | Appena sceso gira a sinistra e attraversa la strada al semaforo.')
+    expect(show('17:12:00')).toBe('A bordo del bus 4L | Scendi alla prossima | VENEZIA | Poi cammina 106 m. | Dalla fermata dopo 40 m gira a sinistra e attraversa la strada al semaforo.')
   })
 
   it('shows each time on the clock of its stop', () => {

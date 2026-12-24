@@ -59,7 +59,10 @@ export function describeJoined([, ...others]: Turn[]) {
 export function describeFirstTurns(s: GuidanceState) {
   if (!s.itinerary.legs[s.legIndex + 1]) return null
   const turns = listSteps(s, s.legIndex + 1).filter((turn) => isToDo(turn) && turn.step.maneuver !== 'arrive' && turn.alongM <= set.FIRST_TURNS_M)
-  return turns.length === 0 ? null : turns.slice(0, set.MAX_JOINED_TURNS).map(({ step }, index) => describeStep(step, index > 0)).join(', poi ')
+  if (turns.length === 0) return null
+  const [{ alongM }] = turns
+  const text = turns.slice(0, set.MAX_JOINED_TURNS).map(({ step }, index) => describeStep(step, index > 0)).join(', poi ')
+  return alongM < set.TURN_NOW_M ? text : `dopo ${formatDistance(Math.round(alongM / 10) * 10)} ${text}`
 }
 
 const TURNS: Record<Direction, string> = {
