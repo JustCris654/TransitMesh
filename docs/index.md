@@ -121,7 +121,7 @@ A third network is added in the same way. And to look after those that run:
 - **See what is there:** `curl -s http://127.0.0.1:8080/info | jq '.feeds'`.
 - **Restart the core:** the graphs find it again within 30 seconds.
 
-A graph that crashed stays in the list, and plans go on without it, until it is back or you [remove it](contracts.md#35-graph-registration-admingraphs).
+A graph that crashed stays in the list, and plans go on without it, until it is back or you [remove it](api-json.md#registered-networks).
 
 ## Look at it on a map
 
@@ -139,7 +139,7 @@ Open <http://localhost:5173>, choose the two ends by name or on the map, and pre
 
 *Map © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Timetables: Administration des transports publics, Luxembourg (CC0); TGL, réseau de transport du Grand Longwy (Licence Ouverte 2.0).*
 
-An app of your own can use the [gRPC and JSON APIs](contracts.md#36-grpc-api) of the core. Every gRPC method can also be tried in the browser, at <http://127.0.0.1:8080/>.
+An app of your own can use the [gRPC and JSON APIs](api.md) of the core. Every gRPC method can also be tried in the browser, at <http://127.0.0.1:8080/>.
 
 ## Where to go from here
 

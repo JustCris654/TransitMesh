@@ -9,7 +9,8 @@
   "scripts": {
     "build": "node build.mjs",
     "check": "node check.mjs",
-    "preview": "node preview.mjs"
+    "preview": "node preview.mjs",
+    "record": "node api/record.mjs"
   },
   "dependencies": {
     "@fontsource-variable/atkinson-hyperlegible-mono": "^5.3.1",

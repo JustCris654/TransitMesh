@@ -1,0 +1,69 @@
+{
+  "request": {
+    "feedId": "longwy",
+    "tripId": "ebc39ad1-bce6-43aa-bea3-f6c05ef5827b",
+    "date": "2027-01-12"
+  },
+  "response": {
+    "trip": {
+      "feedId": "longwy",
+      "tripId": "ebc39ad1-bce6-43aa-bea3-f6c05ef5827b",
+      "routeId": "E",
+      "headsign": "P.E.M-E1",
+      "directionId": 1,
+      "serviceId": "2022-ABCDESN-Semaine",
+      "startTimeS": 28020,
+      "endTimeS": 30300
+    },
+    "route": {
+      "feedId": "longwy",
+      "routeId": "E",
+      "shortName": "E",
+      "longName": "P.E.M - Longwy-Haut  Place Darche Mercy",
+      "mode": "MODE_BUS",
+      "routeType": 3,
+      "agencyName": "TGL",
+      "color": "#E9511D",
+      "textColor": "#FFFFFF"
+    },
+    "stopTimes": [
+      {
+        "stop": {
+          "feedId": "longwy",
+          "stopId": "99155R",
+          "name": "Longwy-Haut Place Darche(Mercy)",
+          "lat": 49.52387,
+          "lon": 5.76449,
+          "code": "99155R",
+          "parentStationId": "DARC_B_69831174f397c"
+        },
+        "arrivalS": 28020,
+        "departureS": 28020,
+        "arrival": "2027-01-12T07:47:00+01:00",
+        "departure": "2027-01-12T07:47:00+01:00",
+        "scheduledArrival": "2027-01-12T07:47:00+01:00",
+        "scheduledDeparture": "2027-01-12T07:47:00+01:00"
+      },
+      {
+        "stop": {
+          "feedId": "longwy",
+          "stopId": "99160R",
+          "name": "Place du 11 Novembre 1918",
+          "lat": 49.520516,
+          "lon": 5.76375,
+          "code": "99160R",
+          "parentStationId": "11NO18_69831174f36d6"
+        },
+        "arrivalS": 28080,
+        "departureS": 28080,
+        "arrival": "2027-01-12T07:48:00+01:00",
+        "departure": "2027-01-12T07:48:00+01:00",
+        "scheduledArrival": "2027-01-12T07:48:00+01:00",
+        "scheduledDeparture": "2027-01-12T07:48:00+01:00"
+      }
+    ],
+    "geometry": {
+      "points": "esgmHa{db@|SrCaAzReRiEaT..."
+    }
+  }
+}

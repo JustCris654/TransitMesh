@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statS
 import { basename, dirname, join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Marked } from 'marked'
+import { apiPages } from './api/pages.mjs'
 import { textVersion } from './motion/describe.js'
 import { slugger } from './slug.mjs'
 
@@ -11,6 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 const repo = join(here, '..')
 const dist = join(here, 'dist')
 const GITHUB = 'https://github.com/JustCris654/TransitMesh'
+const SITE = 'https://justcris654.github.io/TransitMesh/'
 
 /**
  * The parts of the site, in reading order. The label is what the menu says. A
@@ -28,6 +30,14 @@ const SECTIONS = [
       ['docs/deploy.md', 'Deploy'],
       ['docs/configuration.md', 'Configuration'],
       ['docs/data-licences.md', 'Licences of the data'],
+    ],
+  },
+  {
+    id: 'api',
+    name: 'API',
+    pages: [
+      ['docs/api.md', 'Overview'],
+      ['docs/api-json.md', 'JSON API'],
     ],
   },
   {
@@ -68,6 +78,10 @@ for (const file of markdownIn('docs')) if (!listed.has(file)) throw new Error(`$
 
 const escape = (text) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 
+const api = apiPages(escape)
+const apiSection = SECTIONS.find((s) => s.id === 'api')
+for (const page of api.pages) pages.splice(pages.findIndex((p) => p.source === 'docs/api-json.md'), 0, { ...page, section: apiSection, source: 'proto/transitmesh/v1' })
+
 /** From the page at `out` to another file of the site. */
 const relative = (out, target) => posix.relative(posix.dirname(out), target) || posix.basename(target)
 
@@ -79,6 +93,11 @@ function markdownIn(dir) {
 
 /** Where a link of a document leads on the site: a page, a picture, or the file on GitHub. */
 function resolveLink(page, href) {
+  // A document names a generated page by its address, so that the link works on GitHub too.
+  if (href.startsWith(SITE)) {
+    const [out, hash] = href.slice(SITE.length).split('#')
+    if (pages.some((p) => p.out === out)) return (out === page.out ? '' : relative(page.out, out)) + (hash ? `#${hash}` : '')
+  }
   if (/^[a-z]+:/i.test(href)) return href
   if (href.startsWith('#')) return page.parts ? resolveLink(page, posix.basename(page.source) + href) : href
   const [path, hash = ''] = href.split('#')
@@ -127,6 +146,11 @@ function render(page, markdown) {
         if (href.endsWith('.svg')) return drawing(file, text)
         const [width, height] = pictureSize(file)
         return `<img src="${resolveLink(page, href)}" alt="${escape(text)}" width="${width}" height="${height}">`
+      },
+      codespan({ text }) {
+        const code = `<code>${escape(text)}</code>`
+        const to = page.section === apiSection && api.methodPage(text)
+        return to ? `<a href="${relative(page.out, to)}#${text}">${code}</a>` : code
       },
       code({ text, lang }) {
         const code = `<pre tabindex="0"><code>${highlight(text, lang)}</code></pre>`
@@ -231,6 +255,7 @@ const link = (href, html) => `<li><a href="${href}">${html}</a></li>`
 
 /** What is at the right: the headings of the page, or of all pages of a divided document. */
 function index(page, headings) {
+  if (page.section === apiSection) return bigIndex(apiIndex(page), 'Filter methods and fields')
   if (page.parts) {
     const groups = page.parts.flatMap((part) => {
       const at = part === page ? '' : relative(page.out, part.out)
@@ -248,11 +273,23 @@ function index(page, headings) {
   return `<nav class="index" aria-label="On this page"><h2>On this page</h2><ul>${parts.map((h) => link(`#${h.id}`, h.html)).join('')}</ul></nav>`
 }
 
+/** The methods by what they are for, between the overview and the JSON API. */
+function apiIndex(page) {
+  const document = (source, label) => {
+    const target = bySource.get(source)
+    const at = target === page ? '' : relative(page.out, target.out)
+    target.headings ??= render(target, textOf(target)).headings
+    const items = target.headings.filter((h) => h.depth === 2).map((h) => link(`${at}#${h.id}`, h.html))
+    return { head: `<a href="${at || '#' + target.headings[0].id}">${label}</a>`, items }
+  }
+  return [document('docs/api.md', 'Overview'), ...api.index(page.out), document('docs/api-json.md', 'JSON API')]
+}
+
 /** An index with groups and a field that filters them: see site.js. */
-function bigIndex(groups) {
-  const list = groups.map(({ head, items }) => `<div class="group">${head}<ul>${items.join('')}</ul></div>`).join('')
+function bigIndex(groups, hint = 'Filter') {
+  const list = groups.map(({ head, items, more = [] }) => `<div class="group">${head}<ul>${[...items, ...more].join('')}</ul></div>`).join('')
   return `<button class="index-button" type="button" aria-expanded="false" aria-controls="index">Index</button>
-<nav class="index big" id="index" aria-label="Index"><input type="search" placeholder="Filter" aria-label="Filter the index" autocomplete="off" spellcheck="false">${list}<p class="empty" hidden>Nothing has this name.</p></nav>`
+<nav class="index big" id="index" aria-label="Index"><input type="search" placeholder="${hint}" aria-label="${hint}" autocomplete="off" spellcheck="false">${list}<p class="empty" hidden>Nothing has this name.</p></nav>`
 }
 
 function layout(page, { html, headings }) {
@@ -263,7 +300,8 @@ function layout(page, { html, headings }) {
     const current = s === page.section ? ' aria-current="true"' : ''
     return `<a href="${to(bySource.get(s.pages[0][0]).out)}"${current}>${s.name}</a>`
   }).join('')
-  const kind = page.parts ? 'reference' : html.includes('id="motion"') ? 'wide' : ''
+  const reference = page.parts || page.section === apiSection
+  const kind = reference ? 'reference' : html.includes('id="motion"') ? 'wide' : ''
   const siblings = pages.filter((p) => p.section === page.section)
   const at = siblings.indexOf(page)
   const step = (p, rel, word) => (p ? `<a rel="${rel}" href="${to(p.out)}"><span>${word}</span> ${p.label}</a>` : '')
@@ -290,13 +328,13 @@ function layout(page, { html, headings }) {
 </div>
 </header>
 <div class="page">
-${page.parts ? '' : `<nav class="menu" aria-label="${page.section.name}"><details open><summary>${page.section.name}: ${page.label}</summary>${menu(page, page.section)}</details></nav>`}
+${reference ? '' : `<nav class="menu" aria-label="${page.section.name}"><details open><summary>${page.section.name}: ${page.label}</summary>${menu(page, page.section)}</details></nav>`}
 <main id="content">
 <article>
 ${html}
 </article>
 <nav class="steps" aria-label="Next pages">${step(siblings[at - 1], 'prev', 'Before')}${step(siblings[at + 1], 'next', 'Next')}</nav>
-<footer><a href="${GITHUB}/blob/main/${page.source}">This page on GitHub</a><span>TransitMesh is free software under the GPL-3.0.</span></footer>
+<footer><a href="${GITHUB}/${page.html ? 'tree' : 'blob'}/main/${page.source}">${page.html ? 'The proto files' : 'This page'} on GitHub</a><span>TransitMesh is free software under the GPL-3.0.</span></footer>
 </main>
 ${index(page, headings)}
 </div>
@@ -309,7 +347,7 @@ rmSync(dist, { recursive: true, force: true })
 for (const page of pages) {
   const file = join(dist, page.out)
   mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file, layout(page, render(page, textOf(page))))
+  writeFileSync(file, layout(page, page.html ? page : render(page, textOf(page))))
 }
 cpSync(join(repo, 'docs/images'), join(dist, 'images'), { recursive: true })
 cpSync(join(here, 'assets'), join(dist, 'assets'), { recursive: true })

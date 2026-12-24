@@ -259,6 +259,12 @@ main {
   background: var(--paper);
 }
 
+.index input:focus-visible {
+  border-color: var(--link);
+  outline-offset: -2px;
+  border-radius: var(--radius);
+}
+
 .index input::placeholder {
   color: var(--quiet);
   opacity: 1;
@@ -295,10 +301,9 @@ main {
   color: var(--quiet);
 }
 
-.index small {
-  display: block;
-  font-size: 0.875rem;
-  color: var(--quiet);
+.index .group a.hit {
+  padding: 0.1rem 0 0.1rem 1.6rem;
+  font: 0.875rem/1.5 var(--mono);
 }
 
 .index-button {
@@ -369,6 +374,14 @@ li {
   opacity: 1;
 }
 
+[data-copied]::after {
+  content: attr(data-copied);
+  margin-left: 0.6rem;
+  font: 0.875rem/1.4 var(--text);
+  letter-spacing: 0;
+  color: var(--quiet);
+}
+
 img {
   display: block;
   max-width: 100%;
@@ -428,6 +441,7 @@ a code {
 
 :is(h1, h2, h3, h4, .index) code {
   padding: 0;
+  font-weight: inherit;
   background: none;
 }
 
@@ -445,6 +459,8 @@ pre {
   padding: 0.95rem 1.1rem;
   overflow-x: auto;
   border-radius: var(--radius);
+  font-size: 0.875rem;
+  line-height: 1.55;
   background: var(--shade);
 }
 
@@ -553,8 +569,16 @@ td code {
   padding-top: 0.25rem;
 }
 
+.method h2 {
+  margin-top: 0;
+}
+
+h1 + .method {
+  margin-top: 2rem;
+}
+
 .method > .path {
-  margin: -0.4rem 0 1rem;
+  margin: -0.5rem 0 1rem;
   font-size: 0.9375rem;
   color: var(--quiet);
 }
@@ -604,6 +628,7 @@ td code {
 
 .pair {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0 1.5rem;
 }
 
@@ -754,6 +779,7 @@ footer {
     inset: 0;
     z-index: 4;
     display: none;
+    height: 100dvh;
     max-height: none;
     padding: 1rem 1rem 6rem;
     background: var(--paper);
