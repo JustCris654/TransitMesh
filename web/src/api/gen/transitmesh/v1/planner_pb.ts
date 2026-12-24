@@ -1770,7 +1770,10 @@ export const FeedSchema: GenMessage<Feed> = /*@__PURE__*/
  */
 export const PlannerService: GenService<{
   /**
-   * The best journeys between two points.
+   * The best journeys between two points. `date_out_of_range` when there is none
+   * because no feed near one of them has a timetable for the date: the message has
+   * the dates of those feeds, when that is so near both only for the point whose
+   * timetable ends first.
    *
    * @generated from rpc transitmesh.v1.PlannerService.Plan
    */

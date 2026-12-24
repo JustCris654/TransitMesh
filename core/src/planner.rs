@@ -267,6 +267,10 @@ pub(crate) struct PlanGraphs {
     warnings: Vec<PlanWarning>,
     /// First failure, answered as 502 when no graph of the plan is left.
     first_error: Option<GraphError>,
+    /// The graphs at an end of the journey where the date is in the validity of none:
+    /// there is no journey by public transport. Of two such ends the one whose
+    /// timetable ends first.
+    without_date: BTreeSet<GraphIdx>,
     wall: Duration,
 }
 
@@ -288,6 +292,7 @@ impl PlanGraphs {
             status: vec![None; n],
             warnings: Vec::new(),
             first_error: None,
+            without_date: BTreeSet::new(),
             wall: Duration::ZERO,
         }
     }
@@ -940,6 +945,10 @@ impl Planner {
         })
         .await
         .map_err(|e| ApiError::internal(e.to_string()))?;
+        if itineraries.is_empty() && !pg.without_date.is_empty() {
+            let graphs = pg.without_date.iter().map(|&g| &self.graphs[g as usize]);
+            check_feed_date(&departure, graphs.map(|g| &g.feed))?;
+        }
 
         let per_graph = stats.per_graph();
         let graphs: Vec<GraphTiming> = self
@@ -1128,7 +1137,8 @@ impl Planner {
     }
 
     /// Chooses the graphs of this plan (`crate::graphs`). Selected graphs
-    /// whose validity does not include `date` get `OutOfRange` and a warning.
+    /// whose validity does not include `date` get `OutOfRange` and a warning. When
+    /// they are all that one end has, nothing can be found.
     fn select(
         &self,
         p: &Prepared,
@@ -1141,13 +1151,13 @@ impl Planner {
         let first = p.on_board.as_ref().and_then(|b| self.stops.idx(b.graph, &b.first_stop().stop_id));
         let near = first.map_or(&[][..], |stop| &self.stops.transfers[stop as usize]);
         let access = if p.on_board.is_some() { near } else { &p.access };
-        let walks = access.iter().chain(&p.egress).map(|w| w.stop);
-        let endpoint: Vec<GraphIdx> = first
-            .into_iter()
-            .chain(walks)
-            .chain(p.feeders.iter().flat_map(Feeders::stops))
-            .map(|stop| self.stops.graph(stop))
-            .collect();
+        let graphs = |walks: &[StopWalk], fed: &Feeders| -> BTreeSet<GraphIdx> {
+            let stops = walks.iter().map(|w| w.stop).chain(fed.stops());
+            stops.map(|stop| self.stops.graph(stop)).collect()
+        };
+        let mut ends = [graphs(access, &p.feeders[0]), graphs(&p.egress, &p.feeders[1])];
+        ends[0].extend(first.map(|stop| self.stops.graph(stop)));
+        let endpoint = || ends.iter().flatten().copied();
         let corridor = graphs_in_corridor(
             &self.stops,
             &self.coverage,
@@ -1158,9 +1168,17 @@ impl Planner {
         );
         let all = vec![true; self.graphs.len()];
         let ignoring_dates =
-            select_graphs(endpoint.iter().copied(), &corridor, &self.adjacency, &all);
+            select_graphs(endpoint(), &corridor, &self.adjacency, &all);
         let valid: Vec<bool> = self.graphs.iter().map(|g| g.valid_on(date)).collect();
-        pg.roles = select_graphs(endpoint, &corridor, &self.adjacency, &valid);
+        let is_closed = |end: &&BTreeSet<GraphIdx>| {
+            !end.is_empty() && end.iter().all(|&g| !valid[g as usize])
+        };
+        let last_day = |end: &&BTreeSet<GraphIdx>| {
+            end.iter().map(|&g| self.graphs[g as usize].feed.valid_to).max()
+        };
+        let closed = ends.iter().filter(is_closed);
+        pg.without_date = closed.min_by_key(last_day).cloned().unwrap_or_default();
+        pg.roles = select_graphs(endpoint(), &corridor, &self.adjacency, &valid);
         for g in &self.graphs {
             let gi = g.idx as usize;
             if let (Some(role), false) = (ignoring_dates[gi], valid[gi]) {

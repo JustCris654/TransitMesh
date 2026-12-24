@@ -62,7 +62,7 @@ Every non-2xx response from either service has this body:
 | `conflict` | 409 | core | Registration of a `feed_id` that a live graph at another URL already serves, or removal of a static graph (3.5). |
 | `payload_too_large` | 413 | graph | A documented list limit is exceeded. |
 | `outside_coverage` | 422 | core | Origin or destination is outside the street network or more than 500 m from any walkable way. |
-| `date_out_of_range` | 422 | core | Departure date outside the `valid_from..=valid_to` of every feed (with several graphs, a graph out of its validity is only left out with a warning). |
+| `date_out_of_range` | 422 | core | Departure date outside the `valid_from..=valid_to` of every feed. Also when nothing was found and the date is outside that of every feed with a stop near the origin, or near the destination: `message` has the dates of those feeds (`2026-11-16..2027-01-15, ...`), when that is so at both only of the end whose timetable ends first. Any other graph out of its validity is only left out with a warning. |
 | `not_ready` | 503 | both | Still loading data at startup. |
 | `graph_unavailable` | 502 | core | A graph call failed, returned non-2xx, or timed out, and no other graph of the plan answered. With several graphs, a failing graph is left out with a `warnings` entry (3.3) instead. |
 | `internal` | 500 | both | Anything else. |
@@ -1063,7 +1063,7 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
 | --- | --- | --- |
 | `from`, `to` | `{lat, lon}` | Required. Outside coverage: 422 `outside_coverage`. `from` is not used with `on_board`, and can then be left out. |
 | `on_board` | object | Optional. The plan starts on a vehicle under way instead of at `from`, see below. Not with `arrive_by` (400); `sharing_modes` has no effect. |
-| `departure` | string | Optional, default now. RFC 3339 with offset, or a local wall-clock time without offset (`2026-11-30T06:15:00`) interpreted in the timezone of `/info`. Unparseable: 400. Local date outside feed validity: 422 `date_out_of_range`. |
+| `departure` | string | Optional, default now. RFC 3339 with offset, or a local wall-clock time without offset (`2026-11-30T06:15:00`) interpreted in the timezone of `/info`. Unparseable: 400. Local date without a timetable: 422 `date_out_of_range` (section 1). |
 | `arrive_by` | bool | Optional, default false. True: `departure`, then required (else 400), is the latest arrival at `to` instead of the earliest departure from `from`. |
 | `max_itineraries` | int | Optional, `3..=5`, default 3, else 400. An upper bound. |
 | `search_window_s` | int | Optional, `1800..=43200` (30 min to 12 h), default 10800 (3 h), else 400 `invalid_request`. Itineraries leave in `[departure, departure + search_window_s]` and may arrive after it. With `arrive_by` they arrive in `[departure - search_window_s, departure]`. |
@@ -1123,7 +1123,8 @@ for.
 }
 ```
 
-**Response.** HTTP 200 even when nothing is found (`itineraries: []`).
+**Response.** HTTP 200 even when nothing is found (`itineraries: []`), unless that is
+because no timetable covers the date (`date_out_of_range`).
 
 - `itineraries`: at most `max_itineraries`, departing at or after the
   requested time, sorted by `arrival` then `transfers`. The core returns the

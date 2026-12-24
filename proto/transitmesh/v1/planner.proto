@@ -11,7 +11,10 @@ import "transitmesh/v1/sharing.proto";
 // Errors use the gRPC status codes. The `tm-error-code` trailer holds the
 // error code of the TransitMesh contract (for example `outside_coverage`).
 service PlannerService {
-  // The best journeys between two points.
+  // The best journeys between two points. `date_out_of_range` when there is none
+  // because no feed near one of them has a timetable for the date: the message has
+  // the dates of those feeds, when that is so near both only for the point whose
+  // timetable ends first.
   rpc Plan(PlanRequest) returns (PlanResponse);
   // How a chosen journey stands now: the times of its rides, whether every
   // change still works, and what else could be taken. It does not search.
