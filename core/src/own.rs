@@ -16,6 +16,7 @@ use crate::access::Profile;
 use crate::bicycles::PLATFORM_S;
 use crate::fleets::{leg, saves_time, spares_effort};
 use crate::geo::haversine_m;
+use crate::no_bicycles;
 use crate::parking::{Spots, RIDE_SNAP_RADIUS_M};
 use crate::plan::{DirectWalk, ServiceClock};
 use crate::planner::{Prepared, WayLegs};
@@ -67,7 +68,13 @@ impl Vehicle {
         }
     }
 
+    /// Whether the traveller may have it there, at least in hand.
+    fn is_allowed_at(&self, point: [f64; 2]) -> bool {
+        self.mode == Mode::Car || !no_bicycles::contains(point)
+    }
+
     fn snap(&self, planner: &Planner, point: [f64; 2]) -> Option<Snap> {
+        self.is_allowed_at(point).then_some(())?;
         planner.street.snap_ride(point, self.profile, RIDE_SNAP_RADIUS_M)
     }
 
@@ -114,6 +121,7 @@ impl Vehicle {
         is_parked: bool,
         max_s: u32,
     ) -> Option<Way> {
+        self.is_allowed_at(destination.query).then_some(())?;
         let (travel, end) = match self.mode {
             Mode::Car => (Travel::Ride, self.snap(planner, destination.query)?),
             _ => (Travel::RideThenWalk, *destination),
@@ -231,6 +239,7 @@ impl Own {
         let is_within = !is_parked && !p.places[0].is_empty() && p.places[0] == p.places[1];
         let [is_for_park, is_for_on_board] =
             [VehicleUse::Park, VehicleUse::OnBoard].map(|asked| is_for(asked) && !is_within);
+        let is_for_on_board = is_for_on_board && vehicle.is_allowed_at(p.destination.query);
         let has_feeders = !is_parked && is_for_park;
         let (way, (feeders, on_board)) = rayon::join(
             || vehicle.way_to(planner, &p.destination, start, is_parked, max_s?),
@@ -520,7 +529,12 @@ fn stops_with_it(
         || router(Travel::RideThenWalk).reach_back(&end, riding, max_ride_s * 1000),
     );
     let fastest = |walks: &[StopWalk], ridden: Vec<(StopIdx, u32)>, other_end: &[StopIdx]| {
-        let walks = walks.iter().map(|walk| walk.at_speed(Some(planner.params.walk_speed_mps)));
+        let is_open = |walk: &&StopWalk| {
+            let stop = planner.stops.stop(walk.stop);
+            bicycle.is_allowed_at([stop.lon, stop.lat])
+        };
+        let walks = walks.iter().filter(is_open);
+        let walks = walks.map(|walk| walk.at_speed(Some(planner.params.walk_speed_mps)));
         let mut ways: HashMap<StopIdx, StopWalk> = walks.map(|walk| (walk.stop, walk)).collect();
         for (stop, ms) in ridden.into_iter().filter(|(stop, _)| !other_end.contains(stop)) {
             let duration_s = ms.div_ceil(1000) + PLATFORM_S;
