@@ -1316,7 +1316,8 @@ export type RefreshItineraryRequest = Message<"transitmesh.v1.RefreshItineraryRe
   /**
    * Where the journey ends, as in `PlanRequest`: with them the `walk_after_s` of the
    * other departures of the last ride goes straight there, and is 0 at a stop of
-   * `to_place`. Without them it goes from another stop by way of that of the ride.
+   * `to_place`. Without them it goes from another stop by way of that of the ride, and
+   * so it does when that is shorter, maybe with a shared vehicle that stands there.
    * The `walk_after_s` of the ride itself stays, also in the `arrival`.
    *
    * @generated from field: transitmesh.v1.LatLon to = 6;

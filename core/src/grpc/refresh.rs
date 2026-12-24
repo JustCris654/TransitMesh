@@ -532,8 +532,9 @@ impl<'a> Journey<'a> {
         let straight: HashMap<StopIdx, ServiceTime> = straight.collect();
         let onward = |stop: StopIdx| match (stop == to, is_last) {
             (false, true) => {
-                let by_way = || Some(walk_s + trips.transfer_s(stop, to)?);
-                straight.get(&stop).copied().or_else(by_way)
+                // The way by the stop of the ride can be shorter with a shared vehicle there.
+                let by_way = trips.transfer_s(stop, to).map(|s| s + walk_s);
+                straight.get(&stop).copied().into_iter().chain(by_way).min()
             }
             (true, _) => Some(walk_s),
             (false, false) => trips.transfer_s(stop, next_from?),
