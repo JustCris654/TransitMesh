@@ -12,7 +12,6 @@ use common::{
 use serde_json::{json, Value};
 use tm_core::grpc::{realtime::Realtime, refresh::refresh};
 use tm_core::mock_graph::{self, MockGraphData};
-use tm_core::sharing::parse_catalog;
 use tm_core::{AppState, Config};
 use tm_proto::v1::own_vehicle::Use::{self, OnBoard, Park, WholeWay};
 use tm_proto::v1::planner_service_client::PlannerServiceClient;
@@ -188,7 +187,6 @@ fn json(request: &PlanRequest) -> Value {
             "max_ride_s": own.max_ride_s,
         })
     });
-    let modes = request.sharing_modes().map(|m| name(m.as_str_name()));
     json!({
         "from": point(&request.from),
         "to": point(&request.to),
@@ -199,7 +197,6 @@ fn json(request: &PlanRequest) -> Value {
         "search_window_s": request.search_window_s,
         "max_access_m": request.max_access_m,
         "walk_speed_mps": request.walk_speed_mps,
-        "sharing_modes": modes.collect::<Vec<_>>(),
         "walk_steps": true,
         "leg_alternatives": true,
         "own_vehicle": own,
@@ -706,50 +703,4 @@ async fn says_what_the_server_can_do() {
     };
     let known = [Mode::Bicycle, Mode::Scooter].map(|mode| (mode, vec![WholeWay]));
     assert_eq!(uses(stack(bare).await).await, known);
-}
-
-/// Shared bicycles between two stations, one of them at the bus stop close to home. They
-/// change nothing about the own one, and the other way round.
-#[tokio::test]
-async fn stands_next_to_shared_vehicles() {
-    let stations = [("west", town(2.0, 3.1)), ("casa", town(2.0, 5.7))];
-    let of = |list: [Value; 2]| json!({ "stations": list });
-    let information = of(stations.map(|(id, [lon, lat])| {
-        json!({ "station_id": id, "name": id, "lat": lat, "lon": lon })
-    }));
-    let status = of(stations.map(|(id, _)| {
-        json!({ "station_id": id, "num_bikes_available": 9, "num_docks_available": 9,
-            "is_installed": true, "is_renting": true, "is_returning": true, "last_reported": 1797983100 })
-    }));
-    let document = |data: Value| {
-        let document = json!({ "last_updated": 1797983100, "ttl": 0, "version": "2.3", "data": data });
-        axum::routing::get(move || async move { axum::Json(document) })
-    };
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let feeds = ["station_information", "station_status"]
-        .map(|name| json!({ "name": name, "url": format!("{url}/{name}") }));
-    let operator = axum::Router::new()
-        .route("/gbfs", document(json!({ "en": { "feeds": feeds } })))
-        .route("/station_information", document(information))
-        .route("/station_status", document(status));
-    tokio::spawn(async { axum::serve(listener, operator).await });
-    let catalog = json!({ "systems": [{ "id": "bici", "name": "Bici", "url": format!("{url}/gbfs"),
-        "licence_name": "CC0 1.0", "licence_url": "https://example.org", "attribution": "Bici" }] });
-    let sharing = parse_catalog(&catalog.to_string()).unwrap();
-    let stack = stack(|config| config.sharing = sharing).await;
-
-    let alone = request(town(2.0, 3.0), FAR, "08:00", own(Mode::Bicycle, &[Park]));
-    let both = PlanRequest { sharing_modes: vec![Mode::Bicycle.into()], ..alone.clone() };
-    let has_shared = |its: &[Value]| its.iter().any(|it| it.to_string().contains("\"bici\""));
-    for _ in 0..500 {
-        if has_shared(&stack.json(&json(&both)).await) {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    assert!(has_shared(&stack.json(&json(&both)).await), "a shared bicycle to the bus");
-    let expected = stack.plan(alone).await;
-    assert_eq!(expected.len(), 3);
-    assert_eq!(stack.plan(both).await, expected);
 }
