@@ -44,6 +44,7 @@ tags! {
     ScheduledStopPoint PassengerStopAssignment QuayRef StopPlaceRef StopPlace quays Quay
     Location Centroid Longitude Latitude
     Line ShortName TransportMode OperatorRef AuthorityRef additionalOperators
+    facilities ServiceFacilitySetRef ServiceFacilitySet LuggageCarriageFacilityList
     RepresentedByGroupRef Presentation Colour TextColour Route DestinationDisplay FrontText
     Network groupsOfLines GroupOfLines Operator Authority ContactDetails Url
     DayType properties PropertyOfDay DaysOfWeek HolidayTypes

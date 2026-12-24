@@ -110,6 +110,7 @@ async fn answers_as_the_same_service_in_gtfs() {
         segment("R1_0810_FAST", 1, 2),
         segment("R1_BACK_0830", 0, 2),
         segment("T1_SA_1000", 0, 1),
+        segment("T1_HOL_1000", 0, 1),
         segment("X9_0800", 1, 2),
         segment("X9_0830", 0, 2),
     ]});

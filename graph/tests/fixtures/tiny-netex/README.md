@@ -18,5 +18,8 @@ NeTEx, with the same ids. The files differ in style on purpose, as the national 
 - `lines/X9-T1.xml` follows the Italian profile: prefixed names, line in a `RouteView` or
   `FlexibleLineView`, `OnwardServiceLinkRef` on the points, points and times in the order of their
   ids ("10" before "2"). `X9` runs on the days of its `DatedServiceJourney`s.
+- What `bikes_allowed` says in the GTFS is in the `facilities` of the journeys, or of their line
+  for `X9` and `T1` (`T1_SA_1000` has its own), some written there and some by reference to a
+  set of `shared.xml`.
 - `X9_CANCELLED` runs on no day, `X9_LOST` has an unknown pattern and the line `FLEX` is on demand:
   the loader leaves their journeys out, and `X9_BROKEN` and `X9_GARBLED` as in the GTFS.

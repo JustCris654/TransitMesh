@@ -65,6 +65,7 @@
               <dayTypes><DayTypeRef ref="WK"/></dayTypes>
               <JourneyPatternRef ref="R1:long"/>
               <LineRef ref="R1"/>
+              <facilities><ServiceFacilitySetRef ref="bicycles"/></facilities>
               <passingTimes>
                 <TimetabledPassingTime><DepartureTime>08:00:00</DepartureTime></TimetabledPassingTime>
                 <TimetabledPassingTime><DepartureTime>08:10:00</DepartureTime></TimetabledPassingTime>
@@ -75,6 +76,7 @@
               <dayTypes><DayTypeRef ref="WK"/></dayTypes>
               <JourneyPatternRef ref="R1:long"/>
               <LineRef ref="R1"/>
+              <facilities><ServiceFacilitySet><LuggageCarriageFacilityList>noCycles</LuggageCarriageFacilityList></ServiceFacilitySet></facilities>
               <passingTimes>
                 <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:1"/><DepartureTime>08:05:00</DepartureTime></TimetabledPassingTime>
                 <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:2"/><DepartureTime>08:20:00</DepartureTime></TimetabledPassingTime>
@@ -85,6 +87,7 @@
               <dayTypes><DayTypeRef ref="WK"/></dayTypes>
               <JourneyPatternRef ref="R1:short"/>
               <LineRef ref="R1"/>
+              <facilities><ServiceFacilitySet><LuggageCarriageFacilityList>cyclesAllowed</LuggageCarriageFacilityList></ServiceFacilitySet></facilities>
               <passingTimes>
                 <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:short:1"/><DepartureTime>08:10:00</DepartureTime></TimetabledPassingTime>
                 <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:short:2"/><DepartureTime>08:15:00</DepartureTime></TimetabledPassingTime>
@@ -134,6 +137,7 @@
               <dayTypes><DayTypeRef ref="WK"/></dayTypes>
               <JourneyPatternRef ref="R1:back"/>
               <LineRef ref="R1"/>
+              <facilities><ServiceFacilitySetRef ref="no-bicycles"/></facilities>
               <passingTimes>
                 <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:back:1"/><DepartureTime>08:30:00</DepartureTime></TimetabledPassingTime>
                 <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:back:2"/><DepartureTime>08:40:00</DepartureTime></TimetabledPassingTime>

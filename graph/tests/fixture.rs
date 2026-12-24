@@ -248,11 +248,11 @@ async fn routes_are_sorted_with_normalised_colours() {
         body,
         json!({"routes": [
             {"route_id": "R1", "agency_id": "TA", "agency_name": "Tiny Transit", "short_name": "1", "long_name": "Station A - Charlie",
-             "route_type": 3, "mode": "bus", "color": "#AA0000", "text_color": "#FFFFFF", "bicycles": "unknown"},
+             "route_type": 3, "mode": "bus", "color": "#AA0000", "text_color": "#FFFFFF", "bicycles": "allowed"},
             {"route_id": "T1", "agency_id": "TA", "agency_name": "Tiny Transit", "short_name": "T1", "long_name": "Delta - Echo",
-             "route_type": 0, "mode": "tram", "color": null, "text_color": null, "bicycles": "unknown"},
+             "route_type": 0, "mode": "tram", "color": null, "text_color": null, "bicycles": "allowed"},
             {"route_id": "X9", "agency_id": "TA", "agency_name": "Tiny Transit", "short_name": "X9", "long_name": "Express",
-             "route_type": 700, "mode": "bus", "color": null, "text_color": null, "bicycles": "unknown"}
+             "route_type": 700, "mode": "bus", "color": null, "text_color": null, "bicycles": "not_allowed"}
         ]})
     );
 }
@@ -533,6 +533,31 @@ async fn boarding_and_alighting_restrictions_split_patterns() {
 }
 
 #[tokio::test]
+async fn the_first_rule_that_fits_a_route_holds_against_the_feed() {
+    for name in ["1", "R1"] {
+        let app = app(AppState::ready(load_with_rules(json!([
+            {"routes": [name], "mode": "tram", "state": "allowed", "source_url": "https://a.example"},
+            {"routes": ["R2", name], "state": "unknown", "note": "Solo di notte.", "source_url": "https://b.example"},
+            {"mode": "tram", "state": "not_allowed", "source_url": "https://c.example"},
+            {"routes": [name], "state": "allowed", "source_url": "https://d.example"}
+        ]))));
+        // The feed says that the first two take a bicycle and the last one does not.
+        for (trip, rule) in [
+            ("R1_0800", json!({"state": "unknown", "note": "Solo di notte.", "source_url": "https://b.example"})),
+            ("T1_HOL_1000", json!({"state": "not_allowed", "note": null, "source_url": "https://c.example"})),
+            ("X9_0800", json!({"state": "not_allowed", "note": null, "source_url": null})),
+        ] {
+            let (_, detail) = get(&app, &format!("/v1/trips/{trip}")).await;
+            assert_eq!(detail["bicycles"], rule);
+            assert_eq!(detail["route"]["bicycles"], rule["state"]);
+            let segment = json!({"trip_id": trip, "from_index": 0, "to_index": 1});
+            let (_, body) = post(&app, "/v1/trip-segments", json!({"segments": [segment]})).await;
+            assert_eq!(body["segments"][0]["bicycles"], rule);
+        }
+    }
+}
+
+#[tokio::test]
 async fn exclusions_and_unknown_stops() {
     let response = patterns(json!({
         "stop_ids": ["A", "NOPE", "STA", "F", "NOPE", "B"],
@@ -663,7 +688,7 @@ async fn trip_segments_cut_shapes_between_stops() {
             "from_shape": true,
             "realtime_state": "scheduled", "scheduled_departure": null, "scheduled_arrival": null,
             "stop_states": ["scheduled", "scheduled", "scheduled"], "alerts": [],
-            "bicycles": {"state": "unknown", "note": null, "source_url": null}
+            "bicycles": {"state": "allowed", "note": null, "source_url": null}
         }),
         "cut by shape_dist_traveled"
     );
