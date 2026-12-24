@@ -1184,10 +1184,9 @@ because no timetable covers the date (`date_out_of_range`).
   from the last stop to the destination, unless a shared vehicle or `on_board` takes
   its place. At a stop that is the end itself, exactly at the coordinates or in the
   place of the request, it has 0 m, 0 s, and the stop at both of its points.
-- Nobody takes a vehicle to a place where they are: when a stop of the place at one
-  end can be walked to from the other end, no journey walks as far as that to its
-  first stop, or from its last one. Between two stops of one place there is only the
-  direct walk.
+- No journey walks from the origin to a stop of `to_place` to take a vehicle there,
+  or gets off at a stop of `from_place` to walk to the destination. When both are the
+  same place, there is no public transport.
 - `from` / `to` places: request points are named `"Origin"` / `"Destination"`
   with `stop_id: null`, `feed_id: null` and the request coordinates, or those of the
   stop where the journey starts or ends in a `from_place` or `to_place`; stops

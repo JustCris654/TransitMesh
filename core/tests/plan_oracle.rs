@@ -378,6 +378,9 @@ impl Network {
     }
 
     fn access_m(&self, end: &End, stop: usize) -> Option<f64> {
+        if end.closed.contains(&stop) {
+            return None;
+        }
         if end.place.contains(&stop) {
             return Some(0.0);
         }
@@ -427,15 +430,17 @@ struct OnBoard {
 }
 
 /// An end of a journey: the point, and the stops of the place that the request
-/// names there. They need no walk.
+/// names there. They need no walk. The `closed` stops are of no use at this end:
+/// those of the place at the other one, and all between two stops of one place.
 struct End {
     node: usize,
     place: Vec<usize>,
+    closed: Vec<usize>,
 }
 
 impl From<usize> for End {
     fn from(node: usize) -> End {
-        End { node, place: Vec::new() }
+        End { node, place: Vec::new(), closed: Vec::new() }
     }
 }
 
@@ -603,26 +608,17 @@ impl Case {
         self.plan.itineraries.iter().filter(|it| !is_walk(it))
     }
 
+    /// The walk from one end to the other (infinite: no way).
     fn direct_m(&self) -> f64 {
-        self.net.walk_m[self.from.node][self.to.node]
-    }
-
-    /// The shortest walk from one end to the other (infinite: no way), to the
-    /// nearest stop when that is a place.
-    fn on_foot_m(&self) -> f64 {
-        if self.on_board.is_some() {
-            return f64::INFINITY;
+        match self.on_board {
+            Some(_) => f64::INFINITY,
+            None => self.net.walk_m[self.from.node][self.to.node],
         }
-        let to_place = |end, other: &End| {
-            let near = other.place.iter().filter_map(|&stop| self.net.access_m(end, stop));
-            near.fold(f64::INFINITY, f64::min)
-        };
-        self.direct_m().min(to_place(&self.from, &self.to)).min(to_place(&self.to, &self.from))
     }
 
     /// Arrival of a walk from the origin at `departure`, `i64::MAX` without a way.
     fn walk_arrival(&self, departure: i64) -> i64 {
-        let distance = self.on_foot_m();
+        let distance = self.direct_m();
         if distance.is_finite() {
             departure + self.options.walk_s(distance)
         } else {
@@ -633,7 +629,7 @@ impl Case {
     /// Seconds between an end and `stop`, another one than `known`, which a journey
     /// has there. None when that is as far as the other end.
     fn access_s(&self, end: &End, stop: usize, known: usize) -> Option<i64> {
-        let is_near = stop == known || self.net.access_m(end, stop)? < self.on_foot_m();
+        let is_near = stop == known || self.net.access_m(end, stop)? < self.direct_m();
         self.net.access_s(&self.options, end, stop).filter(|_| is_near)
     }
 
@@ -651,7 +647,7 @@ impl Case {
             });
         }
         let in_window = |b: &Best| b.departure <= self.departure() + WINDOW_S;
-        let can_walk = self.direct_m().is_finite() && self.on_board.is_none();
+        let can_walk = self.direct_m().is_finite();
         if can_walk || options.iter().any(in_window) {
             options.retain(in_window);
         }
@@ -749,8 +745,8 @@ async fn ask_from(
     router: &axum::Router,
     net: &Arc<Network>,
     seed: u64,
-    (from, on_board): (End, Option<OnBoard>),
-    to: End,
+    (mut from, on_board): (End, Option<OnBoard>),
+    mut to: End,
     at: i64,
     arrive_by: bool,
     options: Options,
@@ -793,6 +789,9 @@ async fn ask_from(
     }
     let (status, _, json) = send(router, post_json("/plan", &body.to_string())).await;
     assert_eq!(status, StatusCode::OK, "{json}");
+    let is_within = !from.place.is_empty() && from.place == to.place;
+    let closed = |other: &End| if is_within { (0..NODES).collect() } else { other.place.clone() };
+    (from.closed, to.closed) = (closed(&to), closed(&from));
     let mut case = Case {
         seed,
         net: net.clone(),
@@ -809,9 +808,9 @@ async fn ask_from(
     case.expected = case.expected();
     let checks = [
         feasible,
+        worth_offering,
         best_journeys,
         no_better_one,
-        worth_offering,
         alternatives,
     ];
     let wrong = checks.iter().find_map(|check| check(&case).err());
@@ -868,7 +867,7 @@ async fn cases_of(seed: u64, are_places: bool) -> Vec<Case> {
         // One end or both.
         let is_place = if are_places { [[true, true], [true, false], [false, true]][rng.below(3)] } else { [false; 2] };
         for (at, arrive_by) in [(at, false), (at + 1800, true)] {
-            let end = |i: usize, node: usize| End { node, place: if is_place[i] { net.place(node) } else { vec![] } };
+            let end = |i: usize, node: usize| End { place: if is_place[i] { net.place(node) } else { vec![] }, ..node.into() };
             out.push(ask(&router, &net, seed, (end(0, from), end(1, to)), at, arrive_by, options).await);
         }
     }
@@ -1016,7 +1015,7 @@ async fn on_board_cases(seed: u64, is_to_place: bool) -> Vec<Case> {
         let to = if rng.below(3) == 0 { ISLAND[rng.below(2)] } else { rng.below(16) };
         let from = (run.nodes[next - 1].into(), Some(OnBoard { run, next }));
         let options = Options::random(&mut rng);
-        let to = End { node: to, place: if is_to_place { net.place(to) } else { vec![] } };
+        let to = End { place: if is_to_place { net.place(to) } else { vec![] }, ..to.into() };
         out.push(ask_from(&router, &net, seed, from, to, at, false, options).await);
     }
     out
@@ -1058,12 +1057,11 @@ fn no_better_one(case: &Case) -> Result<(), String> {
 }
 
 /// Next to an itinerary with no more changes, every other one saves time, and
-/// enough of it for the changes it has more. None takes a vehicle at a stop of the
-/// place where it goes, or gets off at one of that where it starts.
+/// enough of it for the changes it has more. None goes from a place to itself.
 fn worth_offering(case: &Case) -> Result<(), String> {
     for it in case.transit().filter(|_| case.on_board.is_none()) {
-        let is_there = |end: &End, stop: &Place| end.place.iter().any(|&n| coord(n) == [stop.lon, stop.lat]);
-        if is_there(&case.to, &it.legs[0].to) || is_there(&case.from, &it.legs.last().unwrap().from) {
+        let is_closed = |end: &End, stop: &Place| end.closed.iter().any(|&n| coord(n) == [stop.lon, stop.lat]);
+        if is_closed(&case.from, &it.legs[0].to) || is_closed(&case.to, &it.legs.last().unwrap().from) {
             return Err("a ride from a place to itself".into());
         }
     }
