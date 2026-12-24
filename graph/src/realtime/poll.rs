@@ -84,7 +84,7 @@ struct Polled {
 #[derive(Debug, Clone)]
 pub struct SourceStatus {
     pub name: String,
-    /// Unix time of the last good answer; 0 before the first.
+    /// `renewed_at` of the last good answer; 0 before the first.
     pub answered_at: i64,
     pub errors: u64,
 }
@@ -136,7 +136,7 @@ impl Polled {
                 }
                 self.document = document;
                 self.answered = Instant::now();
-                self.status.answered_at = Utc::now().timestamp();
+                self.status.answered_at = snapshot.renewed_at;
                 self.is_failing = false;
                 snapshot
             }
