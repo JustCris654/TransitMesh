@@ -40,6 +40,12 @@ export function isTransitLeg(leg: Leg) {
   return leg.mode !== 'walk' && !isSharedLeg(leg)
 }
 
+/** Without the walks of 0 m, which only say that a journey starts or ends at a stop. */
+export function listShownLegs(legs: Leg[]) {
+  const shown = legs.filter((leg) => leg.mode !== 'walk' || leg.distance_m > 0)
+  return shown.length > 0 ? shown : legs
+}
+
 /** The ride on a shared vehicle. */
 export function isSharedLeg(leg: Leg) {
   return isSharingMode(leg.mode)

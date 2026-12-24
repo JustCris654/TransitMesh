@@ -72,8 +72,9 @@ TM_GEOCODER_URL=http://127.0.0.1:4000 npm run dev   # with addresses, see "Addre
 3. Each card shows departure and arrival, total time, changes (and how many
    switch network: `2 cambi (1 di rete)`), walking distance and one chip per
    leg: walk minutes, or mode icon, operator (ACTV / MOM / Trenitalia) and
-   line name on the line colour. A walk between two networks is a dashed
-   amber "⇄ Cambio rete" chip. `+1` marks a time on the day after the
+   line name on the line colour. A walk of 0 m, at a stop where the journey starts
+   or ends, is not shown. A walk between two networks is a dashed amber
+   "⇄ Cambio rete" chip. `+1` marks a time on the day after the
    searched date, `−1` one on the day before.
    A line with real-time data carries the live mark and its delay in words:
    `+4 min`, `in orario`, `2 min in anticipo`, `corsa aggiunta`;

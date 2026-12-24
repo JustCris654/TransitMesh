@@ -104,6 +104,16 @@ describe('ItineraryDetail, other departures', () => {
   })
 })
 
+it('shows no walk where the journey starts and ends at a stop, unless there is nothing else', () => {
+  const mestre = { feed_id: 'trenitalia-veneto', stop_id: 'IT::ScheduledStopPoint:otherTRENITALIA:830002589' }
+  const places = { from: stazione, from_place: mestre, to_place: { ...mestre, stop_id: 'IT::ScheduledStopPoint:otherTRENITALIA:830002581' } }
+  const train = plan(places).find(({ transfers }) => transfers === 0)!
+  expect(train.legs.map((leg) => leg.mode)).toEqual(['walk', 'rail', 'walk'])
+  expect(renderText(train).text).not.toContain('A piedi')
+  const [nowhere] = plan({ ...places, to: stazione })
+  expect(renderText(nowhere).text).toContain('A piedi 0 m')
+})
+
 describe('ItineraryDetail, shared vehicles', () => {
   it('shows a ride between two stations, then the train', () => {
     const itinerary = plan({ sharing_modes: ['bicycle'] }).find(({ legs }) => legs.some((leg) => leg.mode === 'bicycle'))!
