@@ -538,7 +538,7 @@ impl<'a> Journey<'a> {
             linked: &self.planner.stops,
             places: &self.planner.search,
             store,
-            walk_mps: self.walk_mps,
+            changes: self.planner.changes(self.walk_mps, None),
             latest: ServiceTime::MAX / 2,
         };
         let change_s = self.change_s as ServiceTime;

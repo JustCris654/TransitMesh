@@ -14,6 +14,7 @@ use tm_contract::graph::Stop;
 use tm_contract::StopId;
 use rayon::prelude::*;
 
+use crate::bicycles::BicycleStops;
 use crate::street::{to_mm, Snap, StreetGraph};
 use crate::walk::{
     bounded_dijkstra, same_edge_distance, snap_endpoints, walk_duration_s, OffStreet,
@@ -24,10 +25,11 @@ pub type StopIdx = u32;
 /// Index of a regional graph in the core's configuration order.
 pub type GraphIdx = u16;
 
-/// A walk to (or from) a stop.
+/// A walk to (or from) a stop, or a way on a vehicle.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StopWalk {
     pub stop: StopIdx,
+    /// On foot: 0 for a way on a vehicle.
     pub distance_m: f64,
     pub duration_s: u32,
 }
@@ -45,6 +47,43 @@ impl StopWalk {
             self.duration_s = walk_duration_s(self.distance_m, speed);
         }
         self
+    }
+}
+
+/// How a journey gets from the stop of one ride to that of the next.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Changes<'a> {
+    /// Walking speed, `None` for the one of [`LinkedStops::transfers`] and for who has a
+    /// bicycle in hand.
+    pub walk_mps: Option<f64>,
+    /// The ways on the bicycle that is on board of every ride, and the most seconds on it.
+    pub bicycle: Option<(&'a BicycleStops, u32)>,
+}
+
+impl<'a> Changes<'a> {
+    /// The walks from `stop`, and the ways on the bicycle, each fastest first. With
+    /// `backward` those that lead to it.
+    #[inline]
+    pub fn ways(
+        &self,
+        linked: &'a LinkedStops,
+        stop: StopIdx,
+        backward: bool,
+    ) -> [&'a [StopWalk]; 2] {
+        // Nobody walks from a vehicle.
+        let walks = linked.transfers.get(stop as usize).map_or(&[][..], Vec::as_slice);
+        let ridden = self.bicycle.map(|(stops, max_s)| stops.ways(stop, backward, max_s));
+        [walks, ridden.unwrap_or_default()]
+    }
+
+    /// The seconds of the fastest one between two stops.
+    pub fn between(&self, linked: &LinkedStops, from: StopIdx, to: StopIdx) -> Option<u32> {
+        if from == to {
+            return Some(0);
+        }
+        let ways = Changes::ways(self, linked, from, false);
+        let found = ways.into_iter().filter_map(|ways| ways.iter().find(|way| way.stop == to));
+        found.map(|way| way.at_speed(self.walk_mps).duration_s).min()
     }
 }
 

@@ -3,6 +3,7 @@
 pub mod access;
 pub mod admin;
 pub mod alternatives;
+pub mod bicycles;
 pub mod config;
 mod docs;
 pub mod error;

@@ -11,9 +11,10 @@ use common::{
 };
 use serde_json::{json, Value};
 use tm_core::grpc::{realtime::Realtime, refresh::refresh};
+use tm_core::mock_graph::{self, MockGraphData};
 use tm_core::sharing::parse_catalog;
 use tm_core::{AppState, Config};
-use tm_proto::v1::own_vehicle::Use::{self, Park, WholeWay};
+use tm_proto::v1::own_vehicle::Use::{self, OnBoard, Park, WholeWay};
 use tm_proto::v1::planner_service_client::PlannerServiceClient;
 use tm_proto::v1::*;
 use tonic::transport::Channel;
@@ -28,24 +29,33 @@ const PARKING: [f64; 2] = [12.243, 45.4901];
 /// The far end of the lines, and a place 500 m from it.
 const FAR_STOP: [f64; 2] = [12.5464, 45.49];
 const FAR: [f64; 2] = [12.5528, 45.49];
+/// 3 km farther.
+const FARTHER: [f64; 2] = [12.5912, 45.49];
 
 /// 3.5 km from the station.
 fn home() -> [f64; 2] {
     town(2.0, 5.5)
 }
 
+/// With `,1` they take a bicycle.
 const TRAINS: Trips = &[
     ("R,ALL,T1,,101,", &[("Centrale A1", "08:30:00"), ("Lontano", "08:45:00")]),
-    ("R,ALL,T2,,102,", &[("Centrale A2", "09:00:00"), ("Lontano", "09:15:00")]),
+    ("R,ALL,T2,,102,,1", &[("Centrale A2", "09:00:00"), ("Lontano", "09:15:00")]),
     ("R,ALL,T3,,103,", &[("Centrale A1", "09:30:00"), ("Lontano", "09:45:00")]),
-    ("R,ALL,T4,,104,", &[("Centrale A1", "10:00:00"), ("Lontano", "10:15:00")]),
+    ("R,ALL,T4,,104,,1", &[("Centrale A1", "10:00:00"), ("Lontano", "10:15:00")]),
     ("R,ALL,T5,,105,", &[("Centrale A1", "12:30:00"), ("Lontano", "12:45:00")]),
     ("R,ALL,T6,,106,", &[("Centrale A1", "14:30:00"), ("Lontano", "14:45:00")]),
-    ("R,ALL,U1,,201,", &[("Lontano", "18:00:00"), ("Centrale A1", "18:15:00")]),
-    ("R,ALL,U2,,202,", &[("Lontano", "18:30:00"), ("Centrale A2", "18:45:00")]),
+    ("R,ALL,U1,,201,,1", &[("Lontano", "18:00:00"), ("Centrale A1", "18:15:00")]),
+    ("R,ALL,U2,,202,,1", &[("Lontano", "18:30:00"), ("Centrale A2", "18:45:00")]),
     ("R,ALL,N1,,301,", &[("Nord", "15:30:00"), ("Est", "15:33:58")]),
     ("R,ALL,N2,,302,", &[("Nord", "16:30:00"), ("Est", "16:33:59")]),
+    ("R,ALL,N3,,303,,1", &[("Nord", "21:30:00"), ("Est", "21:34:58")]),
+    ("R,ALL,N4,,304,,1", &[("Nord", "22:30:00"), ("Est", "22:34:59")]),
     ("R,ALL,C1,,401,", &[("Centrale A1", "17:00:00"), ("Centro", "17:02:00")]),
+    ("R,ALL,K1,,501,,1", &[("Lontano", "20:00:00"), ("Est", "20:15:00")]),
+    ("R,ALL,K2,,502,", &[("Nord", "20:26:00"), ("Centrale A1", "20:29:00")]),
+    ("R,ALL,K3,,503,,1", &[("Nord", "20:27:00"), ("Centrale A1", "20:30:00")]),
+    ("R,ALL,K4,,504,,1", &[("Nord", "20:47:00"), ("Centrale A1", "20:50:00")]),
 ];
 
 /// From a stop close to home.
@@ -80,6 +90,10 @@ async fn stack(change: impl FnOnce(&mut Config)) -> Stack {
     let mut config = config(&graphs, town_path());
     config.parking_path = Some(parking_path());
     change(&mut config);
+    stack_of(config).await
+}
+
+async fn stack_of(config: Config) -> Stack {
     let core = start_core(config).await;
     let router = tm_core::app(core.clone());
     let client = PlannerServiceClient::new(connect(router.clone()).await);
@@ -345,6 +359,94 @@ async fn knows_where_the_vehicle_waits() {
 }
 
 #[tokio::test]
+async fn goes_on_board_with_the_bicycle() {
+    let stack = stack(|_| {}).await;
+    let bicycle = own(Mode::Bicycle, &[OnBoard]);
+    let by = |time: &str, request| {
+        let departure = format!("2026-12-16T{time}:00");
+        PlanRequest { arrive_by: true, departure, ..request }
+    };
+
+    // Not on the first train, nor on the third.
+    let out = request(home(), FARTHER, "08:00", bicycle.clone());
+    let second = "on_board 08:45:25-09:29:59: bicycle 0+815+60, T2, bicycle 60+839+0";
+    let fourth = "on_board 09:45:16-10:29:59: bicycle 0+824+60, T4, bicycle 60+839+0";
+    assert_eq!(stack.plan(out.clone()).await, [second, fourth]);
+    assert_eq!(stack.plan(by("10:45", out.clone())).await, [fourth, second]);
+    let taken = stack.used(out).await;
+    let rides = taken.iter().flat_map(|it| &it.legs).filter(|leg| leg.trip_id.is_some());
+    assert!(rides.clone().count() > 0 && rides.clone().all(|leg| leg.bicycles));
+
+    // With the bicycle in hand where that is as fast, and nobody runs with it.
+    let near = request([12.2435, 45.49], FAR, "08:00", bicycle.clone());
+    let near = stack.plan(PlanRequest { walk_speed_mps: Some(2.0), ..near }).await;
+    assert_eq!(near[0], "on_board 08:59:00-09:18:00: walk 60, T2, bicycle 60+120+0");
+
+    // Between two stations that are 2 km apart. The earlier train there, K2, takes no bicycle.
+    // Who goes on by bicycle from the first station saves the change.
+    let change = request(FAR, PARKING, "19:50", bicycle.clone());
+    let two = "on_board 19:57:00-20:31:09: bicycle 0+120+60, K1, bicycle 60+480+60, K3, walk 69";
+    let one = "on_board 19:57:00-20:35:10: bicycle 0+120+60, K1, bicycle 60+1150+0";
+    assert_eq!(stack.plan(change.clone()).await, [two, one]);
+    assert_eq!(stack.plan(by("20:33", change.clone())).await[0], two);
+    for (max_ride_s, is_there) in [(480, true), (479, false)] {
+        let bicycle = OwnVehicle { max_ride_s: Some(max_ride_s), ..bicycle.clone() };
+        let found = stack.plan(PlanRequest { own_vehicle: Some(bicycle), ..change.clone() }).await;
+        assert_eq!(found.contains(&two.to_string()), is_there, "{found:?}");
+    }
+}
+
+/// Nobody walks from the stops of one of these graphs to those of the next one, and the
+/// stops of the second are too far from both ends.
+#[tokio::test]
+async fn goes_from_graph_to_graph_by_bicycle() {
+    let line = |id, from: [f64; 2], to: [f64; 2], times: [&str; 2]| {
+        let stops = [("1", from[1], from[0]), ("2", to[1], to[0])];
+        graph(load_feed(id, &stops, &["R"], &[(&format!("R,ALL,{id},,,,1"), &[("1", times[0]), ("2", times[1])])]))
+    };
+    let graphs = [
+        ("east", line("east", FAR_STOP, town(0.0, 10.0), ["08:00:00", "08:15:00"])),
+        ("middle", line("middle", town(2.0, 8.0), town(0.0, 6.0), ["08:28:00", "08:30:00"])),
+        ("west", line("west", town(2.0, 4.0), town(2.0, 0.0), ["08:43:00", "08:45:00"])),
+    ];
+    let mut urls = Vec::new();
+    for (id, graph) in graphs {
+        urls.push((id, serve(graph).await));
+    }
+    let stack = stack_of(config(&urls, town_path())).await;
+    let bicycle = OwnVehicle { max_ride_s: Some(500), ..own(Mode::Bicycle, &[OnBoard]) };
+    let found = stack.plan(request(FAR_STOP, town(2.0, 0.0), "07:50", bicycle)).await;
+    let expected = "on_board 08:00:00-08:45:00: walk 0, east, bicycle 60+480+60, middle, \
+                    bicycle 60+480+60, west, walk 0";
+    assert_eq!(found, [expected]);
+}
+
+/// A graph from before `bicycles` answers with all of its trips, and says of each whether
+/// it takes a bicycle.
+#[tokio::test]
+async fn trusts_what_a_graph_says_of_the_ride() {
+    for ignores_bicycles in [false, true] {
+        let mut data = MockGraphData {
+            with_bicycles: ["T01".into()].into(),
+            ignores_bicycles,
+            ..mock_graph::fixture()
+        };
+        [data.stops[0].lon, data.stops[0].lat] = PARKING;
+        [data.stops[2].lon, data.stops[2].lat] = FAR_STOP;
+        let graph = common::spawn(data).await;
+        let stack = stack_of(config(&[("actv-aut", graph.url())], town_path())).await;
+        let request = PlanRequest {
+            departure: "2026-11-30T06:00:00".into(),
+            ..request(PARKING, FAR, "", own(Mode::Bicycle, &[OnBoard]))
+        };
+        let found = stack.used(request).await;
+        let expected = "on_board 06:10:00-06:17:00: walk 0, T01, bicycle 60+120+0";
+        assert_eq!(found.iter().map(text).collect::<Vec<_>>(), [expected]);
+        assert!(found[0].legs[1].alternatives.is_empty());
+    }
+}
+
+#[tokio::test]
 async fn is_worth_taking_out() {
     let stack = stack(|_| {}).await;
     let soon = |from, to, time, own| PlanRequest {
@@ -367,6 +469,11 @@ async fn is_worth_taking_out() {
     let place = found[0].legs[0].to.as_ref().unwrap();
     assert_eq!((&*place.name, place.stop_id(), place.feed_id()), ("Stop Nord", "Nord", "rail"));
     assert!(stack.plan(soon(home(), est, "16:10", bicycle)).await.is_empty());
+    // On board no time goes to lock it, but some to get to the platform.
+    let on_board = own(Mode::Bicycle, &[OnBoard]);
+    let expected = "on_board 21:24:00-21:34:58: bicycle 0+300+60, N3, walk 0";
+    assert_eq!(stack.plan(soon(home(), est, "21:10", on_board.clone())).await, [expected]);
+    assert!(stack.plan(soon(home(), est, "22:10", on_board)).await.is_empty());
 
     // The next train leaves in the morning. That is an answer only after the last bus.
     let tonight = |time| soon(home(), FAR, time, own(Mode::Bicycle, &[Park]));
@@ -501,8 +608,11 @@ async fn says_what_the_server_can_do() {
         let info = stack.client.clone().get_info(GetInfoRequest {}).await.unwrap().into_inner();
         info.own_vehicles.iter().map(|own| (own.mode(), own.uses().collect())).collect()
     }
-    let all = vec![WholeWay, Park];
-    let known = [(Mode::Bicycle, all.clone()), (Mode::Scooter, all), (Mode::Car, vec![Park])];
+    let known = [
+        (Mode::Bicycle, vec![WholeWay, Park, OnBoard]),
+        (Mode::Scooter, vec![WholeWay, Park]),
+        (Mode::Car, vec![Park]),
+    ];
     assert_eq!(uses(stack(|_| {}).await).await, known);
     // Buses only, and nothing known about parking.
     let bare = |config: &mut Config| {

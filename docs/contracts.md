@@ -1476,9 +1476,12 @@ because no timetable covers the date (`date_out_of_range`).
   the `parking_id`; else its `name` is empty.
 - `on_board`: every ride takes the bicycle, and so do its `alternatives`. The ways at both
   ends and between two rides are on it where that is faster, else it is walked with the
-  bicycle in hand, in a walk leg that counts as walked. These itineraries are not compared
+  bicycle in hand, in a walk leg that counts as walked. Between two rides it is ridden for
+  at most 15 minutes, or `max_ride_s` when that is less. These itineraries are not compared
   with those without the bicycle, whose traveller arrives without it. One is there when it
   spares at least 10 minutes, as for `park`, next to the whole way on the bicycle.
+- The next departures after the search window are listed for `park` and `on_board` only when
+  no other itinerary is an answer, as for those without the vehicle.
 - `bicycles: true` on a transit leg, whatever the request asks for: the timetable says
   that this ride takes a bicycle that is not folded. Left out when it says no, or nothing,
   as most do.
@@ -2435,7 +2438,8 @@ Per `POST /plan` (departure resolved to local service date `D` and time `t`):
    With `arrive_by` rounds go back from the egress stops, with `alighting`.
    Journeys with an own vehicle are another search at the same time, with patterns of its
    own, so that the others are those of a plan without it: from the stops near a parking
-   place, or for a bicycle on board with `bicycles` in every call.
+   place, or for a bicycle on board with `bicycles` in every call, only to the graphs with
+   a route that has `bicycles`.
 4. One `POST /v1/trip-segments` for all transit legs of the chosen
    itineraries, and with `leg_alternatives` for the other departures listed.
 
@@ -2473,6 +2477,7 @@ graph.
 | Longest walk to one, and from its station | 10 min, car 15 min |
 | Longest way to the first stop or from the last one with one, everything included | 15 min |
 | Longest way on an own vehicle to a stop, from one or between two | bicycle 20 min, kick scooter 15 min, car 30 min, per request: `max_ride_s` (5 to 60 min) |
+| Longest way on a bicycle from one ride to the next, when it goes on board | 15 min |
 | Longest whole way on an own vehicle | bicycle 90 min, kick scooter 45 min |
 | Time to park and lock an own vehicle | bicycle and kick scooter 60 s, 120 s where no place is known, car 180 s; none at the destination |
 | Time to set off with one | bicycle and kick scooter 60 s with `parked_at`, else 0 s, car 120 s with `parked_at`, else 60 s |

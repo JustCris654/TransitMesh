@@ -35,7 +35,7 @@ const LEAVE_CAR_MS: u32 = 180_000;
 
 /// A place further than this from the streets of a vehicle is never reached
 /// with it.
-const RIDE_SNAP_RADIUS_M: f64 = 200.0;
+pub const RIDE_SNAP_RADIUS_M: f64 = 200.0;
 
 /// A place that everybody can use for a day. `None` is what the map does not say.
 #[derive(Debug, Clone, PartialEq)]

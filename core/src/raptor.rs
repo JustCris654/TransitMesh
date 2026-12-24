@@ -30,7 +30,7 @@ use tm_contract::wire::{decode, ValidatedArchive};
 use tm_contract::{Mode, ServiceTime};
 
 use crate::same_train::{shared_calls, TrainCall};
-use crate::stops::{GraphIdx, LinkedStops, StopIdx, StopWalk};
+use crate::stops::{Changes, GraphIdx, LinkedStops, StopIdx, StopWalk};
 
 /// Pattern stop position whose `stop_id` the core does not know (never boarded).
 const UNKNOWN_STOP: StopIdx = StopIdx::MAX;
@@ -289,6 +289,8 @@ pub struct PatternStore {
     active: Vec<bool>,
     /// Patterns of routes of these modes are not taken.
     pub avoid_modes: Vec<Mode>,
+    /// Only trips that take a bicycle are asked for.
+    pub with_bicycle: bool,
     /// Kept out of the patterns; [`PatternStore::board`] adds it.
     pub on_board: Option<RunOnBoard>,
 }
@@ -320,6 +322,7 @@ impl PatternStore {
             offsets: vec![0; graphs],
             active: vec![true; graphs],
             avoid_modes: Vec::new(),
+            with_bicycle: false,
             on_board: None,
         }
     }
@@ -424,7 +427,7 @@ impl PatternStore {
             exclude_pattern_ids: exclude,
             alighting: self.backward,
             realtime_version: self.realtime_versions[g as usize],
-            bicycles: false,
+            bicycles: self.with_bicycle,
         }
     }
 
@@ -693,6 +696,18 @@ pub enum JourneyLeg {
     },
 }
 
+impl JourneyLeg {
+    /// Its seconds and what of it is walked, `None` for a ride.
+    pub fn way(&self) -> Option<(u32, f64)> {
+        match *self {
+            JourneyLeg::Access { duration_s, distance_m, .. }
+            | JourneyLeg::Transfer { duration_s, distance_m, .. }
+            | JourneyLeg::Egress { duration_s, distance_m, .. } => Some((duration_s, distance_m)),
+            JourneyLeg::Ride { .. } => None,
+        }
+    }
+}
+
 /// A transit journey from the origin to the destination.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Journey {
@@ -750,15 +765,7 @@ impl Journey {
     }
 
     pub fn walk_distance_m(&self) -> f64 {
-        self.legs
-            .iter()
-            .map(|l| match l {
-                JourneyLeg::Access { distance_m, .. }
-                | JourneyLeg::Transfer { distance_m, .. }
-                | JourneyLeg::Egress { distance_m, .. } => *distance_m,
-                JourneyLeg::Ride { .. } => 0.0,
-            })
-            .sum()
+        self.legs.iter().filter_map(JourneyLeg::way).map(|(_, distance_m)| distance_m).sum()
     }
 
     /// Graphs ridden, in order of first use.
@@ -869,8 +876,8 @@ enum Step {
         on: u32,
         off: u32,
     },
-    /// The walk of this index in the transfers of the stop before.
-    Walk(u32),
+    /// The way of this kind and index in the [`Changes::ways`] of the stop before.
+    Change { kind: u32, way: u32 },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -920,9 +927,8 @@ pub struct Search<'a> {
     linked: &'a LinkedStops,
     /// Time to change vehicles, on top of the walk.
     change_s: ServiceTime,
-    /// Walking speed between two stops, `None` for the one of
-    /// [`LinkedStops::transfers`].
-    pub walk_mps: Option<f64>,
+    /// The ways between two stops.
+    pub changes: Changes<'a>,
     backward: bool,
     /// Walks between stops and the point where the search starts: the access
     /// stops, or the egress stops of a backward search.
@@ -975,7 +981,7 @@ impl<'a> Search<'a> {
         Search {
             linked,
             change_s,
-            walk_mps: None,
+            changes: Changes::default(),
             backward,
             start,
             end,
@@ -1178,20 +1184,21 @@ impl<'a> Search<'a> {
             if self.is_useful(s, ready, opposite) {
                 self.set_ready(s, ready, state.ride_label);
             }
-            // Nobody walks from a vehicle.
-            let walks = linked.transfers.get(s as usize).into_iter().flatten();
-            for (i, w) in walks.enumerate() {
-                let ready = ready + w.at_speed(self.walk_mps).duration_s as ServiceTime;
-                if ready > self.limit {
-                    break; // nearest first
-                }
-                if self.is_useful(w.stop, ready, opposite) {
-                    self.labels.push(Label {
-                        stop: w.stop,
-                        from: state.ride_label,
-                        step: Step::Walk(i as u32),
-                    });
-                    self.set_ready(w.stop, ready, self.labels.len() as u32 - 1);
+            for (kind, ways) in (0..).zip(self.changes.ways(linked, s, BACKWARD)) {
+                for (way, w) in (0..).zip(ways) {
+                    let duration_s = w.at_speed(self.changes.walk_mps).duration_s;
+                    let ready = ready + duration_s as ServiceTime;
+                    if ready > self.limit {
+                        break; // fastest first
+                    }
+                    if self.is_useful(w.stop, ready, opposite) {
+                        self.labels.push(Label {
+                            stop: w.stop,
+                            from: state.ride_label,
+                            step: Step::Change { kind, way },
+                        });
+                        self.set_ready(w.stop, ready, self.labels.len() as u32 - 1);
+                    }
                 }
             }
         }
@@ -1221,17 +1228,18 @@ impl<'a> Search<'a> {
             walked += match step {
                 Step::Start(i) => self.start[i as usize].duration_s,
                 Step::Ride { .. } => 0,
-                Step::Walk(i) => self.transfer(from, i).duration_s,
+                Step::Change { kind, way } => self.transfer(from, kind, way).duration_s,
             };
             label = from;
         }
         walked
     }
 
-    /// The `i`-th transfer from the stop of `label`.
-    fn transfer(&self, label: u32, i: u32) -> StopWalk {
+    /// The way of [`Step::Change`] from the stop of `label`.
+    fn transfer(&self, label: u32, kind: u32, way: u32) -> StopWalk {
         let stop = self.labels[label as usize].stop;
-        self.linked.transfers[stop as usize][i as usize].at_speed(self.walk_mps)
+        let ways = self.changes.ways(self.linked, stop, self.backward)[kind as usize];
+        ways[way as usize].at_speed(self.changes.walk_mps)
     }
 
     /// The journey of `found`.
@@ -1266,9 +1274,9 @@ impl<'a> Search<'a> {
                         alight_pos,
                     }
                 }
-                Step::Walk(i) => {
+                Step::Change { kind, way } => {
                     let before = self.labels[from as usize].stop;
-                    let w = self.transfer(from, i);
+                    let w = self.transfer(from, kind, way);
                     let (from, to) = if self.backward {
                         (stop, before)
                     } else {

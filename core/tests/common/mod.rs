@@ -4,9 +4,10 @@
 //! `osmium cat core/tests/fixtures/grid.osm -o core/tests/fixtures/grid.osm.pbf --overwrite`.
 //! The grid: node `1 + 4 r + c` (rows r, columns c in 0..4) sits at
 //! lat `45.490 + 0.001 r`, lon `12.240 + 0.0014 c`; rows are residential
-//! streets, columns footways. Extra ways: a motorway 1-16 and a `foot=no`
+//! streets, all but the first oneway to the east, columns footways. Extra ways: a
+//! motorway 1-16 and a `foot=no`
 //! primary 4-13 (both excluded), a private `foot=yes` service diagonal 6-11
-//! (included), a building (excluded) and a separate footway 301-302.
+//! (included), a building (excluded) and two separate footways 301-302 and 303-304.
 //!
 //! `fixtures/town.osm.pbf` is generated from `fixtures/town.osm` in the same way.
 //! Its streets are 500 m apart: 3 rows (south to north) and 11 columns (west to
@@ -157,8 +158,8 @@ pub fn post_json(uri: &str, body: &str) -> Request<Body> {
         .expect("valid request")
 }
 
-/// Rows of `trips.txt` (`route,service,trip,headsign,short name,direction`)
-/// with the stop times of each trip, `arrival/departure` where it stays.
+/// Rows of `trips.txt` (`route,service,trip,headsign,short name,direction`, and `,1`
+/// for a trip that takes a bicycle) with the stop times of each trip, `arrival/departure` where it stays.
 pub type Trips<'a> = &'a [(&'a str, &'a [(&'a str, &'a str)])];
 
 /// A feed for graph services in process: stops `(id, lat, lon)` and routes;
@@ -214,8 +215,8 @@ pub fn load_feed_in(
     );
     write(
         "trips.txt",
-        "route_id,service_id,trip_id,trip_headsign,trip_short_name,direction_id",
-        trips.iter().map(|(row, _)| row.to_string()).collect(),
+        "route_id,service_id,trip_id,trip_headsign,trip_short_name,direction_id,bikes_allowed",
+        trips.iter().map(|(row, _)| row.to_string() + &",".repeat(6 - row.matches(',').count())).collect(),
     );
     let times = trips.iter().flat_map(|(row, calls)| {
         let trip = row.split(',').nth(2).unwrap();

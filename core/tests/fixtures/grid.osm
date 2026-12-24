@@ -20,6 +20,8 @@
   <node id="16" version="1" lat="45.4930" lon="12.2442"/>
   <node id="301" version="1" lat="45.4915" lon="12.2470"/>
   <node id="302" version="1" lat="45.4925" lon="12.2470"/>
+  <node id="303" version="1" lat="45.4901" lon="12.2470"/>
+  <node id="304" version="1" lat="45.4909" lon="12.2470"/>
   <way id="101" version="1">
     <nd ref="1"/>
     <nd ref="2"/>
@@ -33,6 +35,7 @@
     <nd ref="7"/>
     <nd ref="8"/>
     <tag k="highway" v="residential"/>
+    <tag k="oneway" v="yes"/>
   </way>
   <way id="103" version="1">
     <nd ref="9"/>
@@ -40,6 +43,7 @@
     <nd ref="11"/>
     <nd ref="12"/>
     <tag k="highway" v="residential"/>
+    <tag k="oneway" v="yes"/>
   </way>
   <way id="104" version="1">
     <nd ref="13"/>
@@ -47,6 +51,7 @@
     <nd ref="15"/>
     <nd ref="16"/>
     <tag k="highway" v="residential"/>
+    <tag k="oneway" v="yes"/>
   </way>
   <way id="111" version="1">
     <nd ref="1"/>
@@ -97,6 +102,11 @@
   <way id="131" version="1">
     <nd ref="301"/>
     <nd ref="302"/>
+    <tag k="highway" v="footway"/>
+  </way>
+  <way id="132" version="1">
+    <nd ref="303"/>
+    <nd ref="304"/>
     <tag k="highway" v="footway"/>
   </way>
   <way id="141" version="1">
