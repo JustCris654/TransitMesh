@@ -101,6 +101,32 @@ const NAMES: &[Row] = &[
     ("f2", "FORIA - M2", 5_350.0, 0.0, &["B1"]),
     ("s", "SANTA SOFIA", 2_000.0, 0.0, &["R1"]),
     ("s4", "s.sofia m4", 2_050.0, 0.0, &["B1"]),
+    // An airport, a street with its name, and two terminals with a bus between them.
+    ("a1", "Venice (Marco Polo Airport)", 10_000.0, 0.0, &["B1", "B2", "B3"]),
+    ("a2", "TESSERA (AEROPORTO M. POLO)", 10_200.0, 0.0, &["B1", "B2"]),
+    ("a3", "Aeroporto MARCO POLO", 10_050.0, 0.0, &["B1"]),
+    ("a4", "Aeroporto MARCO POLO", 10_100.0, 0.0, &["B1"]),
+    ("a5", "VENEZIA AEROPORTO", 10_450.0, 0.0, &["B1"]),
+    ("a6", "Via Aeroporto 2", 10_020.0, 0.0, &["B1"]),
+    ("t1", "Malpensa Aeroporto T1", 15_000.0, 0.0, &["R1"]),
+    ("t2", "Malpensa Aeroporto T2", 17_600.0, 0.0, &["R1"]),
+    // Two bus stations and a railway station, 200 m from each other.
+    ("b1", "Brescia - North Bus Station", 20_000.0, 0.0, &["B1", "B2"]),
+    ("b2", "Brescia Autostazione", 20_050.0, 0.0, &["B1"]),
+    ("b3", "Terminal Via Togni", 20_200.0, 0.0, &["B1"]),
+    ("b4", "BRESCIA", 20_000.0, 200.0, &["R1"]),
+    // Stops with the name of the bus station, and a railway station next to one.
+    ("c1", "Garda Autostazione", 25_000.0, 0.0, &["B1", "B2"]),
+    ("c2", "Garda", 25_050.0, 0.0, &["B1"]),
+    ("c3", "Garda", 25_060.0, 0.0, &["B1"]),
+    ("c4", "Garda Via Roma", 25_050.0, 50.0, &["B1"]),
+    ("d1", "NUORO", 30_000.0, 0.0, &["R1"]),
+    ("d2", "Nuoro Centro Intermodale", 30_050.0, 0.0, &["B1", "B2"]),
+    ("d3", "Autostazione", 30_060.0, 0.0, &["B1"]),
+    // Both stops of a name stay together when one is too far from the hub.
+    ("e1", "Carpi Terminal Peruzzi", 35_000.0, 0.0, &["B1", "B2", "B3"]),
+    ("e2", "Carpi Autostazione", 35_100.0, 0.0, &["B1", "B2"]),
+    ("e3", "Carpi Autostazione", 35_200.0, 0.0, &["B1"]),
 ];
 
 fn at(north_m: f64, east_m: f64) -> LatLon {
@@ -407,21 +433,35 @@ async fn joins_what_operators_name_differently() {
     assert_eq!(
         lines,
         [
+            "Aeroporto MARCO POLO: a1 a2 a3 a4 a5",
+            "BRESCIA: b4",
+            "Brescia Autostazione: b1 b2",
+            "Carpi Autostazione: e1 e2 e3",
             "FORIA - M1: f1",
             "FORIA - M2: f2",
+            "Garda Via Roma: c4",
+            "Garda: c1 c2 c3",
             "LAMPUGNANO: m m1",
             "Lampugnano Via Meda: me",
+            "Malpensa Aeroporto T1: t1",
+            "Malpensa Aeroporto T2: t2",
+            "NUORO: d1 d2 d3",
             "SANTA SOFIA: s s4",
+            "Terminal Via Togni: b3",
+            "Via Aeroporto 2: a6",
         ]
     );
 
     let mut client = client(&["rail", "names"]).await;
-    for (query, first) in [
+    for (query, near, first) in [
         // The larger station is only called `Metro`.
-        ("me", "VENEZIA MESTRE: ME1 ME9"),
-        ("lampugnano me", "LAMPUGNANO: m m1"),
+        ("me", None, "VENEZIA MESTRE: ME1 ME9"),
+        ("lampugnano me", None, "LAMPUGNANO: m m1"),
+        // Not all stops of the place say so, and its name neither.
+        ("terminal", Some(at(35_000.0, 0.0)), "Carpi Autostazione: e1 e2 e3"),
     ] {
-        let found = client.search_stops(request(query)).await.unwrap().into_inner().places;
+        let search = SearchStopsRequest { near, ..request(query) };
+        let found = client.search_stops(search).await.unwrap().into_inner().places;
         assert_eq!(line(&found[0]), first, "{query:?}");
     }
 }
