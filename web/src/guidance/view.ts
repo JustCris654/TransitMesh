@@ -324,8 +324,8 @@ export function getMark(s: GuidanceState): Mark | null {
   const isGood = fix.accuracyM <= set.GOOD_ACCURACY_M
   const place = isAboard(s) && isGood && isOnLine(s) && s.tracks[s.legIndex].isExact ? getTrackPoint(s.tracks[s.legIndex], getRideAlong(s)) : fix
   const from = s.trail.find(({ atMs }) => fix.atMs - atMs <= COURSE_WINDOW_MS)
-  // The positions of who stands still wander too.
-  const isOnWay = isAboard(s) || (fix.alongM ?? 0) - (from?.alongM ?? Infinity) >= COURSE_ALONG_M
+  // The positions of who stands still wander too. Off the path nothing tells them from those of a walker.
+  const isOnWay = isAboard(s) || fix.alongM === undefined || fix.alongM - (from?.alongM ?? Infinity) >= COURSE_ALONG_M
   const isMoving = from !== undefined && haversineMetres(from, fix) >= (isOnWay ? Math.max(COURSE_MIN_M, fix.accuracyM / 2) : Math.max(COURSE_SURE_M, 2 * fix.accuracyM))
   return { lat: place.lat, lon: place.lon, accuracyM: fix.accuracyM, course: isMoving ? getBearing(from, fix) : null, isOld: !hasSignal(s) }
 }
