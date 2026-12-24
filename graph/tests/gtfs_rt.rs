@@ -293,10 +293,12 @@ async fn polls_a_server_and_answers_with_what_it_says() {
         assert_eq!(departures(&app).await, predicted);
     }
 
-    // An empty message leaves the runs for a while, and nothing else.
+    // An empty message leaves the predictions for a while, and nothing else.
     set(StatusCode::OK, message(Utc::now().timestamp(), vec![]));
     two_polls(&server).await;
-    assert_eq!(departures(&app).await, predicted);
+    let mut left = predicted;
+    left.insert(3, run("R1_0805_SLOW", "2026-12-02", &[(8, 5), (8, 20), (8, 40)]));
+    assert_eq!(departures(&app).await, left);
     let (_, alerts) = get_json(&app, "/v1/alerts").await;
     assert_eq!(alerts["alerts"], json!([]));
 }

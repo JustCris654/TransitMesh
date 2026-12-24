@@ -806,19 +806,24 @@ async fn a_run_that_its_source_loses_keeps_its_times_for_a_while() {
     let from_a = || board(&app, "A", hm(8, 45), hm(9, 5));
 
     answer(hm(8, 40), vec![late.clone(), extra]);
+    assert_eq!(from_a().await, ["EXTRA added", "R1_0900 updated"]);
     for lost in [hm(8, 41), hm(8, 50)] {
         answer(lost, vec![]);
-        assert_eq!(from_a().await, ["EXTRA added", "R1_0900 updated"]);
+        assert_eq!(from_a().await, ["R1_0900 updated"]);
     }
     answer(hm(8, 51), vec![]);
     assert_eq!(from_a().await, ["R1_0900 scheduled"]);
     // A new word counts at once, also for a run that was lost.
-    answer(hm(8, 52), vec![late]);
+    answer(hm(8, 52), vec![late.clone()]);
     answer(hm(8, 53), vec![]);
     answer(hm(8, 54), vec![canceled]);
     assert_eq!(from_a().await, ["R1_0900 canceled"]);
+    // It runs after all.
+    answer(hm(8, 55), vec![]);
+    assert_eq!(from_a().await, ["R1_0900 scheduled"]);
     // No source answers any more.
-    apply(&state, hm(8, 59), Snapshot::default());
+    answer(hm(8, 56), vec![late]);
+    apply(&state, hm(8, 57), Snapshot::default());
     assert_eq!(from_a().await, ["R1_0900 scheduled"]);
 }
 

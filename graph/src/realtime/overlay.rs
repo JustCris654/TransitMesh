@@ -102,8 +102,8 @@ pub struct Overlay {
     /// Per service date, one flag per trip of the feed: its run is not the one
     /// of the timetable.
     replaced: HashMap<NaiveDate, Vec<bool>>,
-    /// Runs that the sources have not had for [`KEEP_S`], as they were in the last
-    /// state with them. They are forgotten [`MAX_AGE`] after their end.
+    /// Runs that the sources do not have and that are not kept any more, as they were in
+    /// the last state with them. They are forgotten [`MAX_AGE`] after their end.
     left_out: Vec<Run>,
     pub vehicles: Vec<wire::Vehicle>,
     pub alerts: Alerts,
@@ -163,8 +163,9 @@ impl Overlay {
                 None => unmatched += 1,
             }
         }
-        // Sources lose a run for some minutes, with its vehicle on its way all the time.
-        // When all of them are silent the timetable holds again.
+        // Sources lose a run for some minutes, with its vehicle on its way all the time. An
+        // added or canceled one that they do not have any more is taken back. When all of them
+        // are silent the timetable holds again.
         let is_answered = snapshots.iter().any(|s| s.at > 0);
         let mut left_out = Vec::new();
         for run in before.iter().flat_map(|b| b.runs.iter().chain(&b.left_out)) {
@@ -174,7 +175,8 @@ impl Overlay {
                 continue;
             }
             let end = clock.start_of(run.date) + run.arrivals.last().map_or(0, |&t| i64::from(t));
-            if is_answered && now.timestamp() - run.said_at <= KEEP_S {
+            let is_lost = is_answered && run.state == RealtimeState::Updated;
+            if is_lost && now.timestamp() - run.said_at <= KEEP_S {
                 found.insert(key, run.clone());
             } else if now.timestamp() - end <= MAX_AGE.as_secs() as i64 {
                 // It can still come back, without the stops passed meanwhile.

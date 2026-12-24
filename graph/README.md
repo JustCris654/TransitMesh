@@ -139,9 +139,9 @@ any mix of trip updates, vehicle positions and alerts; `siri-et`, `siri-vm` and
 are read at start and then every interval, with a conditional request when the
 server sends an `ETag` or a `Last-Modified`. A source that fails, takes more than
 20 seconds for an answer, or whose GTFS Realtime message is older than 5 minutes,
-is logged once; its last state counts for 5 more minutes. A run that the sources do
-not have any more keeps its times for 10 minutes, unless all of them are silent; then
-its trip has the timetable again.
+is logged once; its last state counts for 5 more minutes. A run with predictions that
+the sources do not have any more keeps its times for 10 minutes, unless all of them are
+silent; then its trip has the timetable again.
 
 A source must be of the feed that is loaded. A trip whose id the feed does not
 have is still found when its route, direction, date and first departure name one
