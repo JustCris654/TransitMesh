@@ -84,7 +84,7 @@ TM_SINGLE=1 scripts/dev.sh   # ACTV only, one graph
 docker compose up --build    # same stack in containers (feeds/catalog.json)
 ```
 
-The whole-Italy stack uses `CATALOG=feeds/italy.json scripts/fetch-data.sh` and `docker compose -f docker-compose.italy.yml up --build` (44 feeds, data in `data/italy/`). Benchmarks: `bench/README.md`.
+The whole-Italy stack uses `CATALOG=feeds/italy.json scripts/fetch-data.sh` and `docker compose -f docker-compose.italy.yml up --build` (44 feeds, data in `data/italy/`). `scripts/feeds.py renew` (nightly, `docs/deploy.md`) replaces the timetables that have a new edition. Benchmarks: `bench/README.md`.
 
 ## Architecture
 
@@ -118,7 +118,7 @@ A graph that fails or times out (5 s) is dropped from that search with a `warnin
 - Handlers clone the `Arc<Planner>` once per request and use only that clone. `StopIdx` and `GraphIdx` values are valid only inside one generation, so never carry them across requests or generations.
 - The `Arc<StreetGraph>` is loaded once at startup and shared by every generation.
 - Graph order (static graphs in configuration order, then registered graphs in first-registration order) defines `GraphIdx`, the order of `/info` `feeds`, and the plan timezone (the first graph's).
-- `/admin/graphs` exists only when `TM_REGISTER_TOKEN` is set; without it the routes answer 404 like any unknown path. A `tm-graph` started with `--register-url` registers itself, repeats the request as a heartbeat and sends `DELETE` on SIGINT or SIGTERM (`graph/src/register.rs`). The registry lives only in memory.
+- `/admin/graphs` exists only when `TM_REGISTER_TOKEN` is set; without it the routes answer 404 like any unknown path. A `tm-graph` started with `--register-url` registers itself, repeats the request as a heartbeat and sends `DELETE` on SIGINT or SIGTERM (`graph/src/register.rs`). For the static graphs `registry::watch_static_graphs` does the same every 10 s. The registry lives only in memory.
 
 ### Shared vehicles (`core/src/sharing/`)
 
