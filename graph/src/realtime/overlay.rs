@@ -499,9 +499,24 @@ fn apply_calls(
         }
     }
 
-    let has_prediction = |c: &CallUpdate| c.arrival.or(c.departure).is_some();
-    let first = updates.iter().position(|u| u.is_some_and(has_prediction));
-    let first = first.unwrap_or(0);
+    let predicted = |i: usize, update: Option<&CallUpdate>| {
+        let call = update.filter(|c| !c.skipped)?;
+        let at = |p, scheduled| Some(scheduled + predict(p, scheduled)?);
+        at(call.arrival, run.arrivals[i]).or(at(call.departure, run.departures[i]))
+    };
+    // Some sources keep old predictions behind the vehicle. Those later than one
+    // ahead of it would make every stop after them as late.
+    if let Some(next_stop) = next_stop {
+        let ahead = (next_stop..count).filter_map(|i| predicted(i, updates[i]));
+        if let Some(ahead) = ahead.min() {
+            for (i, update) in updates.iter_mut().enumerate().take(next_stop) {
+                *update = update.filter(|u| predicted(i, Some(u)) <= Some(ahead));
+            }
+        }
+    }
+    // Without any prediction the position alone tells what was passed.
+    let first = (0..count).find(|&i| predicted(i, updates[i]).is_some());
+    let first = first.unwrap_or(next_stop.map_or(0, |next| next + 1));
     // Before its planned departure only the position tells that a run has left.
     let has_left = next_stop > Some(0) || run.departures[0] <= now;
 

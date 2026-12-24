@@ -386,8 +386,11 @@ async fn a_stop_that_was_passed_keeps_its_time() {
     apply(&state, hm(7, 55), Snapshot::default());
     apply(&state, hm(7, 56), answer(&[(2, hm(7, 58))], Some(2)));
     assert_eq!(departure(&app, 0).await, hm(7, 53));
+    // After midnight a source can put a time that has gone by a day too late.
+    apply(&state, hm(7, 57), answer(&[(2, hm(31, 57))], Some(2)));
+    assert_eq!(departure(&app, 0).await, hm(7, 53));
     // The source brings the stop back: it was not passed.
-    apply(&state, hm(7, 57), answer(&[(1, hm(7, 59)), (2, hm(8, 1))], Some(1)));
+    apply(&state, hm(7, 58), answer(&[(1, hm(7, 59)), (2, hm(8, 1))], Some(1)));
     assert_eq!(departure(&app, 0).await, hm(7, 59));
 
     // The graph has just started: only the position tells that it has left A.
@@ -396,6 +399,12 @@ async fn a_stop_that_was_passed_keeps_its_time() {
     assert_eq!(departure(&app, 0).await, hm(7, 54));
     apply(&state, hm(7, 56), answer(&[(3, hm(8, 9))], Some(3)));
     assert_eq!(departure(&app, 0).await, hm(7, 54));
+
+    // The source has an old prediction for B, which the bus has passed.
+    let (state, app) = graph();
+    apply(&state, hm(8, 11), answer(&[(2, hm(9, 11)), (3, hm(8, 12))], Some(3)));
+    assert_eq!(departure(&app, 1).await, hm(8, 10));
+    assert_eq!(departure(&app, 2).await, hm(8, 12));
 
     // In the end the source has only one delay for the run.
     let (state, app) = graph();
