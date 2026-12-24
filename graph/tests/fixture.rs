@@ -533,6 +533,28 @@ async fn boarding_and_alighting_restrictions_split_patterns() {
 }
 
 #[tokio::test]
+async fn a_request_with_a_bicycle_gets_only_the_trips_that_take_it() {
+    let from_b = |bicycles: &[&str]| {
+        patterns(json!({
+            "stop_ids": ["B"], "date": "2026-11-30", "from_time": hm(8, 0), "to_time": hm(9, 0),
+            "bicycles": bicycles
+        }))
+    };
+    let on_monday = |ids: &[&str]| trips(&ids.iter().map(|id| (*id, "2026-11-30")).collect::<Vec<_>>());
+    let fast = ("R1:1".to_string(), on_monday(&["R1_0810_FAST"]));
+    assert_eq!(
+        summary(&from_b(&["allowed"]).await),
+        [("R1:0".into(), on_monday(&["R1_0800"])), fast.clone()],
+        "the only trip of R1:2 takes none"
+    );
+    assert_eq!(
+        summary(&from_b(&["allowed", "unknown"]).await),
+        [("R1:0".into(), on_monday(&["R1_0800", "R1_0900"])), fast]
+    );
+    assert_eq!(from_b(&[]).await.patterns.len(), 3);
+}
+
+#[tokio::test]
 async fn the_first_rule_that_fits_a_route_holds_against_the_feed() {
     for name in ["1", "R1"] {
         let app = app(AppState::ready(load_with_rules(json!([

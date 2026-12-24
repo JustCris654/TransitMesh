@@ -187,7 +187,9 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
   running max of last arrival `>= from`), then filtered by active service. Of
   two trips that are at every stop at the same moment `is_copy` leaves one out
   (contract 2.6), here and in the lists of departures: in Rome that is a quarter of
-  those between 3 and 6 in the morning.
+  those between 3 and 6 in the morning. The trips that a request with a bicycle does not
+  want are left out before that, so the one that takes it never gives way to one that
+  does not.
 - `src/geometry.rs`: cuts the shape by `shape_dist_traveled` when the trip's
   stop times and the shape both have it and it leads within 500 m of every stop
   of the trip (in some feeds the two are in different units), else projects the
