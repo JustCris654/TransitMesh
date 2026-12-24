@@ -27,6 +27,7 @@ pub fn read(body: &[u8], now: DateTime<Utc>) -> Result<Snapshot, String> {
     let published = message.header.timestamp.unwrap_or(0) as i64;
     let mut snapshot = Snapshot {
         at: now.timestamp(),
+        renewed_at: now.timestamp(),
         ..Snapshot::default()
     };
     for entity in &message.entity {
@@ -47,6 +48,11 @@ pub fn read(body: &[u8], now: DateTime<Utc>) -> Result<Snapshot, String> {
     let is_live = !snapshot.trips.is_empty() || !snapshot.vehicles.is_empty();
     if is_live && published > 0 && age > MAX_AGE.as_secs() as i64 {
         return Err(format!("the message is {age} s old"));
+    }
+    // Alerts can hold for days. A message without anything can come from a
+    // publisher that has stopped.
+    if !is_live && snapshot.alerts.is_empty() && published > 0 {
+        snapshot.renewed_at = published.min(snapshot.at);
     }
     Ok(snapshot)
 }

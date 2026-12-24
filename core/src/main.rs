@@ -1,5 +1,7 @@
+use std::future::IntoFuture;
+
 use tm_core::serve::serve;
-use tm_core::{app, start, Config};
+use tm_core::{app, metrics, start, Config};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -24,6 +26,7 @@ async fn main() -> std::io::Result<()> {
     );
 
     let addr = config.addr.clone();
+    let metrics_addr = config.metrics_addr.clone();
     let (state, worker) = start(config);
     tokio::spawn(async move {
         let error = match worker.await {
@@ -35,6 +38,10 @@ async fn main() -> std::io::Result<()> {
         std::process::exit(1);
     });
 
+    if let Some(addr) = metrics_addr {
+        let listener = tokio::net::TcpListener::bind(&addr).await?;
+        tokio::spawn(axum::serve(listener, metrics::app(state.clone())).into_future());
+    }
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     serve(listener, app(state), async {
         let _ = tokio::signal::ctrl_c().await;

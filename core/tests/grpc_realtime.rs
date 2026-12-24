@@ -113,6 +113,7 @@ fn disrupted() -> Snapshot {
     };
     Snapshot {
         at: 0,
+        renewed_at: 0,
         trips: vec![
             updated("E1", DAY, arrives_late),
             updated("L1", DAY, skips_b),

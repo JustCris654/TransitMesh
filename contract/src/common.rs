@@ -1,3 +1,5 @@
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 /// GTFS `stop_id`, passed through unchanged. Opaque and case-sensitive.
@@ -144,12 +146,23 @@ pub enum ErrorCode {
     OutsideCoverage,
     /// 422 (core): departure date is outside the feed's validity.
     DateOutOfRange,
+    /// 429 (core): too many searches at once; `Retry-After` says when to try again.
+    TooManyRequests,
     /// 503: service is still loading its data.
     NotReady,
     /// 502 (core): the graph failed or timed out.
     GraphUnavailable,
+    /// 504 (core): the search did not end in time.
+    Timeout,
     /// 500: anything else.
     Internal,
+}
+
+/// As in the JSON: `invalid_request`.
+impl fmt::Display for ErrorCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.serialize(f)
+    }
 }
 
 impl ErrorCode {
@@ -161,8 +174,10 @@ impl ErrorCode {
             ErrorCode::Conflict => 409,
             ErrorCode::PayloadTooLarge => 413,
             ErrorCode::OutsideCoverage | ErrorCode::DateOutOfRange => 422,
+            ErrorCode::TooManyRequests => 429,
             ErrorCode::GraphUnavailable => 502,
             ErrorCode::NotReady => 503,
+            ErrorCode::Timeout => 504,
             ErrorCode::Internal => 500,
         }
     }
