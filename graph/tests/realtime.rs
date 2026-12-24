@@ -12,6 +12,7 @@ use common::{
 };
 use serde_json::{json, Value};
 use tm_contract::graph::{PatternTrip, PatternsByStopsResponse};
+use tm_contract::Mode;
 use tm_graph::{
     app,
     realtime::{
@@ -365,10 +366,11 @@ async fn a_stop_that_was_passed_keeps_its_time() {
             ..Snapshot::default()
         }
     };
-    let graph = || {
-        let state = AppState::ready(load_fixture());
+    let start = |feed| {
+        let state = AppState::ready(feed);
         (state.clone(), app(state))
     };
+    let graph = || start(load_fixture());
     let departure = |app: &Router, stop: usize| {
         let app = app.clone();
         async move {
@@ -445,6 +447,13 @@ async fn a_stop_that_was_passed_keeps_its_time() {
     assert_eq!(departure(&app, 1).await, hm(8, 13));
     apply(&state, hm(8, 14), answer(&[(3, hm(8, 23))], Some(3)));
     assert_eq!(departure(&app, 1).await, hm(8, 13));
+    // An early ferry waits at B.
+    let mut ferries = load_fixture();
+    ferries.routes.iter_mut().for_each(|r| r.mode = Mode::Ferry);
+    let (state, app) = start(ferries);
+    apply(&state, hm(8, 4), answer(&[(2, hm(8, 5)), (3, hm(8, 21))], Some(1)));
+    apply(&state, hm(8, 6), answer(&[(3, hm(8, 21))], Some(1)));
+    assert_eq!(departure(&app, 1).await, hm(8, 10));
 }
 
 /// `R1_LATE` leaves A at 24:30.
