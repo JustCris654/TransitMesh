@@ -25,6 +25,10 @@ pub(crate) const MAX_OFFSET_S: i64 = 12 * 3600;
 /// date of the next day.
 const NEAR_S: i64 = 3600;
 
+/// A position older than this does not tell which stops the vehicle has passed:
+/// those that it left since then would still be ahead of it.
+const POSITION_AGE_S: i64 = 180;
+
 /// One run of a trip as the real-time data has it, on the clock of its
 /// service date. Every list has one entry per stop.
 #[derive(Debug)]
@@ -78,9 +82,11 @@ pub struct Overlay {
 }
 
 impl Overlay {
+    /// `before` are the overlays kept until now, the current one first.
     pub fn build(
         feed: &Feed,
         snapshots: &[Arc<Snapshot>],
+        before: &[Arc<Overlay>],
         version: u32,
         now: DateTime<Utc>,
     ) -> Overlay {
@@ -88,6 +94,26 @@ impl Overlay {
             tz: feed.tz(),
             now,
         };
+        let mut vehicles: BTreeMap<&str, &Vehicle> = BTreeMap::new();
+        for vehicle in snapshots.iter().flat_map(|s| &s.vehicles) {
+            let known = vehicles.entry(&vehicle.vehicle_id).or_insert(vehicle);
+            if known.measured_at < vehicle.measured_at {
+                *known = vehicle;
+            }
+        }
+        // The next stop of each run. Of several vehicles the last one counts.
+        let mut next_stops: HashMap<(u32, NaiveDate), usize> = HashMap::new();
+        for vehicle in vehicles.values() {
+            if now.timestamp() - vehicle.measured_at > POSITION_AGE_S {
+                continue;
+            }
+            let run = vehicle.trip.as_ref().and_then(|r| find_run(feed, &clock, r));
+            let Some(run) = run else { continue };
+            if let Some(next) = position_in_trip(feed, run.0, vehicle) {
+                let known = next_stops.entry(run).or_insert(next);
+                *known = next.min(*known);
+            }
+        }
         // The last update of a run counts, and one with an id of the feed more
         // than one that is matched by route and start.
         let is_known = |u: &&TripUpdate| {
@@ -99,7 +125,7 @@ impl Overlay {
         let mut found: BTreeMap<(NaiveDate, String), Run> = BTreeMap::new();
         let mut unmatched = 0;
         for update in others.into_iter().chain(known) {
-            match read_run(feed, &clock, update) {
+            match read_run(feed, &clock, update, &next_stops, before) {
                 Some(run) => {
                     found.insert((run.date, run.trip_id.clone()), run);
                 }
@@ -149,13 +175,6 @@ impl Overlay {
                         }
                     }
                 }
-            }
-        }
-        let mut vehicles: BTreeMap<&str, &Vehicle> = BTreeMap::new();
-        for vehicle in snapshots.iter().flat_map(|s| &s.vehicles) {
-            let known = vehicles.entry(&vehicle.vehicle_id).or_insert(vehicle);
-            if known.measured_at < vehicle.measured_at {
-                *known = vehicle;
             }
         }
         let vehicles: Vec<wire::Vehicle> = vehicles
@@ -259,7 +278,13 @@ pub(crate) fn day_start(date: NaiveDate, tz: Tz) -> i64 {
     (noon - Duration::hours(12)).timestamp()
 }
 
-fn read_run(feed: &Feed, clock: &Clock, update: &TripUpdate) -> Option<Run> {
+fn read_run(
+    feed: &Feed,
+    clock: &Clock,
+    update: &TripUpdate,
+    next_stops: &HashMap<(u32, NaiveDate), usize>,
+    before: &[Arc<Overlay>],
+) -> Option<Run> {
     if update.change == TripChange::Added {
         return added_run(feed, clock, update);
     }
@@ -275,7 +300,13 @@ fn read_run(feed: &Feed, clock: &Clock, update: &TripUpdate) -> Option<Run> {
     }
     match update.change {
         TripChange::Canceled => cancel(&mut run),
-        _ => apply_calls(feed, clock, &mut run, &update.calls),
+        _ => {
+            let next_stop = next_stops.get(&(trip, date)).copied();
+            // A source can leave a run out of one answer.
+            let mut known = before.iter().filter_map(|o| o.run(&run.trip_id, date));
+            let before = known.find(|b| b.trip == run.trip);
+            apply_calls(feed, clock, &mut run, &update.calls, next_stop, before)
+        }
     }
     Some(run)
 }
@@ -424,11 +455,40 @@ fn is_on_time(feed: &Feed, run: &Run) -> bool {
         && run.departures == pattern.departures(row)
 }
 
-/// Predicted times for a run of the timetable: a stop without an update has
-/// the delay of the last one before it, and the stops before the first update
-/// keep their timetable. Times never go back along the run.
-fn apply_calls(feed: &Feed, clock: &Clock, run: &mut Run, calls: &[CallUpdate]) {
+/// The position in its trip of the stop that a vehicle is at or heads for.
+fn position_in_trip(feed: &Feed, trip: u32, vehicle: &Vehicle) -> Option<usize> {
+    let trip = &feed.trips[trip as usize];
+    let stops = &feed.patterns[trip.pattern as usize].stops;
+    let id = vehicle.stop_id.as_deref();
+    let is_there =
+        |&i: &usize| i < stops.len() && id.is_none_or(|id| feed.stop_id(stops[i]) == id);
+    match vehicle.stop_sequence {
+        Some(sequence) => trip.position_of(sequence).filter(is_there),
+        // The run can come there twice: the first time hides nothing.
+        None => id.and_then(|_| (0..stops.len()).find(is_there)),
+    }
+}
+
+/// Predicted times for a run of the timetable: a stop without a prediction has
+/// the delay of the last one before it, and those before the first prediction
+/// keep the timetable. Times never go back along the run.
+///
+/// Sources leave out the stops that the vehicle has passed. But some also leave
+/// out those whose predicted time has gone by, or the first ones of a run that
+/// has not left: `next_stop`, where the vehicle is or heads for, tells them
+/// apart. Up to there a stop before the first prediction keeps the time that it
+/// had in the state `before`, which is the last prediction of its own, and those
+/// behind the vehicle are never later than now.
+fn apply_calls(
+    feed: &Feed,
+    clock: &Clock,
+    run: &mut Run,
+    calls: &[CallUpdate],
+    next_stop: Option<usize>,
+    before: Option<&Run>,
+) {
     let day_start = clock.start_of(run.date);
+    let now = (clock.now.timestamp() - day_start) as ServiceTime;
     let predict = |prediction: Option<Prediction>, scheduled: ServiceTime| {
         let delay = match prediction? {
             Prediction::At(at) => at - day_start - i64::from(scheduled),
@@ -440,11 +500,32 @@ fn apply_calls(feed: &Feed, clock: &Clock, run: &mut Run, calls: &[CallUpdate]) 
     let mut updates: Vec<Option<&CallUpdate>> = vec![None; count];
     let mut next = 0;
     for call in calls {
-        if let Some(position) = position_of(feed, run, call, next) {
+        if let Some(position) = position_of(feed, run, call, next, next_stop) {
             updates[position] = Some(call);
             next = position + usize::from(call.stop_sequence.is_some() || call.stop_id.is_some());
         }
     }
+
+    let predicted = |i: usize, update: Option<&CallUpdate>| {
+        let call = update.filter(|c| !c.skipped)?;
+        let at = |p, scheduled| Some(scheduled + predict(p, scheduled)?);
+        at(call.arrival, run.arrivals[i]).or(at(call.departure, run.departures[i]))
+    };
+    // Some sources keep old predictions behind the vehicle. Those later than one
+    // ahead of it would make every stop after them as late.
+    if let Some(next_stop) = next_stop {
+        let ahead = (next_stop..count).filter_map(|i| predicted(i, updates[i]));
+        if let Some(ahead) = ahead.min() {
+            for (i, update) in updates.iter_mut().enumerate().take(next_stop) {
+                *update = update.filter(|u| predicted(i, Some(u)) <= Some(ahead));
+            }
+        }
+    }
+    // Without any prediction the position alone tells what was passed.
+    let first = (0..count).find(|&i| predicted(i, updates[i]).is_some());
+    let first = first.unwrap_or(next_stop.map_or(0, |next| next + 1));
+    // Before its planned departure only the position tells that a run has left.
+    let has_left = next_stop > Some(0) || run.departures[0] <= now;
 
     // Arrival and departure of every stop in one list.
     let mut times = Vec::with_capacity(2 * count);
@@ -473,12 +554,19 @@ fn apply_calls(feed: &Feed, clock: &Clock, run: &mut Run, calls: &[CallUpdate]) 
                 known
             }
         };
-        for (scheduled, prediction) in scheduled.into_iter().zip(predictions) {
+        let mut known = scheduled;
+        if i < first && has_left && next_stop.is_none_or(|next| i <= next) {
+            known = before.map_or(scheduled, |b| [b.arrivals[i], b.departures[i]]);
+        }
+        if i < first && Some(i) < next_stop {
+            known = known.map(|t| t.min(now));
+        }
+        for (known, prediction) in known.into_iter().zip(predictions) {
             delay = prediction.or(delay);
             if delay.is_some() && run.stop_states[i] == RealtimeState::Scheduled {
                 run.stop_states[i] = RealtimeState::Updated;
             }
-            times.push(scheduled + delay.unwrap_or(0));
+            times.push(known + delay.unwrap_or(0));
             is_predicted.push(prediction.is_some());
         }
     }
@@ -519,8 +607,15 @@ fn restrict<'a>(positions: &mut Vec<u32>, more: impl Iterator<Item = &'a u32>) {
 /// The stop an update is about, at `next` or after it. When the sequence
 /// number and the stop disagree the stop counts, if the run still calls there.
 /// If not, the number counts only for a stop that is unknown or another
-/// platform: any other one is of another version of the trip.
-fn position_of(feed: &Feed, run: &Run, call: &CallUpdate, next: usize) -> Option<usize> {
+/// platform: any other one is of another version of the trip. An update without
+/// a stop is about `next_stop`, where the vehicle is, or else the first one.
+fn position_of(
+    feed: &Feed,
+    run: &Run,
+    call: &CallUpdate,
+    next: usize,
+    next_stop: Option<usize>,
+) -> Option<usize> {
     let trip: &TripRec = &feed.trips[run.trip? as usize];
     let is_stop = |i: usize, id: &str| feed.stop_id(run.stops[i]) == id;
     let by_sequence = call
@@ -536,7 +631,7 @@ fn position_of(feed: &Feed, run: &Run, call: &CallUpdate, next: usize) -> Option
                     || other_platform(feed, run.stops[i], call).is_some()
             })),
         (None, _) if call.stop_sequence.is_some() => by_sequence,
-        (None, _) => (next == 0).then_some(0),
+        (None, _) => (next == 0).then_some(next_stop.unwrap_or(0)),
     }
 }
 

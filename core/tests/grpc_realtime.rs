@@ -141,6 +141,7 @@ fn disrupted() -> Snapshot {
             ..TripRef::default()
         }),
         stop_id: None,
+        stop_sequence: None,
         measured_at: MIDNIGHT + 8 * 3600,
     };
     Snapshot {
