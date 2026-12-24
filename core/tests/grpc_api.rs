@@ -258,6 +258,18 @@ async fn native_client_gets_the_plan_of_the_json_api() {
         ),
         (
             PlanRequest {
+                own_vehicle: Some(v1::OwnVehicle {
+                    mode: v1::Mode::Moped as i32,
+                    uses: vec![v1::own_vehicle::Use::Park as i32],
+                    ..Default::default()
+                }),
+                ..request(near, near)
+            },
+            Code::InvalidArgument,
+            "invalid_request",
+        ),
+        (
+            PlanRequest {
                 max_itineraries: Some(259),
                 ..request(near, near)
             },

@@ -879,6 +879,7 @@ impl Rental {
             stop_id: None,
             feed_id: None,
             station_id: None,
+            parking: None,
         }
     }
 }

@@ -6,7 +6,9 @@ use std::ops::RangeInclusive;
 use chrono::{DateTime, FixedOffset, NaiveDate};
 use serde::{Deserialize, Serialize};
 
-use crate::common::{Bbox, BicycleState, Geometry, LatLon, Mode, RouteId, StopId, TripId};
+use crate::common::{
+    Bbox, BicycleRule, BicycleState, Geometry, LatLon, Mode, RouteId, StopId, TripId,
+};
 use crate::graph::Licence;
 use crate::realtime::{Alert, RealtimeState};
 
@@ -25,6 +27,9 @@ pub const DEFAULT_ACCESS_M: u32 = 1000;
 pub const MIN_WALK_SPEED_MPS: f64 = 0.5;
 pub const MAX_WALK_SPEED_MPS: f64 = 2.0;
 pub const DEFAULT_WALK_SPEED_MPS: f64 = 1.3;
+/// `OwnVehicle::max_ride_s` bounds. The default depends on the vehicle.
+pub const MIN_RIDE_S: u32 = 300;
+pub const MAX_RIDE_S: u32 = 3600;
 
 /// `POST /plan`
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -67,6 +72,9 @@ pub struct PlanRequest {
     /// `car`. Empty: none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sharing_modes: Vec<Mode>,
+    /// The traveller's own vehicle. Not with `on_board`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_vehicle: Option<OwnVehicle>,
     /// Most changes of vehicle, 0 for direct journeys only. The limit of the
     /// core (default 5) holds next to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -84,6 +92,44 @@ pub struct PlanRequest {
     /// Also list the `steps` of every walk leg.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub walk_steps: bool,
+}
+
+/// A vehicle of the traveller and what may be done with it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnVehicle {
+    /// `bicycle`, `scooter` (kick scooter) or `car`.
+    pub mode: Mode,
+    /// At least one. Each gives itineraries of its own, next to those without
+    /// the vehicle.
+    pub uses: Vec<VehicleUse>,
+    /// Where the vehicle stands. Absent: the traveller has it with them at the
+    /// origin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parked_at: Option<LatLon>,
+    /// `Parking::parking_id` of that place, for what is known of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parking_id: Option<String>,
+    /// 300..=3600. Longest way on the vehicle to a stop, from one or between two,
+    /// in seconds. Default: `bicycle` 1200, `scooter` 900, `car` 1800.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_ride_s: Option<u32>,
+    /// `on_board` may also take the rides of which it is not known whether they
+    /// take a bicycle.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_unknown: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VehicleUse {
+    /// From door to door without public transport. Not for a `car`.
+    WholeWay,
+    /// Between one end of the journey and public transport: it is left at a
+    /// parking place near a stop, or taken there with `parked_at`.
+    Park,
+    /// Taken on board of public transport, and used at both ends and between two
+    /// rides. Only a `bicycle`.
+    OnBoard,
 }
 
 /// A stop, which names the place that it belongs to: a station, or the stops
@@ -140,6 +186,52 @@ impl PlanRequest {
     /// The effective walking speed, or an error message for a 400.
     pub fn walk_speed(&self) -> Result<f64, String> {
         walk_speed(self.walk_speed_mps)
+    }
+}
+
+impl OwnVehicle {
+    /// The error message for a 400 when it asks for what cannot be, except for
+    /// the coordinates.
+    pub fn check(&self) -> Result<(), String> {
+        self.max_ride()?;
+        let mode = self.mode;
+        if self.uses.is_empty() {
+            return Err("own_vehicle.uses must not be empty".into());
+        }
+        if self.uses.contains(&VehicleUse::WholeWay) && mode == Mode::Car {
+            return Err("own_vehicle: a car cannot be used for the whole way".into());
+        }
+        if self.uses.contains(&VehicleUse::OnBoard) {
+            if mode != Mode::Bicycle {
+                return Err("own_vehicle: only a bicycle can be taken on board".into());
+            }
+            if self.parked_at.is_some() {
+                return Err("own_vehicle: on_board cannot be used with parked_at".into());
+            }
+        }
+        if self.parking_id.is_some() && self.parked_at.is_none() {
+            return Err("own_vehicle.parking_id needs parked_at".into());
+        }
+        Ok(())
+    }
+
+    /// The effective `max_ride_s`, or an error message for a 400.
+    pub fn max_ride(&self) -> Result<u32, String> {
+        let default = match self.mode {
+            Mode::Bicycle => 1200,
+            Mode::Scooter => 900,
+            Mode::Car => 1800,
+            mode => {
+                let message = "own_vehicle.mode must be bicycle, scooter or car, got";
+                return Err(format!("{message} {mode:?}"));
+            }
+        };
+        bounded(
+            "own_vehicle.max_ride_s",
+            self.max_ride_s,
+            MIN_RIDE_S..=MAX_RIDE_S,
+            default,
+        )
     }
 }
 
@@ -207,14 +299,20 @@ pub struct Itinerary {
     pub duration_s: u32,
     /// Transit legs minus one, never negative.
     pub transfers: u32,
+    /// Of the walk legs. The ways with an own vehicle do not count, also where
+    /// it is pushed.
     pub walk_distance_m: u32,
+    /// How the itinerary uses the own vehicle of the request; absent when it does
+    /// not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vehicle_use: Option<VehicleUse>,
     /// Contiguous: each leg's `to` and `arrival` equal the next leg's
     /// `from` and (at most) `departure`.
     pub legs: Vec<Leg>,
 }
 
-/// One leg. For `mode == walk` and for a shared vehicle, `route`, `trip_id`
-/// and `headsign` are `null` and `intermediate_stops` is empty.
+/// One leg. For `mode == walk`, for a shared vehicle and for an own one, `route`,
+/// `trip_id` and `headsign` are `null` and `intermediate_stops` is empty.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Leg {
     pub mode: Mode,
@@ -263,6 +361,12 @@ pub struct Leg {
     /// Set for a ride on a shared vehicle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rental: Option<RentalVehicle>,
+    /// Set for a way on the traveller's own vehicle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_vehicle: Option<OwnRide>,
+    /// Transit legs, when the request has the use `on_board`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bicycles: Option<BicycleRule>,
     /// With `leg_alternatives`: other departures of any line between the two
     /// stops, or others of the same places, by departure.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -271,10 +375,24 @@ pub struct Leg {
     /// departure arrives more than 30 minutes later.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tight_change: bool,
-    /// With `walk_steps`: what to do along a walk leg, from `depart` to
-    /// `arrive`.
+    /// With `walk_steps`: what to do along a walk leg, or a way on an own bicycle
+    /// or kick scooter, from `depart` to `arrive`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<WalkStep>,
+}
+
+/// A way on the traveller's own vehicle.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnRide {
+    /// Seconds of the leg before it moves: to unlock it, or to get off a platform
+    /// with it.
+    pub take_s: u32,
+    /// Seconds of the leg after it has stopped: to park and lock it, or to get to
+    /// a platform with it.
+    pub leave_s: u32,
+    /// The stretches where it is pushed, each as the indices of the first and the
+    /// last point in the leg's `geometry`.
+    pub pushed: Vec<[u32; 2]>,
 }
 
 /// One instruction of a walk, as data: the client writes the sentence.
@@ -402,6 +520,9 @@ pub struct LegAlternative {
     /// It fits between the legs before and after this one. False for the next
     /// departure when it comes too late for the rest of the itinerary.
     pub keeps_connections: bool,
+    /// As in [`Leg`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bicycles: Option<BicycleRule>,
 }
 
 /// A vehicle, or a kind of vehicle at a station, that can be rented.
@@ -441,8 +562,9 @@ pub struct LegRoute {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Place {
-    /// Name of the stop or sharing station, `"Origin"` / `"Destination"` for the request
-    /// points, empty where a shared vehicle is taken or left in the street.
+    /// Name of the stop, sharing station or parking place, `"Origin"` /
+    /// `"Destination"` for the request points, empty where a shared vehicle is taken
+    /// or left in the street and for a parking place without a name.
     pub name: String,
     pub lat: f64,
     pub lon: f64,
@@ -455,6 +577,38 @@ pub struct Place {
     /// Set when the place is a station of the sharing system of the ride.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub station_id: Option<String>,
+    /// Set where the own vehicle is parked or was parked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parking: Option<Parking>,
+}
+
+/// What is known of a place to park, `null` where nothing is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Parking {
+    /// Opaque, for `OwnVehicle::parking_id`. `null` for `none_known`.
+    pub parking_id: Option<String>,
+    pub kind: ParkingKind,
+    pub covered: Option<bool>,
+    /// Somebody watches over it.
+    pub supervised: Option<bool>,
+    /// It has to be paid.
+    pub fee: Option<bool>,
+    /// Places for this kind of vehicle in all, not those that are free.
+    pub capacity: Option<u32>,
+    /// In the syntax of the `opening_hours` tag of OpenStreetMap.
+    pub opening_hours: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ParkingKind {
+    BicycleParking,
+    ParkAndRide,
+    /// A public car park beside a station that is not marked as a park and ride.
+    CarPark,
+    /// No place for bicycles is known at this station: the traveller has to find
+    /// something to lock it to. The position is that of the stop.
+    NoneKnown,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -554,6 +708,9 @@ pub struct InfoResponse {
     pub feeds: Vec<FeedSummary>,
     /// Lines the map must display, e.g. OSM and feed attribution.
     pub attributions: Vec<String>,
+    /// What `own_vehicle` can ask for on this server.
+    #[serde(default)]
+    pub own_vehicles: Vec<OwnVehicleUses>,
     /// Configured graphs that did not answer before the startup deadline
     /// (optional graphs only); they are not used until the core restarts.
     #[serde(default)]
@@ -585,6 +742,12 @@ pub struct FeedSummary {
     pub bicycles: BicycleState,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnVehicleUses {
+    pub mode: Mode,
+    pub uses: Vec<VehicleUse>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -608,6 +771,7 @@ mod tests {
             search_window_s: None,
             max_access_m: None,
             sharing_modes: Vec::new(),
+            own_vehicle: None,
             max_transfers: None,
             avoid_modes: Vec::new(),
             walk_speed_mps: None,
@@ -672,5 +836,57 @@ mod tests {
             Err("walk_speed_mps must be between 0.5 and 2, got 2.1".into())
         );
         assert!(speed(Some(f64::NAN)).walk_speed().is_err());
+    }
+    #[test]
+    fn own_vehicle_uses() {
+        use VehicleUse::*;
+        let own = |mode, uses: &[VehicleUse]| OwnVehicle {
+            mode,
+            uses: uses.to_vec(),
+            parked_at: None,
+            parking_id: None,
+            max_ride_s: None,
+            include_unknown: false,
+        };
+        for (mode, uses) in [
+            (Mode::Bicycle, &[WholeWay, Park, OnBoard][..]),
+            (Mode::Scooter, &[WholeWay, Park]),
+            (Mode::Car, &[Park]),
+        ] {
+            assert_eq!(own(mode, uses).check(), Ok(()));
+            assert!(own(mode, &[]).check().is_err());
+        }
+        for (mode, uses) in [
+            (Mode::Car, WholeWay),
+            (Mode::Car, OnBoard),
+            (Mode::Scooter, OnBoard),
+            (Mode::Moped, Park),
+            (Mode::Walk, WholeWay),
+        ] {
+            assert!(own(mode, &[uses]).check().is_err(), "{mode:?} {uses:?}");
+        }
+        let parked = |uses: &[VehicleUse]| OwnVehicle {
+            parked_at: Some(LatLon {
+                lat: 45.4821,
+                lon: 12.2317,
+            }),
+            parking_id: Some("way/1".into()),
+            ..own(Mode::Bicycle, uses)
+        };
+        assert_eq!(parked(&[WholeWay, Park]).check(), Ok(()));
+        assert!(parked(&[OnBoard]).check().is_err());
+        assert!(OwnVehicle {
+            parked_at: None,
+            ..parked(&[Park])
+        }
+        .check()
+        .is_err());
+        assert_eq!(own(Mode::Car, &[Park]).max_ride(), Ok(1800));
+        let long = |s| OwnVehicle {
+            max_ride_s: Some(s),
+            ..own(Mode::Car, &[Park])
+        };
+        assert_eq!(long(3600).max_ride(), Ok(3600));
+        assert!(long(3601).check().is_err());
     }
 }

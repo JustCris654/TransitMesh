@@ -11,7 +11,7 @@ use chrono::{DateTime, FixedOffset, NaiveDate, TimeDelta, Utc};
 use chrono_tz::Tz;
 use tm_contract::graph::{Stop, MAX_WINDOW_SECONDS};
 use tm_contract::mobility::{TripDetail, TripStopTime};
-use tm_contract::plan::{walk_speed, MAX_ACCESS_M};
+use tm_contract::plan::{walk_speed, OwnVehicle, VehicleUse, MAX_ACCESS_M};
 use tm_contract::realtime::{Alert, AlertTarget, RealtimeState, Vehicle};
 use tm_contract::{ErrorCode, LatLon, Mode, ServiceTime};
 use tm_proto::v1::change::Verdict;
@@ -24,7 +24,7 @@ use super::realtime::Realtime;
 use crate::alternatives::{enough_to_spare_s, place, Departures, Gap, Other};
 use crate::graph_client::{CallStats, GraphError};
 use crate::graphs::RegionalGraph;
-use crate::plan::{check_point, resolve_departure, ServiceClock};
+use crate::plan::{check_own_vehicle, check_point, resolve_departure, ServiceClock};
 use crate::planner::{PlanGraphs, Segments};
 use crate::raptor::{PatternStore, Ride};
 use crate::stops::StopIdx;
@@ -138,6 +138,8 @@ pub async fn refresh(
     let to = request.to.map(|p| LatLon { lat: p.lat, lon: p.lon });
     let to = to.map(|p| check_point(p, "to")).transpose()?;
     let destination = to.map(|p| planner.snap_request_point(p, "destination")).transpose()?;
+    let own_vehicle = request.own_vehicle.map(convert::own_vehicle).transpose()?;
+    own_vehicle.as_ref().map(check_use).transpose()?;
     let to_place = request.to_place.map(convert::stop_ref);
     let to_place = to_place.map_or(Vec::new(), |stop| planner.stops_of_place(&stop));
     let mut feeds: Vec<_> = rides.iter().filter_map(|r| graph_of(planner, r)).collect();
@@ -277,6 +279,15 @@ fn check_rides(rides: &[ItineraryRide]) -> Result<Vec<NaiveDate>, ApiError> {
         date.ok_or_else(|| ApiError::invalid_request("service_date is required"))
     };
     rides.iter().map(date_of).collect()
+}
+
+/// The vehicle is in one use, that of the journey.
+fn check_use(own: &OwnVehicle) -> Result<(), ApiError> {
+    check_own_vehicle(own)?;
+    match own.uses[..] {
+        [VehicleUse::Park | VehicleUse::OnBoard] => Ok(()),
+        _ => Err(ApiError::invalid_request("own_vehicle.uses must be park or on_board")),
+    }
 }
 
 /// `None` when the trip is not the one of the ride any more.
