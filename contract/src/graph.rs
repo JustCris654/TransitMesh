@@ -6,8 +6,7 @@ use rkyv::Archive;
 use serde::{Deserialize, Serialize};
 
 use crate::common::{
-    Bbox, Geometry, Mode, PatternId, RouteId, ServiceId, ServiceTime,
-    StopId, TripId,
+    Bbox, Geometry, Mode, PatternId, RouteId, ServiceId, ServiceTime, StopId, TripId,
 };
 use crate::realtime::{Alert, RealtimeState};
 use crate::wire::DateAsDays;

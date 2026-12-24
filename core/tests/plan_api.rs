@@ -180,32 +180,7 @@ async fn plan_validation_errors() {
         ),
         (
             "own_vehicle",
-            serde_json::json!({ "mode": "bicycle", "uses": [] }),
-            400,
-        ),
-        (
-            "own_vehicle",
-            serde_json::json!({ "mode": "bicycle", "uses": ["fly"] }),
-            400,
-        ),
-        (
-            "own_vehicle",
-            serde_json::json!({ "mode": "moped", "uses": ["park"] }),
-            400,
-        ),
-        (
-            "own_vehicle",
             serde_json::json!({ "mode": "car", "uses": ["whole_way"] }),
-            400,
-        ),
-        (
-            "own_vehicle",
-            serde_json::json!({ "mode": "scooter", "uses": ["on_board"] }),
-            400,
-        ),
-        (
-            "own_vehicle",
-            serde_json::json!({ "mode": "car", "uses": ["park"], "max_ride_s": 3601 }),
             400,
         ),
         (

@@ -6,9 +6,7 @@ use std::ops::RangeInclusive;
 use chrono::{DateTime, FixedOffset, NaiveDate};
 use serde::{Deserialize, Serialize};
 
-use crate::common::{
-    Bbox, Geometry, LatLon, Mode, RouteId, StopId, TripId,
-};
+use crate::common::{Bbox, Geometry, LatLon, Mode, RouteId, StopId, TripId};
 use crate::graph::Licence;
 use crate::realtime::{Alert, RealtimeState};
 
@@ -832,6 +830,7 @@ mod tests {
         );
         assert!(speed(Some(f64::NAN)).walk_speed().is_err());
     }
+
     #[test]
     fn own_vehicle_uses() {
         use VehicleUse::*;
