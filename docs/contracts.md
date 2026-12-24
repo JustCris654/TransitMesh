@@ -810,6 +810,10 @@ source, or while no source answers, every endpoint answers from it alone.
   before the first prediction therefore keeps the time that it had in the last
   state with the run: the last prediction of its own. A run that the sources no
   longer have is forgotten 5 minutes after its end.
+- **The next round.** Some sources keep the trip when its vehicle begins again.
+  What they say about a stop that a position had shown behind the vehicle, and
+  that the run left more than 10 minutes ago, both by its last times and by the
+  timetable, does not count: the run stays as it was.
 - **Place of the vehicle.** The position of the vehicle, if it is not more than
   3 minutes old, limits every time, whatever the source predicts. Some sources
   name the last stop until the vehicle is at the next one, others the next one

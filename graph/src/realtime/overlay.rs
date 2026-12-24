@@ -39,6 +39,10 @@ const AT_STOP_M: f64 = 50.0;
 /// at the earliest: they wait there, a bus at a later stop is about to leave.
 const WAIT_S: ServiceTime = 60;
 
+/// A run does not come back to a stop that it left longer ago than this: what a source
+/// then says is about the next round of its vehicle.
+const AGAIN_S: ServiceTime = 600;
+
 /// One run of a trip as the real-time data has it, on the clock of its
 /// service date. Every list has one entry per stop.
 #[derive(Debug, Clone)]
@@ -48,6 +52,8 @@ pub struct Run {
     /// The trip of the timetable; `None` for an added one.
     pub trip: Option<u32>,
     pub state: RealtimeState,
+    /// The furthest stop that a position had the vehicle at or on its way to.
+    reached: usize,
     pub route: u32,
     pub direction_id: Option<u8>,
     pub headsign: Option<String>,
@@ -333,7 +339,22 @@ fn read_run(
             let place = places.get(&(trip, date)).copied();
             let before = before.and_then(|o| o.last_known(&run.trip_id, date));
             let before = before.filter(|b| b.trip == run.trip);
-            apply_calls(feed, clock, &mut run, &update.calls, place, before)
+            apply_calls(feed, clock, &mut run, &update.calls, place, before);
+
+            let now = (clock.now.timestamp() - clock.start_of(date)) as ServiceTime;
+            let to_come = run.departures.partition_point(|&t| t <= now);
+            let next = place.map_or(to_come, |p| p.next_stop);
+            let trip = &feed.trips[trip as usize];
+            let planned = feed.patterns[trip.pattern as usize].departures(trip.row as usize);
+            // Named too far ahead before the start, it comes back in time.
+            let is_again = |b: &&Run| {
+                b.reached > next + 1 && now - planned[next].max(b.departures[next]) > AGAIN_S
+            };
+            if let Some(before) = before.filter(is_again) {
+                return Some(before.clone());
+            }
+            let reached = place.map_or(0, |p| p.next_stop);
+            run.reached = before.map_or(reached, |b| b.reached.max(reached));
         }
     }
     Some(run)
@@ -458,6 +479,7 @@ fn timetable_run(feed: &Feed, index: u32, date: NaiveDate) -> Run {
         date,
         trip: Some(index),
         state: RealtimeState::Scheduled,
+        reached: 0,
         route: trip.route,
         direction_id: trip.direction_id,
         headsign: trip.headsign.clone(),
@@ -835,6 +857,7 @@ fn added_run(feed: &Feed, clock: &Clock, update: &TripUpdate) -> Option<Run> {
         date,
         trip: None,
         state: RealtimeState::Added,
+        reached: 0,
         route,
         direction_id: update
             .trip

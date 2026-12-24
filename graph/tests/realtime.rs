@@ -513,7 +513,20 @@ async fn a_round_ends_where_it_began() {
     end.vehicles[0].stop_id = Some("A".into());
     end.vehicles[0].stop_sequence = None;
     apply(&state, hm(8, 43), end);
-    assert_eq!(departures(&app).await[..3], [hm(8, 0), hm(8, 10), hm(8, 20)]);
+    let round = departures(&app).await;
+    assert_eq!(round[..3], [hm(8, 0), hm(8, 10), hm(8, 20)]);
+    // The bus goes on with the next round, and the source has the same trip for it.
+    let again = &[(1, hm(8, 56)), (2, hm(9, 6)), (3, hm(9, 16)), (4, hm(9, 36))];
+    for place in [None, Some((1, 0.0)), Some((2, 0.5))] {
+        apply(&state, hm(8, 55), seen(again, place));
+        assert_eq!(departures(&app).await, round);
+    }
+
+    // Before the start some sources name a stop too far ahead.
+    let (state, app) = start(load_fixture());
+    apply(&state, hm(7, 50), seen(&[(1, hm(8, 0))], Some((3, 0.5))));
+    apply(&state, hm(8, 5), seen(&[(1, hm(8, 9))], Some((1, 0.0))));
+    assert_eq!(departures(&app).await, [hm(8, 9), hm(8, 19), hm(8, 29)]);
 }
 
 /// `R1_LATE` leaves A at 24:30.
