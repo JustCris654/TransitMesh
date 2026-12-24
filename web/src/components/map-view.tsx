@@ -56,9 +56,9 @@ export interface MapViewProps {
   /** A button of the right-click (long-press) menu: set that point as origin or destination. */
   onUsePoint: (options: { role: EndpointRole; point: LatLon }) => void
   /** Whether the zoom is close enough for the stops layer (zoom 14+). */
-  onStopsZoomChange?: (isZoomedIn: boolean) => void
+  onStopsZoomChange: (isZoomedIn: boolean) => void
   /** Called with the `feed_id`s of each `ListStopsInBbox` response so `GetInfo` can refresh on a new graph. */
-  onStopsFeedIds?: (feedIds: string[]) => void
+  onStopsFeedIds: (feedIds: string[]) => void
   onEndpointDrag: (options: { role: EndpointRole; point: LatLon }) => void
   /** Called with the centre of the map after each move. */
   /** `null` while the map shows so much that its centre says nothing of where the user looks. */
@@ -111,14 +111,16 @@ export function MapView({
   const [isStyleReady, setIsStyleReady] = useState(false)
   const findVehiclePopup = useTransitVehicles({ mapRef, isStyleReady, isEnabled: isVehiclesVisible, onSeen: onVehiclesSeen })
   const findSharingPopup = useSharing({ mapRef, isStyleReady, isEnabled: isSharingVisible, systems: sharingSystems })
-  const callbacksRef = useRef({ onMove, timeZone, onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup, isGuiding, onReady })
+  /** What the listeners of the map, set once, see of the last render. */
+  const callbacks = { onMove, timeZone, onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup, isGuiding, onReady }
+  const callbacksRef = useRef(callbacks)
   /** The open popup, if any: a network stop's or the right-click menu. */
   const popupRef = useRef<Popup | null>(null)
   /** Set once the user pans or zooms, or an itinerary is framed: the startup view is then left alone. */
   const hasMovedRef = useRef(false)
 
   useEffect(() => {
-    callbacksRef.current = { onMove, timeZone, onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup, isGuiding, onReady }
+    callbacksRef.current = callbacks
   })
 
   useEffect(() => {
