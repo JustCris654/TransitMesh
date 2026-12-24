@@ -10,7 +10,7 @@ export const MAX_ACCURACY_M = 100
 export const GOOD_ACCURACY_M = 30
 /** A faster move is a jump, unless `AGREEING_POSITIONS` in a row say the same. */
 export const MAX_FOOT_MPS = 3
-export const MAX_VEHICLE_MPS = 60
+export const MAX_VEHICLE_MPS = 95
 export const AGREEING_POSITIONS = 3
 export const NO_SIGNAL_S = 20
 /** After a longer pause between two positions, the speed is measured from anew. */
@@ -19,9 +19,13 @@ export const GAP_S = 30
 export const TRAIL_S = 90
 /** A position is looked for on the line this far before and after the last one, and further after a pause. */
 export const FOLLOW_M = 300
-export const FOLLOW_VEHICLE_MPS = 40
 /** Farther back than this from the furthest point, a road that the line uses twice is the later one. */
 export const FOLLOW_BACK_M = 80
+/** On foot first only as far as somebody can have walked since then, so much before and after it, and this near the path. */
+export const REACH_M = 15
+export const REACH_BACK_M = 30
+export const REACH_FIRST_M = 45
+export const REACH_BESIDE_M = 20
 
 // Speeds.
 export const SPEED_WINDOW_S = 10
@@ -43,6 +47,9 @@ export const TRAIN_MARGIN_S = 240
 export const STARTED_M = 30
 export const STARTED_ALONG_M = 25
 export const STARTED_S = 8
+/** The same for who was told to leave. */
+export const LEAVING_ALONG_M = 15
+export const LEAVING_S = 3
 /** Who stands this near the start for some seconds has not left yet. */
 export const NOT_LEFT_M = 60
 export const NOT_LEFT_S = 20
@@ -54,23 +61,52 @@ export const PACE_WINDOW_S = 60
 /** Length of a walk that has no path, for each metre of straight line. */
 export const WALK_DETOUR = 1.3
 export const AT_STOP_M = 30
+/** This near, there is nothing between the traveller and the stop. */
+export const AT_STOP_SURE_M = 15
 export const NEAR_STOP_M = 50
 export const NEAR_STOP_STILL_S = 10
 export const OFF_PATH_M = 35
 export const OFF_PATH_S = 10
 export const REROUTE_EVERY_S = 30
 export const LATE_RISK_S = 60
-/** The pace wavers with the positions. */
+/** The pace wavers with the positions: a warning needs some time, and the screen a change of so much. */
 export const LATE_RISK_FOR_S = 30
+export const MARGIN_STEP_S = 20
 /** A walk that takes this much longer than there is time for misses the ride. */
 export const MISSED_GRACE_S = 30
 export const MISSED_AFTER_S = 180
 export const MISSED_FROM_M = 100
 /** From the point of a station to the far end of its platforms: who waits there is at the station. */
 export const PLATFORM_M = 300
+/** Two rides in a row on trains of the same number are one train when it stands no longer than this between them. Two feeds place a station up to so far apart. */
+export const STAY_ON_S = 600
+export const SAME_STATION_M = 1000
 export const ARRIVED_M = 25
+/** So many times as much way still to go as there is distance is a way round something. */
+export const WALK_ROUND = 2.5
 export const ARRIVED_STILL_M = 40
 export const ARRIVED_STILL_S = 20
+
+// Turns.
+/** A turn is told this long before it at the pace of the traveller, within these distances. */
+export const TURN_S = 25
+export const TURN_MIN_M = 20
+export const TURN_MAX_M = 60
+/** Nearer than this, no distance is said. */
+export const TURN_NOW_M = 15
+/** A turn stays on the screen until this far after it, but not beyond half of the way to the next one. */
+export const TURN_PASSED_M = 10
+/** Turns closer than this to each other are told together. */
+export const TURN_JOIN_M = 20
+export const MAX_JOINED_TURNS = 3
+/** The turns this near the stop are told before getting off. */
+export const FIRST_TURNS_M = 50
+/** A new walk whose first metres go back by more than this begins behind the traveller, who has turned round after as many. */
+export const TURN_BACK_DEGREES = 135
+export const TURN_BACK_M = 15
+/** After so many new walks in so long, the traveller knows better: no more signals on foot. */
+export const QUIET_AFTER = 3
+export const QUIET_WITHIN_S = 600
 
 // At the stop.
 export const AWAY_M = 80
@@ -106,6 +142,8 @@ export const BOARDING_FAR_S = 300
 
 // On board.
 export const PASSED_STOP_M = 30
+/** On a train that stands at a stop, the traveller is no farther than this from the point of the stop. */
+export const STANDING_M = 150
 /** Less than this is the rounding of a timetable. */
 export const LAG_S = 120
 export const OFF_ROUTE_S = 20
@@ -151,8 +189,19 @@ export const PLACE_POINT_M = 50
 export const PLACE_POINT_S = 120
 /** With less than this between the best two, the traveller is asked. */
 export const PLACE_CLEAR = 1
+/** With less than this they count as equal. */
+export const PLACE_SAME = 0.4
 /** A guess that nobody corrects in this time is taken as right. */
 export const QUESTION_S = 30
+
+// Changes.
+/** Less than this between the arrival at the stop and the departure is little, as in a plan. */
+export const TIGHT_S = 60
+/** Shortly before getting off the times are good. Until then a change counts as lost only when this much is missing. */
+export const CHANGE_SOON_S = 600
+export const LOST_FAR_S = 180
+/** One refresh can be wrong. */
+export const AGREEING_REFRESHES = 2
 
 // Data.
 export const REFRESH_WAITING_S = 20
@@ -166,6 +215,10 @@ export const SEARCH_OLD_S = 60
 export const STALE_DATA_S = 90
 /** So long the last predictions of a trip stand when an answer has none. */
 export const KEEP_PREDICTION_S = 120
+/** The time with the page hidden does not count for that, up to this much. */
+export const KEEP_HIDDEN_S = 900
+/** So long after the end of the journey, nobody needs the times and the screen any more. */
+export const FORGOTTEN_S = 1800
 /** What another journey must save to be proposed when the next departure is taken. */
 export const BETTER_S = 300
 export const MAX_PROPOSALS = 3

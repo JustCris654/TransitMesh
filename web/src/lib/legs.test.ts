@@ -27,6 +27,9 @@ function makeLeg(overrides: Partial<Leg>): Leg {
     route: null,
     trip_id: null,
     service_date: null,
+    trip_short_name: null,
+    from_index: null,
+    to_index: null,
     headsign: null,
     intermediate_stops: [],
     geometry: { type: 'LineString', coordinates: [[12.243, 45.4915], [12.245396, 45.49316]] },
@@ -37,6 +40,7 @@ function makeLeg(overrides: Partial<Leg>): Leg {
     rental: null,
     alternatives: [],
     tight_change: false,
+    steps: [],
     ...overrides,
   }
 }
@@ -63,6 +67,13 @@ describe('resolveLegColors', () => {
     expect(resolveLegColors(bus)).toEqual({ color: '#1B5E9E', textColor: '#FFFFFF' })
     const yellow = makeLeg({ mode: 'bus', route: { route_id: 'Y', agency_name: null, short_name: 'Y', long_name: null, color: '#FFE000', text_color: 'nope' } })
     expect(resolveLegColors(yellow)).toEqual({ color: '#FFE000', textColor: '#1D2433' })
+  })
+
+  it('gives a line that is white in the feed the colour of its mode', () => {
+    const line = (color: string) => resolveLegColors(makeLeg({ mode: 'ferry', feed_id: 'actv-nav', route: { route_id: '1', agency_name: null, short_name: '1', long_name: null, color, text_color: '#000000' } }))
+    expect(line('#FFFFFF')).toEqual({ color: '#00838F', textColor: '#FFFFFF' })
+    expect(line('#F8F8FF').color).toBe('#00838F')
+    expect(line('#FCFF01')).toEqual({ color: '#FCFF01', textColor: '#000000' })
   })
 })
 

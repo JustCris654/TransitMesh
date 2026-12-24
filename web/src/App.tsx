@@ -252,6 +252,7 @@ export function App() {
       // The normal pace is the core's own.
       walk_speed_mps: walkSpeedMps === DEFAULT_WALK_SPEED_MPS ? undefined : walkSpeedMps,
       leg_alternatives: true,
+      walk_steps: true,
     })
   }
 

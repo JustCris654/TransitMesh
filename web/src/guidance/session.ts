@@ -1,5 +1,5 @@
 import { apiClient } from '../api/client.ts'
-import type { Itinerary, Leg, PlanRequest } from '../api/contract.ts'
+import type { Itinerary, PlanRequest } from '../api/contract.ts'
 import { isApiError } from '../api/errors.ts'
 import { watchPosition } from '../device/position.ts'
 import { giveSignal, unlockSound } from '../device/signals.ts'
@@ -9,7 +9,7 @@ import { step } from './engine.ts'
 import { SIGNALS, type Message } from './messages.ts'
 import { isRecordingWanted, saveEvent } from './recorder.ts'
 import * as set from './settings.ts'
-import { getNeeds, type GuidanceEvent, type GuidanceState } from './state.ts'
+import { getNeeds, isForgotten, type GuidanceEvent, type GuidanceState, type Needs } from './state.ts'
 
 /** An event without its time: the session adds it. */
 type WithoutTime<T> = T extends unknown ? Omit<T, 'atMs'> : never
@@ -38,12 +38,17 @@ export function startSession({ journey, onChange }: { journey: GuidedJourney; on
   const controllers = new Set<AbortController>()
   let isRecording = isRecordingWanted()
   let stopPosition: (() => void) | null = null
+  let letScreenOff: (() => void) | null = null
   let isRefreshing = false
   let refreshedFor = ''
   let refreshAtMs = 0
   let searching: PlanRequest | null = null
   let searchAtMs = 0
+  // An older core can have none of the two.
+  let hasRefresh = true
   let hasVehicles = true
+  /** Trips that a new timetable does not have. */
+  const unknownTrips = new Set<string | null>()
 
   // What cannot be started or drawn must not come back with the next visit: it is saved below, once it runs.
   deleteJourney()
@@ -79,37 +84,54 @@ export function startSession({ journey, onChange }: { journey: GuidedJourney; on
   function tick() {
     if (document.hidden) return
     send({ type: 'tick' })
-    const { rides, vehicleOf, refreshS, search } = getNeeds(view.state)
+    const needs = getNeeds(view.state)
+    const { rides, refreshS, search } = needs
     const nowMs = Date.now()
     // Another ride is wanted at once, the same ones at their pace.
     const key = rides.map((ride) => ride.trip_id).join(' ')
     if (rides.length > 0 && !isRefreshing && (key !== refreshedFor || nowMs >= refreshAtMs)) {
       refreshedFor = key
       refreshAtMs = nowMs + refreshS * 1000
-      void refresh(rides, vehicleOf)
+      void refresh(needs)
     }
     if (search && search !== searching && nowMs >= searchAtMs) void findJourneys(search)
+    if (!isForgotten(view.state)) letScreenOff ??= keepScreenOn((isScreenKept) => update({ isScreenKept }))
+    else if (letScreenOff) {
+      letScreenOff()
+      letScreenOff = null
+    }
     // Long enough on the screen after the arrival.
     if (view.state.phase === 'done' && nowMs - view.state.phaseMs > set.CLOSE_AFTER_S * 1000) stopPosition?.()
   }
 
-  async function refresh(rides: Leg[], vehicleOf: Leg | null) {
+  /** One call for all rides, and once for each the whole line of its trip. A core without that call gives trips and vehicles. */
+  async function refresh({ rides, vehicleOf, lines, refresh }: Needs) {
     isRefreshing = true
-    const [trips, vehicles] = await Promise.all([
-      Promise.all(rides.map((ride) => ask((signal) => apiClient.fetchTrip({ feedId: ride.feed_id ?? '', tripId: ride.trip_id ?? '', date: ride.service_date ?? '', signal })))),
-      vehicleOf && hasVehicles ? ask((signal) => apiClient.fetchVehiclePositions({ feedId: vehicleOf.feed_id ?? '', routeId: vehicleOf.route?.route_id ?? '', signal })) : null,
+    const request = hasRefresh ? refresh : null
+    const asked = request ? lines.filter((ride) => !unknownTrips.has(ride.trip_id)) : rides
+    const [updates, trips, vehicles] = await Promise.all([
+      request && ask((signal) => apiClient.refreshItinerary({ request, signal })),
+      Promise.all(asked.map((ride) => ask((signal) => apiClient.fetchTrip({ feedId: ride.feed_id ?? '', tripId: ride.trip_id ?? '', date: ride.service_date ?? '', signal })))),
+      !request && vehicleOf && hasVehicles ? ask((signal) => apiClient.fetchVehiclePositions({ feedId: vehicleOf.feed_id ?? '', routeId: vehicleOf.route?.route_id ?? '', signal })) : null,
     ])
     isRefreshing = false
     if (document.hidden || isOver) return
     if (vehicles?.isUnknown) hasVehicles = false
-    // A trip that a new timetable does not have keeps its times.
-    const isFailed = trips.every(({ value, isUnknown }) => value === null && !isUnknown)
-    send({ type: 'refresh', trips: trips.flatMap(({ value }) => value ?? []), vehicles: vehicles?.value ?? [], isFailed })
+    if (updates?.isUnknown) {
+      hasRefresh = false
+      refreshAtMs = 0
+    }
+    for (const [index, ride] of asked.entries()) if (trips[index].isUnknown) unknownTrips.add(ride.trip_id)
+    // A feed that is down does not fail the call: with no ride known, nothing is new.
+    const isFailed = updates ? !updates.value?.some(({ state }) => state !== 'unavailable') : trips.every(({ value, isUnknown }) => value === null && !isUnknown)
+    send({ type: 'refresh', trips: trips.flatMap(({ value }) => value ?? []), vehicles: vehicles?.value ?? [], updates: updates?.value ?? undefined, isFailed })
   }
 
   async function findJourneys(request: PlanRequest) {
     searching = request
-    const { value, isUnknown } = await ask((signal) => apiClient.fetchPlan({ request, signal }))
+    const fallback = view.state.search?.fallback
+    let { value, isUnknown } = await ask((signal) => apiClient.fetchPlan({ request, signal }))
+    if (isUnknown && fallback) ({ value, isUnknown } = await ask((signal) => apiClient.fetchPlan({ request: fallback, signal })))
     if (isOver || searching !== request) return
     searching = null
     if (value === null && !isUnknown) {
@@ -160,7 +182,6 @@ export function startSession({ journey, onChange }: { journey: GuidedJourney; on
   let isOver = false
   saveJourney(journey)
   followPosition()
-  const letScreenOff = keepScreenOn((isScreenKept) => update({ isScreenKept }))
   document.addEventListener('visibilitychange', handleVisibility)
   const timer = setInterval(tick, 1000)
   // Not in this call: the caller has nothing to show it with yet.
@@ -178,7 +199,7 @@ export function startSession({ journey, onChange }: { journey: GuidedJourney; on
       clearInterval(timer)
       document.removeEventListener('visibilitychange', handleVisibility)
       stopPosition?.()
-      letScreenOff()
+      letScreenOff?.()
       for (const controller of controllers) controller.abort()
     },
   }

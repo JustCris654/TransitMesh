@@ -54,6 +54,18 @@ export interface PlanRequest {
   walk_speed_mps?: number
   /** Fill `alternatives` of every transit leg. */
   leg_alternatives?: boolean
+  /** Fill `steps` of every walk leg. */
+  walk_steps?: boolean
+  /** Start on this vehicle, where it is at `departure`, and not at `from`. */
+  on_board?: VehicleUnderWay
+}
+
+export interface VehicleUnderWay {
+  feed_id: string
+  trip_id: string
+  service_date: DateString
+  /** Position in the stops of the trip of the next one, from 0. */
+  next_index: number
 }
 
 export interface PlanResponse {
@@ -96,6 +108,11 @@ export interface Leg {
   trip_id: string | null
   /** `YYYY-MM-DD` of the trip, for `fetchTrip`; `null` for walks and shared vehicles. */
   service_date: DateString | null
+  /** Number of a train; `null` for everything else. */
+  trip_short_name: string | null
+  /** Positions of `from` and `to` in the stops of the trip, from 0; `null` for walks and shared vehicles, and when the core does not say. */
+  from_index: number | null
+  to_index: number | null
   headsign: string | null
   intermediate_stops: StopCall[]
   geometry: LineString
@@ -112,6 +129,30 @@ export interface Leg {
   alternatives: LegAlternative[]
   /** The change before this ride leaves little time, and the next departure is far. */
   tight_change: boolean
+  /** What to do along a walk, from `depart` to `arrive`; `[]` unless asked for. */
+  steps: WalkStep[]
+}
+
+export type Maneuver = 'depart' | 'turn' | 'continue' | 'cross' | 'roundabout' | 'stairs' | 'elevator' | 'bridge' | 'underpass' | 'arrive'
+
+export type Direction = 'straight' | 'slight_left' | 'left' | 'sharp_left' | 'slight_right' | 'right' | 'sharp_right'
+
+/** One instruction of a walk, from where it starts to where the next one does. */
+export interface WalkStep {
+  /** `null`: one that this app does not know yet. */
+  maneuver: Maneuver | null
+  /** The turn where the step starts; for `arrive` the side of the place, for `depart` `null`. */
+  direction: Direction | null
+  /** The point of the leg's `geometry` where the step starts. */
+  start_index: number
+  distance_m: number
+  /** The way that the step takes, `null` when it has no name. */
+  name: string | null
+  /** The way has no name of its own: `name` is that of the street next to it. */
+  is_alongside: boolean
+  /** For `cross`: the street, `null` when its name is not known. */
+  crossed_street: string | null
+  has_traffic_lights: boolean
 }
 
 export interface LegAlternative {
@@ -125,6 +166,9 @@ export interface LegAlternative {
   trip_id: string
   /** `YYYY-MM-DD` of the trip, for `fetchTrip`. */
   service_date: DateString | null
+  trip_short_name: string | null
+  from_index: number | null
+  to_index: number | null
   headsign: string | null
   /** `false`: it arrives too late for the rest of the itinerary, and says what missing the ride costs. */
   keeps_connections: boolean
@@ -335,6 +379,60 @@ export interface TripDetail {
 }
 
 export interface TripStop extends StopCall {
+  /** `null`: the times are the timetable's, also for a stop the vehicle has left. */
+  realtime_state: RealtimeState | null
+}
+
+/** A ride of a chosen journey, to ask how it stands now. */
+export interface ItineraryRide {
+  feed_id: string
+  trip_id: string
+  service_date: DateString
+  from_index: number
+  to_index: number
+  from_stop_id: string | null
+  to_stop_id: string | null
+  /** Seconds on foot to the stop of the next ride, or to the destination. */
+  walk_after_s: number
+}
+
+export interface RefreshRequest {
+  /** Those that are left, the one under way first. */
+  rides: ItineraryRide[]
+  /** When the traveller can be, or was, at the first stop; `null` on board of the first ride. */
+  ready_at: DateTimeString | null
+  /** Also list the other departures of the rides that have not begun. */
+  alternatives: boolean
+  avoid_modes?: TransitMode[]
+  walk_speed_mps?: number
+}
+
+/**
+ * How a ride stands now. `unknown`: the feed does not have it any more;
+ * `unavailable`: the feed did not answer. Both have only the id.
+ */
+export interface RideUpdate {
+  feed_id: string
+  trip_id: string
+  service_date: DateString
+  state: 'scheduled' | 'live' | 'canceled' | 'unknown' | 'unavailable'
+  /** Times of the timetable, with `live` only. */
+  scheduled_departure: DateTimeString | null
+  scheduled_arrival: DateTimeString | null
+  /** From the first to the last stop of the ride. */
+  stops: StopUpdate[]
+  vehicle: VehiclePosition | null
+  /** Whether the change before the ride works; `null` when the core cannot say. */
+  change: { spare_s: number; verdict: 'safe' | 'tight' | 'lost' } | null
+  /** `[]`: nothing else leaves. `null`: not asked for. */
+  alternatives: LegAlternative[] | null
+}
+
+export interface StopUpdate {
+  stop_id: string
+  arrival: DateTimeString
+  departure: DateTimeString
+  is_skipped: boolean
   /** `null`: the times are the timetable's, also for a stop the vehicle has left. */
   realtime_state: RealtimeState | null
 }
