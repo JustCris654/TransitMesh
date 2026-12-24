@@ -11,7 +11,8 @@
 //! `fixtures/town.osm.pbf` is generated from `fixtures/town.osm` in the same way.
 //! Its streets are 500 m apart: 3 rows (south to north) and 11 columns (west to
 //! east), node `1 + 11 r + c` at lat `45.490 + 0.0045 r`, lon `12.240 + 0.0064 c`.
-//! One more street, nodes 101 to 103, is 18 km east of the others.
+//! One more street, nodes 101 to 103, is 18 km east of the others. Node 104 is 500 m
+//! north of its end, along a street for pedestrians, and node 105 is 27.5 km east.
 //!
 //! `fixtures/boundaries.osm.pbf` holds municipalities along the road of
 //! `stop_search.rs`; `fixtures/boundaries.osm` says how it is generated.

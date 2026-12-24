@@ -362,8 +362,8 @@ pub struct Fed {
     pub ends: [Option<Rental>; 2],
 }
 
-/// Whether `journey` with a shared vehicle saves enough time next to those that
-/// walk instead and to the whole way on foot.
+/// Whether `journey` with a vehicle saves enough time next to those that walk
+/// instead and to the whole way on foot.
 pub fn saves_time(journey: &Journey, walked: &[Journey], walk: Option<DirectWalk>) -> bool {
     let gain_s = MIN_GAIN_S as ServiceTime;
     let beats = |other: &Journey| {
@@ -376,18 +376,23 @@ pub fn saves_time(journey: &Journey, walked: &[Journey], walk: Option<DirectWalk
     walked.iter().all(beats) && walk.is_none_or(|w| takes_s + gain_s <= w.duration_s as ServiceTime)
 }
 
+/// Whether `journey` with `ridden_s` on a vehicle spares enough next to the way from
+/// door to door on it, given as its duration and the time on the vehicle: a minute
+/// less on the vehicle counts as much as a minute less of travel.
+pub fn spares_effort(journey: &Journey, ridden_s: u32, door_to_door: [u32; 2]) -> bool {
+    let effort_s = (journey.arrival - journey.departure) as u32 + ridden_s;
+    effort_s + 2 * MIN_GAIN_S <= door_to_door.iter().sum()
+}
+
 impl Fed {
-    /// Whether it spares enough next to the trips from door to door with the
-    /// same kind of vehicle, `direct`: a minute less on the vehicle counts as
-    /// much as a minute less of travel.
+    /// [`spares_effort`] next to those of `direct` with the same kind of vehicle.
     pub fn spares_effort(&self, direct: &[Rental]) -> bool {
         let rentals = || self.ends.iter().flatten();
         let ridden_s: u32 = rentals().map(Rental::ridden_s).sum();
-        let effort_s = (self.journey.arrival - self.journey.departure) as u32 + ridden_s;
         direct
             .iter()
             .filter(|d| rentals().any(|r| r.mode == d.mode))
-            .all(|d| effort_s + 2 * MIN_GAIN_S <= d.duration_s() + d.ridden_s())
+            .all(|d| spares_effort(&self.journey, ridden_s, [d.duration_s(), d.ridden_s()]))
     }
 }
 
@@ -889,7 +894,8 @@ fn seconds(ms: u32) -> Duration {
     Duration::seconds(ms.div_ceil(1000).into())
 }
 
-fn leg(
+/// The leg along `parts`, with its steps when `street` is given.
+pub fn leg(
     mode: Mode,
     from: Place,
     to: Place,

@@ -17,7 +17,8 @@ use tm_contract::graph::{
 use tm_contract::mobility::{TripDetail, TripStopTime};
 use tm_contract::plan::{
     self, FeedSummary, GraphPlanStatus, GraphRole, GraphTiming, InfoResponse, Itinerary, Leg,
-    LegAlternative, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, Timing, WarningCode,
+    LegAlternative, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, Timing, VehicleUse,
+    WarningCode,
 };
 use tm_contract::realtime::RealtimeState;
 use tm_contract::{Bbox, BicycleState, ErrorCode, Mode, ServiceTime};
@@ -31,6 +32,7 @@ use crate::graph_client::{CallStats, GraphClient, GraphError};
 use crate::graphs::{adjacency, graphs_in_corridor, select_graphs, CalendarCache, RegionalGraph};
 use crate::locality::Localities;
 use crate::osm::read_pbf;
+use crate::own::{self, Own};
 use crate::parking::{ParkingPlaces, Parkings};
 use crate::plan::{
     check_feed_date, check_own_vehicle, check_point, destination_place, is_worth_offering,
@@ -112,14 +114,14 @@ pub struct Planner {
 }
 
 /// Street-side preparation of a plan.
-struct Prepared {
+pub(crate) struct Prepared {
     /// Not set for a plan from on board.
-    origin: Option<Snap>,
+    pub origin: Option<Snap>,
     on_board: Option<OnBoard>,
-    destination: Snap,
-    places: EndPlaces,
-    access: Vec<StopWalk>,
-    egress: Vec<StopWalk>,
+    pub destination: Snap,
+    pub places: EndPlaces,
+    pub access: Vec<StopWalk>,
+    pub egress: Vec<StopWalk>,
     walk: Option<WalkPath>,
     sharing: Option<Sharing>,
     /// The trips on shared vehicles from door to door.
@@ -130,6 +132,23 @@ struct Prepared {
 }
 
 impl Prepared {
+    /// The same for a journey by public transport between other stops, without
+    /// shared vehicles.
+    fn between(&self, [access, egress]: [Vec<StopWalk>; 2]) -> Prepared {
+        Prepared {
+            origin: self.origin,
+            on_board: None,
+            destination: self.destination,
+            places: self.places.clone(),
+            access,
+            egress,
+            walk: None,
+            sharing: None,
+            rentals: Vec::new(),
+            feeders: Default::default(),
+        }
+    }
+
     /// The stops at each end that can be walked to or that a vehicle feeds: one
     /// that is there now, or later, as `soon` says for the end.
     fn fed_stops(&self, soon: [bool; 2]) -> [Vec<StopWalk>; 2] {
@@ -229,6 +248,9 @@ impl OnBoard {
     }
 }
 
+/// The legs that a journey has in place of the walk at each end, if it has any.
+pub(crate) type EndLegs = [Option<Vec<Leg>>; 2];
+
 /// A journey with the vehicles that the search took at its ends.
 type FedOption = (Journey, [Option<Feeder>; 2]);
 
@@ -278,6 +300,14 @@ impl Asked {
         // No leg starts at the origin when it is a vehicle.
         let origin = self.request.from.map_or_else(|| destination.clone(), origin_place);
         [origin, destination]
+    }
+
+    /// Whether `journey` is inside the search window.
+    fn is_in_window(&self, journey: &Journey) -> bool {
+        match self.request.arrive_by {
+            false => journey.departure <= self.requested + self.window_s,
+            true => journey.arrival >= self.requested - self.window_s,
+        }
     }
 }
 
@@ -357,6 +387,28 @@ impl PlanGraphs {
 
     fn failed(&self, g: GraphIdx) -> bool {
         self.status[g as usize] == Some(GraphPlanStatus::Failed)
+    }
+
+    /// Adds what another search of the same plan, at the same time, says of them.
+    fn merge(&mut self, other: PlanGraphs) {
+        let endpoint = Some(GraphRole::Endpoint);
+        for (role, more) in self.roles.iter_mut().zip(other.roles) {
+            *role = if more == endpoint { more } else { role.or(more) };
+        }
+        let failed = Some(GraphPlanStatus::Failed);
+        for (status, more) in self.status.iter_mut().zip(other.status) {
+            *status = if more == failed { more } else { status.or(more) };
+        }
+        for warning in other.warnings {
+            let is_same = |w: &PlanWarning| (w.code, &w.graph_id) == (warning.code, &warning.graph_id);
+            if !self.warnings.iter().any(is_same) {
+                self.warnings.push(warning);
+            }
+        }
+        if self.without_date.is_empty() {
+            self.without_date = other.without_date;
+        }
+        self.wall = self.wall.max(other.wall);
     }
 
     /// 502 when graphs were called and every one of them failed.
@@ -818,7 +870,7 @@ impl Planner {
             timezone: self.graphs[0].feed.timezone.clone(),
             feeds,
             attributions,
-            own_vehicles: Vec::new(),
+            own_vehicles: own::known_uses(self),
             unavailable_graphs: self.unavailable.clone(),
         }
     }
@@ -901,17 +953,26 @@ impl Planner {
             .map(|named| named.as_ref().map_or(Vec::new(), |stop| self.stops_of_place(stop)));
 
         let planner = self.clone();
-        let prepare = move || match on_board {
-            Some(on_board) => planner.prepare_on_board(on_board, to, places, access_m, walk_mps),
-            None => planner.prepare(from, to, places, access_m, walk_mps, sharing),
+        let own_vehicle = request.own_vehicle.clone();
+        let prepare = move || {
+            let prepared = match on_board {
+                Some(on_board) => planner.prepare_on_board(on_board, to, places, access_m, walk_mps),
+                None => planner.prepare(from, to, places, access_m, walk_mps, sharing),
+            }?;
+            let own = own_vehicle
+                .and_then(|asked| Own::new(&planner, &asked, &prepared, access_m, walk_mps));
+            Ok::<_, ApiError>((prepared, own))
         };
-        let prepared = tokio::task::spawn_blocking(prepare)
+        let (prepared, mut own) = tokio::task::spawn_blocking(prepare)
             .await
             .map_err(|e| ApiError::internal(e.to_string()))??;
+        let parking = own.as_mut().and_then(|own| own.park.take());
+        let parking = parking.map(|stops| prepared.between(stops));
         tracing::debug!(
             access = prepared.access.len(),
             egress = prepared.egress.len(),
             walk_m = prepared.walk.as_ref().map(|w| w.distance_m),
+            with_own_vehicle = ?parking.as_ref().map(|p| [p.access.len(), p.egress.len()]),
             "access/egress stops"
         );
         let direct = prepared.walk.as_ref().map(|w| DirectWalk {
@@ -924,17 +985,55 @@ impl Planner {
         let mut pg = PlanGraphs::new(self.graphs.len());
         // The call about the vehicle of the traveller, if there was one.
         pg.wall = stats.elapsed;
-        let mut transit =
-            self.by_transit(&asked, &prepared, direct, &mut pg, &mut stats).await?;
-        self.describe(&asked, &prepared, &mut transit, &mut pg, &mut stats).await?;
-        let rounds = transit.as_ref().map_or(0, |t| t.rounds);
-        let multi_graph = transit.as_ref().map_or(0, |t| {
-            t.journeys().filter(|j| j.graphs(&t.store).len() > 1).count()
-        });
+        // The journeys with an own vehicle are found on their own, so that the others are
+        // those of a plan without it, also when its search fails.
+        let mut own_pg = PlanGraphs::new(self.graphs.len());
+        let mut own_stats = CallStats::default();
+        let (transit, mut parked) = tokio::join!(
+            self.by_transit(&asked, &prepared, direct, &mut pg, &mut stats),
+            async {
+                let p = parking.as_ref()?;
+                self.by_transit(&asked, p, None, &mut own_pg, &mut own_stats).await.ok()?
+            },
+        );
+        let mut transit = transit?;
+        if let (Some(own), Some(parked)) = (&own, &mut parked) {
+            let walked = transit.as_ref().map_or(&[][..], |t| &t.selection.journeys);
+            // The next departure is an answer only when nothing else is one.
+            let is_answered = direct.is_some()
+                || own.whole_way_s(direct).is_some()
+                || walked.iter().any(|j| asked.is_in_window(j));
+            parked.selection.journeys.retain(|j| {
+                (!is_answered || asked.is_in_window(j)) && own.is_worth_it(j, walked, direct)
+            });
+        }
+        let (described, own_described) = tokio::join!(
+            self.describe(&asked, &prepared, &mut transit, &mut pg, &mut stats),
+            async {
+                let p = parking.as_ref().filter(|_| parked.is_some());
+                let Some(p) = p else { return Ok(()) };
+                self.describe(&asked, p, &mut parked, &mut own_pg, &mut own_stats).await
+            },
+        );
+        described?;
+        if own_described.is_err() {
+            parked = None;
+        }
+        pg.merge(own_pg);
+        stats.merge(own_stats);
+        let found = || [&transit, &parked].into_iter().flatten();
+        let rounds: usize = found().map(|t| t.rounds).sum();
+        let is_multi_graph = |t: &TransitResult, j: &Journey| j.graphs(&t.store).len() > 1;
+        let multi_graph: usize =
+            found().map(|t| t.journeys().filter(|j| is_multi_graph(t, j)).count()).sum();
 
         let planner = self.clone();
         let itineraries = tokio::task::spawn_blocking(move || {
             let mut itineraries = planner.assemble(&asked, &prepared, transit.as_ref());
+            if let Some(own) = &own {
+                let parked = parking.as_ref().zip(parked.as_ref());
+                itineraries.extend(planner.with_own_vehicle(&asked, &prepared, own, parked));
+            }
             if asked.request.arrive_by {
                 itineraries.sort_by_key(|it| (Reverse(it.departure), it.transfers, it.arrival));
             } else {
@@ -1968,7 +2067,7 @@ impl Planner {
         Ok(out)
     }
 
-    /// Builds the response itineraries (walk geometry by A*).
+    /// The itineraries without an own vehicle (walk geometry by A*).
     fn assemble(
         &self,
         asked: &Asked,
@@ -1996,12 +2095,12 @@ impl Planner {
         if let Some(found) = transit {
             let mut assembled = self.assembler(asked, prepared, found);
             let walked = found.selection.journeys.iter();
-            itineraries.extend(walked.filter_map(|j| assembled(j, [None, None])));
+            itineraries.extend(walked.filter_map(|j| assembled(j, Some([None, None]))));
             drop_copies(&mut itineraries);
             // The search went on for those that could be copies.
             itineraries.truncate(asked.cap);
             let fed = found.fed.iter().map(|f| (&f.journey, self.rental_legs(asked, f)));
-            itineraries.extend(fed.filter_map(|(j, legs)| assembled(j, legs)));
+            itineraries.extend(fed.filter_map(|(j, legs)| assembled(j, Some(legs))));
             drop_copies(&mut itineraries);
         }
         if let Some(Sharing { when, .. }) = &prepared.sharing {
@@ -2015,29 +2114,66 @@ impl Planner {
         itineraries
     }
 
+    /// The itineraries with the traveller's vehicle: the whole way on it, and those of
+    /// `parked`, a search between other stops.
+    fn with_own_vehicle(
+        &self,
+        asked: &Asked,
+        prepared: &Prepared,
+        own: &Own,
+        parked: Option<(&Prepared, &TransitResult)>,
+    ) -> Vec<Itinerary> {
+        let Asked { ref request, ref clock, requested, .. } = *asked;
+        let [origin, destination] = &asked.ends();
+        let whole_way = own.whole_way_s(asked.walk).and_then(|duration_s| {
+            let start = requested - if request.arrive_by { duration_s as ServiceTime } else { 0 };
+            let at = |after_s: u32| clock.at(start + after_s as ServiceTime, self.tz);
+            let from = (prepared.origin.as_ref()?, origin.clone());
+            let to = destination.clone();
+            let legs = own.whole_way_legs(self, from, to, at, request.walk_steps)?;
+            Some(Itinerary { vehicle_use: Some(VehicleUse::WholeWay), ..itinerary(legs)? })
+        });
+        let mut itineraries: Vec<Itinerary> = Vec::new();
+        if let Some((prepared, found)) = parked {
+            let mut assembled = self.assembler(asked, prepared, found);
+            itineraries.extend(found.selection.journeys.iter().filter_map(|journey| {
+                let ends = [origin, destination];
+                let legs = own.end_legs(self, journey, ends, clock, request.walk_steps);
+                let vehicle_use = Some(VehicleUse::Park);
+                Some(Itinerary { vehicle_use, ..assembled(journey, legs)? })
+            }));
+            drop_copies(&mut itineraries);
+            itineraries.truncate(asked.cap);
+        }
+        itineraries.extend(whole_way);
+        itineraries
+    }
+
     /// Puts together the itineraries of the journeys of `found`, which it takes one
-    /// after the other, each with the legs in place of the walks at its ends.
+    /// after the other, each with the legs at its ends, `None` when there is no such way.
     fn assembler<'a>(
         &'a self,
         asked: &'a Asked,
         prepared: &'a Prepared,
         found: &'a TransitResult,
-    ) -> impl FnMut(&Journey, [Option<Vec<Leg>>; 2]) -> Option<Itinerary> + 'a {
+    ) -> impl FnMut(&Journey, Option<EndLegs>) -> Option<Itinerary> + 'a {
         let alternatives = self.alternatives(asked, prepared, &found.store);
         let ends = asked.ends();
         let mut others = found.others.iter();
         move |journey, end_legs| {
             let others = others.next().map_or(&[][..], |others| others);
-            let legs = self.journey_legs(
-                journey,
-                end_legs,
-                found,
-                asked,
-                prepared,
-                &ends,
-                &alternatives,
-                others,
-            );
+            let legs = end_legs.and_then(|end_legs| {
+                self.journey_legs(
+                    journey,
+                    end_legs,
+                    found,
+                    asked,
+                    prepared,
+                    &ends,
+                    &alternatives,
+                    others,
+                )
+            });
             let itinerary = legs.and_then(itinerary);
             if itinerary.is_none() {
                 tracing::warn!(rides = journey.rides(), "could not assemble journey");
@@ -2047,7 +2183,7 @@ impl Planner {
     }
 
     /// The legs with the shared vehicles of `fed`.
-    fn rental_legs(&self, asked: &Asked, fed: &Fed) -> [Option<Vec<Leg>>; 2] {
+    fn rental_legs(&self, asked: &Asked, fed: &Fed) -> EndLegs {
         let [origin, destination] = asked.ends();
         let street = asked.request.walk_steps.then_some(&*self.street);
         let legs = |rental: &Rental, from, to, start, stop| {
@@ -2098,13 +2234,13 @@ impl Planner {
         }
     }
 
-    /// `access` and `egress` are the legs in place of the walks at the two `ends`.
+    /// `access` and `egress` are the [`EndLegs`].
     /// `others` has the other departures of each leg, or nothing.
     #[allow(clippy::too_many_arguments)]
     fn journey_legs(
         &self,
         journey: &Journey,
-        [mut access, mut egress]: [Option<Vec<Leg>>; 2],
+        [mut access, mut egress]: EndLegs,
         TransitResult { store, segments, .. }: &TransitResult,
         Asked { request, clock, .. }: &Asked,
         prepared: &Prepared,
@@ -2211,7 +2347,7 @@ impl Planner {
         Some(legs)
     }
 
-    fn walk_leg(
+    pub(crate) fn walk_leg(
         &self,
         lists_steps: bool,
         from: Place,
@@ -2264,7 +2400,7 @@ impl Planner {
         }
     }
 
-    fn stop_place(&self, s: StopIdx) -> Place {
+    pub(crate) fn stop_place(&self, s: StopIdx) -> Place {
         stop_place(self.stops.stop(s), self.graph_id(self.stops.graph(s)))
     }
 
@@ -2286,7 +2422,7 @@ impl Planner {
 
     /// A* walk between two snaps; a straight line if none is found (the
     /// search found one, so this only guards against float edge cases).
-    fn walk_path(&self, from: &Snap, to: &Snap, a: &Place, b: &Place) -> WalkPath {
+    pub(crate) fn walk_path(&self, from: &Snap, to: &Snap, a: &Place, b: &Place) -> WalkPath {
         shortest_path(&self.street, from, to, f64::INFINITY).unwrap_or_else(|| {
             let geometry = vec![[a.lon, a.lat], [b.lon, b.lat]];
             WalkPath {
