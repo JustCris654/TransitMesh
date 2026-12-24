@@ -127,6 +127,18 @@ describe('a whole journey', () => {
     expect(played.messages.filter(({ id }) => id === 'at_stop')[1].text).toBe('Sei alla fermata Ferrovia "B". Aspetta il battello 2 per Rialto "D"')
   })
 
+  it('crosses the canal by a boat that is over before it is sure that they are on it', () => {
+    const leg = change.itinerary.legs[3]
+    const trip = change.trips.find(({ trip_id }) => trip_id === leg.trip_id)!
+    const coordinates = slicePath({ path: toPath(leg.geometry.coordinates), fromM: 0, toM: 150 })
+    const ride = { geometry: { type: 'LineString' as const, coordinates }, arrival: '2026-12-23T17:24:00+01:00' }
+    const there = toLatLon(coordinates.at(-1)!)
+    const stops = [trip.stops[leg.from_index!], { ...trip.stops[leg.to_index!], ...there, arrival: ride.arrival, departure: ride.arrival }]
+    const journey = { ...withLeg(change, 3, { ...ride, to: { ...leg.to, ...there }, from_index: 0, to_index: 1, intermediate_stops: [], alternatives: [] }), trips: [change.trips[0], { ...trip, ...ride, stops }] }
+    const played = playBus({ journey, lead: (traveller) => traveller.stay(80).walk(0).ride(1).walk(2).ride(3).stay(60) })
+    expect(ids(played).slice(-4)).toEqual(['at_stop', 'arriving', 'boarded', 'off_here'])
+  })
+
   it('is the same without real-time data', () => {
     const played = playTimetable()
     expect(ids(played)).toEqual(LONG_HOP)

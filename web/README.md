@@ -201,8 +201,8 @@ hours, have no "Avvia".
   first seconds after a pause: the traveller can be on board, so the app asks.
   Where the clock alone placed the traveller, the first position looks again.
 - The boats of the Grand Canal are little faster than a walker: "Sei a bordo"
-  comes after a minute on the way, and before their time only at a speed that
-  nobody walks.
+  comes after a minute on the way, or at the stop to get off at when it is there
+  sooner, and before their time only at a speed that nobody walks.
 - "Sono alla fermata", "Sono a bordo" and "Sono sceso" correct the app, and work
   alone when the position is refused.
 - The journey is kept in `localStorage` until it ends (12 hours at most), so a
