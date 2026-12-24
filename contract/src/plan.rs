@@ -393,6 +393,9 @@ pub struct LegAlternative {
     pub scheduled_arrival: Option<DateTime<FixedOffset>>,
     pub from_index: u32,
     pub to_index: u32,
+    /// Seconds from the end of the ride before, or from the origin, to `from`,
+    /// without the time to change vehicles.
+    pub walk_before_s: u32,
     /// Seconds from `arrival` to the next ride, without the time to change
     /// vehicles, or to the destination.
     pub walk_after_s: u32,

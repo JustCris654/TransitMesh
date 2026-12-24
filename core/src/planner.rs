@@ -2160,7 +2160,7 @@ impl Planner {
         other: &Other,
         segments: &Segments,
     ) -> LegAlternative {
-        let Other { ride, keeps_connections, onward_s } = *other;
+        let Other { ride, keeps_connections, before_s, onward_s } = *other;
         let (p, trip) = (store.pattern(ride.pattern), ride.trip as usize);
         let route = store.route(ride.pattern);
         let [from, to] = [ride.board_pos, ride.alight_pos].map(|pos| p.stops[pos as usize]);
@@ -2187,6 +2187,7 @@ impl Planner {
             scheduled_arrival,
             from_index: ride.board_pos,
             to_index: ride.alight_pos,
+            walk_before_s: before_s as u32,
             walk_after_s: onward_s as u32,
             keeps_connections,
         }

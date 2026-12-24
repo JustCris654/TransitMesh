@@ -300,6 +300,17 @@ message LegAlternative {
   RealtimeState realtime_state = 14;
   optional string scheduled_departure = 15;
   optional string scheduled_arrival = 16;
+  // Seconds to `from` from where the ride before ends, or from the origin: to
+  // another stop it is not the walk before the leg. A refresh does not know the
+  // origin: for its first ride they count from the stop of that ride, where the
+  // traveller is at `ready_at`.
+  //
+  // One rule says in a plan and in a refresh whether the traveller catches this one:
+  // `departure` is at least so long after they set out. That is at the `arrival` of
+  // the ride before; for the first ride when they leave the origin, in a refresh at
+  // `ready_at`; and now, when that is later. After a ride the list has only those
+  // that leave at least 60 seconds later still, the time to change vehicles.
+  optional uint32 walk_before_s = 17;
 }
 
 message Place {
