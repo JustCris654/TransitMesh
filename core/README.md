@@ -319,7 +319,9 @@ same time:
 
 - **The whole way**: one A* to the destination, `RideThenWalk`, so a bicycle is pushed
   where nobody rides. With `parked_at` it starts where the vehicle stands, and also
-  gives the end of every journey back to it.
+  gives the end of every journey back to it. A walk to it that is short enough makes an
+  itinerary without a ride for every vehicle (`Own::without_transit`), and what takes a
+  bus and is not faster is left out.
 - **Left near a stop**: one search from the origin to all the `Spots` in reach
   (`max_ride_s`), and from each on foot to its stops, which gives the fastest way to
   every stop. These are the access stops of a search over the timetable. With

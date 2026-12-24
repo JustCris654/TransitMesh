@@ -195,7 +195,7 @@ pub struct Own {
     /// On it to the destination.
     way: Option<Way>,
     feeders: HashMap<StopIdx, Feeder>,
-    is_for_the_whole_way: bool,
+    uses: Vec<VehicleUse>,
     /// The stops where a journey by public transport starts and ends when the vehicle
     /// is left near one of them, if that was asked for.
     pub park: Option<[Vec<StopWalk>; 2]>,
@@ -229,7 +229,6 @@ impl Own {
         let is_for = |vehicle_use| asked.uses.contains(&vehicle_use);
         // Within a place there is no public transport.
         let is_within = !p.places[0].is_empty() && p.places[0] == p.places[1];
-        let is_for_the_whole_way = is_for(VehicleUse::WholeWay);
         let [is_for_park, is_for_on_board] =
             [VehicleUse::Park, VehicleUse::OnBoard].map(|asked| is_for(asked) && !is_within);
         let has_feeders = !is_parked && is_for_park;
@@ -258,7 +257,7 @@ impl Own {
             max_ride_s,
             way,
             feeders,
-            is_for_the_whole_way,
+            uses: asked.uses.clone(),
             park: None,
             on_board,
         };
@@ -298,22 +297,37 @@ impl Own {
         Some([p.access.clone(), egress])
     }
 
-    /// The duration of the whole way on the vehicle, and the time on it.
+    /// The seconds of the way without public transport, on foot to a vehicle that waits,
+    /// and those on the vehicle.
+    fn door_to_door(&self) -> Option<[u32; 2]> {
+        let walk_s = self.parked.as_ref().map_or(Some(0), |parked| parked.walk_s)?;
+        let way = self.way.as_ref()?;
+        Some([walk_s + way.duration_s(), way.moving_s])
+    }
+
+    /// The same if it is not longer than a whole way may be.
     fn whole_way(&self) -> Option<[u32; 2]> {
         let max_s = self.vehicle.max_whole_way_s()?;
-        let way = self.way.as_ref().filter(|way| way.moving_s <= max_s)?;
-        Some([self.walk_to_vehicle_s()? + way.duration_s(), way.moving_s])
+        self.door_to_door().filter(|&[_, moving_s]| moving_s <= max_s)
     }
 
-    fn walk_to_vehicle_s(&self) -> Option<u32> {
-        self.parked.as_ref().map_or(Some(0), |parked| parked.walk_s)
-    }
-
-    /// The duration of the whole way, if it was asked for and saves enough next to the
-    /// `walk`.
-    pub fn whole_way_s(&self, walk: Option<DirectWalk>) -> Option<u32> {
-        let [duration_s, _] = self.whole_way().filter(|_| self.is_for_the_whole_way)?;
-        walk.is_none_or(|w| duration_s + MIN_WHOLE_WAY_GAIN_S <= w.duration_s).then_some(duration_s)
+    /// The use and the seconds of the way without public transport, if it was asked for and
+    /// is worth it next to the `walk`.
+    pub fn without_transit(&self, walk: Option<DirectWalk>) -> Option<(VehicleUse, u32)> {
+        let [duration_s, moving_s] = self.door_to_door()?;
+        // Who comes back for it does not leave it there to be home earlier.
+        let is_back = self.parked.is_some();
+        let is_worth_it =
+            is_back || walk.is_none_or(|w| duration_s + MIN_WHOLE_WAY_GAIN_S <= w.duration_s);
+        let is_for = |asked| self.uses.contains(&asked);
+        if is_for(VehicleUse::WholeWay) && is_worth_it && self.whole_way().is_some() {
+            Some((VehicleUse::WholeWay, duration_s))
+        } else if is_for(VehicleUse::Park) && is_back && moving_s <= self.max_ride_s {
+            // The rest of a journey that left it there, for a car too.
+            Some((VehicleUse::Park, duration_s))
+        } else {
+            None
+        }
     }
 
     /// Whether `journey` with the vehicle in this use is worth it next to those that are
@@ -337,34 +351,29 @@ impl Own {
             _ => None,
         };
         let moving_s = fed.or(self.way.as_ref().map(|way| way.moving_s)).unwrap_or(0);
-        // Who comes back for it does not leave it there to be home earlier.
-        (self.parked.is_some() || saves_time(journey, walked, walk)) && is_worth_it(moving_s)
+        let is_faster = match self.parked {
+            // Nobody takes a bus to a vehicle that they reach as fast on foot.
+            Some(_) => self.door_to_door().is_none_or(|[on_foot_s, _]| {
+                journey.arrival - journey.departure < on_foot_s as ServiceTime
+            }),
+            None => saves_time(journey, walked, walk),
+        };
+        is_faster && is_worth_it(moving_s)
     }
 
-    /// The legs of the whole way. `at` has the time so many seconds after the start.
-    pub fn whole_way_legs(
-        &self,
-        planner: &Planner,
-        origin: (&Snap, Place),
-        destination: Place,
-        at: impl Fn(u32) -> DateTime<FixedOffset>,
-        lists_steps: bool,
-    ) -> Option<Vec<Leg>> {
-        let walk_s = self.walk_to_vehicle_s()?;
-        self.legs_from(planner, origin, walk_s, destination, at, lists_steps)
-    }
-
-    /// The legs from a place that is `walk_s` from the vehicle to the destination.
-    fn legs_from(
+    /// The legs from a place, on foot to the vehicle when that waits, to the destination in
+    /// `duration_s`. `at` has the time so many seconds after the start.
+    pub fn legs_from(
         &self,
         planner: &Planner,
         (snap, mut from): (&Snap, Place),
-        walk_s: u32,
+        duration_s: u32,
         destination: Place,
         at: impl Fn(u32) -> DateTime<FixedOffset>,
         lists_steps: bool,
     ) -> Option<Vec<Leg>> {
         let way = self.way.as_ref()?;
+        let walk_s = duration_s - way.duration_s();
         let mut legs = Vec::new();
         if let Some(Parked { place, foot, .. }) = &self.parked {
             let path = planner.walk_path(snap, foot, &from, place);
@@ -372,7 +381,7 @@ impl Own {
             legs.push(planner.walk_leg(lists_steps, from, place.clone(), path, times));
             from = place.clone();
         }
-        let times = [at(walk_s), at(walk_s + way.duration_s())];
+        let times = [at(walk_s), at(duration_s)];
         legs.push(way.leg(planner, [from, destination], times, lists_steps));
         Some(legs)
     }
@@ -415,11 +424,10 @@ impl Own {
                 Some([(0, vec![ridden, walked])].into())
             }
             (Some(_), _, &JourneyLeg::Egress { from: stop, duration_s, .. }) => {
-                let walk_s = duration_s - self.way.as_ref()?.duration_s();
                 let start = (snap(stop)?, planner.stop_place(stop));
                 let at = from(journey.arrival - duration_s as ServiceTime, stop);
-                let legs =
-                    self.legs_from(planner, start, walk_s, destination.clone(), at, lists_steps)?;
+                let to = destination.clone();
+                let legs = self.legs_from(planner, start, duration_s, to, at, lists_steps)?;
                 Some([(journey.legs.len() - 1, legs)].into())
             }
             _ => None,
