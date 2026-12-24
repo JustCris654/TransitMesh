@@ -422,7 +422,7 @@ function tellArrival(s: GuidanceState, index: number, say: Say) {
   // Where the source places the vehicle, it must have reached the stop before; else the time decides.
   const isSeenNear = s.vehicle !== null && s.vehicle.alongM >= stops[Math.max(0, board - 1)].alongM - set.PASSED_STOP_M
   if (s.nowMs < departureMs - set.ARRIVING_S * 1000 || !(s.vehicle ? isSeenNear : s.nowMs < departureMs + set.ARRIVING_S * 1000)) return
-  if (!isToldGivenUp(s, index)) say('arriving', getTimeKey(s, index), TEXTS.arriving({ vehicle: nameVehicle(s, index) }))
+  if (!s.lost) say('arriving', getTimeKey(s, index), TEXTS.arriving({ vehicle: nameVehicle(s, index) }))
 }
 
 /** A ride is never given up for someone on the move, that is probably the ride itself, nor without a signal or just after a pause. */
@@ -509,7 +509,6 @@ function checkChange(s: GuidanceState, updates: RideUpdate[], say: Say) {
   if (s.change && s.change.index <= getRideIndex(s)) s.change = null
   const problem = findChangeProblem(s, updates)
   const isSame = problem !== null && s.change?.index === problem.index && s.change.kind === problem.kind
-  if (s.change && s.change.kind !== 'tight' && (!problem || problem.kind === 'tight') && !s.lost) takeBack(s, s.change.index, say)
   s.change = problem && { ...problem, seen: isSame ? (s.change?.seen ?? 0) + 1 : 1 }
   if (!s.change || s.change.seen < set.AGREEING_REFRESHES || s.lost) return
   const { index, kind } = s.change
@@ -526,14 +525,6 @@ function checkChange(s: GuidanceState, updates: RideUpdate[], say: Say) {
   searchJourney(s, hasNext ? getArrivalMs(s) - set.BETTER_S * 1000 : Infinity)
 }
 
-/** A change that was lost works again: what was proposed instead is of no use. */
-function takeBack(s: GuidanceState, index: number, say: Say) {
-  Object.assign(s, NOT_LOST)
-  if (!isToldGivenUp(s, index)) return
-  s.said = s.said.filter((key) => !GIVEN_UP.some((id) => key === `${id} ${getTripKey(s, index)}`))
-  say('change_works', null, TEXTS.change_works({ vehicle: nameVehicle(s, index), time: getDepartureClock(s, index) }))
-}
-
 function findChangeProblem(s: GuidanceState, updates: RideUpdate[]): Omit<ChangeProblem, 'seen'> | null {
   const current = getRideIndex(s)
   if (current < 0) return null
@@ -543,8 +534,9 @@ function findChangeProblem(s: GuidanceState, updates: RideUpdate[]): Omit<Change
     if (leg.realtime_state === 'canceled' || stops[board].isSkipped || stops[alight].isSkipped) return { index, kind: 'canceled' }
     if (goesOn(s, index - 1)) continue
     const spareS = (getDepartureMs(s, index) - getReadyMs(s, index)) / 1000
-    const isLost = s.change?.index === index && s.change.kind === 'lost'
-    if (spareS < (isLost ? set.WORKS_S : isAlmostThere(s) ? 0 : -set.LOST_FAR_S)) return { index, kind: 'lost' }
+    // What was told stays so on board, where the times waver: whether they are in time after all shows at the stop.
+    const isLost = s.change?.index === index && s.change.kind === 'lost' && s.change.seen >= set.AGREEING_REFRESHES
+    if (isLost || spareS < (isAlmostThere(s) ? 0 : -set.LOST_FAR_S)) return { index, kind: 'lost' }
     // Of a ride that seldom leaves, the core calls tight also a little more.
     if (spareS < set.TIGHT_S || updates.find((update) => isOfRide(update, leg))?.change?.verdict === 'tight') return { index, kind: 'tight' }
   }
