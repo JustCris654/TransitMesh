@@ -2351,9 +2351,9 @@ here: the JSON API has the three calls it had before the gRPC API, and no later 
   `include_unknown` also those of which it is not known), each with its `bicycles`, and
   the ways between two stops and to `to` take as long as with it. With `park` and
   `parked_at` the `walk_after_s` of the other departures of the last ride is the walk to
-  the vehicle and the way on it to `to`; without `parked_at` the vehicle stays behind and
-  changes nothing. `walk_after_s` of the rides themselves is as the client sends it, also
-  where the way is on a vehicle.
+  the vehicle and the way on it to `to`, also from a stop of `to_place`; without
+  `parked_at` the vehicle stays behind and changes nothing. `walk_after_s` of the rides
+  themselves is as the client sends it, also where the way is on a vehicle.
 - **State.** Every ride is from one real-time state (2.11), the current one. The
   core does not log the rides or the destination.
 
