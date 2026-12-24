@@ -12,47 +12,56 @@ const repo = join(here, '..')
 const dist = join(here, 'dist')
 const GITHUB = 'https://github.com/JustCris654/TransitMesh'
 
-/** The two halves of the site, in reading order. The label is what the menu says. */
+/**
+ * The parts of the site, in reading order. The label is what the menu says. A
+ * document can become several pages, `parts`: each takes the chapters whose
+ * numbers it names, and the first one also what stands before them.
+ */
 const SECTIONS = [
   {
-    id: 'use',
-    name: 'Use it',
+    id: 'guide',
+    name: 'Guide',
     pages: [
       ['docs/index.md', 'Start here'],
-      ['docs/examples.md', 'Examples'],
+      ['docs/examples.md', 'Ask for journeys'],
+      ['docs/more-data.md', 'Live data and vehicles'],
       ['docs/deploy.md', 'Deploy'],
       ['docs/configuration.md', 'Configuration'],
-      ['docs/feeds.md', 'Feeds'],
-      ['docs/data-licences.md', 'Data and licences'],
+      ['docs/data-licences.md', 'Licences of the data'],
     ],
   },
   {
-    id: 'built',
-    name: 'How it is built',
+    id: 'internals',
+    name: 'How it works',
     pages: [
-      ['docs/internals/index.md', 'Overview'],
+      ['docs/internals/index.md', 'Architecture'],
       ['docs/internals/plan-in-motion.md', 'A plan in motion'],
       ['docs/internals/search.md', 'The search'],
       ['docs/internals/graphs.md', 'The timetables'],
       ['docs/internals/streets.md', 'Streets and vehicles'],
       ['docs/internals/hot-reload.md', 'Networks at run time'],
       ['docs/internals/performance.md', 'Speed and size'],
-      ['docs/internals/decisions.md', 'Design decisions'],
       ['docs/internals/siri.md', 'SIRI real time'],
-      ['docs/contracts.md', 'API contract'],
+      ['docs/contracts.md', 'Contract', [
+        ['contracts.html', 'Conventions', [1]],
+        ['contracts/graph.html', 'Graph API', [2]],
+        ['contracts/core.html', 'Core API', [3]],
+        ['contracts/use.html', 'Use and defaults', [4, 5, 6]],
+      ]],
     ],
   },
 ]
 
 const pages = SECTIONS.flatMap((section) =>
-  section.pages.map(([source, label]) => ({
-    source,
-    label,
-    section,
-    out: source.replace(/^docs\//, '').replace(/\.md$/, '.html'),
-  })),
+  section.pages.flatMap(([source, label, parts]) => {
+    const out = source.replace(/^docs\//, '').replace(/\.md$/, '.html')
+    if (!parts) return [{ source, label, section, out }]
+    const all = parts.map(([out, name, chapters]) => ({ source, label: `${label}: ${name.toLowerCase().replace('api', 'API')}`, section, out, chapters }))
+    for (const page of all) page.parts = all
+    return all
+  }),
 )
-const bySource = new Map(pages.map((p) => [p.source, p]))
+const bySource = new Map(pages.toReversed().map((p) => [p.source, p]))
 
 const listed = new Set(bySource.keys())
 for (const file of markdownIn('docs')) if (!listed.has(file)) throw new Error(`${file} is in no section of build.mjs`)
@@ -70,11 +79,16 @@ function markdownIn(dir) {
 
 /** Where a link of a document leads on the site: a page, a picture, or the file on GitHub. */
 function resolveLink(page, href) {
-  if (/^[a-z]+:/i.test(href) || href.startsWith('#')) return href
+  if (/^[a-z]+:/i.test(href)) return href
+  if (href.startsWith('#')) return page.parts ? resolveLink(page, posix.basename(page.source) + href) : href
   const [path, hash = ''] = href.split('#')
   const target = posix.normalize(posix.join(posix.dirname(page.source), path)).replace(/\/$/, '')
   const anchor = hash && `#${hash}`
-  if (bySource.has(target)) return relative(page.out, bySource.get(target).out) + anchor
+  if (bySource.has(target)) {
+    const { out, parts } = bySource.get(target)
+    const part = parts && hash ? parts.find((p) => partHeadings(p).some((h) => h.id === hash)) : null
+    return relative(page.out, part?.out ?? out) + anchor
+  }
   if (target.startsWith('docs/images/')) return relative(page.out, target.slice('docs/'.length))
   if (!existsSync(join(repo, target))) throw new Error(`${page.source}: ${href} leads nowhere`)
   const kind = statSync(join(repo, target)).isDirectory() ? 'tree' : 'blob'
@@ -85,7 +99,6 @@ function resolveLink(page, href) {
 function pictureSize(file) {
   const data = readFileSync(file)
   if (file.endsWith('.png')) return [data.readUInt32BE(16), data.readUInt32BE(20)]
-  if (file.endsWith('.svg')) return /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(data.toString()).slice(1, 3)
   for (let at = 2; at < data.length; at += 2 + data.readUInt16BE(at + 2)) {
     if (data[at + 1] >= 0xc0 && data[at + 1] <= 0xc3) return [data.readUInt16BE(at + 7), data.readUInt16BE(at + 5)]
   }
@@ -110,7 +123,9 @@ function render(page, markdown) {
         return `<a href="${escape(resolveLink(page, href))}">${this.parser.parseInline(tokens)}</a>`
       },
       image({ href, text }) {
-        const [width, height] = pictureSize(join(repo, posix.dirname(page.source), href))
+        const file = join(repo, posix.dirname(page.source), href)
+        if (href.endsWith('.svg')) return drawing(file, text)
+        const [width, height] = pictureSize(file)
         return `<img src="${resolveLink(page, href)}" alt="${escape(text)}" width="${width}" height="${height}">`
       },
       code({ text, lang }) {
@@ -118,22 +133,65 @@ function render(page, markdown) {
         return `<div class="code" data-lang="${escape(lang ?? '')}">${code}</div>\n`
       },
       table(token) {
-        const cell = (c, tag) =>
-          `<${tag}${c.align ? ` class="${c.align}"` : ''}>${this.parser.parseInline(c.tokens)}</${tag}>`
+        const inline = (c) => this.parser.parseInline(c.tokens)
+        if (hasText(token)) return entries(token, inline)
+        const cell = (c, tag) => `<${tag}${c.align ? ` class="${c.align}"` : ''}>${inline(c)}</${tag}>`
         const row = (cells, tag) => `<tr>${cells.map((c) => cell(c, tag)).join('')}</tr>`
-        const head = `<thead>${row(token.header, 'th')}</thead>`
+        const head = token.header.some((c) => c.text) ? `<thead>${row(token.header, 'th')}</thead>` : ''
         return `<div class="table" tabindex="0"><table>${head}<tbody>${token.rows.map((r) => row(r, 'td')).join('')}</tbody></table></div>\n`
       },
     },
   })
   const html = marked
     .parse(markdown)
-    // A table after `<!-- board: TITLE -->` is shown as a station's list of departures.
-    .replace(/<!-- board: (.*?) -->\s*<div class="table" tabindex="0">([\s\S]*?<\/table>)<\/div>/g, (_, title, table) => {
-      return `<figure class="board"><figcaption>${title}</figcaption><div class="table" tabindex="0">${table}</div></figure>`
-    })
+    // A drawing is a figure of its own, not a line of text.
+    .replace(/<p>(<figure[\s\S]*?<\/figure>)<\/p>/g, '$1')
     .replace(/<!-- interactive: ([\w-]+) -->([\s\S]*?)<!-- \/interactive -->/g, (_, name, still) => interactive(page, name, still))
   return { html, headings }
+}
+
+/** The part of a document that a page shows. */
+function textOf(page) {
+  const text = readFileSync(join(repo, page.source), 'utf8')
+  if (!page.chapters) return text
+  const [before, ...chapters] = text.split(/^(?=## )/m)
+  const own = chapters.filter((c) => page.chapters.includes(parseInt(c.slice(3), 10)))
+  if (own.length !== page.chapters.length) throw new Error(`${page.source} has not the chapters ${page.chapters}`)
+  return (page === page.parts[0] ? before : `# ${page.label}\n\n`) + own.join('')
+}
+
+/** The headings of a page of a divided document. */
+function partHeadings(page) {
+  if (!page.headings) {
+    page.headings = [] // Its own links ask for the headings too.
+    page.headings = render(page, textOf(page)).headings
+  }
+  return page.headings
+}
+
+/** Three columns or more, the last one with sentences: as a table it would be a column of single words. */
+function hasText({ header, rows }) {
+  if (header.length < 3) return false
+  return rows.reduce((sum, r) => sum + r.at(-1).text.length, 0) / rows.length > 70
+}
+
+function entries({ header, rows }, inline) {
+  const items = rows.map(([name, ...rest]) => {
+    const text = rest.pop()
+    const also = rest
+      .map((c, i) => c.text && `<span>${inline(header[i + 1])}: ${inline(c)}</span>`)
+      .filter(Boolean)
+      .join(', ')
+    const first = name.text ? inline(name) : ''
+    return `<dt>${first}${also ? `${first && ' '}<span class="also">${also}</span>` : ''}</dt><dd>${inline(text)}</dd>`
+  })
+  return `<dl class="entries">${items.join('')}</dl>\n`
+}
+
+/** A drawing goes into the page, where it takes the type and the colours of the site. */
+function drawing(file, text) {
+  const svg = readFileSync(file, 'utf8').replace(/<style>[\s\S]*?<\/style>/, '').replace('<svg ', `<svg role="img" aria-label="${escape(text)}" `)
+  return `<figure class="drawing" tabindex="0">${svg}</figure>`
 }
 
 /** Dims the comments of shell examples. More colour would say nothing more. */
@@ -163,10 +221,38 @@ function interactive(page, name, still) {
 function menu(page, section) {
   const items = section.pages.map(([source, label]) => {
     const target = bySource.get(source)
-    const current = target === page ? ' aria-current="page"' : ''
+    const current = source === page.source ? ` aria-current="${target === page ? 'page' : 'true'}"` : ''
     return `<li><a href="${relative(page.out, target.out)}"${current}>${label}</a></li>`
   })
   return `<ol>${items.join('')}</ol>`
+}
+
+const link = (href, html) => `<li><a href="${href}">${html}</a></li>`
+
+/** What is at the right: the headings of the page, or of all pages of a divided document. */
+function index(page, headings) {
+  if (page.parts) {
+    const groups = page.parts.flatMap((part) => {
+      const at = part === page ? '' : relative(page.out, part.out)
+      const groups = []
+      for (const h of partHeadings(part)) {
+        if (h.depth === 2) groups.push({ head: `<a href="${at}#${h.id}">${h.html}</a>`, items: [] })
+        if (h.depth === 3) groups.at(-1).items.push(link(`${at}#${h.id}`, h.html))
+      }
+      return groups
+    })
+    return bigIndex(groups)
+  }
+  const parts = headings.filter((h) => h.depth === 2)
+  if (parts.length < 3) return ''
+  return `<nav class="index" aria-label="On this page"><h2>On this page</h2><ul>${parts.map((h) => link(`#${h.id}`, h.html)).join('')}</ul></nav>`
+}
+
+/** An index with groups and a field that filters them: see site.js. */
+function bigIndex(groups) {
+  const list = groups.map(({ head, items }) => `<div class="group">${head}<ul>${items.join('')}</ul></div>`).join('')
+  return `<button class="index-button" type="button" aria-expanded="false" aria-controls="index">Index</button>
+<nav class="index big" id="index" aria-label="Index"><input type="search" placeholder="Filter" aria-label="Filter the index" autocomplete="off" spellcheck="false">${list}<p class="empty" hidden>Nothing has this name.</p></nav>`
 }
 
 function layout(page, { html, headings }) {
@@ -175,13 +261,10 @@ function layout(page, { html, headings }) {
   const isHome = page.out === 'index.html'
   const tabs = SECTIONS.map((s) => {
     const current = s === page.section ? ' aria-current="true"' : ''
-    return `<a class="tab ${s.id}" href="${to(bySource.get(s.pages[0][0]).out)}"${current}>${s.name}</a>`
+    return `<a href="${to(bySource.get(s.pages[0][0]).out)}"${current}>${s.name}</a>`
   }).join('')
-  const parts = headings.filter((h) => h.depth === 2)
-  const contents = parts.length > 2
-    ? `<nav class="contents" aria-label="On this page"><h2>On this page</h2><ul>${parts.map((h) => `<li><a href="#${h.id}">${h.html}</a></li>`).join('')}</ul></nav>`
-    : ''
-  const siblings = page.section.pages.map(([source]) => bySource.get(source))
+  const kind = page.parts ? 'reference' : html.includes('id="motion"') ? 'wide' : ''
+  const siblings = pages.filter((p) => p.section === page.section)
   const at = siblings.indexOf(page)
   const step = (p, rel, word) => (p ? `<a rel="${rel}" href="${to(p.out)}"><span>${word}</span> ${p.label}</a>` : '')
   return `<!doctype html>
@@ -193,29 +276,29 @@ function layout(page, { html, headings }) {
 <meta name="description" content="A journey planner for public transport over any number of GTFS and NeTEx timetables">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="${to('assets/icon.svg')}" type="image/svg+xml">
-<link rel="preload" href="${to('assets/archivo-latin.woff2')}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="${to('assets/next-latin.woff2')}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${to('assets/site.css')}">
 <script type="module" src="${to('assets/site.js')}"></script>
 </head>
-<body class="${page.section.id}${isHome ? ' home' : ''}${html.includes('id="motion"') ? ' wide' : ''}">
+<body${kind && ` class="${kind}"`}>
 <a class="skip" href="#content">Skip to the text</a>
 <header>
-<div class="sign">
-<a class="name" href="${to('index.html')}">TransitMesh</a>
+<div class="bar">
+<a class="name" href="${to('index.html')}"><img src="${to('assets/icon.svg')}" alt="" width="24" height="24">TransitMesh</a>
 <nav class="tabs" aria-label="Sections">${tabs}</nav>
 <a class="source" href="${GITHUB}">GitHub</a>
 </div>
 </header>
 <div class="page">
-<nav class="menu" aria-label="${page.section.name}"><details open><summary>${page.section.name}: ${page.label}</summary>${menu(page, page.section)}</details></nav>
+${page.parts ? '' : `<nav class="menu" aria-label="${page.section.name}"><details open><summary>${page.section.name}: ${page.label}</summary>${menu(page, page.section)}</details></nav>`}
 <main id="content">
 <article>
 ${html}
 </article>
-<nav class="steps" aria-label="Next pages">${step(siblings[at - 1], 'prev', 'Before:')}${step(siblings[at + 1], 'next', 'Next:')}</nav>
-<footer><a href="${GITHUB}/blob/main/${page.source}">This page on GitHub</a><span>Code under the GPL-3.0. Data under <a href="${to('data-licences.html')}">its own licences</a>.</span></footer>
+<nav class="steps" aria-label="Next pages">${step(siblings[at - 1], 'prev', 'Before')}${step(siblings[at + 1], 'next', 'Next')}</nav>
+<footer><a href="${GITHUB}/blob/main/${page.source}">This page on GitHub</a><span>TransitMesh is free software under the GPL-3.0.</span></footer>
 </main>
-${contents}
+${index(page, headings)}
 </div>
 </body>
 </html>
@@ -226,13 +309,14 @@ rmSync(dist, { recursive: true, force: true })
 for (const page of pages) {
   const file = join(dist, page.out)
   mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file, layout(page, render(page, readFileSync(join(repo, page.source), 'utf8'))))
+  writeFileSync(file, layout(page, render(page, textOf(page))))
 }
 cpSync(join(repo, 'docs/images'), join(dist, 'images'), { recursive: true })
 cpSync(join(here, 'assets'), join(dist, 'assets'), { recursive: true })
 cpSync(join(here, 'motion'), join(dist, 'motion'), { recursive: true, filter: (f) => basename(f) !== 'motion.html' })
-const font = join(here, 'node_modules/@fontsource-variable/archivo')
-cpSync(join(font, 'files/archivo-latin-wdth-normal.woff2'), join(dist, 'assets/archivo-latin.woff2'))
-cpSync(join(font, 'files/archivo-latin-ext-wdth-normal.woff2'), join(dist, 'assets/archivo-latin-ext.woff2'))
-cpSync(join(font, 'LICENSE'), join(dist, 'assets/archivo-licence.txt'))
+for (const [name, short, sets] of [['next', 'atkinson-hyperlegible-next', ['latin', 'latin-ext']], ['mono', 'atkinson-hyperlegible-mono', ['latin']]]) {
+  const font = join(here, 'node_modules/@fontsource-variable', short)
+  for (const set of sets) cpSync(join(font, `files/${short}-${set}-wght-normal.woff2`), join(dist, `assets/${name}-${set}.woff2`))
+  cpSync(join(font, 'LICENSE'), join(dist, `assets/${name}-licence.txt`))
+}
 console.log(`${pages.length} pages in ${dist}`)

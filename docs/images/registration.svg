@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 430"><style>text{font-family:'Atkinson Hyperlegible Next','Helvetica Neue',Arial,sans-serif;font-size:16px}.b{font-weight:650}.m{font-family:'Atkinson Hyperlegible Mono',Menlo,Consolas,monospace;font-size:14.5px}.q{font-size:15px}path,line,polyline{fill:none}.box,.stop{stroke-width:2}.arrow{stroke-width:1.8}.walk{stroke-width:3;stroke-dasharray:0.1 7;stroke-linecap:round}.street{stroke-width:1.5}.n{stroke-width:5;stroke-linecap:round;stroke-linejoin:round}.bg,.box{fill:#ffffff}.area{fill:#f3f5f8}.box{stroke:#1a2230}.area{stroke:#dce1e8}text{fill:#1a2230}.q{fill:#566173}.arrow,.head{stroke:#1a2230}.walk{stroke:#566173}.street{stroke:#dce1e8}.stop{fill:#ffffff;stroke:#1a2230}.n1{stroke:#c43d50}.f1{fill:#c43d50}.n2{stroke:#007a86}.f2{fill:#007a86}.n3{stroke:#7b52ab}.f3{fill:#7b52ab}.n4{stroke:#a85f00}.f4{fill:#a85f00}.nq{stroke:#566173}.ni{stroke:#1554b5}text.on{fill:#ffffff}@media (prefers-color-scheme:dark){.bg,.box{fill:#14181f}.area{fill:#1d232c}.box{stroke:#e4e8ee}.area{stroke:#333c49}text{fill:#e4e8ee}.q{fill:#a3adbb}.arrow,.head{stroke:#e4e8ee}.walk{stroke:#a3adbb}.street{stroke:#333c49}.stop{fill:#14181f;stroke:#e4e8ee}.n1{stroke:#ff8c98}.f1{fill:#ff8c98}.n2{stroke:#56c5d0}.f2{fill:#56c5d0}.n3{stroke:#bb9af0}.f3{fill:#bb9af0}.n4{stroke:#f0b04f}.f4{fill:#f0b04f}.nq{stroke:#a3adbb}.ni{stroke:#93b8ff}text.on{fill:#14181f}}</style><rect width="880" height="430" class="bg"/>
+<rect x="20" y="10" width="240" height="44" rx="8" class="box"/>
+<text x="140" y="38" class="b" text-anchor="middle">Graph</text>
+<rect x="620" y="10" width="240" height="44" rx="8" class="box"/>
+<text x="740" y="38" class="b" text-anchor="middle">Core</text>
+<path d="M140 54V420" class="street"/>
+<path d="M740 54V420" class="street"/>
+<text x="156" y="82" class="q">reads its timetable</text>
+<path d="M150 118L730 118" class="arrow"/>
+<path d="M722.3 122.6L730 118L722.3 113.4" class="arrow"/>
+<text x="440" y="109" class="m" text-anchor="middle">POST /admin/graphs</text>
+<text x="440" y="140" class="q" text-anchor="middle">name, address, version, secret</text>
+<path d="M730 180L150 180" class="arrow"/>
+<path d="M157.7 175.4L150 180L157.7 184.6" class="arrow"/>
+<text x="440" y="171" class="m" text-anchor="middle">GET /v1/feed</text>
+<text x="440" y="202" class="q" text-anchor="middle">is it really there?</text>
+<path d="M730 238L150 238" class="arrow"/>
+<path d="M157.7 233.4L150 238L157.7 242.6" class="arrow"/>
+<text x="440" y="229" class="m" text-anchor="middle">202 pending</text>
+<text x="724" y="264" class="q" text-anchor="end">waits 0.5 s for others</text>
+<path d="M730 296L150 296" class="arrow"/>
+<path d="M157.7 291.4L150 296L157.7 300.6" class="arrow"/>
+<text x="440" y="287" class="m" text-anchor="middle">GET /v1/stops, /v1/routes</text>
+<text x="724" y="322" class="q" text-anchor="end">builds the next planner, swaps</text>
+<path d="M150 360L730 360" class="arrow"/>
+<path d="M722.3 364.6L730 360L722.3 355.4" class="arrow"/>
+<text x="440" y="351" class="m" text-anchor="middle">POST /admin/graphs</text>
+<text x="440" y="382" class="q" text-anchor="middle">every 30 s, as a sign of life</text>
+<path d="M150 414L730 414" class="arrow"/>
+<path d="M722.3 418.6L730 414L722.3 409.4" class="arrow"/>
+<text x="440" y="405" class="m" text-anchor="middle">DELETE /admin/graphs/{feed_id}</text>
+<text x="724" y="404" class="q"></text>
+</svg>

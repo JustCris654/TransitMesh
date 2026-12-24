@@ -1,53 +1,70 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 460" role="img" font-family="Archivo, 'Helvetica Neue', Arial, sans-serif">
-<rect width="880" height="460" fill="#0b3d91"/>
-<path d="M130 250V318" stroke="#fff" stroke-width="2"/>
-<path d="M337 250V318" stroke="#fff" stroke-width="2"/>
-<path d="M543 250V318" stroke="#fff" stroke-width="2"/>
-<path d="M750 250V318" stroke="#fff" stroke-width="2"/>
-<circle cx="130" cy="297" r="5" fill="#ffcc00" stroke="#ffcc00" stroke-width="2.5"/>
-<circle cx="337" cy="272" r="5" fill="#0b3d91" stroke="#fff" stroke-width="2.5"/>
-<circle cx="543" cy="297" r="5" fill="#ffcc00" stroke="#ffcc00" stroke-width="2.5"/>
-<circle cx="750" cy="272" r="5" fill="#0b3d91" stroke="#fff" stroke-width="2.5"/>
-<path d="M300 62V104" stroke="#fff" stroke-width="2"/>
-<path d="M580 62V104" stroke="#fff" stroke-width="2"/>
-<rect x="215" y="22" width="170" height="40" fill="#0b3d91" stroke="#fff" stroke-width="2"/>
-<text x="300" y="47" font-size="16" font-weight="600" fill="#fff" text-anchor="middle">Web app</text>
-<rect x="495" y="22" width="170" height="40" fill="#0b3d91" stroke="#fff" stroke-width="2"/>
-<text x="580" y="47" font-size="16" font-weight="600" fill="#fff" text-anchor="middle">Your app</text>
-<text x="440" y="88" font-size="13.5" font-weight="400" fill="#c9d8ff" text-anchor="middle">gRPC, gRPC-web, JSON</text>
-<rect x="40" y="104" width="800" height="146" fill="#062561" stroke="#fff" stroke-width="2"/>
-<text x="64" y="136" font-size="22" font-weight="700" fill="#fff" text-anchor="start">Core</text>
-<text x="121" y="136" font-size="14" font-weight="400" fill="#c9d8ff" text-anchor="start">tm-core, one process</text>
-<path d="M64 158h158" stroke="#ffcc00" stroke-width="3"/>
-<text x="64" y="183" font-size="17" font-weight="650" fill="#fff" text-anchor="start">Streets</text>
-<text x="64" y="205" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="start">OpenStreetMap: walks,</text>
-<text x="64" y="224" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="start">rides, directions</text>
-<path d="M262 158h158" stroke="#ffcc00" stroke-width="3"/>
-<text x="262" y="183" font-size="17" font-weight="650" fill="#fff" text-anchor="start">Stops</text>
-<text x="262" y="205" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="start">of all networks, and the</text>
-<text x="262" y="224" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="start">walks between them</text>
-<path d="M460 158h158" stroke="#ffcc00" stroke-width="3"/>
-<text x="460" y="183" font-size="17" font-weight="650" fill="#fff" text-anchor="start">Search</text>
-<text x="460" y="205" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="start">rounds over the lines</text>
-<text x="460" y="224" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="start">that the graphs send</text>
-<path d="M658 158h158" stroke="#ffcc00" stroke-width="3"/>
-<text x="658" y="183" font-size="17" font-weight="650" fill="#fff" text-anchor="start">Registry</text>
-<text x="658" y="205" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="start">networks that join,</text>
-<text x="658" y="224" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="start">change and leave</text>
-<rect x="40" y="318" width="180" height="74" fill="#062561" stroke="#fff" stroke-width="2"/>
-<text x="130" y="349" font-size="18" font-weight="700" fill="#fff" text-anchor="middle">Graph</text>
-<text x="130" y="373" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="middle">City buses, GTFS</text>
-<rect x="247" y="318" width="180" height="74" fill="#062561" stroke="#fff" stroke-width="2"/>
-<text x="337" y="349" font-size="18" font-weight="700" fill="#fff" text-anchor="middle">Graph</text>
-<text x="337" y="373" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="middle">Railway, NeTEx</text>
-<rect x="453" y="318" width="180" height="74" fill="#062561" stroke="#fff" stroke-width="2"/>
-<text x="543" y="349" font-size="18" font-weight="700" fill="#fff" text-anchor="middle">Graph</text>
-<text x="543" y="373" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="middle">Ferries, GTFS + real time</text>
-<rect x="660" y="318" width="180" height="74" fill="#0b3d91" stroke="#fff" stroke-width="2" stroke-dasharray="6 5"/>
-<text x="750" y="349" font-size="18" font-weight="700" fill="#fff" text-anchor="middle">Graph</text>
-<text x="750" y="373" font-size="14" font-weight="400" fill="#dbe5ff" text-anchor="middle">The next one</text>
-<circle cx="222" cy="427" r="5" fill="#0b3d91" stroke="#fff" stroke-width="2.5"/>
-<text x="236" y="432" font-size="14" font-weight="400" fill="#fff" text-anchor="start">Which lines leave from these stops?</text>
-<circle cx="500" cy="427" r="5" fill="#ffcc00"/>
-<text x="514" y="432" font-size="14" font-weight="400" fill="#fff" text-anchor="start">Lines with their trips and times</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 470"><style>text{font-family:'Atkinson Hyperlegible Next','Helvetica Neue',Arial,sans-serif;font-size:16px}.b{font-weight:650}.m{font-family:'Atkinson Hyperlegible Mono',Menlo,Consolas,monospace;font-size:14.5px}.q{font-size:15px}path,line,polyline{fill:none}.box,.stop{stroke-width:2}.arrow{stroke-width:1.8}.walk{stroke-width:3;stroke-dasharray:0.1 7;stroke-linecap:round}.street{stroke-width:1.5}.n{stroke-width:5;stroke-linecap:round;stroke-linejoin:round}.bg,.box{fill:#ffffff}.area{fill:#f3f5f8}.box{stroke:#1a2230}.area{stroke:#dce1e8}text{fill:#1a2230}.q{fill:#566173}.arrow,.head{stroke:#1a2230}.walk{stroke:#566173}.street{stroke:#dce1e8}.stop{fill:#ffffff;stroke:#1a2230}.n1{stroke:#c43d50}.f1{fill:#c43d50}.n2{stroke:#007a86}.f2{fill:#007a86}.n3{stroke:#7b52ab}.f3{fill:#7b52ab}.n4{stroke:#a85f00}.f4{fill:#a85f00}.nq{stroke:#566173}.ni{stroke:#1554b5}text.on{fill:#ffffff}@media (prefers-color-scheme:dark){.bg,.box{fill:#14181f}.area{fill:#1d232c}.box{stroke:#e4e8ee}.area{stroke:#333c49}text{fill:#e4e8ee}.q{fill:#a3adbb}.arrow,.head{stroke:#e4e8ee}.walk{stroke:#a3adbb}.street{stroke:#333c49}.stop{fill:#14181f;stroke:#e4e8ee}.n1{stroke:#ff8c98}.f1{fill:#ff8c98}.n2{stroke:#56c5d0}.f2{fill:#56c5d0}.n3{stroke:#bb9af0}.f3{fill:#bb9af0}.n4{stroke:#f0b04f}.f4{fill:#f0b04f}.nq{stroke:#a3adbb}.ni{stroke:#93b8ff}text.on{fill:#14181f}}</style><rect width="880" height="470" class="bg"/>
+<rect x="300" y="14" width="130" height="46" rx="8" class="box"/>
+<text x="365" y="42" class="b" text-anchor="middle">Web app</text>
+<rect x="450" y="14" width="130" height="46" rx="8" class="box"/>
+<text x="515" y="42" class="b" text-anchor="middle">Your app</text>
+<path d="M365 60L365 104" class="arrow"/>
+<path d="M360.4 96.3L365 104L369.6 96.3" class="arrow"/>
+<path d="M515 60L515 104" class="arrow"/>
+<path d="M510.4 96.3L515 104L519.6 96.3" class="arrow"/>
+<text x="530" y="88" class="q">gRPC or JSON</text>
+<rect x="20" y="106" width="840" height="166" rx="8" class="box"/>
+<text x="44" y="140" class="b">Core</text>
+<rect x="44" y="158" width="183" height="96" rx="8" class="area"/>
+<text x="60" y="185" class="b">Streets</text>
+<text x="60" y="210" class="q">from OpenStreetMap</text>
+<text x="60" y="232" class="q">one map for all</text>
+<rect x="247" y="158" width="183" height="96" rx="8" class="area"/>
+<text x="263" y="185" class="b">Stops</text>
+<text x="263" y="210" class="q">of all networks,</text>
+<text x="263" y="232" class="q">each on its street</text>
+<rect x="450" y="158" width="183" height="96" rx="8" class="area"/>
+<text x="466" y="185" class="b">Walks</text>
+<text x="466" y="210" class="q">between the stops,</text>
+<text x="466" y="232" class="q">up to 1 km</text>
+<rect x="653" y="158" width="183" height="96" rx="8" class="area"/>
+<text x="669" y="185" class="b">Search</text>
+<text x="669" y="210" class="q">in rounds, over</text>
+<text x="669" y="232" class="q">all networks</text>
+<rect x="20" y="346" width="180" height="106" rx="8" class="box"/>
+<path d="M40 372H180" class="n n1"/>
+<circle cx="40" cy="372" r="5" class="stop"/>
+<circle cx="86" cy="372" r="5" class="stop"/>
+<circle cx="134" cy="372" r="5" class="stop"/>
+<circle cx="180" cy="372" r="5" class="stop"/>
+<text x="36" y="406" class="b">Graph</text>
+<text x="36" y="432" class="q">one timetable</text>
+<path d="M96 272L96 342" class="arrow"/>
+<path d="M91.4 334.3L96 342L100.6 334.3" class="arrow"/>
+<path d="M124 346L124 276" class="arrow"/>
+<path d="M128.6 283.7L124 276L119.4 283.7" class="arrow"/>
+<rect x="240" y="346" width="180" height="106" rx="8" class="box"/>
+<path d="M260 372H400" class="n n2"/>
+<circle cx="260" cy="372" r="5" class="stop"/>
+<circle cx="306" cy="372" r="5" class="stop"/>
+<circle cx="354" cy="372" r="5" class="stop"/>
+<circle cx="400" cy="372" r="5" class="stop"/>
+<text x="256" y="406" class="b">Graph</text>
+<text x="256" y="432" class="q">and its real time</text>
+<path d="M316 272L316 342" class="arrow"/>
+<path d="M311.4 334.3L316 342L320.6 334.3" class="arrow"/>
+<path d="M344 346L344 276" class="arrow"/>
+<path d="M348.6 283.7L344 276L339.4 283.7" class="arrow"/>
+<rect x="460" y="346" width="180" height="106" rx="8" class="box"/>
+<path d="M480 372H620" class="n n3"/>
+<circle cx="480" cy="372" r="5" class="stop"/>
+<circle cx="526" cy="372" r="5" class="stop"/>
+<circle cx="574" cy="372" r="5" class="stop"/>
+<circle cx="620" cy="372" r="5" class="stop"/>
+<text x="476" y="406" class="b">Graph</text>
+<text x="476" y="432" class="q">nothing of the others</text>
+<path d="M536 272L536 342" class="arrow"/>
+<path d="M531.4 334.3L536 342L540.6 334.3" class="arrow"/>
+<path d="M564 346L564 276" class="arrow"/>
+<path d="M568.6 283.7L564 276L559.4 283.7" class="arrow"/>
+<rect x="680" y="346" width="180" height="106" rx="8" class="box" stroke-dasharray="6 6" style="fill:none"/>
+<text x="696" y="392" class="b">One more</text>
+<text x="696" y="418" class="q">joins at any time</text>
+<path d="M770 346V276" class="walk"/>
+<text x="134" y="315" class="q">which lines stop here?</text>
 </svg>

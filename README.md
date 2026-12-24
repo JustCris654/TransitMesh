@@ -1,54 +1,47 @@
 # TransitMesh
 
-TransitMesh plans journeys on public transport over any number of networks at once. It reads the streets from OpenStreetMap and the timetables from GTFS or NeTEx files, and it finds journeys across all of them, inside one town or over five operators and a lagoon.
+TransitMesh is a journey planner for public transport that you run over your own data. Give it a street map from OpenStreetMap and any number of timetables, in GTFS or NeTEx, and it finds journeys across all of them, also from a bus of one operator to a train of another.
 
-![The web app with a journey from Trento to the island of Burano, by town bus, two trains and two ferries](docs/images/web-app.jpg)
+![Two graphs, each with one timetable, register with a core that holds the streets. An app asks the core for journeys](docs/images/overview.svg)
 
-<sup>Map © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Timetables: ACTV S.p.A. / Comune di Venezia, MOM Mobilità di Marca S.p.A., Trenitalia S.p.A. / CCISS MMTIS (GTFS by deryclem/trenitalia-gtfs), Trentino trasporti S.p.A., STA via Open Data Hub, TPER S.p.A. [Licences](docs/data-licences.md).</sup>
-
-- **One search over all networks.** Each timetable lives in a small service of its own, and none of them knows the others. The core puts them together while it searches, so a change from a bus of one operator to a train of another is like any other change.
-- **Networks come and go while it runs.** Start a service and its network is in the next plans, half a second later. Restart it on a new file and the timetable is updated. Nothing else stops.
-- **No preparation.** Give it the files and it is ready in seconds. There is no graph to build first.
+- **Each network in a process of its own.** The core has the streets and the search, a graph has one timetable, and none of them knows the others. Networks can join, change and leave while the rest goes on.
+- **Nothing to prepare.** Point a graph at the file as it was published. A town loads in milliseconds, a small country in half a second, and the core plans with it half a second later.
+- **Real time in the search.** Delays and cancellations from GTFS Realtime and SIRI Lite, with alerts and vehicle positions.
+- **More than timetables.** Shared bicycles, scooters and cars, the traveller's own bicycle or car up to the station, directions for walks, arrive-by, and plans that start on board.
 - **Fast.** With ten networks loaded a plan takes 4.9 ms in the median of the [benchmark](bench/results/results.md), on an Apple M4 Max.
-- **Real time.** Delays and cancellations from GTFS Realtime and SIRI go into the search itself, and alerts and vehicle positions come with them.
-- **More than buses and trains.** Ferries, shared bicycles, scooters and cars, walking directions, arrive-by, and plans that start on board.
 - **No traces.** The core keeps nothing about a request, and its logs do not say where anybody is or goes.
 
 It is a prototype, with [limits that you should know](docs/index.md#what-it-does-not-do).
 
 ## Try it
 
-With [Rust](https://rustup.rs) 1.83 or later, and without any data:
+With [Rust](https://rustup.rs) 1.83 or later. The repository has a tiny street grid and a program that plays a timetable, so this needs no data:
 
 ```bash
 git clone https://github.com/JustCris654/TransitMesh.git
 cd TransitMesh
 cargo build --release --workspace
-target/release/tm-mock-graph                                                  # a fake timetable
+target/release/tm-mock-graph                                                  # an invented timetable
 TM_OSM_PATH=core/tests/fixtures/grid.osm.pbf target/release/tm-core           # in a second terminal
 ```
 
-Then open <http://127.0.0.1:8080/>, or go on with [a real country in a few minutes](docs/index.md#plan-over-a-gtfs-timetable).
+Then open <http://127.0.0.1:8080/>, which has a form for every method of the API. [The guide](docs/index.md) goes on with real data: two networks that meet at a border, and a journey that crosses it.
+
+![The web app with a journey from Lexy in France to Luxembourg, by bus and train](docs/images/web-app.jpg)
+
+<sup>The web app over the data of the guide. Map © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Timetables: Administration des transports publics, Luxembourg (CC0); TGL, réseau de transport du Grand Longwy (Licence Ouverte 2.0).</sup>
 
 ## Documentation
 
-The same pages are on the [documentation site](https://justcris654.github.io/TransitMesh/), which also [plays three real plans in slow motion](https://justcris654.github.io/TransitMesh/internals/plan-in-motion.html).
+It is on the [documentation site](https://justcris654.github.io/TransitMesh/), and here:
 
-| To use it | |
-| --- | --- |
-| [Use TransitMesh](docs/index.md) | Set up a core and graphs from GTFS and NeTEx, everything it does, its limits |
-| [Examples](docs/examples.md) | Requests and their answers |
-| [Deploy](docs/deploy.md) | Docker, updates, a public server, memory |
-| [Configuration](docs/configuration.md) | Every option of the services |
-| [Feeds](docs/feeds.md) | The ready-made stacks: 10 open networks of north-east Italy, 44 of the whole country |
-| [Data and licences](docs/data-licences.md) | Who made the data, and the credits to show |
+- [Guide](docs/index.md): from nothing to a core with your own networks. Then [requests with their answers](docs/examples.md), [live data and vehicles](docs/more-data.md), [deployment](docs/deploy.md) and [configuration](docs/configuration.md).
+- [API](docs/contracts.md): the gRPC and the JSON API, for apps.
+- [Architecture](docs/internals/index.md): how it works inside, and why.
+- [`AGENTS.md`](AGENTS.md): how to build, test and change it.
 
-| To understand or change it | |
-| --- | --- |
-| [How it is built](docs/internals/index.md) | The parts, one plan step by step, and why |
-| [API contract](docs/contracts.md) | The normative description of the APIs |
-| [`AGENTS.md`](AGENTS.md) | Commands for building and testing, and rules for changes |
+The Compose files at the root are [an example with many networks](docs/deploy.md#an-example-with-many-networks), over open data of Italy.
 
 ## Licence
 
-The source code is released under the [GNU General Public License v3.0](LICENSE). Copyright 2026 Cristian Scapin. The licence covers the code only: maps and timetables have [their own](docs/data-licences.md).
+The source code is released under the [GNU General Public License v3.0](LICENSE). Copyright 2026 Cristian Scapin. The licence covers the code only. Maps and timetables have [licences of their own](docs/data-licences.md).

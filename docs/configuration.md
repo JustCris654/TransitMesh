@@ -13,9 +13,9 @@ The core is configured with environment variables, a graph with options or envir
 | `TM_GRAPH_URL` | `http://127.0.0.1:8081` | One graph with any id. Used when neither of the two above is set. |
 | `TM_REGISTER_TOKEN` | off | Secret that graphs send to register themselves. It turns on `/admin/graphs`, and lets the core start with an empty list. The list has to be set to nothing then (`TM_GRAPHS=`), else the core waits for the graph of `TM_GRAPH_URL`. |
 | `TM_OPTIONAL_GRAPH_WAIT_S` | `30` | How long the start waits for an optional graph, `0` to `3600` seconds. |
-| `TM_SHARING_FILE` | off | Catalog of the shared vehicles to read, for example `feeds/sharing.json`. Any public [GBFS](https://gbfs.org) system can be in it: [format](contracts.md#12-processes-and-configuration). |
-| `TM_BOUNDARIES_PATH` | off | `.osm.pbf` file with the Italian municipalities, for the town next to the name of a stop. `scripts/fetch-data.sh` makes it. |
-| `TM_PARKING_PATH` | off | `.osm.pbf` file with the parking places for bicycles and cars, where a traveller can leave their own. Without it no car can be left, and a bicycle only at stations, where no place is known. `scripts/fetch-data.sh` makes it. |
+| `TM_SHARING_FILE` | off | JSON file with the systems of [shared vehicles](more-data.md#shared-bicycles-scooters-and-cars) to read. |
+| `TM_BOUNDARIES_PATH` | off | `.osm.pbf` file with the boundaries of municipalities, for the town next to the name of a stop. It reads only those of Italy. |
+| `TM_PARKING_PATH` | off | `.osm.pbf` file with the parking places for [bicycles and cars of the traveller](more-data.md#the-travellers-own-bicycle-or-car). |
 | `TM_MAX_TRANSFERS` | `10` | Most changes in a journey, `0` to `10`. A request can ask for fewer. |
 | `TM_CROSS_TRANSFER_M` | `1000` | Longest walk between stops of two networks, `0` to `2000` metres. |
 | `TM_MAX_SEARCHES` | the processors | Journeys searched at once, `1` to `10000`. Four times as many wait in a queue, and beyond that the answer is an error that says when to try again. Other questions do not wait. |
@@ -42,7 +42,7 @@ The core is configured with environment variables, a graph with options or envir
 | | `TM_REGISTER_TOKEN` | | The secret of the core. There is no option for it, so that it does not show in the list of processes. |
 | | `RUST_LOG` | `info` | What goes into the log, for example `tm_graph=debug`. |
 
-The name and the licence have built-in texts for three ids of the catalogs (`actv-aut`, `mom-treviso`, `trenitalia-veneto`). Every other id gets those of `actv-aut` until you set your own.
+The defaults of `--feed`, `--feed-id`, the name and the licence are those of the first network that the project was tried with, the buses of Venice. Always set your own.
 
 ## Real time
 
@@ -55,13 +55,7 @@ A graph lays delays, cancellations, added trips, alerts and vehicle positions ov
 | `siri-vm` | SIRI Lite, Vehicle Monitoring |
 | `siri-sx` | SIRI Lite, Situation Exchange |
 
-The feed of the buses and trams of Venice has two sources, for example:
-
-```bash
-target/release/tm-graph --feed data/gtfs/actv_aut.zip \
-  --realtime gtfs-rt=https://tpl.actv.it/aut/GTFSRT/tripUpdates \
-  --realtime gtfs-rt=https://tpl.actv.it/aut/GTFSRT/vehiclePositions
-```
+[Live data and vehicles](more-data.md#delays-and-alerts) has an example with two sources.
 
 A source must speak of the feed that the graph has loaded. The requests carry no key and no header of their own, so a source that asks for one cannot be read. What the reader understands of SIRI, with public endpoints to try, is in [SIRI real time](internals/siri.md).
 

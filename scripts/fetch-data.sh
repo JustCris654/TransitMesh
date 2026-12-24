@@ -9,7 +9,7 @@
 #   - data/osm/actv-walk.osm.pbf: walkable ways around the ACTV stops
 #     (single-graph default, TM_SINGLE=1 in scripts/dev.sh);
 #   - data/osm/region-walk.osm.pbf: walkable ways for the multi-graph setup,
-#     by default the whole extract (docs/feeds.md);
+#     by default the whole extract (feeds/README.md);
 #   - data/osm/boundaries.osm.pbf: the Italian municipalities of the extract, for
 #     the town of every place;
 #   - data/osm/parking.osm.pbf: the parking places for bicycles and cars;
@@ -22,7 +22,7 @@
 #                                                  # unless the outputs are missing)
 #        CATALOG=feeds/italy.json scripts/fetch-data.sh   # every open Italian feed and the
 #                                              # whole-Italy walk network, in data/italy
-#                                              # (docs/feeds.md)
+#                                              # (feeds/README.md)
 #
 # Clipped GTFS outputs and region-walk are redone automatically when their
 # inputs or clip settings change (data/.fetch-state.json, data/osm/.region-walk.spec),
