@@ -216,7 +216,7 @@ function getWindow(s: GuidanceState, atMs: number) {
   const isRide = isTransitLeg(getLeg(s))
   if (s.alongM !== null) {
     const dueM = isRide ? getAlongAt(track, atMs - s.lagMs) : 0
-    const aheadM = set.FOLLOW_M + ((isRide ? set.FOLLOW_VEHICLE_MPS : set.MAX_FOOT_MPS) * (atMs - s.alongMs)) / 1000
+    const aheadM = set.FOLLOW_M + ((isRide ? set.MAX_VEHICLE_MPS : set.MAX_FOOT_MPS) * (atMs - s.alongMs)) / 1000
     return { fromM: s.alongM - set.FOLLOW_M, toM: s.alongM + aheadM, nearM: Math.max(dueM, s.furthestM + 10) }
   }
   if (!isRide) return { fromM: 0 }
