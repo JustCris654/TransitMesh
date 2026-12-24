@@ -190,6 +190,8 @@ export const PLACE_POINT_M = 50
 export const PLACE_POINT_S = 120
 /** With less than this between the best two, the traveller is asked. */
 export const PLACE_CLEAR = 1
+/** With less than this they count as equal. */
+export const PLACE_SAME = 0.4
 /** A guess that nobody corrects in this time is taken as right. */
 export const QUESTION_S = 30
 

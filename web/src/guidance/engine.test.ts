@@ -1000,6 +1000,11 @@ describe('a page that was not there', () => {
     expect(played.state).toMatchObject({ phase: 'ride', legIndex: 1 })
   })
 
+  it('leads who got off with the phone locked to the next ride', () => {
+    const played = playBus({ journey: change, lead: (traveller) => traveller.stay(80).walk(0).ride(1).walk(2).ride(3).walk(4).stay(60), events: [{ type: 'hidden', atMs: at('17:10:00') }, { type: 'visible', atMs: at('17:13:00') }] })
+    expect(ids(played).slice(5)).toEqual(['at_stop', 'arriving', 'boarded', 'next_off', 'off_here', 'arrived'])
+  })
+
   it('still says when to leave after the phone was locked at home', () => {
     const played = playBus({ start: '16:35:00', lead: (traveller) => traveller.stay(920).walk(0).ride(1), untilMs: at('16:52:00'), events: [{ type: 'hidden', atMs: at('16:36:00') }, { type: 'visible', atMs: at('16:46:00') }] })
     expect(ids(played)).toEqual(['leave_now'])

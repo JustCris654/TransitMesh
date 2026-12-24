@@ -173,7 +173,8 @@ function keepPosition(s: GuidanceState, { lat, lon, accuracyM, measuredMs }: Ext
   s.doubtful = []
   s.origin ??= fix
   s.fastCount = isFast(s) ? s.fastCount + 1 : 0
-  follow(s, fix)
+  // Until the traveller is found, a position says nothing of the leg that they were on.
+  if (s.placingMs === null) follow(s, fix)
 }
 
 /** The least speed that explains two positions, each somewhere in its circle. */
@@ -1087,11 +1088,11 @@ function place(s: GuidanceState, sinceMs: number) {
   if (!hasSignal(s) && s.nowMs - sinceMs < set.PLACE_WITHOUT_POSITION_S * 1000) return
   const placements = listPlacements(s)
   const bestScore = Math.min(...placements.map(({ score }) => score))
-  // Phases that follow each other sort themselves out: the earlier one leads to the later. Others are asked about, and until then the vehicle that they were on is the likely one.
   const likely = placements.filter(({ score }) => score - bestScore < set.PLACE_CLEAR)
-  const isClear = likely.every(({ order }, at) => order === likely[0].order + at)
-  const own = likely.find(({ phase, legIndex }) => phase === 'ride' && isAboard(s) && legIndex === s.legIndex)
-  const chosen = isClear ? likely[0] : (own ?? placements.find(({ score }) => score === bestScore))
+  // The earlier one leads to the later by itself. Only that they got off shows late: a ride must be about as likely as what follows it.
+  const chosen = likely.find(({ phase, score }) => phase !== 'ride' || score - bestScore < set.PLACE_SAME)
+  // Phases that follow each other sort themselves out. Whether they got off a ride only the traveller knows.
+  const isClear = chosen === likely[0] && likely.every(({ order }, at) => order === likely[0].order + at)
   if (!chosen) return
   const { phase, legIndex, alongM, alongMs, furthestM, lagMs } = s
   settle(s, chosen, null)
