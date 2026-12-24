@@ -38,6 +38,9 @@ const AT_STOP_M: f64 = 50.0;
 /// A vehicle is not faster than this as the crow flies, unless the timetable has it so.
 const FASTEST_MPS: f64 = 17.0;
 
+/// A vehicle on its way to a stop stands there for so long at least.
+const STAND_S: ServiceTime = 15;
+
 /// A source can name the same stop still when its vehicle is on its way to the third one
 /// after it, most of all where it did not stop.
 const BEHIND: usize = 3;
@@ -898,12 +901,17 @@ fn apply_calls(
     // But a vehicle that is still at a stop has not left it, and one on its way to a stop
     // is not there, whatever comes after.
     if let Some(p) = place {
-        let next = 2 * (p.next_stop + usize::from(p.leaves_at.is_some()));
-        for (i, earliest) in [(2 * p.next_stop + 1, p.leaves_at), (next, Some(p.comes_at))] {
-            if let (Some(time), Some(earliest)) = (times.get_mut(i), earliest) {
+        let mut limit = |i: usize, earliest: ServiceTime| {
+            if let Some(time) = times.get_mut(i) {
                 *time = (*time).max(earliest);
             }
+        };
+        if let Some(leaves_at) = p.leaves_at {
+            limit(2 * p.next_stop + 1, leaves_at);
         }
+        let next = 2 * (p.next_stop + usize::from(p.leaves_at.is_some()));
+        limit(next, p.comes_at);
+        limit(next + 1, p.comes_at + STAND_S);
     }
     for i in 1..times.len() {
         times[i] = times[i].max(times[i - 1]);

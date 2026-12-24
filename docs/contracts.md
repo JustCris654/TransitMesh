@@ -842,12 +842,12 @@ source, or while no source answers, every endpoint answers from it alone.
   late, up to the next prediction. To the stop that it comes to next it needs as
   much of the planned time as it has of the way, kept between a minute and the
   time that the straight way takes at 17 m/s; to its first stop it needs the
-  latter, and a position more than 20 minutes from there does not count. A ferry
-  also waits for its planned departure. Before its planned departure a run has
-  left its first stop only when the position names a later one. Until then it
-  leaves there at the planned time at the earliest, whatever the source
-  predicts, and the stops that the source has before the timetable are as much
-  later, up to the timetable.
+  latter, and a position more than 20 minutes from there does not count. It then
+  stands at the stop for 15 seconds at least. A ferry also waits for its planned
+  departure. Before its planned departure a run has left its first stop only
+  when the position names a later one. Until then it leaves there at the planned
+  time at the earliest, whatever the source predicts, and the stops that the
+  source has before the timetable are as much later, up to the timetable.
 - **Versions.** Each new state has a `realtime_version`. The graph keeps the
   last two, so that all calls of one search see the same state: the core sends
   back the version of its first answer. The graph answers with the current state

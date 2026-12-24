@@ -481,9 +481,9 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
         let (_, trip) = get(&app, &format!("/v1/trips/R1_0800?date={DATE}")).await;
         assert_eq!(trip["stop_times"][1]["realtime_arrival"], hm(8, 13), "it is there");
     }
-    // It is not yet at B when the source predicts, half-way and just before.
+    // It is not yet at B when the source predicts, half-way and just before, and stands there.
     let (state, app) = start(load_fixture());
-    for (now, way, earliest) in [(hm(8, 15), 0.5, 60), (hm(8, 18), 0.95, 30)] {
+    for (now, way, earliest) in [(hm(8, 15), 0.5, 75), (hm(8, 18), 0.95, 45)] {
         apply(&state, now, seen(&[(2, hm(8, 14)), (3, hm(8, 26))], Some((1, way))));
         let times = departures(&app).await;
         assert!((earliest - 3..=earliest).contains(&(times[1] - now)), "{way} {times:?}");
@@ -530,7 +530,7 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
     let near = ("R1_0800,08:10:00,08:10:00", "R1_0800,08:00:00,08:00:00");
     let (state, app) = start(feed_with("near", near.0, near.1));
     apply(&state, hm(8, 3), seen(&[(2, hm(8, 3))], Some((1, 0.0))));
-    assert_eq!(departures(&app).await[..2], [hm(8, 4), hm(8, 4)]);
+    assert_eq!(departures(&app).await[..2], [hm(8, 4), hm(8, 4) + 15]);
     // An early ferry waits at B for its planned departure, and a late one for a while.
     let mut ferries = load_fixture();
     ferries.routes.iter_mut().for_each(|r| r.mode = Mode::Ferry);
