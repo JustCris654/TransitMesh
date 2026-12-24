@@ -848,6 +848,38 @@ async fn a_run_that_its_source_loses_keeps_its_times_for_a_while() {
     assert_eq!(from_a().await, ["R1_0900 scheduled"]);
 }
 
+/// A cancellation does not get old while its source is silent, whoever else answers.
+#[tokio::test]
+async fn only_its_own_source_takes_a_cancellation_back() {
+    let (state, app) = start(load_fixture());
+    let said = |now: i32, trips| {
+        let at = MIDNIGHT + i64::from(now);
+        Arc::new(Snapshot { at, trips, ..Snapshot::default() })
+    };
+    let silent = Arc::new(Snapshot::default());
+    let answer = |now: i32, sources: [Arc<Snapshot>; 2]| {
+        let now = DateTime::<Utc>::from_timestamp(MIDNIGHT + i64::from(now), 0).unwrap();
+        state.set_realtime(&sources, now);
+    };
+    let from_a = || board(&app, "A", hm(8, 1), hm(8, 51));
+    let timetable = ["R1_0805_SLOW scheduled", "R1_0810_FAST scheduled"];
+    let known = ["R1_0805_SLOW canceled", "R1_0810_FAST scheduled", "EXTRA added"];
+
+    let mut trips = busy_day().trips;
+    trips.retain(|t| t.change != TripChange::Updated);
+    answer(hm(8, 0), [said(hm(8, 0), trips), said(hm(8, 0), vec![])]);
+    assert_eq!(from_a().await, known);
+    answer(hm(8, 20), [silent.clone(), said(hm(8, 20), vec![])]);
+    assert_eq!(from_a().await, known);
+    answer(hm(8, 21), [silent.clone(), silent.clone()]);
+    assert_eq!(from_a().await, known);
+    // It is back without them, and then silent again.
+    answer(hm(8, 22), [said(hm(8, 22), vec![]), silent.clone()]);
+    assert_eq!(from_a().await, timetable);
+    answer(hm(8, 28), [silent.clone(), said(hm(8, 28), vec![])]);
+    assert_eq!(from_a().await, timetable);
+}
+
 /// Some sources have a boat on the run an hour before its own.
 #[tokio::test]
 async fn a_boat_far_from_its_timetable_is_on_another_run() {

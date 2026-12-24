@@ -850,10 +850,11 @@ source, or while no source answers, every endpoint answers from it alone.
   its position; then its trip has the timetable again. A new word about it, also
   a cancellation, counts at once. When it comes back, up to 5 minutes after its
   end, the stops that it has passed still have their times. An added run or a
-  cancellation that the sources do not have any more is taken back at once.
+  cancellation is taken back at once by an answer of its source without it.
 - **Age.** A source that stops answering, or whose data is old, counts for 5
-  more minutes. After that its runs are left out ones. When no source of the
-  graph answers any more, all trips have the timetable again.
+  more minutes. After that its predictions are those of runs left out, and when no
+  source of the graph answers any more these trips have the timetable again. Its
+  added runs and cancellations hold until the run is over: they do not get old.
 
 ### 2.12 `GET /v1/alerts`
 

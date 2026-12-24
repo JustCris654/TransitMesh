@@ -17,7 +17,8 @@ pub use tm_contract::realtime::Effect;
 use tm_contract::ServiceTime;
 
 /// What a source said is dropped when it is older than this. Its runs keep their times
-/// longer, while another source of the feed answers.
+/// longer while another source of the feed answers, and those that it added or canceled
+/// stay until it answers.
 pub const MAX_AGE: Duration = Duration::from_secs(300);
 
 /// Everything a source says at one moment. A source that receives only changes

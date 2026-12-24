@@ -68,6 +68,8 @@ pub struct Run {
     reached: usize,
     /// Unix time of the last answer of a source that had it.
     said_at: i64,
+    /// That source, as an index of the snapshots.
+    source: usize,
     pub route: u32,
     pub direction_id: Option<u8>,
     pub headsign: Option<String>,
@@ -154,28 +156,29 @@ impl Overlay {
         }
         // The last update of a run counts, and one with an id of the feed more
         // than one that is matched by route and start.
-        let is_known = |(_, u): &(i64, &TripUpdate)| {
+        let is_known = |(_, u): &(usize, &TripUpdate)| {
             let id = u.trip.trip_id.as_ref();
             id.is_some_and(|id| feed.trip_by_id.contains_key(id))
         };
-        let updates = snapshots.iter().flat_map(|s| s.trips.iter().map(|u| (s.at, u)));
+        let updates = snapshots.iter().enumerate();
+        let updates = updates.flat_map(|(source, s)| s.trips.iter().map(move |u| (source, u)));
         let (known, others): (Vec<_>, Vec<_>) = updates.partition(is_known);
         let mut found: BTreeMap<(NaiveDate, String), Run> = BTreeMap::new();
         let mut mistaken = HashSet::new();
         let (mut matched, mut unmatched) = (0, 0);
-        for (said_at, update) in others.into_iter().chain(known) {
+        for (source, update) in others.into_iter().chain(known) {
             match read_run(feed, &clock, update, &places, before, &mut mistaken) {
                 Some(run) => {
-                    let run = Run { said_at, ..run };
+                    let run = Run { said_at: snapshots[source].at, source, ..run };
                     found.insert((run.date, run.trip_id.clone()), run);
                     matched += 1;
                 }
                 None => unmatched += 1,
             }
         }
-        // Sources lose a run for some minutes, with its vehicle on its way all the time. An
-        // added or canceled one that they do not have any more is taken back. When all of them
-        // are silent the timetable holds again.
+        // Sources lose a run for some minutes, with its vehicle on its way all the time. When
+        // all of them are silent its trip has the timetable again. A canceled or added one does
+        // not get old: only its own source takes it back, with an answer without it.
         let is_answered = snapshots.iter().any(|s| s.at > 0);
         let mut left_out = Vec::new();
         for run in before.iter().flat_map(|b| b.runs.iter().chain(&b.left_out)) {
@@ -185,10 +188,16 @@ impl Overlay {
                 continue;
             }
             let end = clock.start_of(run.date) + run.arrivals.last().map_or(0, |&t| i64::from(t));
-            let is_lost = is_answered && run.state == RealtimeState::Updated;
-            if is_lost && now.timestamp() - run.said_at <= KEEP_S {
+            let is_updated = run.state == RealtimeState::Updated;
+            let is_kept = if is_updated {
+                is_answered && now.timestamp() - run.said_at <= KEEP_S
+            } else {
+                let its_source = snapshots.get(run.source);
+                its_source.is_some_and(|s| **s == Snapshot::default()) && now.timestamp() <= end
+            };
+            if is_kept {
                 found.insert(key, run.clone());
-            } else if now.timestamp() - end <= MAX_AGE.as_secs() as i64 {
+            } else if is_updated && now.timestamp() - end <= MAX_AGE.as_secs() as i64 {
                 // It can still come back, without the stops passed meanwhile.
                 left_out.push(run.clone());
             }
@@ -542,6 +551,7 @@ fn timetable_run(feed: &Feed, index: u32, date: NaiveDate) -> Run {
         state: RealtimeState::Scheduled,
         reached: 0,
         said_at: 0,
+        source: 0,
         route: trip.route,
         direction_id: trip.direction_id,
         headsign: trip.headsign.clone(),
@@ -926,6 +936,7 @@ fn added_run(feed: &Feed, clock: &Clock, update: &TripUpdate) -> Option<Run> {
         state: RealtimeState::Added,
         reached: 0,
         said_at: 0,
+        source: 0,
         route,
         direction_id: update
             .trip
