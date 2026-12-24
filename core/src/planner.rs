@@ -751,8 +751,15 @@ impl Planner {
             .collect();
         let tz = regional[0].tz;
         let stop_places = Places::new(&street, stops.snaps.clone());
-        let parkings =
-            Parkings::link(&street, &stops, &routes_of, &parking_places, params.walk_speed_mps);
+        let station_of = |stop| search.place_of(stop).map(|place| place.stops[0]);
+        let parkings = Parkings::link(
+            &street,
+            &stops,
+            &routes_of,
+            station_of,
+            &parking_places,
+            params.walk_speed_mps,
+        );
         let bicycles = BicycleStops::link(&street, &stops, &takes_bicycle, params.walk_speed_mps);
         Ok(Planner {
             street,

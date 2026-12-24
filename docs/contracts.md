@@ -2523,7 +2523,7 @@ graph.
 | Time to park and lock an own vehicle | bicycle and kick scooter 60 s, 120 s where no place is known, car 180 s; none at the destination |
 | Time to set off with one | bicycle and kick scooter 60 s with `parked_at`, else 0 s, car 120 s with `parked_at`, else 60 s |
 | Time to get to a platform and off it with a bicycle | 60 s each, on top of the time to change vehicles |
-| Longest walk between a parking place and the stop where the journey goes on | bicycle and kick scooter 200 m, car 500 m, from a car park that is not a park and ride 300 m |
+| Longest walk between a parking place and the stop where the journey goes on | bicycle and kick scooter 200 m, and 500 m to the other stops of a station (trains, metros or ferries) that has one so near; car 500 m, from a car park that is not a park and ride 300 m |
 | Where a car is left, as the crow flies | at least a third of the distance between the two ends before the destination, and no farther from the origin than the destination |
 | Graph call timeout | 5 s |
 | Searches of `/plan` at once | the number of processors, `TM_MAX_SEARCHES`, and four times as many in the queue. One that waits more than 20 ms for a graph does not count |
