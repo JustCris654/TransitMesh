@@ -98,6 +98,8 @@ pub struct Config {
     /// `TM_SHARING_FILE`: the sharing systems, by id. Empty when not set.
     pub sharing: Vec<SystemSpec>,
     pub sharing_polling: Polling,
+    /// `TM_METRICS_ADDR`: where [`crate::metrics`] are, nowhere when not set.
+    pub metrics_addr: Option<String>,
 }
 
 impl Config {
@@ -116,7 +118,7 @@ impl Config {
     /// `TM_CORE_ADDR`, `TM_OSM_PATH`, `TM_BOUNDARIES_PATH`, the graphs
     /// (`TM_GRAPHS_FILE`, `TM_GRAPHS` or `TM_GRAPH_URL`), `TM_MAX_TRANSFERS`,
     /// `TM_CROSS_TRANSFER_M`, `TM_MAX_SEARCHES`, `TM_OPTIONAL_GRAPH_WAIT_S`,
-    /// `TM_REGISTER_TOKEN` and `TM_SHARING_FILE`.
+    /// `TM_REGISTER_TOKEN`, `TM_SHARING_FILE` and `TM_METRICS_ADDR`.
     pub fn from_lookup(
         env: impl Fn(&str) -> Option<String>,
         read_file: impl Fn(&str) -> Result<String, String>,
@@ -165,6 +167,7 @@ impl Config {
             register_token,
             sharing,
             sharing_polling: Polling::default(),
+            metrics_addr: env("TM_METRICS_ADDR").filter(|a| !a.is_empty()),
         })
     }
 }

@@ -6,9 +6,12 @@
 
 use std::future::{poll_fn, Future};
 use std::pin::{pin, Pin};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::Mutex;
 use std::task::Poll;
 use std::time::Duration;
 
+use tm_contract::metrics::Page;
 use tm_contract::ErrorCode;
 use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::time::{sleep, timeout, Instant};
@@ -29,17 +32,28 @@ const STALLED: Duration = Duration::from_millis(250);
 /// When a client that was refused can try again (`retry-after`).
 pub const RETRY_AFTER_S: u32 = 2;
 
+/// Upper bounds, in seconds, of the times that are counted together.
+const TIMES: [f64; 5] = [0.01, 0.05, 0.25, 1.0, 5.0];
+
 pub struct Searches {
+    limit: usize,
     running: Semaphore,
     waiting: Semaphore,
+    refused: AtomicU64,
+    /// Of the searches that ended, their wait included: how many up to each of
+    /// [`TIMES`] and above, and the sum in seconds.
+    times: Mutex<([u64; TIMES.len() + 1], f64)>,
 }
 
 impl Searches {
     /// At most `limit` searches run at once.
     pub fn new(limit: usize) -> Searches {
         Searches {
+            limit,
             running: Semaphore::new(limit),
             waiting: Semaphore::new(limit * WAITING_PER_RUNNING),
+            refused: AtomicU64::default(),
+            times: Mutex::default(),
         }
     }
 
@@ -49,6 +63,7 @@ impl Searches {
         &self,
         search: impl Future<Output = Result<T, ApiError>>,
     ) -> Result<T, ApiError> {
+        let started = Instant::now();
         let in_turn = async {
             let mut search = pin!(search);
             let mut turn = self.first_turn().await?;
@@ -61,10 +76,34 @@ impl Searches {
                 turn = self.turn().await;
             }
         };
-        timeout(DEADLINE, in_turn).await.unwrap_or_else(|_| {
+        let result = timeout(DEADLINE, in_turn).await.unwrap_or_else(|_| {
             let message = format!("no answer after {DEADLINE:?}");
             Err(ApiError::new(ErrorCode::Timeout, message))
-        })
+        });
+        if matches!(&result, Err(e) if e.code == ErrorCode::TooManyRequests) {
+            self.refused.fetch_add(1, Relaxed);
+        } else {
+            let elapsed_s = started.elapsed().as_secs_f64();
+            let mut times = self.times.lock().unwrap_or_else(|e| e.into_inner());
+            times.0[TIMES.partition_point(|&t| t < elapsed_s)] += 1;
+            times.1 += elapsed_s;
+        }
+        result
+    }
+
+    pub fn write_metrics(&self, page: &mut Page) {
+        let running = self.limit - self.running.available_permits();
+        let waiting = self.limit * WAITING_PER_RUNNING - self.waiting.available_permits();
+        let help = "Searches of plans that run, and that wait for their turn.";
+        let mut now = page.gauge("tm_core_searches", help);
+        now.add(&[("state", "running")], running as f64);
+        now.add(&[("state", "waiting")], waiting as f64);
+        let help = "Searches refused because too many were waiting.";
+        page.counter("tm_core_searches_refused_total", help)
+            .add(&[], self.refused.load(Relaxed) as f64);
+        let help = "Time of the searches that ended, their wait included.";
+        let times = self.times.lock().unwrap_or_else(|e| e.into_inner());
+        page.histogram("tm_core_search_seconds", help, &TIMES, &times.0, times.1);
     }
 
     async fn first_turn(&self) -> Result<SemaphorePermit<'_>, ApiError> {
