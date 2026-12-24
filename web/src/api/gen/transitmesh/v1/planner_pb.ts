@@ -1496,8 +1496,9 @@ export const RideUpdate_State = {
 
   /**
    * The times are those of the timetable: nothing else is known. A ride goes back
-   * to this from STATE_LIVE when its source has not had the trip for 10 minutes.
-   * The vehicle is not on time again: on board, keep its last live times.
+   * to this from STATE_LIVE when what the source said is given up, at the latest 10
+   * minutes after its last answer with the trip. The vehicle is not on time again:
+   * on board, keep its last live times.
    *
    * @generated from enum value: STATE_SCHEDULED = 1;
    */
