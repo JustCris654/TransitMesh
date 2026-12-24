@@ -368,7 +368,7 @@ async fn wrong_or_missing_token_is_401() {
     let bus = spawn(bus).await;
     bus.set_down(true);
     let router = core(config(&[("bus-a", &bus)]));
-    for token in [Some("wrong"), Some("s3cre"), None] {
+    for token in [Some("wrong"), Some("s3cre"), Some("s3crte"), Some(""), None] {
         for request in [
             admin("GET", "/admin/graphs", token, None),
             // The token is checked before the body.
@@ -380,11 +380,14 @@ async fn wrong_or_missing_token_is_401() {
             assert_eq!(error_code(json), ErrorCode::Unauthorized);
         }
     }
-    let basic = Request::get("/admin/graphs")
-        .header("authorization", format!("Basic {TOKEN}"))
-        .body(Body::empty())
-        .unwrap();
-    assert_eq!(send(&router, basic).await.0, StatusCode::UNAUTHORIZED);
+    let list = |header: &str| {
+        let request = Request::get("/admin/graphs").header("authorization", header);
+        send(&router, request.body(Body::empty()).unwrap())
+    };
+    for header in [format!("Basic {TOKEN}"), "Bearer".into(), TOKEN.into()] {
+        assert_eq!(list(&header).await.0, StatusCode::UNAUTHORIZED, "{header}");
+    }
+    assert_eq!(list(&format!("bearer  {TOKEN} ")).await.0, StatusCode::OK);
     // Answers while loading (no 503).
     assert_eq!(registry(&router).await.graphs_version, 0);
 }
@@ -403,6 +406,8 @@ async fn synchronous_checks() {
         registration("", &rail.url(), VERSION),
         registration("rail-b", "ftp://127.0.0.1:1", VERSION),
         registration("rail-b", "http://", VERSION),
+        registration("rail-b", "http:///x", VERSION),
+        registration("rail-b", "http://a b", VERSION),
     ] {
         let (status, _, json) = send(&router, post(body.clone())).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}: {json}");
