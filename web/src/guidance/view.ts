@@ -21,6 +21,7 @@ import {
   getWalkLeft,
   hasSignal,
   isAboard,
+  isAtExit,
   isForgotten,
   isOnLine,
   isQuiet,
@@ -202,9 +203,8 @@ function describeRide(s: GuidanceState): Parts {
 
 function describeOff(s: GuidanceState): Parts {
   const stopsLeft = countStopsLeft(s)
-  const fix = getFix(s)
   const isReached = s.since.at_alight !== undefined
-  const isHere = isReached && fix !== null && haversineMetres(fix, getLeg(s).to) <= set.HERE_MAX_M
+  const isHere = isReached && isAtExit(s)
   if (isReached && !isHere) {
     // The signal comes back after the stop, or nobody got off: on the move, the engine knows.
     return { context: `A bordo del ${nameVehicle(s, s.legIndex)}`, title: 'Hai passato la tua fermata?', figure: getLeg(s).to.name, details: ['Se sei ancora a bordo, scendi alla prossima.'], isAlert: true, taps: [GOT_OFF] }

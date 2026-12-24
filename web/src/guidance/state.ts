@@ -258,6 +258,14 @@ export function getExit(s: GuidanceState) {
   return { index, name: s.itinerary.legs[index].to.name, stopsLeft }
 }
 
+/** Near enough to the stop to get off at to say "here": some feeds have its point far from the line. */
+export function isAtExit(s: GuidanceState) {
+  const fix = getFix(s)
+  const track = s.tracks[s.legIndex]
+  const isBesideIt = track.isExact && isOnLine(s) && Math.abs((s.alongM ?? 0) - getAlightM(track)) <= set.HERE_MAX_M
+  return isBesideIt || (fix !== null && haversineMetres(fix, getLeg(s).to) <= set.HERE_MAX_M)
+}
+
 /** Stops still to come up to the one to get off at, that one included. */
 export function countStopsLeft(s: GuidanceState) {
   const { stops, board, alight } = s.tracks[s.legIndex]
