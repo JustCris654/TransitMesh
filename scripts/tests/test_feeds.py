@@ -189,9 +189,13 @@ class BicyclesTest(unittest.TestCase):
     def check(self, **clip):
         with tempfile.TemporaryDirectory() as tmp:
             source, used = os.path.join(tmp, "source.zip"), os.path.join(tmp, "gtfs/x.zip")
-            with zipfile.ZipFile(source, "w") as z:
-                for name, text in self.FILES.items():
-                    z.writestr(name, text)
+
+            def publish(headsign):
+                with zipfile.ZipFile(source, "w") as z:
+                    for name, text in self.FILES.items():
+                        z.writestr(name, text.replace(",E", headsign))
+                with open(source, "rb") as f:
+                    return f.read()
 
             def bicycles(**kw):
                 report = fetch(tmp, feed("x", url=f"file://{source}", **kw, **clip))
@@ -201,12 +205,15 @@ class BicyclesTest(unittest.TestCase):
                 self.assertEqual([t["trip_headsign"] for t in trips], ["A, B", "C", "D", "E"])
                 return [t["bikes_allowed"] for t in trips], report
 
+            original = publish(",E")
+            self.assertEqual(bicycles()[0], ["", "", "1", "1"])
+            publish(",another edition")  # and nobody asked for it
             found, report = bicycles(bicycles=self.RULES)
             self.assertEqual(found, ["1", "1", "2", "1"])
             self.assertIn("bicycles on 3 of 4 trips (published: 2), no route gone", report)
             published = "x_full.zip" if clip else "x_published.zip"
-            with open(source, "rb") as a, open(os.path.join(tmp, "gtfs", published), "rb") as b:
-                self.assertEqual(a.read(), b.read())
+            with open(os.path.join(tmp, "gtfs", published), "rb") as f:
+                self.assertEqual(f.read(), original)
             self.assertEqual(bicycles(bicycles=[rule(["IC"], True)])[0], ["", "1", "1", "1"], "other rules")
             self.assertEqual(bicycles()[0], ["", "", "1", "1"], "no rules any more")
 
@@ -331,11 +338,18 @@ class RenewTest(unittest.TestCase):
             self.assertEqual(renew(), (["renewed"], {None}, ["x"]))
             self.assertEqual(renew(rule(["r"], True)), (["renewed"], {"1"}, ["x"]))
             self.assertEqual(renew(rule(["r"], True)), ([], {"1"}, []), "nothing changed")
-            os.remove(source)
-            self.assertEqual(renew(rule(["r"], False)), (["failed", "renewed"], {"2"}, ["x"]))
-            self.assertEqual(renew(rule(["r"], False)), (["failed"], {"2"}, []))
-            self.write_feed(source, "20261201", "20270110")
-            self.assertEqual(renew(), (["renewed"], {None}, ["x"]))
+            with open(used, "rb") as f:
+                old = f.read()
+            self.write_feed(source, "20261201", "20261202")
+            for verdicts in (["refused", "renewed"], ["refused"]):
+                pending = ["x"] if "renewed" in verdicts else []
+                self.assertEqual(renew(rule(["r", "gone"], False)), (verdicts, {"2"}, pending))
+            self.assertEqual(renew(), (["refused", "renewed"], {None}, ["x"]))
+            self.assertFalse(os.path.exists(os.path.join(data, "gtfs/x_published.zip")))
+            self.assertEqual(renew(rule(["r"], False)), (["refused", "renewed"], {"2"}, ["x"]))
+            with open(used, "wb") as f:
+                f.write(old)
+            self.assertEqual(renew(rule(["r", "gone"], False)), (["refused"], {"1"}, []), "put back by hand")
 
     def test_the_new_file_takes_the_place_of_the_old_one(self):
         texts = ("operator", "feed_name", "licence_name", "licence_url", "attribution")
