@@ -5,19 +5,15 @@ mod common;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use axum::http::StatusCode;
-use axum::response::IntoResponse;
-use common::{fixture_path, grid, load_feed, serve};
-use tm_core::{Config, GraphSpec, Planner};
+use common::*;
 use tm_graph::realtime::{
-    Alert, AlertTarget, CallUpdate, Effect, Prediction, Snapshot, TripChange, TripRef, TripUpdate,
-    Vehicle,
+    Alert, AlertTarget, CallUpdate, Effect, Prediction, Snapshot, TripChange, TripRef, Vehicle,
 };
 use tm_proto::v1::mobility_service_client::MobilityServiceClient;
 use tm_proto::v1::planner_service_client::PlannerServiceClient;
 use tm_proto::v1::realtime_service_client::RealtimeServiceClient;
 use tm_proto::v1::{self, *};
-use tonic::transport::{Channel, Endpoint};
+use tonic::transport::Channel;
 use tonic::Code;
 
 const DAY: &str = "2026-12-16";
@@ -55,48 +51,11 @@ async fn stack() -> Stack {
         &[("Q,ALL,Q1,,,", &[("Q1", "08:00:00"), ("Q2", "08:10:00")])],
     );
     let live = tm_graph::AppState::ready(live);
-    let quiet_is_down = Arc::new(AtomicBool::new(false));
-    let down = quiet_is_down.clone();
-    let quiet = tm_graph::app(tm_graph::AppState::ready(quiet)).layer(
-        axum::middleware::from_fn(move |request, next: axum::middleware::Next| {
-            let is_down = down.load(Ordering::SeqCst);
-            async move {
-                match is_down {
-                    true => StatusCode::SERVICE_UNAVAILABLE.into_response(),
-                    false => next.run(request).await,
-                }
-            }
-        }),
-    );
-    let mut config = Config::single("127.0.0.1:0", "http://unused", fixture_path());
-    config.graphs = vec![
-        GraphSpec::required(Some("quiet"), &serve(quiet).await),
-        GraphSpec::required(Some("live"), &serve(tm_graph::app(live.clone())).await),
-    ];
-    let planner = Planner::load(&config).await.unwrap();
-    let url = serve(tm_core::app(tm_core::AppState::ready(planner))).await;
-    Stack {
-        channel: Endpoint::from_shared(url).unwrap().connect().await.unwrap(),
-        live,
-        quiet_is_down,
-    }
-}
-
-fn set(state: &tm_graph::AppState, snapshot: Snapshot) {
-    let now = chrono::DateTime::from_timestamp(MIDNIGHT + 8 * 3600, 0).unwrap();
-    state.set_realtime(&[Arc::new(snapshot)], now);
-}
-
-fn update(trip_id: &str, change: TripChange, calls: Vec<CallUpdate>) -> TripUpdate {
-    TripUpdate {
-        trip: TripRef {
-            trip_id: Some(trip_id.into()),
-            start_date: Some(DAY.parse().unwrap()),
-            ..TripRef::default()
-        },
-        change,
-        calls,
-    }
+    let (quiet, quiet_is_down) = with_switch(graph(quiet));
+    let served = serve(tm_graph::app(live.clone())).await;
+    let feeds = [("quiet", serve(quiet).await), ("live", served)];
+    let core = start_core(config(&feeds, fixture_path())).await;
+    Stack { channel: connect(tm_core::app(core)).await, live, quiet_is_down }
 }
 
 fn alert(alert_id: &str, from: i64, target: AlertTarget) -> Alert {
@@ -113,15 +72,23 @@ fn alert(alert_id: &str, from: i64, target: AlertTarget) -> Alert {
 
 /// `E1` is 25 minutes late, `L1` does not stop at B.
 fn disrupted() -> Snapshot {
-    let mut night = update(
-        "N1",
-        TripChange::Updated,
-        vec![CallUpdate {
-            departure: Some(Prediction::Delay(300)),
-            ..CallUpdate::default()
-        }],
-    );
-    night.trip.start_date = Some(DAY_BEFORE.parse().unwrap());
+    let updated = |trip_id: &str, date: &str, call: CallUpdate| {
+        trip_update(trip_id, date, TripChange::Updated, vec![call])
+    };
+    // A source can give the delay of the whole trip at an arrival or a departure.
+    let arrives_late = CallUpdate {
+        arrival: Some(Prediction::Delay(1500)),
+        ..CallUpdate::default()
+    };
+    let leaves_late = CallUpdate {
+        departure: Some(Prediction::Delay(300)),
+        ..CallUpdate::default()
+    };
+    let skips_b = CallUpdate {
+        stop_id: Some("B".into()),
+        skipped: true,
+        ..CallUpdate::default()
+    };
     let at_a = || AlertTarget {
         stop_id: Some("A".into()),
         ..AlertTarget::default()
@@ -147,25 +114,10 @@ fn disrupted() -> Snapshot {
     Snapshot {
         at: 0,
         trips: vec![
-            update(
-                "E1",
-                TripChange::Updated,
-                vec![CallUpdate {
-                    arrival: Some(Prediction::Delay(1500)),
-                    ..CallUpdate::default()
-                }],
-            ),
-            update(
-                "L1",
-                TripChange::Updated,
-                vec![CallUpdate {
-                    stop_id: Some("B".into()),
-                    skipped: true,
-                    ..CallUpdate::default()
-                }],
-            ),
-            update("E2", TripChange::Canceled, vec![]),
-            night,
+            updated("E1", DAY, arrives_late),
+            updated("L1", DAY, skips_b),
+            trip_update("E2", DAY, TripChange::Canceled, vec![]),
+            updated("N1", DAY_BEFORE, leaves_late),
         ],
         vehicles: vec![
             vehicle("7", Some("E1"), grid(0, 0)),
@@ -224,7 +176,7 @@ async fn a_delay_changes_the_plan() {
     assert_eq!(planned[0].realtime_state(), v1::RealtimeState::Unspecified);
     assert_eq!(planned[1].intermediate_stops.len(), 1);
 
-    set(&stack.live, disrupted());
+    set_realtime(&stack.live, disrupted());
     let live = rides(&stack, "08:00:00", false).await;
     assert_eq!(live.iter().map(line).collect::<Vec<_>>(), ["L1 08:10", "E1 08:27"]);
     let [local, express] = &live[..] else { unreachable!() };
@@ -264,7 +216,7 @@ async fn a_delay_changes_the_plan() {
 #[tokio::test]
 async fn stops_and_trips_tell_their_state() {
     let stack = stack().await;
-    set(&stack.live, disrupted());
+    set_realtime(&stack.live, disrupted());
     let mut client = MobilityServiceClient::new(stack.channel.clone());
     let stop = client
         .get_stop(GetStopRequest {
@@ -334,7 +286,7 @@ async fn stops_and_trips_tell_their_state() {
 #[tokio::test]
 async fn alerts_and_vehicles_come_from_every_graph_that_answers() {
     let stack = stack().await;
-    set(&stack.live, disrupted());
+    set_realtime(&stack.live, disrupted());
     stack.quiet_is_down.store(true, Ordering::SeqCst);
     let mut client = RealtimeServiceClient::new(stack.channel.clone());
 

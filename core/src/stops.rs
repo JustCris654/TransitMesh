@@ -101,11 +101,6 @@ pub struct LinkedStops {
 }
 
 impl LinkedStops {
-    /// One graph's stops (graph 0), as in the single-graph MVP.
-    pub fn link(graph: &StreetGraph, stops: Vec<Stop>, params: LinkParams) -> LinkedStops {
-        LinkedStops::link_graphs(graph, vec![stops], params)
-    }
-
     /// Snaps the stops of every graph (`per_graph[g]` are graph `g`'s) and
     /// precomputes transfers, in parallel.
     pub fn link_graphs(

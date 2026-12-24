@@ -82,9 +82,6 @@ impl Access {
         Access(foot as u16 | (cycling as u16) << 1 | u16::from(road.0) << 3 | closed | exempt)
     }
 
-    /// A street for pedestrians only.
-    pub const FOOT: Access = Access(1);
-
     pub fn from_bits(bits: u16) -> Access {
         Access(bits & ((1 << Self::BITS) - 1))
     }
