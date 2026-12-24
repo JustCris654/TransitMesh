@@ -153,11 +153,11 @@ class NetexTest(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(tmp, "gtfs/nx.zip")))
 
 
-def edition(first, last, stops=100, trips=100, thin_before=""):
-    """The same trips every day; a tenth of them before thin_before."""
+def edition(first, last, stops=100, trips=100, thin_before="", thin=10):
+    """The same trips every day; only thin per cent of them before thin_before."""
     start, end = feeds.day_of(first), feeds.day_of(last)
     days = [f"{start + datetime.timedelta(n):%Y%m%d}" for n in range((end - start).days + 1)]
-    return feeds.Edition(stops, first, last, {d: trips // 10 if d < thin_before else trips for d in days})
+    return feeds.Edition(stops, first, last, {d: trips * thin // 100 if d < thin_before else trips for d in days})
 
 
 class RenewTest(unittest.TestCase):
@@ -173,6 +173,7 @@ class RenewTest(unittest.TestCase):
             ("none in use", None, edition("20270107", "20270601"), "renewed", "until 2027-06-01"),
             ("starts later", old, edition("20270107", "20270601"), "waiting", "starts on 2027-01-07"),
             ("starts in full later", old, edition("20261210", "20270601", thin_before="20270107"), "waiting", "today"),
+            ("holidays first", old, edition("20261220", "20270601", thin_before="20270107", thin=37), "renewed", "100 -> 100"),
             ("old over, starts later", over, edition("20270107", "20270601"), "renewed", "was 2026-12-12"),
             ("old over, much smaller", over, edition("20261220", "20270601", 20, 20), "renewed", "100 -> 20"),
             ("over as well", over, edition("20261101", "20261220"), "refused", "ended on 2026-12-20"),

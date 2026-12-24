@@ -678,6 +678,10 @@ TAIL_SHARE = 0.05
 # working day. Two editions of one timetable differ by a few per cent, rarely by
 # more than a tenth; without one depot or one province a file loses more.
 KEPT_SHARE = 0.7
+# A new edition with a smaller share of today's trips than the one in use has not
+# begun in earnest: files that hold a part of the service before their real first
+# day have 20 to 30% of it. A holiday or August leaves more than a third.
+BEGUN_SHARE = 1 / 3
 ENDS_SOON_DAYS = 14
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
@@ -773,9 +777,8 @@ def decide(old, new, today):
         change += f", {trips}"
     if new.first > today:
         return "waiting", f"starts on {iso(new.first)}, {change}"
-    # Some files hold only a part of the service before their real first day.
     now = [e.trips.get(today, 0) for e in (old, new)]
-    if now[1] < KEPT_SHARE * now[0]:
+    if now[1] < BEGUN_SHARE * now[0]:
         return "waiting", f"trips today {now[0]} -> {now[1]}, {change}"
     return "renewed", change
 
