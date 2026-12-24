@@ -86,6 +86,7 @@ fn busy_day() -> Snapshot {
     };
     Snapshot {
         at: 0,
+        renewed_at: 0,
         trips: vec![
             // 15 minutes late from B on: the trips behind it are faster now.
             update("R1_0800", Some(DATE), vec![call(2, at(hm(8, 25)))]),

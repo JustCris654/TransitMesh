@@ -17,6 +17,8 @@ The core is configured with environment variables, a graph with options or envir
 | `TM_BOUNDARIES_PATH` | off | `.osm.pbf` file with the Italian municipalities, for the town next to the name of a stop. `scripts/fetch-data.sh` makes it. |
 | `TM_MAX_TRANSFERS` | `10` | Most changes in a journey, `0` to `10`. A request can ask for fewer. |
 | `TM_CROSS_TRANSFER_M` | `1000` | Longest walk between stops of two networks, `0` to `2000` metres. |
+| `TM_MAX_SEARCHES` | the processors | Journeys searched at once, `1` to `10000`. Four times as many wait in a queue, and beyond that the answer is an error that says when to try again. Other questions do not wait. |
+| `TM_METRICS_ADDR` | off | Address and port of the [metrics](deploy.md#watch-it-run), for example `127.0.0.1:9180`. |
 | `RUST_LOG` | `info` | What goes into the log, for example `tm_core=debug`. |
 
 ## Graph (`tm-graph`)

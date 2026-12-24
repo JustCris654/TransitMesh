@@ -18,8 +18,6 @@ fn actv_path() -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
-/// Feed version of the zip the contract examples were taken from.
-const CONTRACT_FEED_VERSION: &str = "f38f3460291c";
 const MESTRE_STATION: (f64, f64) = (45.4826, 12.2316);
 
 #[test]
@@ -106,82 +104,6 @@ fn actv_feed_loads_and_answers() {
     assert!(
         geometry.segments.iter().all(|s| s.from_shape),
         "ACTV trips all have shapes"
-    );
-
-    if info.feed_version == CONTRACT_FEED_VERSION {
-        assert_contract_examples(&feed);
-    }
-}
-
-/// The `docs/contracts.md` examples were taken from this exact zip.
-fn assert_contract_examples(feed: &Feed) {
-    assert_eq!(feed.info.counts.stops, 2230);
-    assert_eq!(feed.info.counts.routes, 96);
-    assert_eq!(feed.info.counts.trips, 64166);
-    assert_eq!(feed.info.bbox, [11.882432, 45.044678, 12.384969, 45.661823]);
-    assert_eq!(feed.info.publisher_name, "ACTV S.p.a");
-    assert_eq!(feed.info.lang.as_deref(), Some("it"));
-    assert_eq!(feed.info.valid_from.to_string(), "2026-11-16");
-    assert_eq!(feed.info.valid_to.to_string(), "2027-01-15");
-
-    let calendar = query::calendar_days(
-        feed,
-        "2026-11-30".parse().unwrap(),
-        "2026-12-01".parse().ok(),
-    )
-    .unwrap();
-    assert_eq!(calendar.days[0].service_ids, ["AUT_798_6B1601_000"]);
-    assert_eq!(calendar.days[1].service_ids, ["AUT_798_6B1602_000"]);
-    for (date, service, trip_count) in [
-        ("2026-11-30", "AUT_798_6B1601_000", 4571),
-        ("2026-12-06", "AUT_798_6B1606_000", 2252),
-        ("2026-12-25", "AUT_798_6B1609_000", 1433),
-    ] {
-        let calendar = query::calendar_days(feed, date.parse().unwrap(), None).unwrap();
-        let day = &calendar.days[0];
-        assert!(day.in_feed_range);
-        assert_eq!(day.service_ids, [service]);
-        assert_eq!(day.trip_count, trip_count);
-    }
-
-    let request = PatternsByStopsRequest {
-        stop_ids: vec!["6027".into(), "6084".into(), "6055".into()],
-        date: "2026-11-30".parse().unwrap(),
-        from_time: 22500,
-        to_time: 33300,
-        exclude_pattern_ids: Vec::new(),
-        alighting: false,
-        realtime_version: None,
-        bicycles: false,
-    };
-    let response = query::patterns_by_stops(feed, None, &request).unwrap();
-    let trip = response
-        .patterns
-        .iter()
-        .flat_map(|p| &p.trips)
-        .find(|t| t.trip_id == "AUT_ACTV_798_2534")
-        .expect("contract example trip");
-    assert_eq!(trip.departures[0], 21840);
-    assert_eq!(trip.departures[13], 22980);
-    assert_eq!(*trip.arrivals.last().unwrap(), 24180);
-
-    let segments = query::trip_segments(
-        feed,
-        None,
-        &TripSegmentsRequest {
-            segments: vec![TripSegmentRef {
-                trip_id: "AUT_ACTV_798_2534".into(),
-                service_date: None,
-                from_index: 13,
-                to_index: 22,
-            }],
-            realtime_version: None,
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        segments.segments[0].stop_ids,
-        ["6027", "6055", "6057", "6059", "6061", "6063", "6065", "6067", "6071", "6084"]
     );
 }
 

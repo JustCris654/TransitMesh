@@ -87,6 +87,41 @@ curl -fsS http://127.0.0.1:8080/health | grep -q '"status":"ok"'
 
 `GET /info` lists the networks that the core plans with, their dates, and those of the list that did not answer. The core writes one line in its log for every plan, with times and number of calls and without places. `RUST_LOG=tm_core=debug` or `RUST_LOG=tm_graph=debug` says more.
 
+## Watch it run
+
+Every graph has numbers about itself at `GET /metrics` on its port, in the text format of [Prometheus](https://prometheus.io). The core has them on a port of their own, which you turn on with `TM_METRICS_ADDR=127.0.0.1:9180`. Its page has the numbers of the graphs too, which it asks for when somebody reads the page, so one address is enough for a whole stack. Nothing in them says where somebody is or goes.
+
+| Metric | Labels | What |
+| --- | --- | --- |
+| `tm_core_requests_total` | `method`, `result` | Answers. `result` is `ok` or the [code of the error](contracts.md#11-errors). |
+| `tm_core_searches` | `state` | Searches of journeys now: `running`, `waiting` for their first turn, and `stalled` by a graph that is slow or hangs. A stalled one lets others run. |
+| `tm_core_searches_refused_total` | | Those refused because too many were waiting. |
+| `tm_core_search_seconds` | `le` | Histogram of the time of the others, the wait included. A search whose client went away counts until then; it has no answer in `tm_core_requests_total`. |
+| `tm_core_graph_in_use` | `feed_id` | 1 when the core plans with the graph, else 0. |
+| `tm_core_graph_calls_total`, `tm_core_graph_call_failures_total` | `feed_id` | Calls to a graph, one of them for every reading of the page, and those that failed or were refused. A trip or a stop that the graph does not have is no failure. |
+| `tm_core_rebuild_timestamp_seconds` | | When the graphs in use last changed. |
+| `tm_core_sharing_updated_timestamp_seconds` | `system_id` | Time of the shared vehicles, 0 before they are read. |
+| `tm_graph_first_day_timestamp_seconds`, `tm_graph_last_day_timestamp_seconds` | `feed_id` | First and last day of the timetable, at 00:00 UTC. |
+| `tm_graph_stops`, `tm_graph_trips` | `feed_id` | Size of the timetable. |
+| `tm_graph_realtime_answer_timestamp_seconds` | `feed_id`, `n`, `source` | Last good answer of a real-time source, 0 before the first. An empty GTFS Realtime message is as old as it says itself. `n` is its place in the options. |
+| `tm_graph_realtime_errors_total` | `feed_id`, `n`, `source` | Requests to it without a good answer. |
+| `tm_graph_realtime_trips` | `feed_id`, `matched` | Trips that the sources tell about now, `true` for those that fit the timetable. |
+
+The times are Unix times, so an age is `time()` less the metric. Two rules for Prometheus, one for a real-time source that is silent and one for a timetable that ends within 7 days:
+
+```yaml
+groups:
+  - name: transitmesh
+    rules:
+      - alert: RealtimeSilent
+        expr: time() - tm_graph_realtime_answer_timestamp_seconds > 600
+        for: 5m
+      - alert: TimetableEnds
+        expr: tm_graph_last_day_timestamp_seconds - time() < 7 * 86400
+```
+
+The numbers of a graph that does not answer are missing from the page of the core, and its `tm_core_graph_call_failures_total` grows.
+
 ## Keep the timetables fresh
 
 A timetable ends one day, and many publishers replace theirs every few weeks. `GET /info` has the first and the last day of each. To change one, put the new file in its place and restart its graph:
@@ -121,7 +156,7 @@ Core and graphs of different versions work together, in any order of the upgrade
 
 ## Put it on the internet
 
-Neither the core nor the graphs have accounts, TLS or a limit on the number of requests. Leave the graphs on the private network, where only the core needs them, and put a proxy in front of the core. Build the web app and let the same proxy serve it:
+Neither the core nor the graphs have accounts, TLS or a limit for each client. The core only limits the journeys that it searches at once (`TM_MAX_SEARCHES`), so one client can take the turns of all the others. Leave the graphs on the private network, where only the core needs them, and put a proxy in front of the core. Build the web app and let the same proxy serve it:
 
 ```bash
 cd web

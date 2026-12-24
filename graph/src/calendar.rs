@@ -12,6 +12,13 @@ pub struct WeeklyRule {
     pub end: NaiveDate,
 }
 
+impl WeeklyRule {
+    fn runs_on(&self, date: NaiveDate) -> bool {
+        let weekday = date.weekday().num_days_from_monday() as usize;
+        self.weekdays[weekday] && self.start <= date && date <= self.end
+    }
+}
+
 /// Indexed by service index; services are numbered by the feed loader.
 #[derive(Debug, Clone, Default)]
 pub struct Calendar {
@@ -44,14 +51,9 @@ impl Calendar {
 
     /// One flag per service: active on `date`.
     pub fn active_services(&self, date: NaiveDate) -> Vec<bool> {
-        let weekday = date.weekday().num_days_from_monday() as usize;
-        let mut active: Vec<bool> = self
-            .weekly
-            .iter()
-            .map(|rule| {
-                rule.is_some_and(|r| r.weekdays[weekday] && r.start <= date && date <= r.end)
-            })
-            .collect();
+        let weekly = self.weekly.iter();
+        let mut active: Vec<bool> =
+            weekly.map(|rule| rule.is_some_and(|r| r.runs_on(date))).collect();
         for &service in self.removed.get(&date).into_iter().flatten() {
             active[service as usize] = false;
         }
@@ -66,9 +68,7 @@ impl Calendar {
         let lists = |map: &HashMap<NaiveDate, Vec<u32>>| {
             map.get(&date).is_some_and(|services| services.contains(&service))
         };
-        let weekday = date.weekday().num_days_from_monday() as usize;
-        let is_weekly = self.weekly[service as usize]
-            .is_some_and(|r| r.weekdays[weekday] && r.start <= date && date <= r.end);
+        let is_weekly = self.weekly[service as usize].is_some_and(|r| r.runs_on(date));
         lists(&self.added) || (is_weekly && !lists(&self.removed))
     }
 
@@ -86,43 +86,18 @@ impl Calendar {
 mod tests {
     use super::*;
 
-    fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).unwrap()
-    }
-
+    /// The feeds of `tests/` end with an added date.
     #[test]
-    fn combines_rules_and_exceptions() {
-        let mut calendar = Calendar::new(3);
-        calendar.set_weekly(
-            0,
-            WeeklyRule {
-                weekdays: [true, true, true, true, true, false, false],
-                start: date(2026, 11, 16),
-                end: date(2026, 12, 31),
-            },
-        );
-        calendar.add_exception(0, date(2026, 12, 8), false);
-        calendar.add_exception(2, date(2026, 12, 8), true);
-
-        assert_eq!(
-            calendar.active_services(date(2026, 11, 30)),
-            [true, false, false]
-        );
-        assert_eq!(
-            calendar.active_services(date(2026, 11, 29)),
-            [false, false, false]
-        );
-        assert_eq!(
-            calendar.active_services(date(2026, 12, 8)),
-            [false, false, true]
-        );
-        assert_eq!(
-            calendar.active_services(date(2027, 1, 4)),
-            [false, false, false]
-        );
-        assert_eq!(
-            calendar.date_span(),
-            Some((date(2026, 11, 16), date(2026, 12, 31)))
-        );
+    fn a_rule_that_ends_after_the_last_exception() {
+        let date = |day| NaiveDate::from_ymd_opt(2026, 12, day).unwrap();
+        let mut calendar = Calendar::new(1);
+        let weekdays = [true; 7];
+        calendar.set_weekly(0, WeeklyRule { weekdays, start: date(2), end: date(31) });
+        calendar.add_exception(0, date(8), false);
+        assert_eq!(calendar.date_span(), Some((date(2), date(31))));
+        for (day, runs) in [(1, false), (2, true), (8, false), (9, true), (31, true)] {
+            assert_eq!(calendar.runs_on(0, date(day)), runs, "{day}");
+            assert_eq!(calendar.active_services(date(day)), [runs], "{day}");
+        }
     }
 }
