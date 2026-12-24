@@ -1547,9 +1547,6 @@ select {
 
 .legend__name {
   font-weight: 600;
-}
-
-.legend__name {
   white-space: nowrap;
 }
 

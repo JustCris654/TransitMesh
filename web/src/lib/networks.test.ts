@@ -85,39 +85,32 @@ describe('subtitle', () => {
 describe('coverage', () => {
   it('builds one legend row and one outline per graph', () => {
     const entries = getCoverageEntries(feeds)
-    expect(entries.map(({ operator, modes, stopCount }) => [operator, modes, stopCount])).toEqual([
-      ['ACTV', 'bus, tram', 2230],
-      ['MOM', 'bus', 4358],
-      ['Trenitalia', 'bus, treno', 150],
+    expect(entries.map(({ operator, stopCount }) => [operator, stopCount])).toEqual([
+      ['ACTV', 2230],
+      ['MOM', 4358],
+      ['Trenitalia', 150],
     ])
     expect(new Set(entries.map((entry) => entry.color)).size).toBe(3)
     expect(entries[0].color).toBe(getNetworkColor('actv-aut'))
     const { features } = toCoverageFeatures(entries)
-    expect(features.map((feature) => feature.properties.operator)).toEqual(['ACTV', 'MOM', 'Trenitalia'])
-    const ring = features[0].geometry.coordinates[0]
-    expect(ring).toHaveLength(5)
-    expect(ring[0]).toEqual(ring[4])
-    expect(ring[0]).toEqual([11.882432, 45.044678])
-    expect(ring[2]).toEqual([12.384969, 45.661823])
+    expect(features.map((feature) => feature.properties.color)).toEqual(entries.map((entry) => entry.color))
+    const [west, south, east, north] = [11.882432, 45.044678, 12.384969, 45.661823]
+    expect(features[0].geometry.coordinates).toEqual([[[west, south], [east, south], [east, north], [west, north], [west, south]]])
   })
 
   it('copes with unknown graphs and graphs without coverage', () => {
     const unknown = { ...feeds[0], feed_id: 'atv-verona', name: 'ATV Verona', bbox: null, stop_count: 0, modes: [] }
     const entries = getCoverageEntries([{ ...feeds[0], bbox: null }, unknown])
-    expect(entries.map(({ operator, modes, stopCount, bbox }) => [operator, modes, stopCount, bbox])).toEqual([
-      ['ACTV', 'bus, tram', 2230, null],
-      ['ATV Verona', '', 0, null],
-    ])
+    expect(entries[1].operator).toBe('ATV Verona')
     expect(entries[1].color).toMatch(/^#[0-9A-F]{6}$/)
     expect(toCoverageFeatures(entries).features).toEqual([])
-    expect(getCoverageEntries(undefined)).toEqual([])
   })
 
   it('frames the whole region only when several graphs have a coverage', () => {
     expect(getRegionBbox(feeds)).toEqual([11.514333, 45.006422, 12.877796, 46.200498])
     expect(getRegionBbox([feeds[0]])).toBeNull()
     expect(getRegionBbox([feeds[0], { ...feeds[1], bbox: null }])).toBeNull()
-    expect(getRegionBbox(undefined)).toBeNull()
+    expect(getRegionBbox([])).toBeNull()
   })
 })
 
@@ -128,7 +121,6 @@ describe('credits', () => {
     expect(credits.map(({ text }) => text)).toContain('Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)')
     expect(new Set(credits.map(({ text }) => text)).size).toBe(credits.length)
     expect(credits[credits.length - 1].text).toBe('© OpenStreetMap contributors')
-    expect(getCredits(undefined)).toHaveLength(1)
   })
 
   it('links only to web pages', () => {

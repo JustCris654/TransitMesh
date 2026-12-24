@@ -1,4 +1,4 @@
-import type { LatLon, MapStop, StopPlace, StopRef } from '../api/contract.ts'
+import type { Bbox, LatLon, MapStop, StopPlace, StopRef } from '../api/contract.ts'
 import type { FoundAddress } from '../api/geocoder.ts'
 import { formatPoint } from './format.ts'
 import { haversineMetres } from './geo.ts'
@@ -17,16 +17,8 @@ export interface Endpoint {
   place?: StopRef
 }
 
-/** A named place of a sample trip (`sample-trips.ts`). */
-export interface SamplePlace {
-  id: string
-  label: string
-  detail: string
-  point: LatLon
-}
-
-/** `[min_lon, min_lat, max_lon, max_lat]` framing Mestre and Venezia at startup. */
-export const TEST_AREA_BBOX: [number, number, number, number] = [12.205, 45.43, 12.345, 45.505]
+/** Frames Mestre and Venezia at startup. */
+export const TEST_AREA_BBOX: Bbox = [12.205, 45.43, 12.345, 45.505]
 
 export interface EndpointPair {
   origin: Endpoint | null
@@ -36,10 +28,6 @@ export interface EndpointPair {
 /** Endpoint created by a map click or drag. */
 export function toMapEndpoint(point: LatLon): Endpoint {
   return { point, label: 'Punto scelto', detail: formatPoint(point), isNamed: false }
-}
-
-export function toSampleEndpoint(place: SamplePlace): Endpoint {
-  return { point: place.point, label: place.label, detail: place.detail, isNamed: true }
 }
 
 /** Endpoint set from a network stop of the map: `MESTRE CENTRO A1`, `ACTV · 6027`. */
@@ -63,7 +51,7 @@ function toStopRef({ feed_id, stop_id }: MapStop): StopRef {
 }
 
 /** `Venezia · ACTV, Trenitalia`: the town of a place, as many have the same name, and who stops there. */
-export function formatPlaceDetail({ locality, stops }: StopPlace) {
+function formatPlaceDetail({ locality, stops }: StopPlace) {
   const operators = [...new Set(stops.map(getStopOperator))].join(', ')
   return locality ? `${locality} · ${operators}` : operators
 }
@@ -86,17 +74,7 @@ export function nameEndpoint({ pair, point, address }: { pair: EndpointPair; poi
 
 /** Which slot the next map click fills. */
 export function getNextRole({ origin, destination }: EndpointPair): EndpointRole {
-  if (!origin) return 'origin'
-  if (!destination) return 'destination'
-  return 'origin'
-}
-
-/**
- * Sets exactly `role`, whatever is already set: a dragged pin, the
- * «Parti da qui» / «Arriva qui» of a stop popup or of the map's right-click menu.
- */
-export function setEndpoint({ pair, role, endpoint }: { pair: EndpointPair; role: EndpointRole; endpoint: Endpoint }): EndpointPair {
-  return { ...pair, [role]: endpoint }
+  return origin && !destination ? 'destination' : 'origin'
 }
 
 /**
