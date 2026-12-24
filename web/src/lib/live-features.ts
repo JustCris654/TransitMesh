@@ -53,12 +53,12 @@ export function toSharedVehicleFeatures(vehicles: SharedVehicle[]): FeatureColle
   return toCollection(vehicles, ({ rental }, key) => ({ key, icon: `glyph-light-${rental.mode}` }))
 }
 
-export function countAvailable(station: SharingStation) {
+function countAvailable(station: SharingStation) {
   return station.is_renting ? station.vehicles.reduce((sum, { count }) => sum + count, 0) : 0
 }
 
 /** What a station is for: what stands there now, else what its system rents. */
-export function getStationMode({ station, systems }: { station: SharingStation; systems: SharingSystem[] }): SharingMode {
+function getStationMode({ station, systems }: { station: SharingStation; systems: SharingSystem[] }): SharingMode {
   return station.vehicles[0]?.mode ?? systems.find((system) => system.system_id === station.system_id)?.modes[0] ?? 'bicycle'
 }
 

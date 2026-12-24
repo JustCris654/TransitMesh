@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { apiClient, isAbortError, type ApiClient } from '../api/client.ts'
+import { apiClient, type ApiClient } from '../api/client.ts'
 import type { FeedSummary, InfoResponse } from '../api/contract.ts'
 import { getFeedValidity, type Validity } from '../lib/feeds.ts'
 import { DEFAULT_TIME_ZONE } from '../lib/time.ts'
@@ -8,227 +8,105 @@ export interface InfoState {
   info: InfoResponse | null
   /** The regional graphs of `GetInfo`; `[]` until it answers. */
   feeds: FeedSummary[]
+  /** Europe/Rome until `GetInfo` answers. */
   timeZone: string
-  attributions: string[]
   /** Dates the core accepts (at least one feed has a timetable); `null` until `GetInfo` answers. */
   validity: Validity | null
   /** The last startup `GetInfo` failure; `null` once it has answered. */
   error: unknown
-  /**
-   * Refetches `GetInfo` when any of `feedIds` is missing from the current
-   * `feeds` (for example a graph registered after startup). No-op when every
-   * id is already known or was already tried without appearing.
-   */
-  refreshIfUnknown: (feedIds: readonly (string | null | undefined)[]) => Promise<void>
-}
-
-export interface InfoRefresher {
-  /** Whether a `GetInfo` fetch (startup or refresh) is currently in flight. */
-  isInFlight: () => boolean
-  /** Tracks an in-flight `GetInfo` fetch (e.g. startup) so concurrent refreshes share it. */
-  trackInFlight: (promise: Promise<InfoResponse>) => void
-  /**
-   * Refetches `GetInfo` when `feedIds` has at least one id missing from the
-   * current `info.feeds` that has not already been tried without appearing.
-   * At most one refetch runs at a time; concurrent calls share it.
-   */
-  refreshIfUnknown: (feedIds: readonly (string | null | undefined)[]) => Promise<void>
-  /** Aborts any in-flight refetch and ignores its outcome. */
-  abort: () => void
-}
-
-export interface InfoRefresherOptions {
-  fetchInfo: (options?: { signal?: AbortSignal }) => Promise<InfoResponse>
-  onInfo: (info: InfoResponse) => void
-  onWarn?: (message: string, reason: unknown) => void
-  initialInfo?: InfoResponse | null
+  /** Asks for `GetInfo` again when one of `feedIds` is new, as that of a graph registered after startup. */
+  refreshIfUnknown: (feedIds: string[]) => void
 }
 
 const NO_FEEDS: FeedSummary[] = []
-const FALLBACK_ATTRIBUTIONS = ['© OpenStreetMap contributors (ODbL)']
 /** The core may still be starting (or be started after the page): keep asking. */
 const RETRY_DELAY_MS = 5000
 
 /**
- * Coordinates on-demand `GetInfo` refetches when `Plan` or `ListStopsInBbox` returns a
- * `feed_id` not yet in `info.feeds`: at most one request in flight, remembers
- * ids that stayed unknown after a refetch, and keeps the previous info on error.
+ * Asks for `GetInfo` until it answers, then again for a feed that the last
+ * answer did not have. At most one request is in flight, and a feed that
+ * stays unknown is not asked for twice.
  */
-export function createInfoRefresher({
+export function createInfoLoader({
   fetchInfo,
   onInfo,
-  onWarn = (message, reason) => console.warn(message, reason),
-  initialInfo = null,
-}: InfoRefresherOptions): InfoRefresher {
-  let currentInfo: InfoResponse | null = initialInfo
-  let isAborted = false
-  let inFlight: Promise<void> | null = null
-  let inFlightController: AbortController | null = null
-  const triedUnknownIds = new Set<string>()
-  const pendingRequestedIds = new Set<string>()
+  onError,
+}: {
+  fetchInfo: ApiClient['fetchInfo']
+  onInfo: (info: InfoResponse) => void
+  /** Only before the first answer: later the last one stays good. */
+  onError: (error: unknown) => void
+}) {
+  const controller = new AbortController()
+  const { signal } = controller
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let isLoading = false
+  let hasAnswered = false
+  let hasLoggedFailure = false
+  let knownIds: string[] = []
+  /** Feeds that the next answer may have. */
+  let wantedIds: string[] = []
+  /** Feeds that an answer did not have. */
+  let missingIds: string[] = []
 
-  function getKnownIds(info: InfoResponse | null): Set<string> {
-    const ids = new Set<string>()
-    for (const feed of info?.feeds ?? []) {
-      if (typeof feed?.feed_id === 'string' && feed.feed_id.length > 0) ids.add(feed.feed_id)
+  async function load() {
+    clearTimeout(timer)
+    isLoading = true
+    try {
+      const info = await fetchInfo({ signal })
+      if (signal.aborted) return
+      hasAnswered = true
+      knownIds = info.feeds.map((feed) => feed.feed_id)
+      missingIds = [...missingIds, ...wantedIds].filter((id) => !knownIds.includes(id))
+      onInfo(info)
+    } catch (error) {
+      if (signal.aborted) return
+      if (hasAnswered) {
+        console.warn('GetInfo refresh failed', error)
+      } else {
+        if (!hasLoggedFailure) console.error('GetInfo failed, retrying', error)
+        hasLoggedFailure = true
+        onError(error)
+        timer = setTimeout(load, RETRY_DELAY_MS)
+      }
     }
-    return ids
+    wantedIds = []
+    isLoading = false
   }
 
-  function applyInfo(info: InfoResponse) {
-    currentInfo = info
-    const knownIds = getKnownIds(info)
-    for (const id of triedUnknownIds) {
-      if (knownIds.has(id)) triedUnknownIds.delete(id)
-    }
-    for (const id of pendingRequestedIds) {
-      if (!knownIds.has(id)) triedUnknownIds.add(id)
-    }
-    pendingRequestedIds.clear()
+  function refreshIfUnknown(feedIds: string[]) {
+    const newIds = feedIds.filter((id) => !knownIds.includes(id) && !missingIds.includes(id))
+    if (newIds.length === 0) return
+    wantedIds.push(...newIds)
+    if (!isLoading) void load()
   }
 
-  function trackInFlight(promise: Promise<InfoResponse>) {
-    if (isAborted) return
-    const tracked = promise.then(
-      (response) => {
-        if (inFlight === tracked) inFlight = null
-        if (isAborted) return
-        applyInfo(response)
-      },
-      () => {
-        if (inFlight === tracked) inFlight = null
-        pendingRequestedIds.clear()
-      },
-    )
-    inFlight = tracked
+  function stop() {
+    controller.abort()
+    clearTimeout(timer)
   }
 
-  function refreshIfUnknown(feedIds: readonly (string | null | undefined)[]): Promise<void> {
-    if (isAborted) return Promise.resolve()
-    const knownIds = getKnownIds(currentInfo)
-    const unknownIds: string[] = []
-    for (const id of feedIds ?? []) {
-      if (typeof id !== 'string' || id.length === 0) continue
-      if (knownIds.has(id) || triedUnknownIds.has(id)) continue
-      unknownIds.push(id)
-    }
-    if (unknownIds.length === 0) return Promise.resolve()
-
-    for (const id of unknownIds) pendingRequestedIds.add(id)
-    if (inFlight) return inFlight
-
-    const controller = new AbortController()
-    inFlightController = controller
-    const request = fetchInfo({ signal: controller.signal })
-      .then((response) => {
-        if (inFlight === request) inFlight = null
-        if (inFlightController === controller) inFlightController = null
-        if (isAborted || controller.signal.aborted) return
-        applyInfo(response)
-        onInfo(response)
-      })
-      .catch((reason: unknown) => {
-        if (inFlight === request) inFlight = null
-        if (inFlightController === controller) inFlightController = null
-        pendingRequestedIds.clear()
-        if (isAborted || isAbortError(reason) || controller.signal.aborted) return
-        onWarn('GetInfo refresh failed', reason)
-      })
-
-    inFlight = request
-    return request
-  }
-
-  function abort() {
-    isAborted = true
-    inFlightController?.abort()
-    inFlightController = null
-    inFlight = null
-    pendingRequestedIds.clear()
-  }
-
-  return { isInFlight: () => inFlight !== null, trackInFlight, refreshIfUnknown, abort }
+  void load()
+  return { refreshIfUnknown, stop }
 }
 
-/**
- * `GetInfo` at startup, retried every few seconds until it answers, plus
- * `refreshIfUnknown` to pick up graphs registered later. Until `GetInfo` answers:
- * OSM-only attribution, Europe/Rome and unknown validity.
- */
-export function useInfo(client: Pick<ApiClient, 'fetchInfo'> = apiClient): InfoState {
+export function useInfo(): InfoState {
   const [info, setInfo] = useState<InfoResponse | null>(null)
   const [error, setError] = useState<unknown>(null)
-  const clientRef = useRef(client)
-  const refresherRef = useRef<InfoRefresher | null>(null)
+  const loaderRef = useRef<ReturnType<typeof createInfoLoader> | null>(null)
 
   useEffect(() => {
-    clientRef.current = client
-  })
-
-  useEffect(() => {
-    const controller = new AbortController()
-    let retryTimer: ReturnType<typeof setTimeout> | undefined
-    let hasLoggedFailure = false
-
-    const refresher = createInfoRefresher({
-      fetchInfo: (options) => clientRef.current.fetchInfo(options),
-      onInfo: (response) => {
-        clearTimeout(retryTimer)
-        retryTimer = undefined
-        setInfo(response)
-        setError(null)
-      },
-    })
-    refresherRef.current = refresher
-
-    function load() {
-      if (refresher.isInFlight()) {
-        retryTimer = setTimeout(load, RETRY_DELAY_MS)
-        return
-      }
-      const request = clientRef.current.fetchInfo({ signal: controller.signal })
-      refresher.trackInFlight(request)
-      request
-        .then((response) => {
-          if (controller.signal.aborted) return
-          clearTimeout(retryTimer)
-          retryTimer = undefined
-          setInfo(response)
-          setError(null)
-        })
-        .catch((reason: unknown) => {
-          if (isAbortError(reason) || controller.signal.aborted) return
-          if (!hasLoggedFailure) console.error('GetInfo failed, retrying', reason)
-          hasLoggedFailure = true
-          setError(reason)
-          retryTimer = setTimeout(load, RETRY_DELAY_MS)
-        })
+    const onInfo = (answer: InfoResponse) => {
+      setInfo(answer)
+      setError(null)
     }
-
-    load()
-    return () => {
-      controller.abort()
-      clearTimeout(retryTimer)
-      refresher.abort()
-      refresherRef.current = null
-    }
+    const loader = createInfoLoader({ fetchInfo: apiClient.fetchInfo, onInfo, onError: setError })
+    loaderRef.current = loader
+    return loader.stop
   }, [])
 
-  const refreshIfUnknown = useCallback(
-    (feedIds: readonly (string | null | undefined)[]) => refresherRef.current?.refreshIfUnknown(feedIds) ?? Promise.resolve(),
-    [],
-  )
+  const refreshIfUnknown = useCallback((feedIds: string[]) => loaderRef.current?.refreshIfUnknown(feedIds), [])
+  const validity = useMemo(() => getFeedValidity(info?.feeds ?? NO_FEEDS), [info])
 
-  const validity = useMemo(() => getFeedValidity(info?.feeds), [info])
-  const attributions = info?.attributions?.length ? info.attributions : FALLBACK_ATTRIBUTIONS
-
-  return {
-    info,
-    feeds: info?.feeds ?? NO_FEEDS,
-    timeZone: info?.timezone ?? DEFAULT_TIME_ZONE,
-    attributions,
-    validity,
-    error,
-    refreshIfUnknown,
-  }
+  return { info, feeds: info?.feeds ?? NO_FEEDS, timeZone: info?.timezone ?? DEFAULT_TIME_ZONE, validity, error, refreshIfUnknown }
 }
