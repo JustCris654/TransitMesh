@@ -853,10 +853,13 @@ source, or while no source answers, every endpoint answers from it alone.
 - **Runs left out.** Sources lose a run for some minutes while its vehicle goes
   on, often when it is about to leave. It keeps its times and its states for 10
   minutes after the last answer that had it, also when its vehicle still sends
-  its position; then its trip has the timetable again. A new word about it, also
-  a cancellation, counts at once. When it comes back, up to 5 minutes after its
-  end, the stops that it has passed still have their times. An added run or a
-  cancellation is taken back at once by an answer of its source without it.
+  its position; then its trip has the timetable again. When its vehicle waited
+  at its first stop it is still there: up to 20 minutes after the planned
+  departure the run leaves in a minute, and the stops after it are as late. A
+  new word about it, also a cancellation, counts at once. When it comes back, up
+  to 5 minutes after its end, the stops that it has passed still have their
+  times. An added run or a cancellation is taken back at once by an answer of
+  its source without it.
 - **Age.** A source that stops answering, or whose data is old, counts for 5
   more minutes. After that its predictions are those of runs left out, and when no
   source of the graph answers any more these trips have the timetable again. Its

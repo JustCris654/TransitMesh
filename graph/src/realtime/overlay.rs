@@ -58,6 +58,10 @@ const AGAIN_S: ServiceTime = 600;
 /// timetable. Most of the runs that a source loses are back before.
 const KEEP_S: i64 = 600;
 
+/// A vehicle that its source loses at the first stop is still there: the source has it
+/// again when it leaves. This long after the plan the source has given the run up.
+const GIVEN_UP_S: ServiceTime = 1200;
+
 /// A ferry this far from its timetable is on another run than its source says.
 const FERRY_OFFSET_S: ServiceTime = 1800;
 
@@ -208,7 +212,13 @@ impl Overlay {
                 its_source.is_some_and(|s| **s == Snapshot::default()) && now.timestamp() <= end
             };
             if is_kept {
-                found.insert(key, run.clone());
+                let mut run = run.clone();
+                let seen = run.trip.and_then(|t| places.get(&(t, run.date)));
+                if let Some(&(vehicle_id, place)) = seen {
+                    run.seen = Some((vehicle_id.to_string(), place));
+                }
+                wait_at_first_stop(feed, &clock, &mut run);
+                found.insert(key, run);
             } else if is_updated && now.timestamp() - end <= MAX_AGE.as_secs() as i64 {
                 // It can still come back, without the stops passed meanwhile.
                 left_out.push(run.clone());
@@ -583,6 +593,30 @@ fn timetable_run(feed: &Feed, index: u32, date: NaiveDate) -> Run {
 fn cancel(run: &mut Run) {
     run.state = RealtimeState::Canceled;
     run.stop_states.fill(RealtimeState::Canceled);
+}
+
+/// A run that its source has lost while it waits at its first stop: it leaves in a minute.
+fn wait_at_first_stop(feed: &Feed, clock: &Clock, run: &mut Run) {
+    let (Some(trip), Some((_, place))) = (run.trip, &run.seen) else { return };
+    let trip = &feed.trips[trip as usize];
+    let planned = feed.patterns[trip.pattern as usize].first_departure(trip.row as usize);
+    let on_clock = |at: i64| (at - clock.start_of(run.date)) as ServiceTime;
+    let now = on_clock(clock.now.timestamp());
+    let is_waiting = run.reached == 0
+        && place.next_stop == 0
+        && place.leaves_at.is_some()
+        && i64::from(on_clock(run.said_at) - place.seen_at) <= POSITION_AGE_S
+        && now - planned <= GIVEN_UP_S;
+    let late = now + WAIT_S - run.departures[0];
+    if !is_waiting || late <= 0 {
+        return;
+    }
+    for time in run.departures.iter_mut().chain(&mut run.arrivals[1..]) {
+        *time += late;
+    }
+    for state in run.stop_states.iter_mut().filter(|s| **s == RealtimeState::Scheduled) {
+        *state = RealtimeState::Updated;
+    }
 }
 
 /// Whether the timetable still tells when and where the run stops.
