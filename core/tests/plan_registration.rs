@@ -551,6 +551,36 @@ async fn optional_static_graph_missing_at_startup_attaches_by_registering() {
     assert!(uses_rail(&plan(&router).await));
 }
 
+/// A static graph does not register itself: the core sees by itself that it
+/// came back with another timetable.
+#[tokio::test]
+async fn static_graph_restarted_on_a_new_timetable_is_reloaded() {
+    let [bus, _, _] = mock_graph::multi_fixture();
+    let mut renewed = bus.clone();
+    renewed.feed.feed_version = "mock00000001".into();
+    renewed.feed.name = "The new timetable".into();
+    let bus = spawn(bus).await;
+    let mut config = config(&[("bus-a", &bus, false)]);
+    config.params.graph_check = Duration::from_millis(50);
+    let router = core(config);
+    wait_for(&router, "first planner", |r| r.graphs_version == 1).await;
+
+    let addr = bus.addr.to_string();
+    drop(bus);
+    let _renewed = loop {
+        // The port is free a moment after the old graph ends.
+        match mock_graph::spawn(renewed.clone(), &addr).await {
+            Ok(graph) => break graph,
+            Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+        }
+    };
+    let r = wait_for(&router, "the new timetable", |r| r.graphs_version == 2).await;
+    let e = entry(&r, "bus-a").unwrap();
+    assert_eq!(e.feed_version.as_deref(), Some("mock00000001"));
+    assert_eq!(info(&router).await.feeds[0].name, "The new timetable");
+    assert!(!plan(&router).await.itineraries.is_empty());
+}
+
 #[tokio::test]
 async fn wrong_static_feed_id_is_still_a_startup_error() {
     let [bus, _, _] = mock_graph::multi_fixture();

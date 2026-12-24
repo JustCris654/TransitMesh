@@ -311,6 +311,8 @@ pub struct Params {
     pub graph_timeout: Duration,
     /// Wait between graph connection attempts at startup.
     pub graph_retry: Duration,
+    /// How often the static graphs are asked for their `feed_version`.
+    pub graph_check: Duration,
     /// How long startup waits for an optional graph.
     pub optional_graph_wait: Duration,
 }
@@ -333,6 +335,7 @@ impl Default for Params {
             corridor_margin_m: 2000.0,
             graph_timeout: Duration::from_secs(5),
             graph_retry: Duration::from_secs(2),
+            graph_check: Duration::from_secs(10),
             optional_graph_wait: Duration::from_secs(30),
         }
     }
