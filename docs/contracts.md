@@ -789,13 +789,14 @@ source, or while no source answers, every endpoint answers from it alone.
   passed, but it can also leave out others, so the position of the vehicle
   decides. Of the stops before the first prediction, those up to the one where
   the vehicle is or heads for keep the time that they had in the state before,
-  which is the last prediction of their own; without a position all of them do.
-  Those behind the vehicle are never later than the moment of the state, also
-  when the graph never saw a prediction for them: no list of departures from now
-  on has them. Before its planned departure a run has left its first stop only
-  when its position says so. A stop that the source still predicts was not
-  passed, whatever the position, unless the prediction is later than one for a
-  stop ahead of the vehicle: then it is out of date and does not count.
+  which is the last prediction of their own; without a position, or with one more
+  than 3 minutes old, all of them do. Those behind the vehicle are never later
+  than the moment of the state, also when the graph never saw a prediction for
+  them: no list of departures from now on has them. Before its planned departure
+  a run has left its first stop only when its position says so. A stop that the
+  source still predicts was not passed, whatever the position, unless the
+  prediction is later than one for a stop ahead of the vehicle: then it is out of
+  date and does not count.
 - **Versions.** Each new state has a `realtime_version`. The graph keeps the
   last two, so that all calls of one search see the same state: the core sends
   back the version of its first answer. The graph answers with the current state
