@@ -691,7 +691,9 @@ fn place_of(
     // How much longer the way between a stop and `named` is by the vehicle, without the
     // part from there to `named`.
     let detour = |i: usize| to(i) - metres(point(i), point(named));
-    let has_passed = || last.is_some_and(|l| passes(l.point, here, point(named)));
+    // On its way to a stop before `named` it can come by there without serving it yet.
+    let has_passed =
+        || last.is_some_and(|l| l.next_stop >= named && passes(l.point, here, point(named)));
     let is_beyond = || match named {
         // It can come from anywhere to its first stop.
         0 => planned[0] <= seen_at && (detour(1) < 0.0 || has_passed()),
