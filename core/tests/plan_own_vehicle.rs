@@ -51,7 +51,7 @@ const TRAINS: Trips = &[
     ("R,ALL,N2,,302,", &[("Nord", "16:30:00"), ("Est", "16:33:59")]),
     ("R,ALL,N3,,303,,1", &[("Nord", "21:30:00"), ("Est", "21:34:58")]),
     ("R,ALL,N4,,304,,1", &[("Nord", "22:30:00"), ("Est", "22:34:59")]),
-    ("R,ALL,C1,,401,", &[("Centrale A1", "17:00:00"), ("Centro", "17:02:00")]),
+    ("R,ALL,C1,,401,", &[("Centrale A1", "17:00:00"), ("Ovest", "17:02:00")]),
     ("R,ALL,K1,,501,,1", &[("Lontano", "20:00:00"), ("Est", "20:15:00")]),
     ("R,ALL,K2,,502,", &[("Nord", "20:26:00"), ("Centrale A1", "20:29:00")]),
     ("R,ALL,K3,,503,,1", &[("Nord", "20:27:00"), ("Centrale A1", "20:30:00")]),
@@ -77,7 +77,7 @@ async fn stack(change: impl FnOnce(&mut Config)) -> Stack {
     let rail = [
         stop("Centrale A1", [12.244, 45.49]),
         stop("Centrale A2", [12.2445, 45.49]),
-        stop("Centro", town(0.0, 1.85)),
+        stop("Ovest", town(1.8, 0.0)),
         stop("Nord", town(2.0, 8.0)),
         stop("Est", town(0.0, 10.0)),
         stop("Lontano", FAR_STOP),
@@ -480,10 +480,10 @@ async fn is_worth_taking_out() {
     assert!(stack.plan(tonight("19:10")).await.is_empty());
     assert!(stack.plan(tonight("19:20")).await[0].starts_with("park 08:13:39-08:51:24"));
 
-    // Of the way to the end of this train a car would do more than two thirds.
+    // A car would do more than two thirds of the way, or drive past the destination.
     let car = own(Mode::Car, &[Park]);
-    for (col, is_there) in [(1.9, true), (1.8, false)] {
-        let found = stack.plan(soon(home(), town(0.0, col), "16:40", car.clone())).await;
+    for (row, col, is_there) in [(1.85, 0.0, true), (1.75, 0.0, false), (1.85, 0.2, false)] {
+        let found = stack.plan(soon(home(), town(row, col), "16:40", car.clone())).await;
         assert_eq!(!found.is_empty(), is_there, "{found:?}");
     }
 }

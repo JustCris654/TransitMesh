@@ -35,8 +35,9 @@ const MAX_SCOOTER_S: u32 = 45 * 60;
 const MIN_WHOLE_WAY_GAIN_S: u32 = 120;
 
 /// A car is not left nearer to the destination than this part of the distance between
-/// the two ends. Without traffic it is so much faster than the rest that all journeys
-/// into a town would drive to its middle and take the metro for one stop.
+/// the two ends, and no farther from the origin than the destination. Without traffic it
+/// is so much faster than the rest that all journeys into a town would drive to its
+/// middle, or past it, and take the metro for one stop.
 const MIN_WAY_WITHOUT_CAR: f64 = 1.0 / 3.0;
 
 struct Vehicle {
@@ -527,16 +528,17 @@ fn feeders(
     walk_mps: f64,
 ) -> HashMap<StopIdx, Feeder> {
     let Spots { spots, riding } = planner.parkings.of(vehicle.mode);
-    let left_m = match vehicle.mode {
-        Mode::Car => haversine_m(start.query, destination.query) * MIN_WAY_WITHOUT_CAR,
-        _ => 0.0,
+    let whole_m = haversine_m(start.query, destination.query);
+    let is_on_the_way = |point| {
+        vehicle.mode != Mode::Car
+            || haversine_m(start.query, point) <= whole_m
+                && haversine_m(point, destination.query) >= whole_m * MIN_WAY_WITHOUT_CAR
     };
     let start = Anchor { snap: start, ms: 0 };
     let router = vehicle.router(planner, Travel::Ride);
     let mut feeders: HashMap<StopIdx, Feeder> = HashMap::new();
     for (spot, ms) in router.reach(&[start], riding, max_ride_s * 1000) {
-        let point = riding.snap(spot).expect("found by a search").query;
-        if haversine_m(point, destination.query) < left_m {
+        if !is_on_the_way(riding.snap(spot).expect("found by a search").query) {
             continue;
         }
         let moving_s = ms.div_ceil(1000);
