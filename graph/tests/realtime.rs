@@ -863,7 +863,7 @@ async fn a_run_that_its_source_loses_keeps_its_times_for_a_while() {
     let app = app(state.clone());
     let answer = |now: i32, trips: Vec<TripUpdate>| {
         let at = MIDNIGHT + i64::from(now);
-        apply(&state, now, Snapshot { at, trips, ..Snapshot::default() });
+        apply(&state, now, Snapshot { at, renewed_at: at, trips, ..Snapshot::default() });
     };
     let late = update("R1_0900", Some(DATE), vec![call(10, Some(Prediction::Delay(120)))]);
     let extra = busy_day().trips.remove(4);
@@ -914,7 +914,7 @@ async fn only_its_own_source_takes_a_cancellation_back() {
     let (state, app) = start(load_fixture());
     let said = |now: i32, trips| {
         let at = MIDNIGHT + i64::from(now);
-        Arc::new(Snapshot { at, trips, ..Snapshot::default() })
+        Arc::new(Snapshot { at, renewed_at: at, trips, ..Snapshot::default() })
     };
     let silent = Arc::new(Snapshot::default());
     let answer = |now: i32, sources: [Arc<Snapshot>; 2]| {
@@ -932,6 +932,11 @@ async fn only_its_own_source_takes_a_cancellation_back() {
     answer(hm(8, 20), [silent.clone(), said(hm(8, 20), vec![])]);
     assert_eq!(from_a().await, known);
     answer(hm(8, 21), [silent.clone(), silent.clone()]);
+    assert_eq!(from_a().await, known);
+    // It answers, but with an old message without anything.
+    let mut stopped = said(hm(8, 0), vec![]);
+    Arc::make_mut(&mut stopped).at = MIDNIGHT + i64::from(hm(8, 21));
+    answer(hm(8, 21), [stopped, silent.clone()]);
     assert_eq!(from_a().await, known);
     // It is back without them, and then silent again.
     answer(hm(8, 22), [said(hm(8, 22), vec![]), silent.clone()]);
