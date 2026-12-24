@@ -362,8 +362,12 @@ async fn finds_places_by_town() {
     assert_eq!(search(at_station).await, ["PADOVA: PD ()"]);
     // All stations of the town, not only those near the first.
     let stations = SearchStopsRequest { limit: 3, ..request("bolzano") };
-    let expected = ["BOLZANO: BZ BZC", "BOLZANO SUD: BZS", "BOLZANO OSPEDALE: BZO"];
-    assert_eq!(search(stations).await, expected.map(|place| format!("{place} (Bolzano)")));
+    let expected = ["BOLZANO: BZ BZC", "BOLZANO SUD: BZS", "BOLZANO OSPEDALE: BZO"]
+        .map(|place| format!("{place} (Bolzano)"));
+    assert_eq!(search(stations.clone()).await, expected);
+    // The same from another town, although the last is nearer than the second.
+    let from_afar = SearchStopsRequest { near: Some(at(9_000.0, 20_000.0)), ..stations };
+    assert_eq!(search(from_afar).await, expected);
 
     // Without the file there are no towns, and everything else is there.
     let missing = Some(PathBuf::from("no-such-file.osm.pbf"));

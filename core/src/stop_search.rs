@@ -324,7 +324,9 @@ impl StopSearch {
     ///    stop `Brignole`, which has that name only with its town;
     /// 8. the number of routes, in steps (1 to 3, 4 to 15, 16 to 63, ...), so
     ///    that one route more does not hide a place much closer to `near`;
-    /// 9. the distance to `near` (`[lon, lat]`);
+    /// 9. the distance to `near` (`[lon, lat]`). For the name of a town all its
+    ///    places from [`NEAR_M`] on are equally far: from Venice, `milano` is
+    ///    Milano Centrale, and not the station on this side of Milan;
     /// 10. the number of routes.
     pub fn search(&self, query: &str, near: Option<[f64; 2]>, limit: usize) -> Vec<&Place> {
         let split = split_words(query);
@@ -414,7 +416,9 @@ impl StopSearch {
                 let place = &self.places[i];
                 let is_exact =
                     is_whole && name.is_some_and(|n| self.place_names.range(i, i + 1).contains(&n));
-                let distance_m = near.map_or(0, |n| haversine_m(n, place.point) as u32);
+                let far_m = if is_in_town(place) { NEAR_M } else { u32::MAX };
+                let distance_m =
+                    near.map_or(0, |n| haversine_m(n, place.point) as u32).min(far_m);
                 Some((
                     (
                         // Rule 1, set below.
