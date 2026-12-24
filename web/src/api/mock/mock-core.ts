@@ -2,7 +2,7 @@ import type { Alert, Bbox, FeedSummary, GraphTiming, InfoResponse, Itinerary, La
 import type { VehicleFilter } from '../client.ts'
 import { createApiError } from '../errors.ts'
 import { haversineMetres, isInsideBbox, lineLengthMetres, toLonLat } from '../../lib/geo.ts'
-import { DEFAULT_MAX_RIDE_S, MAX_RIDE_MAX_S, MAX_RIDE_MIN_S } from '../../lib/own-vehicle-choice.ts'
+import { DEFAULT_MAX_RIDE_S, MAX_RIDE_MAX_S } from '../../lib/own-vehicle-choice.ts'
 import {
   DEFAULT_MAX_ACCESS_M,
   DEFAULT_SEARCH_WINDOW_S,
@@ -304,7 +304,6 @@ export function buildMockPlan({
   const walkMps = request.walk_speed_mps ?? DEFAULT_WALK_SPEED_MPS
   if (!(walkMps >= WALK_SPEED_MIN_MPS && walkMps <= WALK_SPEED_MAX_MPS))
     throw invalidRequest(`walk_speed_mps must be between ${WALK_SPEED_MIN_MPS} and ${WALK_SPEED_MAX_MPS}`)
-  if (request.own_vehicle) checkOwnVehicle(request.own_vehicle)
   if (!isInsideBbox({ point: request.from, bbox: MOCK_INFO.bbox }))
     throw outsideCoverage('origin is more than 500 m from the street network')
   if (!isInsideBbox({ point: request.to, bbox: MOCK_INFO.bbox }))
@@ -626,15 +625,6 @@ function planTrains({
     if (!access || !egress || toEpochS(train.departure) - startS > searchWindowS) return []
     return [[...access, train, ...egress]]
   })
-}
-
-/** The combinations that the core refuses. */
-function checkOwnVehicle({ mode, uses, parked_at, parking_id, max_ride_s = DEFAULT_MAX_RIDE_S[mode] }: OwnVehicle) {
-  const known = MOCK_INFO.own_vehicles.find((vehicle) => vehicle.mode === mode)?.uses ?? []
-  if (uses.length === 0 || !uses.every((use) => known.includes(use))) throw invalidRequest(`own_vehicle.uses has nothing, or what a ${mode} cannot do`)
-  if (parked_at && uses.includes('on_board')) throw invalidRequest('own_vehicle.parked_at does not go with on_board')
-  if (parking_id !== undefined && !parked_at) throw invalidRequest('own_vehicle.parking_id needs parked_at')
-  if (max_ride_s < MAX_RIDE_MIN_S || max_ride_s > MAX_RIDE_MAX_S) throw invalidRequest(`own_vehicle.max_ride_s must be between ${MAX_RIDE_MIN_S} and ${MAX_RIDE_MAX_S}`)
 }
 
 /** One itinerary for each use of the own vehicle, or none. */
