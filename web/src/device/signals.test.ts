@@ -24,4 +24,7 @@ it('stops the music on an iPhone only for the tones of an alert', () => {
   expect(audioSession.type).toBe('playback')
   vi.advanceTimersByTime(2000)
   expect(audioSession.type).toBe('ambient')
+  // A turn is told every minute.
+  giveSignal(SIGNALS.turn)
+  expect(audioSession.type).toBe('ambient')
 })

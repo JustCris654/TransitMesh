@@ -6,21 +6,23 @@ import { slicePath } from '../guidance/path.ts'
 import * as set from '../guidance/settings.ts'
 import { isAboard, type GuidanceState } from '../guidance/state.ts'
 import { getBoardM } from '../guidance/track.ts'
-import { getMark, type Mark } from '../guidance/view.ts'
+import { getMark, getTurnPoint, type Mark } from '../guidance/view.ts'
 import { toLonLat } from '../lib/geo.ts'
 import { isTransitLeg, resolveLegColors } from '../lib/legs.ts'
 
 /**
  * The map during guidance: the way with the part already covered, the stops of
- * the ride, the vehicle that comes and the traveller, whom the map follows.
+ * the ride, the next corner, the vehicle that comes and the traveller, whom the
+ * map follows.
  */
 
 const WAY_SOURCE = 'guide-way'
 const STOPS_SOURCE = 'guide-stops'
 const VEHICLE_SOURCE = 'guide-vehicle'
+const TURN_SOURCE = 'guide-turn'
 const ME_SOURCE = 'guide-me'
-const SOURCES = [WAY_SOURCE, STOPS_SOURCE, VEHICLE_SOURCE, ME_SOURCE]
-const LAYERS = ['guide-covered', 'guide-walk', 'guide-ride-casing', 'guide-ride', 'guide-stop', 'guide-target', 'guide-target-name', 'guide-vehicle', 'guide-vehicle-glyph', 'guide-accuracy', 'guide-course', 'guide-me']
+const SOURCES = [WAY_SOURCE, STOPS_SOURCE, VEHICLE_SOURCE, TURN_SOURCE, ME_SOURCE]
+const LAYERS = ['guide-covered', 'guide-walk', 'guide-ride-casing', 'guide-ride', 'guide-stop', 'guide-target', 'guide-target-name', 'guide-turn', 'guide-vehicle', 'guide-vehicle-glyph', 'guide-accuracy', 'guide-course', 'guide-me']
 
 const ME_COLOR = '#0B6BCB'
 const OLD_COLOR = '#7B8494'
@@ -79,6 +81,8 @@ export function useGuidanceMap({ map, state }: { map: MapLibreMap | null; state:
     setData(map, WAY_SOURCE, toWay(state))
     setData(map, STOPS_SOURCE, toStops(state))
     setData(map, VEHICLE_SOURCE, toVehicle(state))
+    const turn = getTurnPoint(state)
+    setData(map, TURN_SOURCE, turn ? { type: 'Feature', geometry: { type: 'Point', coordinates: toLonLat(turn) }, properties: {} } : EMPTY)
   }, [map, state])
 
   // The mark goes smoothly from one position to the next.
@@ -210,6 +214,7 @@ function addLayers(map: MapLibreMap) {
     layout: { 'text-field': ['get', 'name'], 'text-font': ['Arial Bold'], 'text-size': 13, 'text-anchor': 'top', 'text-offset': [0, 0.9], 'text-max-width': 9 },
     paint: { 'text-color': '#1D2433', 'text-halo-color': '#FFFFFF', 'text-halo-width': 2 },
   })
+  map.addLayer({ id: 'guide-turn', type: 'circle', source: TURN_SOURCE, paint: { 'circle-radius': 7, 'circle-color': '#FFFFFF', 'circle-stroke-width': 4, 'circle-stroke-color': '#1D2433' } })
   map.addLayer({ id: 'guide-vehicle', type: 'circle', source: VEHICLE_SOURCE, paint: { 'circle-radius': 13, 'circle-color': ['get', 'color'], 'circle-stroke-width': 2.5, 'circle-stroke-color': '#FFFFFF' } })
   map.addLayer({ id: 'guide-vehicle-glyph', type: 'symbol', source: VEHICLE_SOURCE, layout: { 'icon-image': ['get', 'icon'], 'icon-size': 1.3, 'icon-allow-overlap': true } })
   map.addLayer({
@@ -236,7 +241,7 @@ function addLayers(map: MapLibreMap) {
   map.addLayer({ id: 'guide-me', type: 'circle', source: ME_SOURCE, paint: { 'circle-radius': 9, 'circle-color': ['get', 'color'], 'circle-stroke-width': 3, 'circle-stroke-color': '#FFFFFF' } })
 }
 
-function setData(map: MapLibreMap, source: string, data: FeatureCollection) {
+function setData(map: MapLibreMap, source: string, data: Feature | FeatureCollection) {
   map.getSource<GeoJSONSource>(source)?.setData(data)
 }
 
@@ -249,8 +254,10 @@ function getTurn(a: number, b: number) {
 function getPadding() {
   const sheet = document.querySelector('.guidance')?.getBoundingClientRect()
   if (window.innerWidth >= 768) return { top: 64, right: 64, bottom: 64, left: (sheet?.right ?? 400) + 48 }
-  // The name of a stop stands below it.
-  return { top: 56, right: 60, bottom: window.innerHeight - (sheet?.top ?? window.innerHeight / 2) + 48, left: 60 }
+  const freePx = sheet?.top ?? window.innerHeight / 2
+  // The name of a stop stands below it. A large text leaves little of the map: the margins must fit in it.
+  const share = Math.min(1, freePx / 200)
+  return { top: 56 * share, right: 60, bottom: window.innerHeight - freePx + 48 * share, left: 60 }
 }
 
 function isMotionReduced() {

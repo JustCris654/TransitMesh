@@ -1,4 +1,4 @@
-import type { Alert, Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, LegAlternative, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingArea, SharingMode, SharingSystem, StopDeparture, StopPlace, StopsResponse, StopTimetable, TransitRoute, TripDetail, VehiclePosition } from '../contract.ts'
+import type { Alert, Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, LegAlternative, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingArea, SharingMode, SharingSystem, StopDeparture, StopPlace, StopsResponse, StopTimetable, TransitRoute, TripDetail, VehiclePosition, WalkStep } from '../contract.ts'
 import type { VehicleFilter } from '../client.ts'
 import { createApiError } from '../errors.ts'
 import { haversineMetres, isInsideBbox, lineLengthMetres, toLonLat } from '../../lib/geo.ts'
@@ -26,7 +26,8 @@ import { findMockRental, MOCK_STATIONS, MOCK_SYSTEMS, MOCK_VEHICLES } from './mo
  * Treviso centro gives the interregional fixture: bus ACTV, train, bus MOM.
  * Trips near `nowMs` have the real-time data of their line. With `sharing_modes` it adds rides on the vehicles of `mock-sharing.ts`: for
  * the whole way, and from Mestre to the station and on by train. With
- * `leg_alternatives` each ride lists the other trips between its two stops.
+ * `leg_alternatives` each ride lists the other trips between its two stops, with
+ * `walk_steps` each walk its two corners. It has no `RefreshItinerary`.
  */
 
 const MAX_DIRECT_WALK_M = 2000
@@ -326,7 +327,9 @@ export function buildMockPlan({
 
   function toPlanResponse(found: Itinerary[]): PlanResponse {
     const bounds = request.arrive_by ? { fromS: startS - searchWindowS, untilS: startS } : { fromS: startS, untilS: Infinity }
-    const itineraries = found.map((itinerary) => addOtherDepartures({ itinerary, bounds, isListed: request.leg_alternatives ?? false, nowS: Math.floor(nowMs / 1000) }))
+    const itineraries = found
+      .map((itinerary) => addOtherDepartures({ itinerary, bounds, isListed: request.leg_alternatives ?? false, nowS: Math.floor(nowMs / 1000) }))
+      .map((itinerary) => (request.walk_steps ? { ...itinerary, legs: itinerary.legs.map(addSteps) } : itinerary))
     const rounds = Math.max(1, ...itineraries.map((itinerary) => itinerary.transfers + 2))
     const graphs = buildGraphTimings({ origin, destination, itineraries, expiredFeedIds, maxAccessM, graphMs: Math.round(latencyMs * 0.4), rounds })
     const warnings: PlanWarning[] = graphs
@@ -632,6 +635,9 @@ function buildRideLeg({ ride, earliestS, skippedTrips, nowS }: { ride: Ride; ear
     route: { ...pattern.route },
     trip_id: getTripId({ pattern, direction, startS: tripStartS }),
     service_date: getServiceDate(tripStartS),
+    trip_short_name: null,
+    from_index: board,
+    to_index: alight,
     headsign: pattern.headsigns[direction],
     intermediate_stops: stops.slice(board + 1, alight).map((stop, i) => ({
       ...stop,
@@ -648,6 +654,7 @@ function buildRideLeg({ ride, earliestS, skippedTrips, nowS }: { ride: Ride; ear
     rental: null,
     alternatives: [],
     tight_change: false,
+    steps: [],
   }
 }
 
@@ -708,8 +715,10 @@ function listOtherTrips({ leg, nowS }: { leg: Leg; nowS: number }): LegAlternati
     const board = stopIndex({ pattern, stopId: leg.from.stop_id ?? '' })
     const alight = stopIndex({ pattern, stopId: leg.to.stop_id ?? '' })
     if (board < 0 || alight < 0) return []
+    const direction = board < alight ? 0 : 1
+    const toTripIndex = (index: number) => (direction === 0 ? index : pattern.stops.length - 1 - index)
     const rideS = pattern.hops_s.slice(Math.min(board, alight), Math.max(board, alight)).reduce((sum, hop) => sum + hop, 0)
-    return listDepartures({ pattern, direction: board < alight ? 0 : 1, stopId: pattern.stops[board].stop_id, fromS: departureS - ALTERNATIVES_SPAN_S, untilS: departureS + ALTERNATIVES_SPAN_S, nowS })
+    return listDepartures({ pattern, direction, stopId: pattern.stops[board].stop_id, fromS: departureS - ALTERNATIVES_SPAN_S, untilS: departureS + ALTERNATIVES_SPAN_S, nowS })
       .filter((trip) => trip.trip_id !== leg.trip_id && trip.realtime_state !== 'canceled')
       .map(
         ({ trip_id, headsign, departure }): LegAlternative => ({
@@ -722,6 +731,9 @@ function listOtherTrips({ leg, nowS }: { leg: Leg; nowS: number }): LegAlternati
           route: { ...pattern.route },
           trip_id,
           service_date: getServiceDate(Number(trip_id.split('_').at(-1))),
+          trip_short_name: null,
+          from_index: toTripIndex(board),
+          to_index: toTripIndex(alight),
           headsign,
           keeps_connections: true,
         }),
@@ -777,6 +789,9 @@ function buildWalkLeg({ from, to, departureS, walkMps = DEFAULT_WALK_SPEED_MPS }
     route: null,
     trip_id: null,
     service_date: null,
+    trip_short_name: null,
+    from_index: null,
+    to_index: null,
     headsign: null,
     intermediate_stops: [],
     geometry: { type: 'LineString', coordinates },
@@ -787,7 +802,32 @@ function buildWalkLeg({ from, to, departureS, walkMps = DEFAULT_WALK_SPEED_MPS }
     rental: null,
     alternatives: [],
     tight_change: false,
+    steps: [],
   }
+}
+
+/** The two corners of `walkPath`, in streets with names of fantasy. */
+function addSteps(leg: Leg): Leg {
+  if (leg.mode !== 'walk') return leg
+  const { coordinates } = leg.geometry
+  const isNorth = leg.to.lat > leg.from.lat
+  const isEast = leg.to.lon > leg.from.lon
+  const isFirstRight = isNorth === isEast
+  const starts: Pick<WalkStep, 'maneuver' | 'direction' | 'name' | 'start_index'>[] = [
+    { maneuver: 'depart', direction: null, name: 'Via Prima', start_index: 0 },
+    ...(coordinates.length < 4
+      ? []
+      : [
+          { maneuver: 'turn' as const, direction: isFirstRight ? ('right' as const) : ('left' as const), name: 'Via Seconda', start_index: 1 },
+          { maneuver: 'turn' as const, direction: isFirstRight ? ('left' as const) : ('right' as const), name: 'Via Terza', start_index: 2 },
+        ]),
+    { maneuver: 'arrive', direction: 'straight', name: null, start_index: coordinates.length - 1 },
+  ]
+  const steps = starts.map((start, index): WalkStep => {
+    const end = starts[index + 1]?.start_index ?? start.start_index
+    return { ...start, distance_m: Math.round(lineLengthMetres(coordinates.slice(start.start_index, end + 1))), is_alongside: false, crossed_street: null, has_traffic_lights: false }
+  })
+  return { ...leg, steps }
 }
 
 /** Street-like staircase between two points (the mock has no street graph). */

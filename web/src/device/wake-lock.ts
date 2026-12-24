@@ -23,5 +23,6 @@ export function keepScreenOn(onChange: (isKept: boolean) => void) {
     isOver = true
     document.removeEventListener('visibilitychange', ask)
     void lock?.release()
+    lock = null
   }
 }
