@@ -131,6 +131,12 @@ def usage(feed):
     return feed.get("usage")
 
 
+def credit(feed):
+    """The attribution as clients get it. The licences ask to say when a file was changed."""
+    is_changed = feed.get("clip") or feed.get("bicycles")
+    return feed["attribution"] + (", con modifiche" if is_changed else "")
+
+
 def is_netex(feed):
     return feed.get("format") == "netex"
 
@@ -590,7 +596,7 @@ def process_feed(feed, args, state, poly):
         lines.append(f"url_note: {note}")
     lines += [
         f"licence: {feed['licence_name']} <{feed['licence_url']}>",
-        f"attribution: {feed['attribution']}",
+        f"attribution: {credit(feed)}",
         f"download: {rel(data_dir, raw)} ({download_note}, {human(os.path.getsize(raw))}, sha256 {sha256(raw)})",
         f"raw_boarding_stops: {'unknown (NeTEx)' if is_netex(feed) else raw_boarding}",
         f"prepared: {prepared}",
@@ -703,7 +709,7 @@ def smoke_feed(feed, args, data_dir):
         TM_FEED_NAME=feed["feed_name"],
         TM_FEED_LICENCE_NAME=feed["licence_name"],
         TM_FEED_LICENCE_URL=feed["licence_url"],
-        TM_FEED_ATTRIBUTION=feed["attribution"],
+        TM_FEED_ATTRIBUTION=credit(feed),
         RUST_LOG=env.get("RUST_LOG", "info"),
         NO_COLOR="1",  # the log is read below
     )
@@ -1283,7 +1289,7 @@ def compose_text(catalog, out_name=None, catalog_path=DEFAULT_CATALOG):
         w(f"      TM_FEED_NAME: {yq(f['feed_name'])}")
         w(f"      TM_FEED_LICENCE_NAME: {yq(f['licence_name'])}")
         w(f"      TM_FEED_LICENCE_URL: {yq(f['licence_url'])}")
-        w(f"      TM_FEED_ATTRIBUTION: {yq(f['attribution'])}")
+        w(f"      TM_FEED_ATTRIBUTION: {yq(credit(f))}")
         if realtime(f):
             w(f"      TM_REALTIME: {yq(realtime(f))}")
         w("    ports:")
@@ -1404,10 +1410,10 @@ def cmd_compose(args):
 def cmd_list(args):
     """One tab-separated line per feed for shell scripts (scripts/dev.sh)."""
     catalog = load_catalog(args.catalog)
-    cols = ("id", "port", "file", "optional", "feed_name", "licence_name", "licence_url", "attribution")
+    cols = ("id", "port", "file", "optional", "feed_name", "licence_name", "licence_url")
     for f in selected(catalog, args.only):
         values = [("1" if f.get("optional") else "0") if c == "optional" else str(f[c]) for c in cols]
-        values.append(realtime(f))
+        values += [credit(f), realtime(f)]
         if any(ch in v for v in values for ch in "\t\n\r"):
             raise SystemExit(f"{f['id']}: tab or newline in a catalog field")
         print("\t".join(values))

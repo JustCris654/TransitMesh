@@ -63,9 +63,16 @@ These are the feeds of [`feeds/catalog.json`](../feeds/catalog.json) (the first 
 | `trenitalia-france` | Trenitalia France | Paris - Lyon - Torino - Milano Frecciarossa, clipped to Italy | [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/) | [data.gouv.fr](https://www.data.gouv.fr/datasets/horaires-des-trains-trenitalia-france) |
 | `swiss-crossborder` | Swiss operators via opentransportdata.swiss (SBB, TILO, RhB, FART, PostAuto, lake ferries) | Swiss lines into Italy, clipped to the Italy polygon (Tirano, Domodossola and the Vigezzina, Como, Varese, Luino, Malpensa, Chiavenna, Campione, Lake Lugano and Lake Maggiore) | [opentransportdata.swiss terms of use (open data, cite the source)](https://opentransportdata.swiss/en/terms-of-use/) |  |
 
+### What is changed
+
+`scripts/feeds.py` changes some of these files before they are used. Then the credit that clients get ends with `, con modifiche`, as CC BY asks.
+
+- **Cut to the area** ([what a cut does](feeds.md#what-a-cut-does)): `trenitalia-veneto`, `tt-extra`, `sta`, `tper-bo` and `tper-fe` in `feeds/catalog.json`; `trenitalia`, `sta`, `trenord`, `piemonte-amc`, `blablacar-bus`, `trenitalia-france` and `swiss-crossborder` in `feeds/italy.json`.
+- **Bicycles**: whether a line takes them (`bikes_allowed`) is written by this project into `trenitalia-veneto`, `trenitalia`, `actv-nav`, `tt-extra`, `sta`, `italo`, `atm-milano`, `amt-genova`, `roma` and `arst`, from the page of the operator that the `source_url` of each [rule](feeds.md#bicycles-on-board) names. The publisher of the timetable says nothing about it, or something else.
+
 ### Attribution strings
 
-The exact `attribution` of each feed in the catalogs:
+The exact `attribution` of each feed in the catalogs, without that addition:
 
 - `actv-aut`: `Dati trasporto pubblico: ACTV S.p.A. / Comune di Venezia`
 - `mom-treviso`: `Dati trasporto pubblico: MOM Mobilità di Marca S.p.A. (CC BY 4.0)`
