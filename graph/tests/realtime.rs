@@ -300,7 +300,7 @@ async fn predictions_follow_the_specification() {
                 // Without a date: of the runs of 12-01, 12-02 and 12-03 the one
                 // that leaves in ten minutes.
                 update("R1_LATE", None, vec![call(1, delay(60))]),
-                // Early at B, before it could have left A.
+                // At B before it leaves A.
                 update("R1_0800", Some(DATE), vec![call(2, at(hm(7, 50)))]),
                 // C before B, and no data from C on.
                 update("R1_0810_FAST", Some(DATE), vec![call(2, at(hm(8, 50))), call(3, None)]),
@@ -341,7 +341,7 @@ async fn predictions_follow_the_specification() {
         .collect();
     assert!(late.contains(&hm(0, 31)) && late.contains(&hm(24, 30)), "{late:?}");
     let departures = |trip_id| &runs(&response, trip_id)[0].departures;
-    assert_eq!(departures("R1_0800"), &[hm(7, 50), hm(7, 50), hm(8, 0)]);
+    assert_eq!(departures("R1_0800"), &[hm(8, 0), hm(8, 0), hm(8, 10)]);
     assert_eq!(departures("R1_0810_FAST"), &[hm(8, 10), hm(8, 50), hm(8, 50)]);
     assert_eq!(departures("R1_0805_SLOW"), &[hm(8, 30), hm(8, 42), hm(8, 42)]);
     assert_eq!(departures("R1_0900"), &[hm(9, 0), hm(9, 10), hm(9, 20)]);
@@ -399,20 +399,21 @@ async fn departures(app: &Router) -> Vec<i32> {
 
 #[tokio::test]
 async fn a_stop_that_was_passed_keeps_its_time() {
-    // It leaves A early, and B comes later in every answer. For ten minutes the source
-    // does not have the run.
+    // It leaves A early, which only its position tells, and B comes later in every answer.
+    // For ten minutes the source does not have the run.
     let (state, app) = start(load_fixture());
     apply(&state, hm(7, 50), seen(&[(1, hm(7, 53)), (2, hm(7, 55))], Some((1, 0.0))));
+    assert_eq!(departures(&app).await, [hm(8, 0), hm(8, 2), hm(8, 12)]);
     apply(&state, hm(7, 54), seen(&[(2, hm(7, 56))], Some((2, 0.5))));
-    assert_eq!(departures(&app).await[0], hm(7, 53));
+    assert_eq!(departures(&app).await[0], hm(7, 54));
     for now in [hm(7, 55), hm(8, 5)] {
         apply(&state, now, Snapshot::default());
     }
     apply(&state, hm(8, 6), seen(&[(2, hm(8, 7))], Some((2, 0.5))));
-    assert_eq!(departures(&app).await[0], hm(7, 53));
+    assert_eq!(departures(&app).await[0], hm(7, 54));
     // After midnight a source can put a time that has gone by a day too late.
     apply(&state, hm(8, 7), seen(&[(2, hm(32, 6))], Some((2, 0.5))));
-    assert_eq!(departures(&app).await[0], hm(7, 53));
+    assert_eq!(departures(&app).await[0], hm(7, 54));
     // The source brings the stop back: it was not passed.
     apply(&state, hm(8, 8), seen(&[(1, hm(8, 9)), (2, hm(8, 12))], Some((1, 0.0))));
     assert_eq!(departures(&app).await[0], hm(8, 9));
@@ -449,7 +450,7 @@ async fn a_stop_that_was_passed_keeps_its_time() {
     // Then its position is gone too.
     for (now, place) in [(hm(7, 55), Some((3, 1.5))), (hm(8, 17), None)] {
         apply(&state, now, one_delay(place));
-        assert_eq!(departures(&app).await, [hm(7, 53), hm(7, 55), hm(8, 16)]);
+        assert_eq!(departures(&app).await, [hm(7, 55), hm(7, 55), hm(8, 16)]);
     }
 
     // It left A when planned: that was a prediction too.
@@ -828,16 +829,17 @@ async fn a_boat_far_from_its_timetable_is_on_another_run() {
         let mut feed = load_fixture();
         feed.routes.iter_mut().for_each(|r| r.mode = mode);
         let (state, app) = start(feed);
-        for (now, late) in [(hm(8, 0), 29), (hm(8, 1), 31)] {
+        // It waits at A, also when it is early.
+        for (now, late) in [(hm(7, 20), -31), (hm(7, 21), -29), (hm(8, 0), 29), (hm(8, 1), 31)] {
             let calls = [(1, hm(8, late)), (2, hm(8, 10 + late)), (3, hm(8, 20 + late))];
             let at = MIDNIGHT + i64::from(now);
             apply(&state, now, Snapshot { at, ..seen(&calls, Some((1, 0.0))) });
-            let is_late = late == 29 || is_believed;
-            let expected = if is_late { hm(8, late) } else { hm(8, 0) };
+            let is_its_run = late.abs() == 29 || is_believed;
+            let expected = if is_its_run { hm(8, late.max(0)) } else { hm(8, 0) };
             assert_eq!(departures(&app).await[0], expected);
             let (_, vehicles) = get(&app, "/v1/vehicles").await;
             let vehicle = &vehicles["vehicles"][0];
-            assert_eq!(vehicle["trip_id"], if is_late { json!("R1_0800") } else { Value::Null });
+            assert_eq!(vehicle["trip_id"], if is_its_run { json!("R1_0800") } else { Value::Null });
         }
     }
 }

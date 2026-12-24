@@ -362,16 +362,29 @@ fn read_run(
             let place = places.get(&(trip, date)).copied();
             let before = before.and_then(|o| o.last_known(&run.trip_id, date));
             let before = before.filter(|b| b.trip == run.trip);
-            apply_calls(feed, clock, &mut run, &update.calls, place, before);
-
             let rec = &feed.trips[trip as usize];
-            let planned = feed.patterns[rec.pattern as usize].departures(rec.row as usize);
+            let (pattern, row) = (&feed.patterns[rec.pattern as usize], rec.row as usize);
+            let planned = pattern.departures(row);
             let now = (clock.now.timestamp() - clock.start_of(date)) as ServiceTime;
+            // Before its planned departure only the position tells that a run has left.
+            let has_left = planned[0] <= now || place.is_some_and(|p| p.next_stop > 0);
+            let kept = before.filter(|_| has_left);
+            apply_calls(feed, clock, &mut run, &update.calls, place, kept);
+
             let to_come = run.departures.partition_point(|&t| t <= now);
             let offset = run.departures.get(to_come).map_or(0, |t| t - planned[to_come]);
             if is_ferry(feed, run.route) && offset.abs() > FERRY_OFFSET_S {
                 mistaken.insert((trip, date));
                 return None;
+            }
+            if !has_left {
+                // It waits. What the source has before the timetable is as much later, up to
+                // the timetable.
+                let wait = planned[0] - run.departures[0];
+                let times = run.arrivals.iter_mut().chain(&mut run.departures);
+                for (time, &planned) in times.zip(pattern.arrivals(row).iter().chain(planned)) {
+                    *time = planned.min(*time + wait).max(*time);
+                }
             }
             let next = place.map_or(to_come, |p| p.next_stop);
             // Named too far ahead before the start, it comes back in time.
@@ -691,8 +704,6 @@ fn apply_calls(
     // Without any prediction only the position tells what was passed, or the time.
     let first = (0..count).find(|&i| predicted(i, updates[i]).is_some());
     let first = first.unwrap_or(next_stop.map_or(passed, |next| next + 1));
-    // Before its planned departure only the position tells that a run has left.
-    let has_left = next_stop > Some(0) || run.departures[0] <= now;
 
     let is_ferry = is_ferry(feed, run.route);
     // Arrival and departure of every stop in one list.
@@ -723,7 +734,7 @@ fn apply_calls(
             }
         };
         let mut kept = None;
-        if let Some(before) = before.filter(|_| i < first && has_left) {
+        if let Some(before) = before.filter(|_| i < first) {
             let mut departure = before.departures[i];
             if is_ferry && next_stop.is_some_and(|next| i >= next) {
                 // It waits for its planned departure.
