@@ -503,6 +503,15 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
     }
     let times = departures(&app).await;
     assert!(times[1] <= hm(8, 18) && times[2] > hm(8, 20), "{times:?}");
+    // Another bus of the run stands at A.
+    let (state, app) = start(load_fixture());
+    let mut both = seen(&[(2, hm(8, 12))], Some((1, 0.0)));
+    both.vehicles.push(Vehicle {
+        vehicle_id: "bus 8".into(),
+        ..seen(&[], Some((1, 0.5))).vehicles.remove(0)
+    });
+    apply(&state, hm(8, 4), both);
+    assert!(departures(&app).await[0] <= hm(8, 4));
     // On its way to A before the start, from the side of B.
     let (state, app) = start(load_fixture());
     apply(&state, hm(7, 55), seen(&[(1, hm(8, 0))], Some((1, 0.5))));
