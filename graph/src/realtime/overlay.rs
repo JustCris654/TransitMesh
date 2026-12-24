@@ -674,9 +674,10 @@ fn place_of(
         return last;
     }
     let departures = known.map_or(planned, |k| &k.departures);
-    let named = position_in_trip(feed, trip, vehicle, seen_at, departures);
+    let last_stop = last.map(|l| l.next_stop);
+    let named = position_in_trip(feed, trip, vehicle, seen_at, departures, last_stop);
     // Without a stop of the trip it goes on from its last place.
-    let named = named.or_else(|| Some(last?.next_stop))?;
+    let named = named.or(last_stop)?;
     let point = |i: usize| {
         let stop = &feed.stops[pattern.stops[i] as usize].stop;
         [stop.lon, stop.lat]
@@ -685,7 +686,7 @@ fn place_of(
     let to = |i: usize| metres(point(i), here);
     let is_at = |i: usize| to(i) <= AT_STOP_M;
     // It does not go back.
-    let last_stop = last.map(|l| l.next_stop).filter(|&l| l <= named + BEHIND && !is_at(named));
+    let last_stop = last_stop.filter(|&l| l <= named + BEHIND && !is_at(named));
     let by_source = named;
     let named = by_source.max(last_stop.unwrap_or(0));
     // How much longer the way between a stop and `named` is by the vehicle, without the
@@ -753,13 +754,14 @@ fn passes(a: [f64; 2], b: [f64; 2], stop: [f64; 2]) -> bool {
 }
 
 /// The position in its trip of the stop that a vehicle names. `departures` are the
-/// best known ones.
+/// best known ones, `last` is the stop where it was or was on its way to.
 fn position_in_trip(
     feed: &Feed,
     trip: &TripRec,
     vehicle: &Vehicle,
     seen_at: ServiceTime,
     departures: &[ServiceTime],
+    last: Option<usize>,
 ) -> Option<usize> {
     let stops = &feed.patterns[trip.pattern as usize].stops;
     let id = vehicle.stop_id.as_deref();
@@ -770,7 +772,14 @@ fn position_in_trip(
         id?;
         // The run can come there twice, as at both ends of a round.
         let visits = (0..stops.len()).filter(is_there);
-        visits.min_by_key(|&i| (departures[i] - seen_at).abs())
+        // Of two visits close to each other the times do not tell which one it is. A last
+        // stop can be the wrong end of the round.
+        let last = last.filter(|l| l + 1 < stops.len());
+        let near = last.and_then(|l| {
+            let near = visits.clone().filter(|i| i.abs_diff(l) <= BEHIND);
+            near.min_by_key(|i| i.abs_diff(l))
+        });
+        near.or_else(|| visits.min_by_key(|&i| (departures[i] - seen_at).abs()))
     })
 }
 

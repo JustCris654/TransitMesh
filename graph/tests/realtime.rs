@@ -582,6 +582,16 @@ async fn a_round_ends_where_it_began() {
     }
     assert_eq!(departures(&app).await[..3], [hm(8, 23), hm(8, 33), hm(8, 43)]);
 
+    // The bus goes on from C to B. It is late, still before its first visit there, and an
+    // old prediction has the second one now.
+    let (state, app) = start(feed_with("twice", end, &format!("{end}R1_0800,08:30:00,08:30:00,B,4,\n")));
+    apply(&state, hm(8, 26), seen(&[(4, hm(8, 28))], Some((2, 0.5))));
+    let mut at_b = seen(&[], Some((2, 0.9)));
+    at_b.vehicles[0].stop_id = Some("B".into());
+    at_b.vehicles[0].stop_sequence = None;
+    apply(&state, hm(8, 28), at_b);
+    assert!(departures(&app).await[1] > hm(8, 28));
+
     // Before the start some sources name a stop too far ahead.
     let far = "R1_0800,08:20:00,08:20:00";
     let (state, app) = start(feed_with("ahead", far, "R1_0800,08:12:00,08:12:00"));
