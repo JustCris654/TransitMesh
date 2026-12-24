@@ -1,9 +1,8 @@
 mod common;
 
 use common::{fixture_graph, grid};
-use tm_core::access::Access;
 use tm_core::geo::{haversine_m, line_length_m};
-use tm_core::osm::{RawOsm, MISSING};
+use tm_core::osm::{way_access, RawOsm, MISSING};
 use tm_core::street::StreetGraph;
 use tm_core::walk::{bounded_dijkstra, shortest_path, walk_duration_s};
 use tm_core::way::Way;
@@ -140,7 +139,8 @@ fn network(points: &[[i32; 2]], ways: &[&[u32]]) -> StreetGraph {
         ..RawOsm::default()
     };
     for way in ways {
-        raw.push_way(Access::FOOT, Way::default(), way.iter().copied());
+        let access = way_access([("highway", "footway")]);
+        raw.push_way(access, Way::default(), way.iter().copied());
     }
     StreetGraph::build(raw)
 }

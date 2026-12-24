@@ -10,13 +10,16 @@
 //! `interregional_plans` asserts the three reference trips; `bench_interregional`
 //! prints per-plan numbers (docs/internals/performance.md).
 
+mod common;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use tm_contract::plan::{Itinerary, PlanRequest, PlanResponse};
-use tm_contract::{LatLon, Mode};
-use tm_core::{Config, GraphSpec, Planner};
+use common::{config, graph, serve, start_core};
+use tm_contract::plan::{Itinerary, PlanResponse};
+use tm_contract::Mode;
+use tm_core::Planner;
 
 const FEEDS: [(&str, &str); 3] = [
     ("actv-aut", "actv_aut.zip"),
@@ -57,7 +60,7 @@ fn have_data() -> bool {
 }
 
 /// Graph routers on loopback ports, then the core over them.
-async fn start() -> (Vec<tokio::task::JoinHandle<()>>, Arc<Planner>) {
+async fn start() -> Arc<Planner> {
     // RUST_LOG=tm_core=debug shows graph selection and search details.
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
@@ -66,8 +69,7 @@ async fn start() -> (Vec<tokio::task::JoinHandle<()>>, Arc<Planner>) {
         .with_test_writer()
         .try_init();
     let started = Instant::now();
-    let mut tasks = Vec::new();
-    let mut specs = Vec::new();
+    let mut graphs = Vec::new();
     for (id, file) in FEEDS {
         let path = data(&format!("gtfs/{file}"));
         let feed = tokio::task::spawn_blocking(move || {
@@ -79,22 +81,11 @@ async fn start() -> (Vec<tokio::task::JoinHandle<()>>, Arc<Planner>) {
             "graph {id}: {:?}, loaded in {} ms",
             feed.info.counts, feed.stats.load_ms
         );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let app = tm_graph::app(tm_graph::AppState::ready(feed));
-        tasks.push(tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
-        }));
-        specs.push(GraphSpec::required(Some(id), &url));
+        graphs.push((id, serve(graph(feed)).await));
     }
-    let mut config = Config::single(
-        "127.0.0.1:0",
-        "http://unused",
-        data("osm/region-walk.osm.pbf"),
-    );
-    config.graphs = specs;
     let core_started = Instant::now();
-    let planner = Planner::load(&config).await.expect("core loads");
+    let core = start_core(config(&graphs, data("osm/region-walk.osm.pbf"))).await;
+    let planner = core.current_planner().unwrap();
     eprintln!(
         "core ready in {} ms ({} stops, {} linked, {} transfers; total startup {} ms)",
         core_started.elapsed().as_millis(),
@@ -110,35 +101,17 @@ async fn start() -> (Vec<tokio::task::JoinHandle<()>>, Arc<Planner>) {
             planner.graph_id(b)
         );
     }
-    (tasks, Arc::new(planner))
+    planner
 }
 
 async fn plan(planner: &Arc<Planner>, from: [f64; 2], to: [f64; 2], max: u8) -> PlanResponse {
-    let request = PlanRequest {
-        from: Some(LatLon {
-            lat: from[1],
-            lon: from[0],
-        }),
-        from_place: None,
-        to_place: None,
-        on_board: None,
-        to: LatLon {
-            lat: to[1],
-            lon: to[0],
-        },
-        departure: Some(DEPARTURE.into()),
-        arrive_by: false,
-        max_itineraries: Some(max),
-        search_window_s: None,
-        max_access_m: None,
-        sharing_modes: Vec::new(),
-        own_vehicle: None,
-        max_transfers: None,
-        avoid_modes: Vec::new(),
-        walk_speed_mps: None,
-        leg_alternatives: false,
-        walk_steps: false,
-    };
+    let request = serde_json::json!({
+        "from": { "lat": from[1], "lon": from[0] },
+        "to": { "lat": to[1], "lon": to[0] },
+        "departure": DEPARTURE,
+        "max_itineraries": max,
+    });
+    let request = serde_json::from_value(request).unwrap();
     planner
         .clone()
         .plan(request, chrono::Utc::now(), Default::default())
@@ -212,7 +185,7 @@ async fn interregional_plans() {
     if !have_data() {
         return;
     }
-    let (_graphs, planner) = start().await;
+    let planner = start().await;
     let info = planner.info();
     for f in &info.feeds {
         eprintln!(
@@ -289,7 +262,7 @@ async fn bench_interregional() {
     if !have_data() {
         return;
     }
-    let (_graphs, planner) = start().await;
+    let planner = start().await;
     let pairs: [(&str, [f64; 2], [f64; 2]); 5] = [
         ("P.le Roma -> Padova", PIAZZALE_ROMA, PADOVA_CENTRO),
         ("Mestre -> Treviso", MESTRE_CENTRO, TREVISO_CENTRO),

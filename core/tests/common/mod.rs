@@ -27,17 +27,28 @@
 
 use std::future::IntoFuture;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use tm_core::mock_graph::{self, MockGraph};
+use axum::middleware::{from_fn, Next};
+use axum::response::IntoResponse;
+use axum::Router;
+use tm_core::mock_graph::{self, MockGraph, MockGraphData};
 use tm_core::street::StreetGraph;
-use tm_core::{app, AppState, Config, Planner};
+use tm_core::{app, AppState, Config, GraphSpec};
+use tm_graph::realtime::{CallUpdate, Snapshot, TripChange, TripRef, TripUpdate};
+use tonic::transport::{Channel, Endpoint};
 use tower::ServiceExt;
 
 pub fn fixture_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/grid.osm.pbf")
+}
+
+pub fn town_path() -> PathBuf {
+    fixture_path().with_file_name("town.osm.pbf")
 }
 
 pub fn boundaries_path() -> PathBuf {
@@ -60,28 +71,63 @@ pub fn grid(row: u32, col: u32) -> [f64; 2] {
     ]
 }
 
-pub fn fixture_config(graph_url: String) -> Config {
-    Config::single("127.0.0.1:0", &graph_url, fixture_path())
+/// `[lon, lat]` of a crossing in the streets of [`town_path`].
+pub fn town(row: u32, col: u32) -> [f64; 2] {
+    [12.24 + 0.0064 * f64::from(col), 45.49 + 0.0045 * f64::from(row)]
+}
+
+/// A core over `(feed id, URL)` graphs and the streets of `osm_path`.
+pub fn config(graphs: &[(&str, String)], osm_path: PathBuf) -> Config {
+    let mut config = Config::from_lookup(|_| None, |_| unreachable!("no file is named")).unwrap();
+    config.graphs = graphs.iter().map(|(id, url)| GraphSpec::required(Some(id), url)).collect();
+    config.osm_path = osm_path;
+    config
+}
+
+/// A core started like the server, once it has a planner.
+pub async fn start_core(config: Config) -> AppState {
+    // Only the log says why a planner cannot be built.
+    let log = tracing_subscriber::fmt().with_max_level(tracing::Level::ERROR);
+    let _ = log.with_test_writer().try_init();
+    let (state, worker) = tm_core::start(config);
+    let planner = async {
+        while state.current_planner().is_none() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    };
+    tokio::select! {
+        ended = worker => panic!("the core ended: {ended:?}"),
+        found = tokio::time::timeout(Duration::from_secs(60), planner) => found.expect("a planner"),
+    }
+    state
+}
+
+/// A core whose only graph never answers.
+pub fn loading_core() -> Router {
+    app(tm_core::start(config(&[("gone", "http://127.0.0.1:1".into())], fixture_path())).0)
 }
 
 /// A mock graph and a ready core router wired to it.
-pub async fn ready_app() -> (MockGraph, axum::Router) {
+pub async fn ready_app() -> (MockGraph, Router) {
     ready_app_with(mock_graph::fixture()).await
 }
 
 /// [`ready_app`] over custom mock data.
-pub async fn ready_app_with(data: mock_graph::MockGraphData) -> (MockGraph, axum::Router) {
-    let mock = mock_graph::spawn(data, "127.0.0.1:0")
-        .await
-        .expect("mock graph binds");
-    let planner = Planner::load(&fixture_config(mock.url()))
-        .await
-        .expect("planner loads");
-    (mock, app(AppState::ready(planner)))
+pub async fn ready_app_with(data: MockGraphData) -> (MockGraph, Router) {
+    let mock = spawn(data).await;
+    let mut config = config(&[("any", mock.url())], fixture_path());
+    // As with `TM_GRAPH_URL`: whatever the graph reports.
+    config.graphs[0].id = None;
+    let state = start_core(config).await;
+    (mock, app(state))
+}
+
+pub async fn spawn(data: MockGraphData) -> MockGraph {
+    mock_graph::spawn(data, "127.0.0.1:0").await.unwrap()
 }
 
 pub async fn send(
-    router: &axum::Router,
+    router: &Router,
     request: Request<Body>,
 ) -> (StatusCode, axum::http::HeaderMap, serde_json::Value) {
     let response = router
@@ -189,9 +235,55 @@ pub fn load_feed_in(
     feed.unwrap()
 }
 
-pub async fn serve(router: axum::Router) -> String {
+/// A graph service.
+pub fn graph(feed: tm_graph::Feed) -> Router {
+    tm_graph::app(tm_graph::AppState::ready(feed))
+}
+
+/// The router of a graph service, and a switch: while it is set, all answers are 503.
+pub fn with_switch(router: Router) -> (Router, Arc<AtomicBool>) {
+    let is_down = Arc::new(AtomicBool::new(false));
+    let switch = is_down.clone();
+    let layer = from_fn(move |request, next: Next| {
+        let is_down = is_down.load(Ordering::SeqCst);
+        async move {
+            match is_down {
+                true => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+                false => next.run(request).await,
+            }
+        }
+    });
+    (router.layer(layer), switch)
+}
+
+/// Lays what a source says over a graph, at 08:00 of 2026-12-16 in Rome.
+pub fn set_realtime(graph: &tm_graph::AppState, snapshot: Snapshot) {
+    graph.set_realtime(&[Arc::new(snapshot)], "2026-12-16T07:00:00Z".parse().unwrap());
+}
+
+pub fn trip_update(
+    trip_id: &str,
+    date: &str,
+    change: TripChange,
+    calls: Vec<CallUpdate>,
+) -> TripUpdate {
+    let trip = TripRef {
+        trip_id: Some(trip_id.into()),
+        start_date: Some(date.parse().unwrap()),
+        ..TripRef::default()
+    };
+    TripUpdate { trip, change, calls }
+}
+
+pub async fn serve(router: Router) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(axum::serve(listener, router).into_future());
     url
+}
+
+/// A gRPC connection to the router on a real socket.
+pub async fn connect(router: Router) -> Channel {
+    let url = serve(router).await;
+    Endpoint::from_shared(url).unwrap().connect().await.unwrap()
 }

@@ -3,19 +3,20 @@
 
 mod common;
 
-use std::path::Path;
-
 use axum::http::StatusCode;
 use chrono::DateTime;
-use common::{load_feed, parking_path, post_json, send, serve, Trips};
+use common::{
+    config, connect, graph, load_feed, parking_path, post_json, send, serve, start_core, town_path,
+    Trips,
+};
 use serde_json::{json, Value};
 use tm_core::grpc::{realtime::Realtime, refresh::refresh};
 use tm_core::sharing::parse_catalog;
-use tm_core::{AppState, Config, GraphSpec};
+use tm_core::{AppState, Config};
 use tm_proto::v1::own_vehicle::Use::{self, Park, WholeWay};
 use tm_proto::v1::planner_service_client::PlannerServiceClient;
 use tm_proto::v1::*;
-use tonic::transport::{Channel, Endpoint};
+use tonic::transport::Channel;
 
 /// `[lon, lat]` in the streets of the fixture `town`, in blocks of 500 m.
 fn town(row: f64, col: f64) -> [f64; 2] {
@@ -72,27 +73,17 @@ async fn stack(change: impl FnOnce(&mut Config)) -> Stack {
         stop("Lontano", FAR_STOP),
     ];
     let bus = [stop("Casa", town(2.0, 5.8)), stop("Lontano bus", FAR_STOP)];
-    let feeds = [
-        ("bus", load_feed("bus", &bus, &["B"], BUSES)),
-        ("rail", load_feed("rail", &rail, &["R"], TRAINS)),
+    let graphs = [
+        ("bus", serve(graph(load_feed("bus", &bus, &["B"], BUSES))).await),
+        ("rail", serve(graph(load_feed("rail", &rail, &["R"], TRAINS))).await),
     ];
-    let streets = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/town.osm.pbf");
-    let mut config = Config::single("127.0.0.1:0", "http://unused", streets);
+    let mut config = config(&graphs, town_path());
     config.parking_path = Some(parking_path());
-    config.graphs.clear();
-    for (id, feed) in feeds {
-        let url = serve(tm_graph::app(tm_graph::AppState::ready(feed))).await;
-        config.graphs.push(GraphSpec::required(Some(id), &url));
-    }
     change(&mut config);
-    let (core, _worker) = tm_core::start(config);
-    while core.current_planner().is_none() {
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
+    let core = start_core(config).await;
     let router = tm_core::app(core.clone());
-    let url = serve(router.clone()).await;
-    let channel = Endpoint::from_shared(url).unwrap().connect().await.unwrap();
-    Stack { core, client: PlannerServiceClient::new(channel), router }
+    let client = PlannerServiceClient::new(connect(router.clone()).await);
+    Stack { core, client, router }
 }
 
 fn point([lon, lat]: [f64; 2]) -> Option<LatLon> {

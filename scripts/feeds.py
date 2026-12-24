@@ -8,6 +8,8 @@ downloads and scripts/clip-gtfs.py for clipping).
   feeds.py get KEY                  print a catalog value, e.g. extract.poly_url
   feeds.py gtfs --report FILE       download, validate and clip every feed
   feeds.py smoke --report FILE      load every feed output in tm-graph
+  feeds.py renew [--restart CMD]    put the new edition of every timetable in place
+                                    of the old one (see below)
   feeds.py stop-bbox ZIP [--pad D]  boarding-stop bbox of a GTFS zip, "a,b,c,d"
   feeds.py cells OUT.geojson        grid cells around every boarding stop
   feeds.py compose [--check]        write docker-compose.yml, or the file named
@@ -41,9 +43,26 @@ new version is out and the file is downloaded again. Clipped outputs are
 redone when the source, the clip spec, the polygon or clip-gtfs.py changed
 (signatures in DATA_DIR/.fetch-state.json, which also lists the files this
 script wrote so stale ones can be removed when the catalog drops them).
+
+"renew" is for a timer, every night. It asks each source for its file only if
+it changed (ETag and Last-Modified in the state file, else the content),
+prepares the new one in DATA_DIR/next/ as "gtfs" does, compares it with the one
+in use and loads it in tm-graph when --binary is there. A good one takes the
+place of the old one, which stays in DATA_DIR/previous/, and CMD runs with
+{service} replaced by the compose service of the feed, from the repo root. When
+the graph is not ready on its port of the catalog after that, the old file comes
+back and the new one is refused. When CMD fails, it runs again the next time.
+
+One that starts later waits in DATA_DIR/waiting/ for its first day, whatever
+comes in the meantime, unless that is good and starts no later. A refused one
+stays in DATA_DIR/next/ and is looked at again every night. To take it all the
+same: "gtfs --force --only ID", which compares nothing. Exits with 1 when
+somebody has to look: a source failed, a file was refused, a restart failed or a
+timetable is over.
 """
 
 import argparse
+import collections
 import csv
 import datetime
 import gzip
@@ -53,12 +72,14 @@ import json
 import math
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
 import time
 import urllib.request
 import zipfile
+import zlib
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(SCRIPTS)
@@ -160,6 +181,11 @@ def save_state(data_dir, state):
     os.replace(path + ".part", path)
 
 
+def polygon(catalog, data_dir):
+    """The extract polygon, where fetch-data.sh puts it."""
+    return os.path.join(data_dir, "osm", f"{catalog.get('extract', {}).get('name')}.poly")
+
+
 def rel(data_dir, path):
     return os.path.relpath(path, data_dir)
 
@@ -182,26 +208,43 @@ def human(n):
         n /= 1024
 
 
-def curl(url, dest, timeout_s=None):
-    """Downloads url to dest atomically; raises FeedError on failure."""
+def curl(url, dest, known=None):
+    """Downloads url to dest; raises FeedError on failure.
+
+    Returns the record of the file for the state: its url and the ETag and
+    Last-Modified of the server. known is the record of a copy that is already
+    here: the answer is None when the server says that nothing changed.
+    """
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     cmd = [
         "curl", "-fL", "--retry", "3", "--retry-delay", "5",
         "--connect-timeout", "30",
         # A stalled transfer (seen on Open Data Hub) aborts and is retried.
         "--speed-limit", "20000", "--speed-time", "60",
-        "-sS", "-o", dest + ".part", url,
+        "-sS", "-o", dest, "-D", "-", "-w", "\n%{http_code}", url,
     ]
-    if timeout_s:
-        cmd[1:1] = ["--max-time", str(timeout_s)]
-    res = subprocess.run(cmd)
-    if res.returncode != 0:
-        try:
-            os.remove(dest + ".part")
-        except OSError:
-            pass
+    if known and known.get("url") == url:
+        for key, header in (("etag", "If-None-Match"), ("last_modified", "If-Modified-Since")):
+            if key in known:
+                cmd += ["-H", f"{header}: {known[key]}"]
+    res = subprocess.run(cmd, stdout=subprocess.PIPE)
+    head, _, status = res.stdout.decode("latin-1").rpartition("\n")
+    if res.returncode != 0 or status == "304":
+        if os.path.exists(dest):
+            os.remove(dest)
+        if res.returncode == 0:
+            return None
         raise FeedError(f"download failed (curl exit {res.returncode}): {url}")
-    os.replace(dest + ".part", dest)
+    record = {
+        "url": url,
+        "downloaded_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    # The headers of the last answer, after the redirects.
+    for line in re.split("^HTTP/", head, flags=re.M)[-1].splitlines():
+        name, _, value = line.partition(":")
+        if name.lower() in ("etag", "last-modified"):
+            record[name.lower().replace("-", "_")] = value.strip()
+    return record
 
 
 def fetch_text(url):
@@ -215,20 +258,17 @@ def fetch_text(url):
 
 
 def resolve_url(feed):
-    """Returns (url, note). Falls back to the catalog url on any problem."""
+    """Returns (url, note); raises FeedError when the publisher's page does not tell."""
     spec = feed.get("resolve")
     if not spec:
         return feed["url"], ""
     if spec.get("kind") != "tper-open-data":
-        return feed["url"], f"unknown resolve kind {spec.get('kind')!r}, using catalog url"
-    try:
-        page = fetch_text(spec["page"])
-    except FeedError as e:
-        return feed["url"], f"{e}; using catalog url"
+        raise FeedError(f"unknown resolve kind {spec.get('kind')!r}")
+    page = fetch_text(spec["page"])
     name = re.escape(spec["filename"])
     versions = re.findall(rf"filename={name}&(?:amp;)?version=(\d+)", page)
     if not versions:
-        return feed["url"], f"no version for {spec['filename']} on {spec['page']}; using catalog url"
+        raise FeedError(f"no version for {spec['filename']} on {spec['page']}")
     version = max(versions)
     url = re.sub(r"version=\d+", f"version={version}", feed["url"])
     return url, f"resolved {spec['filename']} version {version} from {spec['page']}"
@@ -332,9 +372,10 @@ def summary(path):
 # ---------------------------------------------------------------- gtfs
 
 
-def clip_signature(feed, src_sha, poly_sha):
+def clip_signature(feed, src_sha, poly):
     with open(CLIP_SCRIPT, "rb") as f:
         script_sha = hashlib.sha256(f.read()).hexdigest()
+    poly_sha = sha256(poly) if os.path.exists(poly) else ""
     spec = {k: v for k, v in feed["clip"].items() if k != "source_file"}
     blob = json.dumps(
         {"src": src_sha, "clip": spec, "poly": poly_sha, "script": script_sha}, sort_keys=True
@@ -345,22 +386,76 @@ def clip_signature(feed, src_sha, poly_sha):
 def clip_args(feed, poly):
     to = feed["clip"].get("to")
     if to == "extract":
-        if not poly or not os.path.exists(poly):
-            raise FeedError(f"clip to extract needs the polygon file (--poly), got {poly!r}")
+        if not os.path.exists(poly):
+            raise FeedError(f"clip to extract needs the polygon {poly}")
         return ["--poly", poly]
     if to == "bbox":
         return [",".join(str(v) for v in feed["clip"]["bbox"])]
     raise FeedError(f"unsupported clip.to {to!r} (use \"extract\" or \"bbox\")")
 
 
-def process_feed(feed, args, state, catalog_poly_sha):
+def download(feed, url, data_dir, outputs, known=None):
+    """Downloads the file of a feed, which takes its place only when it is one.
+    Nothing happens when it is the one of the record known, by what the server
+    says (see curl) or by its content."""
+    raw = data_path(data_dir, raw_file(feed))
+    part = raw + ".part"
+    log(f"{feed['id']}: asking for {url}")
+    record = curl(url, part, known)
+    if record is None:
+        return
+    try:
+        check_file(feed, part)
+    except FeedError:
+        os.remove(part)  # an error page, for example
+        raise
+    record["sha256"] = sha256(part)
+    if known and known.get("sha256") == record["sha256"]:
+        known.update(record)
+        os.remove(part)
+        return
+    os.replace(part, raw)
+    outputs[rel(data_dir, raw)] = record
+
+
+def check_file(feed, path):
+    return validate_netex(path) if is_netex(feed) else validate(path)
+
+
+def clip_feed(feed, data_dir, outputs, poly, force=False):
+    """Clips the downloaded file when the catalog says so; returns a note."""
+    if not feed.get("clip"):
+        return "none (file used as published)"
+    raw = data_path(data_dir, raw_file(feed))
+    final = data_path(data_dir, feed["file"])
+    sig = clip_signature(feed, sha256(raw), poly)
+    record = outputs.get(rel(data_dir, final), {})
+    if os.path.exists(final) and record.get("clip_sig") == sig and not force:
+        log(f"{feed['id']}: keeping existing clip {rel(data_dir, final)}")
+        return record.get("clip_summary", "kept existing clip")
+    cmd = [sys.executable, "-I", CLIP_SCRIPT, raw, final, *clip_args(feed, poly)]
+    log(f"{feed['id']}: clipping {rel(data_dir, raw)} -> {rel(data_dir, final)}")
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        raise FeedError(f"clip failed: {res.stderr.strip() or res.stdout.strip()}")
+    note = res.stdout.strip().replace(data_dir.rstrip("/") + "/", "")
+    log(f"{feed['id']}: {note}")
+    validate(final)
+    outputs[rel(data_dir, final)] = {"clip_sig": sig, "clip_summary": note}
+    return note
+
+
+def process_feed(feed, args, state, poly):
     data_dir = args.data_dir
     outputs = state.setdefault("outputs", {})
     raw = data_path(data_dir, raw_file(feed))
     final = data_path(data_dir, feed["file"])
     lines = []
 
-    url, note = resolve_url(feed)
+    try:
+        url, note = resolve_url(feed)
+    except FeedError as e:
+        url, note = feed["url"], f"{e}; using catalog url"
     if note:
         log(f"{feed['id']}: {note}")
     rec = outputs.get(rel(data_dir, raw), {})
@@ -369,42 +464,10 @@ def process_feed(feed, args, state, catalog_poly_sha):
         log(f"{feed['id']}: keeping existing {rel(data_dir, raw)} (FORCE=1 to re-download)")
         download_note = "kept existing file"
     else:
-        if new_version:
-            log(f"{feed['id']}: new version at {url}")
-        log(f"{feed['id']}: downloading {url}")
-        curl(url, raw)
-        outputs[rel(data_dir, raw)] = {
-            "url": url,
-            "downloaded_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        }
+        download(feed, url, data_dir, outputs)
         download_note = "downloaded"
-    check = validate_netex if is_netex(feed) else validate
-    try:
-        raw_boarding = check(raw)
-    except FeedError:
-        if download_note == "downloaded":
-            os.remove(raw)  # do not keep an error page as "existing file"
-            outputs.pop(rel(data_dir, raw), None)
-        raise
-    raw_sha = sha256(raw)
-
-    clip_note = "none (file used as published)"
-    if feed.get("clip"):
-        sig = clip_signature(feed, raw_sha, catalog_poly_sha)
-        out_rec = outputs.get(rel(data_dir, final), {})
-        if os.path.exists(final) and out_rec.get("clip_sig") == sig and not args.force:
-            clip_note = out_rec.get("clip_summary", "kept existing clip")
-            log(f"{feed['id']}: keeping existing clip {rel(data_dir, final)}")
-        else:
-            cmd = [sys.executable, "-I", CLIP_SCRIPT, raw, final, *clip_args(feed, args.poly)]
-            log(f"{feed['id']}: clipping {rel(data_dir, raw)} -> {rel(data_dir, final)}")
-            res = subprocess.run(cmd, capture_output=True, text=True)
-            if res.returncode != 0:
-                raise FeedError(f"clip failed: {res.stderr.strip() or res.stdout.strip()}")
-            clip_note = res.stdout.strip().replace(data_dir.rstrip("/") + "/", "")
-            outputs[rel(data_dir, final)] = {"clip_sig": sig, "clip_summary": clip_note}
-            log(f"{feed['id']}: {clip_note}")
-        validate(final)
+    raw_boarding = check_file(feed, raw)
+    clip_note = clip_feed(feed, data_dir, outputs, poly, args.force)
 
     s = {} if is_netex(feed) else summary(final)
     lines += [
@@ -420,7 +483,7 @@ def process_feed(feed, args, state, catalog_poly_sha):
     lines += [
         f"licence: {feed['licence_name']} <{feed['licence_url']}>",
         f"attribution: {feed['attribution']}",
-        f"download: {rel(data_dir, raw)} ({download_note}, {human(os.path.getsize(raw))}, sha256 {raw_sha})",
+        f"download: {rel(data_dir, raw)} ({download_note}, {human(os.path.getsize(raw))}, sha256 {sha256(raw)})",
         f"raw_boarding_stops: {'unknown (NeTEx)' if is_netex(feed) else raw_boarding}",
         f"clip: {clip_note}",
         f"file: {rel(data_dir, final)} ({human(os.path.getsize(final))}"
@@ -450,13 +513,13 @@ def cleanup(catalog, data_dir, state):
 def cmd_gtfs(args):
     catalog = load_catalog(args.catalog)
     state = load_state(args.data_dir)
-    poly_sha = sha256(args.poly) if args.poly and os.path.exists(args.poly) else ""
+    poly = polygon(catalog, args.data_dir)
     report = []
     failed = []
     feeds = selected(catalog, args.only)
     for feed in feeds:
         try:
-            report += process_feed(feed, args, state, poly_sha)
+            report += process_feed(feed, args, state, poly)
         except FeedError as e:
             save_state(args.data_dir, state)
             if feed.get("optional"):
@@ -514,10 +577,16 @@ def proc_mem_kb(pid):
     return out
 
 
-def smoke_feed(feed, binary, port, data_dir, timeout_s):
+def smoke_feed(feed, args, data_dir):
+    """Loads the file of a feed in tm-graph; returns a line, whether it went
+    well and the answer of /v1/feed."""
     path = data_path(data_dir, feed["file"])
     if not os.path.exists(path):
-        return f"{feed['id']}: SKIPPED (no {rel(data_dir, path)})", False
+        return f"{feed['id']}: SKIPPED (no {rel(data_dir, path)})", False, {}
+    port = args.port
+    while not port_free(port):
+        port += 1
+    log(f"smoke {feed['id']} on 127.0.0.1:{port}")
     env = dict(os.environ)
     env.update(
         TM_FEED_ID=feed["id"],
@@ -528,16 +597,17 @@ def smoke_feed(feed, binary, port, data_dir, timeout_s):
         TM_FEED_LICENCE_URL=feed["licence_url"],
         TM_FEED_ATTRIBUTION=feed["attribution"],
         RUST_LOG=env.get("RUST_LOG", "info"),
+        NO_COLOR="1",  # the log is read below
     )
     for k in ("TM_REGISTER_URL", "TM_REGISTER_TOKEN", "TM_ADVERTISE_URL", "TM_REALTIME"):
         env.pop(k, None)
     start = time.monotonic()
     proc = subprocess.Popen(
-        [binary], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+        [args.binary], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
     )
     status, mem, feed_info = "timeout", {}, {}
     try:
-        while time.monotonic() - start < timeout_s:
+        while time.monotonic() - start < args.timeout:
             if proc.poll() is not None:
                 status = f"exited {proc.returncode}"
                 break
@@ -581,30 +651,323 @@ def smoke_feed(feed, binary, port, data_dir, timeout_s):
     )
     if not ok and out:
         line += "\n  last log: " + " | ".join(out.strip().splitlines()[-3:])
-    return line, ok
+    log(line)
+    return line, ok, feed_info
+
+
+def has_binary(args):
+    return os.path.isfile(args.binary) and os.access(args.binary, os.X_OK)
 
 
 def cmd_smoke(args):
     catalog = load_catalog(args.catalog)
-    if not (os.path.isfile(args.binary) and os.access(args.binary, os.X_OK)):
+    if not has_binary(args):
         raise SystemExit(f"tm-graph binary not found: {args.binary} (cargo build --release)")
     lines = [f"[smoke] tm-graph {args.binary}, ports from {args.port}"]
-    port, bad = args.port, []
+    bad = []
     for feed in selected(catalog, args.only):
-        while not port_free(port):
-            port += 1
-        log(f"smoke {feed['id']} on 127.0.0.1:{port}")
-        line, ok = smoke_feed(feed, args.binary, port, args.data_dir, args.timeout)
-        log(line)
+        line, ok, _ = smoke_feed(feed, args, args.data_dir)
         lines.append(line)
         if not ok:
             bad.append(feed["id"])
-        port += 1
     lines.append("")
     with open(args.report, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
     if bad:
         log(f"smoke failed for: {', '.join(bad)}")
+        sys.exit(1)
+
+
+# ---------------------------------------------------------------- renew
+
+# A day with a smaller share of the trips of the busiest one is neither the first
+# nor the last of a timetable: many files have a few trips far outside their
+# period (one train until February in an Italo file that ended in December).
+TAIL_SHARE = 0.05
+# A new edition keeps at least this share of the stops, and of the trips of a
+# working day. Two editions of one timetable differ by a few per cent, rarely by
+# more than a tenth; without one depot or one province a file loses more.
+KEPT_SHARE = 0.7
+# A new edition with a smaller share of today's trips than the one in use has not
+# begun in earnest: files that hold a part of the service before their real first
+# day have 20 to 30% of it. A holiday or August leaves more than a third.
+BEGUN_SHARE = 1 / 3
+ENDS_SOON_DAYS = 14
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+# What decide() compares: the boarding stops, the first and the last day and the
+# trips of each day. Days are "YYYYMMDD".
+Edition = collections.namedtuple("Edition", "stops first last trips")
+
+
+def day_of(text):
+    return datetime.datetime.strptime(text, "%Y%m%d").date()
+
+
+def read_edition(path):
+    """The Edition of a GTFS zip."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            stops = len(boarding_points(z))
+            runs = collections.Counter(t["service_id"] for t in read_csv(z, "trips.txt"))
+            days = {service: set() for service in runs}
+            info = read_csv(z, "feed_info.txt")
+            for c in read_csv(z, "calendar.txt"):
+                start = day_of(c["start_date"])
+                for n in range((day_of(c["end_date"]) - start).days + 1):
+                    day = start + datetime.timedelta(n)
+                    if c["service_id"] in days and c[WEEKDAYS[day.weekday()]] == "1":
+                        days[c["service_id"]].add(f"{day:%Y%m%d}")
+            for c in read_csv(z, "calendar_dates.txt"):
+                if c["service_id"] in days:
+                    change = set.add if c["exception_type"] == "1" else set.discard
+                    change(days[c["service_id"]], c["date"])
+    except (KeyError, ValueError, csv.Error, zipfile.BadZipFile, zlib.error) as e:
+        raise FeedError(f"cannot read the timetable of {path}: {e!r}")
+    # The calendars of a new edition often begin long before the edition does.
+    start = info[0].get("feed_start_date") or "" if info else ""
+    trips = collections.Counter()
+    for service, count in runs.items():
+        for day in days[service]:
+            if day >= start:
+                trips[day] += count
+    if not trips:
+        raise FeedError(f"{path} has no trips")
+    full = [day for day, count in trips.items() if count >= TAIL_SHARE * max(trips.values())]
+    return Edition(stops, min(full), max(full), trips)
+
+
+def edition(feed, data_dir, args):
+    if not is_netex(feed):
+        return read_edition(data_path(data_dir, feed["file"]))
+    if not has_binary(args):
+        raise FeedError("only tm-graph can read a NeTEx feed, and there is no binary")
+    line, ok, info = smoke_feed(feed, args, data_dir)
+    if not ok:
+        raise FeedError(line)
+    first, last = (info[key].replace("-", "") for key in ("valid_from", "valid_to"))
+    return Edition(info["counts"]["stops"], first, last, {})
+
+
+def edition_in_use(feed, args):
+    """None when there is no file, or one that cannot be read."""
+    if not os.path.exists(data_path(args.data_dir, feed["file"])):
+        return None
+    try:
+        return edition(feed, args.data_dir, args)
+    except FeedError as e:
+        log(f"{feed['id']}: {e}")
+        return None
+
+
+def is_over(timetable, today):
+    """Whether nothing at all runs from today on: a network in its low season may
+    have only a few trips a day, on days after its last one."""
+    return max(timetable.trips, default=timetable.last) < today
+
+
+def decide(old, new, today):
+    """What to do with a new edition: "renewed", "waiting" or "refused", and why.
+
+    old is None when there is no timetable in use.
+    """
+    if is_over(new, today):
+        return "refused", f"it ended on {iso(new.last)}"
+    if old is None:
+        return "renewed", f"until {iso(new.last)}, {new.stops} stops"
+    change = f"until {iso(new.last)} (was {iso(old.last)}), stops {old.stops} -> {new.stops}"
+    if is_over(old, today):
+        # Whatever it lost, it is more than a timetable that is over.
+        return "renewed", change
+    if new.last < old.last:
+        return "refused", f"it ends on {iso(new.last)}, the one in use on {iso(old.last)}"
+    if new.stops < KEPT_SHARE * old.stops:
+        return "refused", f"stops {old.stops} -> {new.stops}"
+    both = sorted(day for day in old.trips.keys() & new.trips.keys() if day_of(day).weekday() < 5)
+    if both:
+        # The day on which both run the most: no holiday, and in the period of both.
+        day = max(both, key=lambda day: min(old.trips[day], new.trips[day]))
+        trips = f"trips on {iso(day)} {old.trips[day]} -> {new.trips[day]}"
+        if new.trips[day] < KEPT_SHARE * old.trips[day]:
+            return "refused", trips
+        change += f", {trips}"
+    if new.first > today:
+        return "waiting", f"starts on {iso(new.first)}, {change}"
+    now = [e.trips.get(today, 0) for e in (old, new)]
+    if now[1] < BEGUN_SHARE * now[0]:
+        return "waiting", f"trips today {now[0]} -> {now[1]}, {change}"
+    return "renewed", change
+
+
+def move(feed, source, target, states):
+    """Moves an edition to another directory. The download goes last: while it is
+    in its place, a run that was interrupted is done again."""
+    for path in dict.fromkeys((feed["file"], raw_file(feed))):
+        new = data_path(target, path)
+        os.makedirs(os.path.dirname(new), exist_ok=True)
+        os.replace(data_path(source, path), new)
+        key = rel(target, new)
+        states[target]["outputs"][key] = states[source]["outputs"].pop(key, {})
+
+
+def drop(feed, place, states):
+    for path in {feed["file"], raw_file(feed)}:
+        path = data_path(place, path)
+        if os.path.exists(path):
+            os.remove(path)
+        states[place]["outputs"].pop(rel(place, path), None)
+
+
+def renew_feed(feed, args, states, poly, today):
+    """Yields the verdict on each file of a feed that is not in use, and why: the
+    newest of the publisher and the one that waits for its first day. A good one
+    takes the place of the old one. states has the state of each directory."""
+    used, coming, waiting = states
+    raw = {place: data_path(place, raw_file(feed)) for place in states}
+    key = rel(used, raw[used])
+
+    # What the publisher had the last time.
+    last = next((place for place in (coming, waiting, used) if os.path.exists(raw[place])), None)
+    known = states[last]["outputs"].get(key) if last else None
+    try:
+        url, _ = resolve_url(feed)
+        download(feed, url, coming, states[coming]["outputs"], known)
+    except FeedError as e:
+        yield "failed", str(e)  # and go on: the one that waits may start today
+    save_state(coming, states[coming])
+
+    for place in (coming, waiting):
+        if not os.path.exists(raw[place]):
+            continue
+        record, in_use = (states[p]["outputs"].get(key, {}) for p in (place, used))
+        content = sha256(raw[place])
+        if os.path.exists(raw[used]) and content == sha256(raw[used]):
+            if content != in_use.get("sha256"):
+                states[used]["outputs"][key] = record
+            drop(feed, place, states)
+            continue
+        older = record.get("downloaded_at", "") < in_use.get("downloaded_at", "")
+        if place == waiting and older and "refused" not in in_use:
+            drop(feed, place, states)  # a newer one was good at once
+            continue
+        try:
+            clip_feed(feed, place, states[place]["outputs"], poly)
+            new = edition(feed, place, args)
+            verdict, reason = decide(edition_in_use(feed, args), new, today)
+            if verdict != "refused" and has_binary(args):
+                line, ok, _ = smoke_feed(feed, args, place)
+                if not ok:
+                    raise FeedError(line)
+        except FeedError as e:
+            verdict, reason = "refused", str(e)
+        if verdict == "renewed":
+            final, previous = (data_path(d, feed["file"]) for d in (used, os.path.join(used, "previous")))
+            pending = states[used].setdefault("restart", [])
+            # Without its restart nobody knows yet whether the file in use is good.
+            if feed["id"] not in pending:
+                if os.path.exists(final):
+                    os.makedirs(os.path.dirname(previous), exist_ok=True)
+                    shutil.copy2(final, previous)
+                if args.restart:
+                    pending.append(feed["id"])
+                save_state(used, states[used])
+            move(feed, place, used, states)
+        # One that starts later does not push out the one that waits already.
+        elif verdict == "waiting" and place == coming and (
+            not os.path.exists(raw[waiting]) or new.first <= edition(feed, waiting, args).first
+        ):
+            move(feed, coming, waiting, states)
+        yield verdict, reason
+        if not os.path.exists(raw[place]):
+            return
+
+
+def raw_record(feed, data_dir, state):
+    """What the state has of the downloaded file of a feed."""
+    return state["outputs"].setdefault(rel(data_dir, data_path(data_dir, raw_file(feed))), {})
+
+
+def answers(feed, args):
+    """Whether the graph of a feed is ready before --timeout."""
+    end = time.monotonic() + args.timeout
+    while time.monotonic() < end:
+        try:
+            if http_json(f"http://127.0.0.1:{feed['port']}/health")["status"] == "ok":
+                return True
+        except Exception:
+            pass
+        time.sleep(0.5)
+    return False
+
+
+def restart(feed, args, state):
+    """Restarts the graph of a feed; one that does not come up gets the old file
+    back. Returns what went wrong; then the next run does it again."""
+    final, previous = (
+        data_path(d, feed["file"]) for d in (args.data_dir, os.path.join(args.data_dir, "previous"))
+    )
+    command = args.restart.replace("{service}", feed["service"])
+    while True:
+        log(f"{feed['id']}: {command}")
+        code = subprocess.run(command, shell=True, cwd=REPO, stdout=sys.stderr).returncode
+        if code:
+            return f"exit {code} of {command}"
+        if answers(feed, args):
+            state["restart"].remove(feed["id"])
+            return None
+        if not os.path.exists(previous):
+            return f"no answer on 127.0.0.1:{feed['port']} after {command}"
+        raw_record(feed, args.data_dir, state)["refused"] = "its graph did not start with it, so the old file is back"
+        save_state(args.data_dir, state)
+        os.replace(previous, final)
+
+
+def cmd_renew(args):
+    if not args.restart and not has_binary(args):
+        raise SystemExit("renew needs --restart or a tm-graph binary, to see that a new file loads")
+    catalog = load_catalog(args.catalog)
+    poly = polygon(catalog, args.data_dir)
+    today = datetime.date.today()
+    soon = f"{today + datetime.timedelta(ENDS_SOON_DAYS):%Y%m%d}"
+    today = f"{today:%Y%m%d}"
+    states = {}
+    for place in (args.data_dir, *(os.path.join(args.data_dir, name) for name in ("next", "waiting"))):
+        os.makedirs(place, exist_ok=True)
+        states[place] = load_state(place)
+        states[place].setdefault("outputs", {})
+    report = collections.defaultdict(list)
+    unchanged = 0
+    for feed in selected(catalog, args.only):
+        verdicts = []
+        try:
+            for verdict in renew_feed(feed, args, states, poly, today):
+                verdicts.append(verdict)
+        except Exception as e:  # whatever it is, the other feeds go on
+            verdicts.append(("failed", str(e) if isinstance(e, FeedError) else repr(e)))
+        for place in states:
+            save_state(place, states[place])
+        state = states[args.data_dir]
+        if args.restart and feed["id"] in state.get("restart", []):
+            problem = restart(feed, args, state)
+            if problem:
+                verdicts.append(("restart failed", problem))
+            save_state(args.data_dir, state)
+        record = raw_record(feed, args.data_dir, state)
+        if "refused" in record:
+            verdicts = [v for v in verdicts if v[0] != "renewed"] + [("refused", record["refused"])]
+        unchanged += not verdicts
+        current = edition_in_use(feed, args)
+        if current and current.last <= soon:
+            kind = "over" if is_over(current, today) else "ends soon"
+            verdicts.append((kind, f"last day {iso(current.last)}"))
+        for verdict, reason in verdicts:
+            log(f"{feed['id']}: {verdict} {reason}")
+            report[verdict].append(f"{feed['id']}: {reason}".replace(args.data_dir + os.sep, ""))
+    for kind in ("renewed", "waiting", "refused", "failed", "restart failed", "over", "ends soon"):
+        for line in report[kind]:
+            print(f"{kind}: {line}")
+    print(f"unchanged: {unchanged}")
+    if any(report[kind] for kind in ("refused", "failed", "restart failed", "over")):
         sys.exit(1)
 
 
@@ -940,19 +1303,24 @@ def main():
     g.set_defaults(fn=cmd_get)
 
     g = sub.add_parser("gtfs")
-    g.add_argument("--poly", help="extract polygon (.poly) for clip.to = extract")
     g.add_argument("--force", action="store_true")
     g.add_argument("--only")
     g.add_argument("--report", required=True)
     g.set_defaults(fn=cmd_gtfs)
 
-    g = sub.add_parser("smoke")
-    g.add_argument("--binary", default=os.path.join(REPO, "target", "release", "tm-graph"))
-    g.add_argument("--port", type=int, default=9301)
-    g.add_argument("--timeout", type=float, default=300)
-    g.add_argument("--only")
+    load = argparse.ArgumentParser(add_help=False)
+    load.add_argument("--binary", default=os.path.join(REPO, "target", "release", "tm-graph"))
+    load.add_argument("--port", type=int, default=9301)
+    load.add_argument("--timeout", type=float, default=300)
+    load.add_argument("--only")
+
+    g = sub.add_parser("smoke", parents=[load])
     g.add_argument("--report", required=True)
     g.set_defaults(fn=cmd_smoke)
+
+    g = sub.add_parser("renew", parents=[load], help="put new timetables in place of the old ones")
+    g.add_argument("--restart", help="command that restarts the graph of a renewed feed")
+    g.set_defaults(fn=cmd_renew)
 
     g = sub.add_parser("stop-bbox")
     g.add_argument("zip")

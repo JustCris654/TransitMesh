@@ -3,20 +3,19 @@
 mod common;
 
 use std::collections::{BTreeMap, HashMap};
-use std::future::IntoFuture;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::Request;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use common::fixture_path;
+use common::{config, connect, fixture_path, serve};
 use serde_json::{json, Value};
 use tm_core::sharing::{parse_catalog, Area, Modes, Polling, ReturnRule, RideRules};
-use tm_core::{AppState, Config};
+use tm_core::AppState;
 use tm_proto::v1::sharing_service_client::SharingServiceClient;
 use tm_proto::v1::*;
-use tonic::transport::{Channel, Endpoint};
+use tonic::transport::Channel;
 use tonic::Code;
 
 /// The operators: documents by path, and how often each was read.
@@ -29,13 +28,6 @@ struct Operators {
 }
 
 type Shared = Arc<Mutex<Operators>>;
-
-async fn serve(router: axum::Router) -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(axum::serve(listener, router).into_future());
-    url
-}
 
 fn answer(operators: &Shared, path: &str) -> Response {
     let mut o = operators.lock().unwrap();
@@ -214,7 +206,7 @@ async fn stack() -> Stack {
     mopeds["mode"] = json!("car");
     let catalog = json!({"systems": [system("c-old", "Vecchio", "c"), system("a-bikes", "Verona", "a"), mopeds]});
     // No graph ever answers: the shared vehicles do not wait for the planner.
-    let mut config = Config::single("127.0.0.1:0", "http://127.0.0.1:1", fixture_path());
+    let mut config = config(&[("gone", "http://127.0.0.1:1".into())], fixture_path());
     config.sharing = parse_catalog(&catalog.to_string()).unwrap();
     config.sharing_polling = Polling {
         live_interval: Duration::from_millis(50),
@@ -223,9 +215,8 @@ async fn stack() -> Stack {
         max_age: Duration::from_secs(3),
     };
     let (state, _) = tm_core::start(config);
-    let url = serve(tm_core::app(state.clone())).await;
-    let channel = Endpoint::from_shared(url).unwrap().connect().await.unwrap();
-    let stack = Stack { operators, state, client: SharingServiceClient::new(channel) };
+    let client = SharingServiceClient::new(connect(tm_core::app(state.clone())).await);
+    let stack = Stack { operators, state, client };
     stack.until(|s| s.iter().all(|s| s.vehicle_count + s.station_count > 0)).await;
     stack
 }
