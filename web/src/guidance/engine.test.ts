@@ -674,6 +674,12 @@ describe('the turns of a walk', () => {
     expect(playWalk({ noiseM: 10 }, journey).messages.map(({ text }) => text)).toEqual(['Tra 30 m gira a sinistra in Via 1, poi subito a sinistra', 'Tra 30 m gira a destra in Via 3', 'Sei arrivato'])
   })
 
+  it('are over after a hairpin, also when a position falls on the way there', () => {
+    const journey = draw([[0, 0], [0, 100], [5, 100], [5, -100]], ['sharp_right', 'right'])
+    const untilMs = Date.parse(journey.itinerary.legs[0].departure) + 105_000
+    expect(getNextTurns(playWalk({ noiseM: 5, untilMs }, journey).state)).toEqual([])
+  })
+
   it('begin with the way back when a new walk is behind the traveller', () => {
     const journey = draw([[0, 0], [100, 0], [100, 200]], ['left'])
     const [, corner, end] = journey.itinerary.legs[0].geometry.coordinates.map(toLatLon)
