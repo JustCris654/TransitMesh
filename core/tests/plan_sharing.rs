@@ -298,7 +298,7 @@ async fn rides_from_door_to_door() {
     assert_eq!(vehicle.web_url.as_deref(), Some("https://example.org/full"));
     assert_eq!((vehicle.type_name.as_deref(), vehicle.motorized), (Some("Kick"), true));
     let names = |l: &Leg| (l.from.clone().unwrap().name, l.to.clone().unwrap().name);
-    assert_eq!(names(ride), ("Monopattini".into(), "Destination".into()));
+    assert_eq!(names(ride), ("".into(), "Destination".into()));
 
     // A bicycle goes back to a station with a free dock, which is not the one
     // at the door.

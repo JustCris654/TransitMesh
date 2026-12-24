@@ -1,4 +1,4 @@
-import type { Alert, Bbox, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, LegAlternative, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingArea, SharingMode, SharingSystem, StopDeparture, StopPlace, StopsResponse, StopTimetable, TransitRoute, TripDetail, VehiclePosition, WalkStep } from '../contract.ts'
+import type { Alert, Bbox, FeedSummary, GraphTiming, InfoResponse, Itinerary, LatLon, Leg, LegAlternative, MapStop, Place, PlanRequest, PlanResponse, PlanWarning, SharingArea, SharingMode, SharingSystem, StopDeparture, StopPlace, StopsResponse, StopTimetable, TransitRoute, TripDetail, VehiclePosition, WalkStep } from '../contract.ts'
 import type { VehicleFilter } from '../client.ts'
 import { createApiError } from '../errors.ts'
 import { haversineMetres, isInsideBbox, lineLengthMetres, toLonLat } from '../../lib/geo.ts'
@@ -284,16 +284,14 @@ export function buildMockPlan({
   const departureMs = request.departure === undefined ? nowMs : parseDeparture({ value: request.departure, timeZone: MOCK_TIME_ZONE })
   if (departureMs === null) throw invalidRequest(`unparseable departure: ${request.departure}`)
   const serviceDate = toServiceDate({ epochMs: departureMs, timeZone: MOCK_TIME_ZONE })
-  // As the core: a date outside every feed is an error, a feed out of its validity is only left out.
-  const expiredFeeds = MOCK_INFO.feeds.filter((feed) => serviceDate < feed.valid_from || serviceDate > feed.valid_to)
-  if (expiredFeeds.length === MOCK_INFO.feeds.length)
-    throw createApiError({
-      code: 'date_out_of_range',
-      message: `departure date ${serviceDate} is outside the validity of every feed (${MOCK_INFO.feeds
-        .map((feed) => `${feed.feed_id} ${feed.valid_from}..${feed.valid_to}`)
-        .join(', ')})`,
-    })
-  const expiredFeedIds = new Set(expiredFeeds.map((feed) => feed.feed_id))
+  const expiredFeedIds = new Set(MOCK_INFO.feeds.filter((feed) => serviceDate < feed.valid_from || serviceDate > feed.valid_to).map((feed) => feed.feed_id))
+  /** As the core: a date outside all of `feeds` is an error, a feed out of its validity is only left out. */
+  const checkDate = (feeds: FeedSummary[]) => {
+    if (feeds.length === 0 || feeds.some((feed) => !expiredFeedIds.has(feed.feed_id))) return
+    const ranges = feeds.map((feed) => `${feed.valid_from}..${feed.valid_to}`).join(', ')
+    throw createApiError({ code: 'date_out_of_range', message: `departure date ${serviceDate} is outside the timetable validity ${ranges}` })
+  }
+  checkDate(MOCK_INFO.feeds)
   const avoidModes = request.avoid_modes ?? []
   const templates = MOCK_TEMPLATES.filter(({ patterns, transfers }) => {
     if (transfers.length > (request.max_transfers ?? Infinity)) return false
@@ -326,6 +324,8 @@ export function buildMockPlan({
   return toPlanResponse(sortItineraries([...picked, ...fill]))
 
   function toPlanResponse(found: Itinerary[]): PlanResponse {
+    // Without a timetable at one end nothing can be found.
+    if (found.length === 0) for (const point of [origin, destination]) checkDate(MOCK_INFO.feeds.filter((feed) => isFeedNear(feed.feed_id, point, maxAccessM)))
     const bounds = request.arrive_by ? { fromS: startS - searchWindowS, untilS: startS } : { fromS: startS, untilS: Infinity }
     const itineraries = found
       .map((itinerary) => addOtherDepartures({ itinerary, bounds, isListed: request.leg_alternatives ?? false, nowS: Math.floor(nowMs / 1000) }))
@@ -402,12 +402,9 @@ function buildGraphTimings({
   graphMs: number
   rounds: number
 }): GraphTiming[] {
-  const patterns = Object.values(MOCK_PATTERNS)
-  const isNear = (feedId: string, point: LatLon) =>
-    patterns.some((pattern) => pattern.feed_id === feedId && pattern.stops.some((stop) => haversineMetres(stop, point) <= maxAccessM))
   const riddenFeedIds = new Set(itineraries.flatMap((itinerary) => itinerary.legs.flatMap((leg) => leg.feed_id ?? [])))
   const selected = MOCK_INFO.feeds.flatMap((feed) => {
-    const isEndpoint = isNear(feed.feed_id, origin) || isNear(feed.feed_id, destination)
+    const isEndpoint = [origin, destination].some((point) => isFeedNear(feed.feed_id, point, maxAccessM))
     if (!isEndpoint && !riddenFeedIds.has(feed.feed_id)) return []
     return [{ feedId: feed.feed_id, role: isEndpoint ? ('endpoint' as const) : ('bridge' as const) }]
   })
@@ -424,6 +421,11 @@ function buildGraphTimings({
       ms: isLast ? Math.max(0, graphMs - share * (selected.length - 1)) : share,
     }
   })
+}
+
+function isFeedNear(feedId: string, point: LatLon, maxAccessM: number) {
+  const patterns = Object.values(MOCK_PATTERNS).filter((pattern) => pattern.feed_id === feedId)
+  return patterns.some((pattern) => pattern.stops.some((stop) => haversineMetres(stop, point) <= maxAccessM))
 }
 
 function planTemplates({
@@ -721,7 +723,7 @@ function listOtherTrips({ leg, nowS }: { leg: Leg; nowS: number }): LegAlternati
     return listDepartures({ pattern, direction, stopId: pattern.stops[board].stop_id, fromS: departureS - ALTERNATIVES_SPAN_S, untilS: departureS + ALTERNATIVES_SPAN_S, nowS })
       .filter((trip) => trip.trip_id !== leg.trip_id && trip.realtime_state !== 'canceled')
       .map(
-        ({ trip_id, headsign, departure }): LegAlternative => ({
+        ({ trip_id, headsign, departure, scheduled_departure, realtime_state }): LegAlternative => ({
           mode: pattern.mode,
           feed_id: pattern.feed_id,
           from: leg.from,
@@ -735,6 +737,9 @@ function listOtherTrips({ leg, nowS }: { leg: Leg; nowS: number }): LegAlternati
           from_index: toTripIndex(board),
           to_index: toTripIndex(alight),
           headsign,
+          realtime_state,
+          scheduled_departure: realtime_state && scheduled_departure,
+          scheduled_arrival: realtime_state && scheduled_departure && formatTime(toEpochS(scheduled_departure) + rideS),
           keeps_connections: true,
         }),
       )

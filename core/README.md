@@ -499,14 +499,15 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    at least as far as the direct walk are dropped.
    With `arrive_by` steps 4 and 5 run in a mirror: back from the destination
    at the requested arrival, then forward from each departure found.
-6. One `POST /v1/trip-segments` for the rides of the kept itineraries
-   (geometry, real-time state and alerts),
+6. With `leg_alternatives`, `alternatives.rs` lists for each ride the other trips
+   of the `PatternStore` between the stops of the same two places (`StopSearch`), each
+   train once ("One train in several feeds" below). It also marks a `tight_change`, with or without
+   the option: only a change with little time to spare looks for the next
+   departure.
+7. One `POST /v1/trip-segments` for the rides of the kept itineraries and those
+   other departures (geometry, real-time state and alerts),
    A* for the walk legs (timed with the search's walk durations, so legs
    stay contiguous).
-   With `leg_alternatives`, `alternatives.rs` lists for each ride the other trips
-   of the `PatternStore` between the same stops or stations, without a graph
-   call, each train once ("One train in several feeds" below). It also marks a `tight_change`, with or without the option: only a
-   change with little time to spare looks for the next departure.
 
 With `on_board` the plan starts on a vehicle. `GET /v1/trips/{id}` gives its
 stops, one more call asks for the patterns at those still ahead and at the one
@@ -556,7 +557,7 @@ train is worse than to show it twice.
   border from a train that splits on the way. Times are those of the timetable: a
   delay is often known to one feed only.
 - **Other departures of a ride** come from the feed of the ride, so only its
-  versions are compared. Both go between the same stations, and the number and the
+  versions are compared. Both go between the same places, and the number and the
   minute are enough.
 - **Itineraries** (`drop_copies`): the search does not know of the same train in
   two feeds, and offers both when the walk or a delay makes one leave later, or
@@ -587,7 +588,8 @@ at once, and takes vehicles and alerts from the answers that `RealtimeService`
 keeps for 10 s. One `patterns-by-stops` per graph follows when `alternatives` are
 asked for, or when a change has less to spare than a risky one may have
 (`tight_change`): then the next departure decides. Its rules are those of
-`alternatives.rs`, so a refresh judges a change as a plan does. The journey is
+`alternatives.rs`, so a refresh judges a change as a plan does. One more
+`trip-segments` per graph tells which of the `alternatives` are live. The journey is
 in the request, so nothing is kept between two calls, and nothing of it is logged.
 
 Median / 95th percentile of 200 calls as gRPC-web, with the client on the same

@@ -1,12 +1,15 @@
-//! Other departures for the rides of a journey: any line between the same two
-//! stops, or their stations, among the trips that the search of the plan holds.
+//! Other departures for the rides of a journey: any line between the places of the
+//! same two stops, among the trips that the search of the plan holds.
 //! They are at their real-time times, and canceled trips are not among them.
+
+use std::collections::HashSet;
 
 use chrono::NaiveDate;
 use tm_contract::ServiceTime;
 
 use crate::raptor::{Journey, JourneyLeg, PatternStore, Ride};
 use crate::same_train::TrainCall;
+use crate::stop_search::StopSearch;
 use crate::stops::{LinkedStops, StopIdx, StopWalk};
 
 /// Alternatives of a ride that keep the connections, at most.
@@ -26,8 +29,8 @@ pub fn enough_to_spare_s(on_board_s: ServiceTime) -> ServiceTime {
     (on_board_s / TIGHT_PART).clamp(least, most)
 }
 
-/// What a ride has to fit in: the way between two stops, or their stations, and
-/// what comes before and after it.
+/// What a ride has to fit in: the way between the places of two stops, and what
+/// comes before and after it.
 pub struct Gap<R, O> {
     pub from: StopIdx,
     pub to: StopIdx,
@@ -52,6 +55,7 @@ pub struct Other {
 /// The trips held by a search, as other departures.
 pub struct Departures<'a> {
     pub linked: &'a LinkedStops,
+    pub places: &'a StopSearch,
     pub store: &'a PatternStore,
     /// As [`crate::raptor::Search::walk_mps`].
     pub walk_mps: Option<f64>,
@@ -146,19 +150,20 @@ impl Departures<'_> {
         R: Fn(StopIdx) -> Option<ServiceTime>,
         O: Fn(StopIdx) -> Option<ServiceTime>,
     {
-        let to = station(self.linked, gap.to);
+        let to = place(self.linked, self.places, gap.to);
         let mut rides: Vec<(Ride, ServiceTime)> = Vec::new();
-        for from in station(self.linked, gap.from) {
-            if let Some(ready) = (gap.ready)(from) {
-                rides.extend(
-                    self.store
-                        .rides(from, &to, ready.max(earliest))
-                        .filter_map(|ride| {
-                            let onward_s = (gap.onward)(self.alight_stop(&ride))?;
-                            Some((ride, ride.arrival + onward_s + gap.change_s))
-                        }),
-                );
-            }
+        // Nobody walks to another stop of the place for a vehicle that comes by.
+        let mut comes_by: HashSet<(u32, u32)> = HashSet::new();
+        for from in place(self.linked, self.places, gap.from) {
+            let Some(ready) = (gap.ready)(from) else { continue };
+            let first = rides.len();
+            let found = self.store.rides(from, &to, ready.max(earliest));
+            let found = found.filter(|r| !comes_by.contains(&(r.pattern, r.trip)));
+            rides.extend(found.filter_map(|ride| {
+                let onward_s = (gap.onward)(self.alight_stop(&ride))?;
+                Some((ride, ride.arrival + onward_s + gap.change_s))
+            }));
+            comes_by.extend(rides[first..].iter().map(|(r, _)| (r.pattern, r.trip)));
         }
         // Trains by trip too: which version of one is first must not depend on what
         // the search has met before.
@@ -170,11 +175,18 @@ impl Departures<'_> {
         rides
     }
 
-    /// Whether two rides between the same two stations are on one trip, or on two
-    /// versions of one train.
+    /// Whether two rides between the same two places are one departure: on one trip,
+    /// on two versions of one train, or on one line at the same times.
     pub fn is_same(&self, a: &Ride, b: &Ride) -> bool {
         let trains = self.train(a).zip(self.train(b));
-        self.run(a) == self.run(b) || trains.is_some_and(|(a, b)| a.agrees_with(&b))
+        let line = |r: &Ride| {
+            let p = self.store.pattern(r.pattern);
+            let ends = [self.board_stop(r), self.alight_stop(r)];
+            (p.graph, p.route_id(), p.trip_short_name(r.trip as usize), ends, r.departure, r.arrival)
+        };
+        self.run(a) == self.run(b)
+            || trains.is_some_and(|(a, b)| a.agrees_with(&b))
+            || line(a) == line(b)
     }
 
     fn train(&self, ride: &Ride) -> Option<TrainCall<'_>> {
@@ -210,18 +222,13 @@ impl Departures<'_> {
     }
 }
 
-/// `stop` and the others of its station that can be walked to.
-pub fn station(linked: &LinkedStops, stop: StopIdx) -> Vec<StopIdx> {
-    let station = |s| linked.stop(s).parent_station.as_ref();
-    let is_same = |s| {
-        linked.graph(s) == linked.graph(stop)
-            && station(s).is_some()
-            && station(s) == station(stop)
-    };
+/// `stop` and the others of its place that can be walked to, of the same feed: a
+/// ticket for another operator is another journey.
+pub fn place(linked: &LinkedStops, places: &StopSearch, stop: StopIdx) -> Vec<StopIdx> {
+    let same = places.place_of(stop).map_or(&[][..], |place| &place.stops);
+    let is_same = |s: &StopIdx| linked.graph(*s) == linked.graph(stop) && same.contains(s);
     let near = linked.transfers[stop as usize].iter().map(|w| w.stop);
-    std::iter::once(stop)
-        .chain(near.filter(|&s| is_same(s)))
-        .collect()
+    std::iter::once(stop).chain(near.filter(is_same)).collect()
 }
 
 /// What the alternatives of one plan depend on.
@@ -237,9 +244,16 @@ pub struct Alternatives<'a> {
 }
 
 impl Alternatives<'_> {
-    /// Those of the ride that is the `i`-th leg of `journey`.
-    pub fn of(&self, journey: &Journey, i: usize) -> Vec<Other> {
-        let Some(shown) = self.departures.store.ride(&journey.legs[i]) else {
+    /// Those of each leg of `journey`: none of a walk, and none of the vehicle that
+    /// the traveller is on.
+    pub fn of(&self, journey: &Journey) -> Vec<Vec<Other>> {
+        (0..journey.legs.len()).map(|i| self.of_leg(journey, i)).collect()
+    }
+
+    fn of_leg(&self, journey: &Journey, i: usize) -> Vec<Other> {
+        let trips = &self.departures;
+        let shown = trips.store.ride(&journey.legs[i]);
+        let Some(shown) = shown.filter(|r| trips.board_stop(r) != trips.linked.vehicle()) else {
             return Vec::new();
         };
         let is_shown = |ride: &Ride| self.departures.is_same(ride, &shown);

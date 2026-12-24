@@ -460,7 +460,9 @@ export type GetStopResponse = Message<"transitmesh.v1.GetStopResponse"> & {
 
   /**
    * The trips of that service day that take passengers at this stop, in time
-   * order. Canceled ones are included, with their timetable times.
+   * order. Canceled ones are included, with their timetable times. Of two trips of
+   * a line with the same times at every stop one is listed, on the first of their
+   * service days: 04:36 can be on the day before, as 28:36.
    *
    * @generated from field: repeated transitmesh.v1.StopDeparture departures = 4;
    */
@@ -660,7 +662,9 @@ export type StopDepartures = Message<"transitmesh.v1.StopDepartures"> & {
   /**
    * The trips that take passengers at this stop, of any service day, by best
    * known time of departure: a late trip is listed until it leaves. Canceled
-   * ones are included, with their timetable times. Empty for an unknown stop.
+   * ones are included, with their timetable times. Empty for an unknown stop. Two
+   * trips of a line with the same times at every stop are one departure: listed is
+   * the one with real-time data, or the one of the first service day.
    *
    * A train is at one of the stops of the request only: trains with the same
    * `trip_short_name` that leave stops at most 1 km apart within 2 minutes, by the

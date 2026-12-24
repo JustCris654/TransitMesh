@@ -1,5 +1,5 @@
 import { formatDate } from '../lib/format.ts'
-import type { Validity } from '../lib/feeds.ts'
+import { getFeedValidity } from '../lib/feeds.ts'
 import type { ErrorCode } from './contract.ts'
 
 /** Contract error codes plus the client-side failures that have none. */
@@ -82,11 +82,8 @@ export function isErrorCode(value: string | null): value is ErrorCode {
   return value !== null && ERROR_CODES.includes(value)
 }
 
-/**
- * User-facing Italian text for a failed call. `validity` (from `GetInfo`) lets
- * `date_out_of_range` name the dates that do have a timetable.
- */
-export function describeError({ error, validity = null }: { error: unknown; validity?: Validity | null }): ErrorDescription {
+/** User-facing Italian text for a failed call. */
+export function describeError({ error }: { error: unknown }): ErrorDescription {
   if (!isApiError(error))
     return {
       title: 'Errore inatteso.',
@@ -97,9 +94,14 @@ export function describeError({ error, validity = null }: { error: unknown; vali
   const texts = ERROR_TEXTS[error.code]
   const description: ErrorDescription = { ...texts, technical: error.message ? `${error.code}: ${error.message}` : error.code }
   if (error.code === 'outside_coverage') return { ...description, title: getCoverageTitle(error.message) }
-  if (error.code === 'date_out_of_range' && validity)
-    return { ...description, hint: `Orari disponibili dal ${formatDate(validity.from)} al ${formatDate(validity.to)}.` }
-  return description
+  const validity = error.code === 'date_out_of_range' ? getValidity(error.message) : null
+  return validity ? { ...description, hint: `Orari disponibili dal ${formatDate(validity.from)} al ${formatDate(validity.to)}.` } : description
+}
+
+/** The core's message has the dates of the feeds of the network, or of those at one end of the journey: `2026-11-16..2027-01-15, ...` (`check_feed_date`). */
+function getValidity(message: string) {
+  const ranges = [...message.matchAll(/(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})/g)]
+  return getFeedValidity(ranges.map(([, valid_from, valid_to]) => ({ valid_from, valid_to })))
 }
 
 /** The core's message starts with `origin` or `destination` (`Planner::snap_request_point`). */

@@ -606,7 +606,7 @@ impl PatternStore {
     }
 
     /// The rides on the trips held that leave `from` at `earliest` or later, to
-    /// the first of the stops `to` on their way.
+    /// each of the stops `to` on their way.
     pub fn rides<'a>(
         &'a self,
         from: StopIdx,
@@ -620,16 +620,18 @@ impl PatternStore {
             at = next;
             Some((pattern, pos as usize))
         });
-        let ways = visits.filter_map(move |(pattern, board)| {
+        let boarded = visits.filter_map(move |(pattern, board)| {
             let p = self.pattern(pattern);
-            let alight = (board + 1..p.stops.len())
-                .find(|&i| to.contains(&p.stops[i]) && !p.no_drop_off(i))?;
-            let first = p.first_trip_from(board, earliest)?;
-            let trips = first as u32..p.trip_count() as u32;
-            (!p.no_pickup(board)).then_some((pattern, board as u32, alight as u32, trips))
+            let first = p.first_trip_from(board, earliest).filter(|_| !p.no_pickup(board))?;
+            Some((pattern, p, board, first as u32..p.trip_count() as u32))
         });
-        ways.flat_map(move |(pattern, board, alight, trips)| {
-            trips.map(move |trip| self.ride_between(pattern, trip, board, alight))
+        boarded.flat_map(move |(pattern, p, board, trips)| {
+            let ends = board + 1..p.stops.len();
+            let ends = ends.filter(move |&i| to.contains(&p.stops[i]) && !p.no_drop_off(i));
+            ends.flat_map(move |alight| {
+                let ride = move |trip| self.ride_between(pattern, trip, board as u32, alight as u32);
+                trips.clone().map(ride)
+            })
         })
     }
 }

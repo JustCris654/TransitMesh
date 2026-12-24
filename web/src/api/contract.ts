@@ -125,7 +125,7 @@ export interface Leg {
   alerts: Alert[]
   /** Set for the ride on a shared vehicle. */
   rental: RentalVehicle | null
-  /** Other departures between the same two stops or stations, by departure; `[]` unless asked for. */
+  /** Other departures between the same two stops, or others of the same places, by departure; `[]` unless asked for. */
   alternatives: LegAlternative[]
   /** The change before this ride leaves little time, and the next departure is far. */
   tight_change: boolean
@@ -170,6 +170,10 @@ export interface LegAlternative {
   from_index: number | null
   to_index: number | null
   headsign: string | null
+  /** As in the leg. */
+  realtime_state: RealtimeState | null
+  scheduled_departure: DateTimeString | null
+  scheduled_arrival: DateTimeString | null
   /** `false`: it arrives too late for the rest of the itinerary, and says what missing the ride costs. */
   keeps_connections: boolean
 }
@@ -233,6 +237,7 @@ export interface LegRoute {
 }
 
 export interface Place {
+  /** Empty where a shared vehicle is taken or left in the street. */
   name: string
   lat: number
   lon: number

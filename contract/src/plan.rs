@@ -249,7 +249,7 @@ pub struct Leg {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rental: Option<RentalVehicle>,
     /// With `leg_alternatives`: other departures of any line between the two
-    /// stops or their stations, by departure.
+    /// stops, or others of the same places, by departure.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alternatives: Vec<LegAlternative>,
     /// A transit leg after a change with little time to spare, where the next
@@ -358,7 +358,7 @@ pub enum WayKind {
 pub struct LegAlternative {
     pub mode: Mode,
     pub feed_id: String,
-    /// Can be another platform of the station than in the leg, as `to`.
+    /// Can be another stop of the place than in the leg, as `to`.
     pub from: Place,
     pub to: Place,
     pub departure: DateTime<FixedOffset>,
@@ -367,9 +367,15 @@ pub struct LegAlternative {
     pub trip_id: TripId,
     pub service_date: Option<NaiveDate>,
     pub headsign: Option<String>,
-    /// As in [`Leg`], like the two positions.
+    /// As in [`Leg`], like all up to the two positions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trip_short_name: Option<String>,
+    #[serde(default)]
+    pub realtime_state: RealtimeState,
+    #[serde(default)]
+    pub scheduled_departure: Option<DateTime<FixedOffset>>,
+    #[serde(default)]
+    pub scheduled_arrival: Option<DateTime<FixedOffset>>,
     pub from_index: u32,
     pub to_index: u32,
     /// Seconds from `arrival` to the next ride, without the time to change
@@ -417,7 +423,8 @@ pub struct LegRoute {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Place {
-    /// Stop name, or `"Origin"` / `"Destination"` for the request points.
+    /// Name of the stop or sharing station, `"Origin"` / `"Destination"` for the request
+    /// points, empty where a shared vehicle is taken or left in the street.
     pub name: String,
     pub lat: f64,
     pub lon: f64,
