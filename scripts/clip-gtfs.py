@@ -17,8 +17,8 @@ outer ring and in none of the holes.
   with their stop times.
 - routes, calendar, calendar_dates, shapes: only what kept trips reference.
   Shape points are cut to the area's bbox padded by 0.05 deg so stop projection on
-  the shape still works near the edge. Stops that a conversion put at the wrong
-  place of a shape go back to theirs (see shape_order_fix).
+  the shape still works near the edge. Stops at the wrong place of a shape go
+  back to theirs (see shape_order_fix).
 - Every other file (agency, feed_info, attributions, levels...) is copied.
 
 Standard library only. Prints a one-line summary on stdout.
@@ -79,8 +79,8 @@ def line_km(rows):
 
 
 def shape_order_fix(rows, stops):
-    """Trenitalia's NeTEx conversion puts many stations some points too early in the
-    shape: the line goes to the station, back, and there again. `rows` are those of a
+    """Trenitalia publishes many lines with a station some points too early: they go
+    to the station, back, and there again. `rows` are those of a
     shape, `stops` the places (lon, lat) where a trip calls. Puts each stop where it
     makes the line least longer, after the stop before it. None when the line gets no
     shorter, or when it does not go from the first stop to the last by way of all."""
