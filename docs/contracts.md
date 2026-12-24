@@ -1761,7 +1761,11 @@ the JSON API has the three calls it had before the gRPC API, and no later one.
   whatever happens to them. A trip that the feed does not have on that date (2.9),
   or not with these stops, is `STATE_UNKNOWN`; a feed that does not answer, or
   that the core does not have now, is `STATE_UNAVAILABLE`. Neither fails the
-  call. A ride has the same times, states and alerts as its leg in a new plan.
+  call. A ride has the same times and alerts as its leg in a new plan.
+- **Real time** at one stop is enough for `STATE_LIVE`, while a leg is `updated`
+  only with the first or the last one: some sources predict neither. `departure`
+  and `arrival` are then those of the timetable, as the `realtime_state` of each
+  stop tells.
 - **Without real time** a ride is `STATE_SCHEDULED` and its timetable is taken as
   true: `STATE_SCHEDULED` says only that nothing else is known. Sources drop a
   trip now and then for a minute or two, often when it is about to leave: the
@@ -1772,7 +1776,8 @@ the JSON API has the three calls it had before the gRPC API, and no later one.
   timetable, the stop has its `name` and its `code` next to the `stop_id`. The
   walks stay those of the request, also in `spare_s`.
 - **Behind the vehicle.** The predictions for a stop usually end when the vehicle
-  has left it. Its times are then the last ones predicted (2.11).
+  has left it. Its times are then the last ones predicted. While the vehicle may
+  still be on its way there, they are not earlier than its position (2.11).
 - **Changes.** `spare_s` is the departure of a ride minus the moment when the
   traveller is at its first stop: `ready_at`, or the arrival of the ride before
   plus the walk. Below 0 the change is `VERDICT_LOST`. It is `VERDICT_TIGHT` when
