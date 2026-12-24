@@ -146,6 +146,8 @@ For the whole of Italy, put `--catalog feeds/italy.json` before `renew` and `-f 
 
 A restart command that fails is run again the next night. Without `--restart` the command needs a `tm-graph` to load the files, and the restart is up to you.
 
+A file in use goes through steps 2 to 6 again when the catalog says something else about how to prepare it, for example after an update of the repository.
+
 It prints what it renewed and what waits, was refused or failed, and names every timetable that ends within 14 days. The exit code is 1 when somebody has to look: a source failed, a file was refused, a restart failed or a timetable is over.
 
 A refused file is reported every night, until the publisher posts another one. To take it as it is, run `python3 scripts/feeds.py gtfs --force --only ID --report /dev/null` and restart its graph. To go back to the old one, copy it from `data/previous/` and restart: it stays until the publisher posts another file.
