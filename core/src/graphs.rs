@@ -1,5 +1,5 @@
 //! The regional graphs the core plans over, and the choice of graphs for
-//! one plan (`docs/interregional.md`).
+//! one plan (`docs/internals/search.md`).
 //!
 //! Selection, per plan, after access and egress stops are known:
 //!

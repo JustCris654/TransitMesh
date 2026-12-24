@@ -4,9 +4,9 @@ This file provides guidance to coding agents when working with code in this repo
 
 ## Project
 
-TransitMesh is a prototype interregional journey planner: a Rust workspace (`contract/`, `proto/`, `core/`, `graph/`, MSRV 1.83) plus a Vite + React + MapLibre frontend (`web/`, Node 22+). There is no CI configuration in the repo; the checks below are run by hand.
+TransitMesh is a prototype interregional journey planner: a Rust workspace (`contract/`, `proto/`, `core/`, `graph/`, MSRV 1.83) plus a Vite + React + MapLibre frontend (`web/`, Node 22+). The only workflow in the repo builds the site (`.github/workflows/site.yml`); the checks below are run by hand.
 
-`README.md` describes the algorithms and in-memory data in depth. `docs/contracts.md` is the normative API specification. `core/README.md`, `graph/README.md` and `web/README.md` hold component details and measured numbers.
+`docs/` is the documentation and the source of the site: the pages at its top say how to use and deploy TransitMesh, `docs/internals/` how it is built (`search.md` explains the search, `hot-reload.md` the planner generations). `docs/contracts.md` is the normative API specification. `core/README.md`, `graph/README.md` and `web/README.md` hold component details and measured numbers. Each fact lives in one of these places; the others link to it.
 
 ## Commands
 
@@ -54,6 +54,15 @@ python3 -m unittest discover -s scripts/tests                     # catalog rule
 python3 -m unittest discover -s scripts/tests -p test_feeds.py    # one file
 python3 scripts/feeds.py compose                                  # regenerate docker-compose.yml
 python3 scripts/feeds.py --catalog feeds/italy.json compose       # regenerate docker-compose.italy.yml
+```
+
+### Site (`cd site`)
+
+```bash
+npm ci
+npm run build                           # ../docs to dist/, for any base path
+npm run check                           # every link and anchor of docs, READMEs and site
+npm run preview                         # http://127.0.0.1:4180/TransitMesh/
 ```
 
 ### Running the stack
@@ -136,4 +145,5 @@ Times between core and graphs are `ServiceTime` (`i32` seconds) on the GTFS serv
 - **gRPC contract and web.** After a change in `proto/`, run `npm run generate` in `web/` and commit `web/src/api/gen/` (`Dockerfile.web` copies only `web/`, so a build cannot generate it). A new or changed field that the app uses also touches the conversions in `web/src/api/client.ts`, the types in `web/src/api/contract.ts` and the web mock (`web/src/api/mock/`).
 - **Compose files.** `docker-compose.yml` and `docker-compose.italy.yml` are generated. Do not edit them by hand; edit the catalog or `scripts/feeds.py` and regenerate. `scripts/tests/test_compose.py` fails when a committed file is stale.
 - **Feed catalogs.** Every feed must have `"usage": "open"`, and `request_headers` are rejected: this repository ships only feeds with an open licence. The same holds for the sources in `realtime`: public, no credentials, under the licence of the feed. Adding or removing a feed also changes `EXPECTED_COUNTS` in `scripts/tests/test_feeds.py`, the generated compose file and the licence notes in `docs/data-licences.md`. The same rules hold for the systems of `feeds/sharing.json`: its count is in the same test, and every system is in the tables of `docs/data-licences.md`.
+- **Documentation.** A new page in `docs/` also goes into the list in `site/build.mjs`, or the build stops. Code comments and READMEs name documents and sections of `docs/contracts.md`: after a move run `npm run check` in `site/` and search for the old name. A document describes the present state, without history. The answers in `docs/index.md` and `docs/examples.md` came from a running core: run a changed command and paste what it says.
 - **Web language.** UI strings and error texts shown to the user are in Italian (`web/src/api/errors.ts`, components). Code, comments and docs are in English.

@@ -13,7 +13,7 @@
 # The graph image is built once (by the first graph service); the other
 # graph services only reference transitmesh-graph (pull_policy: never).
 # Static TM_GRAPHS is the source of truth; graph self-registration
-# (docs/graph-registration.md) is not enabled here.
+# (docs/internals/hot-reload.md) is not enabled here.
 x-graph: &graph
   image: transitmesh-graph
   pull_policy: never

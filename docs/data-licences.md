@@ -1,6 +1,6 @@
 # Data licences and attributions
 
-The source code in this repository is released under the [GNU General Public License v3.0 (GPL-3.0)](../LICENSE). That licence covers the source code only: the map data (OpenStreetMap ODbL 1.0) and the open GTFS feeds downloaded by the scripts each keep their own open licence and attribution requirements.
+The source code in this repository is released under the [GNU General Public License v3.0 (GPL-3.0)](../LICENSE). That licence covers the source code only: the map data (OpenStreetMap ODbL 1.0) and the open GTFS feeds downloaded by the scripts each keep their own open licence and attribution requirements. If you run TransitMesh for others, or publish a picture of it, show the credits below.
 
 ## Map data (OpenStreetMap)
 
@@ -9,33 +9,63 @@ The source code in this repository is released under the [GNU General Public Lic
 - **Required attribution:** `© OpenStreetMap contributors` (reported automatically by the core in `GET /info` and shown on the map in the web app).
 - **Used for:** the streets, and the boundaries of the Italian municipalities (`data/osm/boundaries.osm.pbf`), cut out of the same extract by `scripts/fetch-data.sh`.
 
-## Public transit feeds (GTFS)
+## Public transport feeds (GTFS)
 
-Each `tm-graph` instance exposes its feed's licence metadata and attribution string in `GET /v1/feed`. The core forwards these in `GET /info`, and the frontend displays them.
+Every `tm-graph` has the licence and the attribution of its feed in `GET /v1/feed`. The core passes them on in `GET /info` and `GetInfo`, and the web app shows them.
 
-The feed catalogs and detailed reviews are documented in:
+These are the feeds of [`feeds/catalog.json`](../feeds/catalog.json) (the first ten rows, north-east Italy) and of [`feeds/italy.json`](../feeds/italy.json) (all rows but `trenitalia-veneto`, which is `trenitalia` there). All are open data that can be downloaded without credentials. [Feeds](feeds.md) says how they were chosen; the `skipped` list of each catalog has the ones left out, with the reason.
 
-- [`feeds/catalog.json`](../feeds/catalog.json) and [`docs/northeast-feeds.md`](northeast-feeds.md) (`nord-est` stack: 10 open feeds)
-- [`feeds/italy.json`](../feeds/italy.json) and [`docs/italy-feeds.md`](italy-feeds.md) (full Italy stack: 44 open feeds)
-
-### Licence table (`feeds/catalog.json`)
-
-| id | operator | area | usage | licence / terms |
+| id | operator | area | licence or terms | stated at |
 | --- | --- | --- | --- | --- |
-| `actv-aut` | ACTV S.p.A. (AVM group) | Venice, Mestre, Lido, Chioggia and Riviera del Brenta | open | [IODL 2.0 / CC BY (Comune di Venezia open data regulation, art. 6)](https://actv.avmspa.it/sites/default/files/Regolamento%20COdiVE_open_data.pdf) |
-| `mom-treviso` | MOM Mobilità di Marca S.p.A. | Province of Treviso | open | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| `trenitalia-veneto` | Trenitalia S.p.A. (GTFS by `deryclem/trenitalia-gtfs` from CCISS NAP NeTEx) | National rail network clipped to the extract | open | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| `actv-nav` | ACTV S.p.A. (AVM group) | Venice Lagoon (vaporetti and motorboats) | open | [IODL 2.0 / CC BY (Comune di Venezia open data regulation, art. 6)](https://actv.avmspa.it/sites/default/files/Regolamento%20COdiVE_open_data.pdf) |
-| `tt-urbano` | Trentino trasporti S.p.A. | Urban networks of Trento, Rovereto and Pergine Valsugana | open | [CC BY 4.0](https://www.trentinotrasporti.it/it/opendata-it) |
-| `tt-extra` | Trentino trasporti S.p.A. | Provincial extra-urban buses and Trento-Malè-Mezzana railway | open | [CC BY 4.0](https://www.trentinotrasporti.it/it/opendata-it) |
-| `sta` | STA Strutture Trasporto Alto Adige / altoadigemobilità | Alto Adige / Südtirol (incl. cross-border lines to Tyrol) | open | [CC0 1.0](https://gtfs.api.opendatahub.com/v1/dataset) |
-| `tper-bo` | TPER S.p.A. | Bologna urban and provincial | open | [CC BY 3.0 IT](https://solweb.tper.it/web/tools/open-data/open-data.aspx) |
-| `tper-fe` | TPER S.p.A. | Ferrara urban and provincial | open | [CC BY 3.0 IT](https://solweb.tper.it/web/tools/open-data/open-data.aspx) |
-| `tper-mx` | TPER S.p.A. (Marconi Express) | Bologna Centrale FS – Airport people mover | open | [CC BY 3.0 IT](https://solweb.tper.it/web/tools/open-data/open-data.aspx) |
+| `actv-aut` | ACTV S.p.A. (AVM group) | Venice, Mestre, Lido, Chioggia and Riviera del Brenta | [IODL 2.0 / CC BY (Comune di Venezia open data regulation, art. 6)](https://actv.avmspa.it/sites/default/files/Regolamento%20COdiVE_open_data.pdf) |  |
+| `mom-treviso` | MOM Mobilità di Marca S.p.A. | Province of Treviso | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [Transitland Atlas](https://github.com/transitland/transitland-atlas) |
+| `trenitalia-veneto` | Trenitalia S.p.A. (GTFS by `deryclem/trenitalia-gtfs` from CCISS NAP NeTEx) | National rail network clipped to the extract | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |  |
+| `actv-nav` | ACTV S.p.A. (AVM group) | Venice Lagoon (vaporetti and motorboats) | [IODL 2.0 / CC BY (Comune di Venezia open data regulation, art. 6)](https://actv.avmspa.it/sites/default/files/Regolamento%20COdiVE_open_data.pdf) |  |
+| `tt-urbano` | Trentino trasporti S.p.A. | Urban networks of Trento, Rovereto and Pergine Valsugana | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [trentinotrasporti.it](https://www.trentinotrasporti.it/it/opendata-it) |
+| `tt-extra` | Trentino trasporti S.p.A. | Provincial extra-urban buses and Trento-Malè-Mezzana railway | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [trentinotrasporti.it](https://www.trentinotrasporti.it/it/opendata-it) |
+| `sta` | STA Strutture Trasporto Alto Adige / altoadigemobilità (incl. SASA urban buses, SAD and Trenitalia regional trains, funiculars) | Alto Adige / Südtirol (incl. cross-border lines to Tyrol) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [gtfs.api.opendatahub.com](https://gtfs.api.opendatahub.com/v1/dataset) |
+| `tper-bo` | TPER S.p.A. | Bologna urban and provincial | [CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)](https://creativecommons.org/licenses/by/3.0/it/) | [solweb.tper.it](https://solweb.tper.it/web/tools/open-data/open-data.aspx) |
+| `tper-fe` | TPER S.p.A. | Ferrara urban and provincial | [CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)](https://creativecommons.org/licenses/by/3.0/it/) | [solweb.tper.it](https://solweb.tper.it/web/tools/open-data/open-data.aspx) |
+| `tper-mx` | TPER S.p.A. (Marconi Express) | Bologna Centrale FS – Airport people mover | [CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)](https://creativecommons.org/licenses/by/3.0/it/) | [solweb.tper.it](https://solweb.tper.it/web/tools/open-data/open-data.aspx) |
+| `trenitalia` | Trenitalia S.p.A. (GTFS by deryclem/trenitalia-gtfs from the CCISS NAP NeTEx) | Trenitalia national rail (regional, intercity, high speed), clipped to the Italy extract | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |  |
+| `italo` | Italo - Nuovo Trasporto Viaggiatori (GTFS by deryclem) | Italo high-speed rail and ItaloBus, national | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [github.com](https://github.com/deryclem/italo-gtfs) |
+| `trenord` | Trenord S.r.l. (Regione Lombardia) | Lombardy regional rail, suburban S lines, Malpensa Express | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [dati.lombardia.it](https://www.dati.lombardia.it/) |
+| `atm-milano` | ATM Milano (Comune di Milano / AMAT) | Milano metro, tram, bus and the ATM interurban lines | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [dati.comune.milano.it](https://dati.comune.milano.it/dataset/ds929-orari-del-trasporto-pubblico-locale-nel-comune-di-milano-in-formato-gtfs) |
+| `airpullman` | Airpullman S.p.A. (Agenzia TPL Milano, Monza Brianza, Lodi, Pavia) | Monza and Brianza buses | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [agenziatpl.it](https://www.agenziatpl.it/open-data/gtfs) |
+| `movibus` | Movibus S.r.l. (Agenzia TPL Milano, Monza Brianza, Lodi, Pavia) | North-west Milan province buses | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [agenziatpl.it](https://www.agenziatpl.it/open-data/gtfs) |
+| `net` | NET Nord Est Trasporti S.r.l. (Agenzia TPL Milano, Monza Brianza, Lodi, Pavia) | North-east Milan province buses | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [agenziatpl.it](https://www.agenziatpl.it/open-data/gtfs) |
+| `stav` | STAV S.p.A. (Agenzia TPL Milano, Monza Brianza, Lodi, Pavia) | Milano - Vigevano / Pavia area buses | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [agenziatpl.it](https://www.agenziatpl.it/open-data/gtfs) |
+| `piemonte-amc` | Regione Piemonte / 5T (AMC Casale Monferrato) | Casale Monferrato buses (Piemonte) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [dati.piemonte.it](https://www.dati.piemonte.it/) |
+| `amt-genova` | AMT Genova S.p.A. (Comune di Genova) | Genova urban buses, metro, funiculars, lifts, Navebus | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [dati.comune.genova.it](https://dati.comune.genova.it/) |
+| `autolinee-toscane` | Autolinee Toscane S.p.A. (Regione Toscana) | Tuscany regional bus network (all urban and extra-urban lots) | [CC BY (Regione Toscana open data)](https://dati.toscana.it/dataset/8bb8f8fe-fe7d-41d0-90dc-49f2456180d1) |  |
+| `tft` | TFT Trasporto Ferroviario Toscano (Regione Toscana) | Arezzo - Sinalunga and Arezzo - Stia railways | [CC BY (Regione Toscana open data)](https://dati.toscana.it/dataset/8bb8f8fe-fe7d-41d0-90dc-49f2456180d1) |  |
+| `toremar` | Toremar Toscana Regionale Marittima (Regione Toscana) | Ferries to Elba, Capraia, Giglio, Gorgona | [CC BY (Regione Toscana open data)](https://dati.toscana.it/dataset/8bb8f8fe-fe7d-41d0-90dc-49f2456180d1) |  |
+| `gest` | GEST S.p.A. (Regione Toscana) | Firenze tramway (T1, T2) | [CC BY (Regione Toscana open data)](https://dati.toscana.it/dataset/8bb8f8fe-fe7d-41d0-90dc-49f2456180d1) |  |
+| `roma` | Roma Servizi per la Mobilita (ATAC, Roma TPL, Trenitalia urban lines) | Roma metro, tram, bus, urban rail | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [dati.comune.roma.it](https://dati.comune.roma.it/catalog/dataset/a7dadb4a-66ae-4eff-8ded-a102064702ba) |
+| `calabria` | Regione Calabria (CORE, regional bus operators) | Calabria regional and urban buses | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [dati.regione.calabria.it](https://dati.regione.calabria.it/opendata/dataset/07d67f06-f0ee-4749-9668-1974fc83fab6) |
+| `amtab` | AMTAB S.p.A. (Bari) | Bari urban buses | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [opendata.comune.bari.it](https://opendata.comune.bari.it/dataset/1692384a-748f-47f6-b372-42cca9eaeba0) |
+| `stp-brindisi` | STP Brindisi S.p.A. | Brindisi province extra-urban buses | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [stpbrindisi.it](https://www.stpbrindisi.it/index.php/linee-e-orari/open-data) |
+| `stp-brindisi-urbano` | STP Brindisi S.p.A. | Brindisi urban buses | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [stpbrindisi.it](https://www.stpbrindisi.it/index.php/linee-e-orari/open-data) |
+| `stp-francavilla` | STP Brindisi S.p.A. | Francavilla Fontana urban buses | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [stpbrindisi.it](https://www.stpbrindisi.it/index.php/linee-e-orari/open-data) |
+| `stp-ostuni` | STP Brindisi S.p.A. | Ostuni urban buses | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [stpbrindisi.it](https://www.stpbrindisi.it/index.php/linee-e-orari/open-data) |
+| `sgm-lecce` | SGM S.p.A. (Lecce) | Lecce urban buses | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [dati.gov.it](https://www.dati.gov.it/) |
+| `cerignola` | STC Societa Trasporti Cerignola (Comune di Cerignola) | Cerignola urban buses | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [github.com](https://github.com/Comune-di-Cerignola/trasporti-gtfs) |
+| `atm-messina` | ATM S.p.A. Messina | Messina tram and buses | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [dati.comune.messina.it](https://dati.comune.messina.it/) |
+| `arst` | ARST S.p.A. Trasporti Regionali della Sardegna | Sardinia regional buses, metro Cagliari and Sassari, rail | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [sardegnamobilita.it](https://www.sardegnamobilita.it/open-data) |
+| `ctm-cagliari` | CTM S.p.A. Cagliari | Cagliari metropolitan buses and trolleybuses | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [ctmcagliari.it](https://www.ctmcagliari.it/opendata/) |
+| `aspo-olbia` | ASPO S.p.A. Olbia | Olbia urban buses | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [sardegnamobilita.it](https://www.sardegnamobilita.it/open-data) |
+| `atp-nuoro` | ATP Nuoro | Nuoro urban buses | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [sardegnamobilita.it](https://www.sardegnamobilita.it/open-data) |
+| `atp-sassari` | ATP Sassari | Sassari urban buses | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [sardegnamobilita.it](https://www.sardegnamobilita.it/open-data) |
+| `sardegna-mare` | Regione Sardegna (Delcomar, Maddalena Lines) | Ferries to the minor islands of Sardinia | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [sardegnamobilita.it](https://www.sardegnamobilita.it/open-data) |
+| `sardegna-privati` | Regione Sardegna (private licensed bus operators) | Sardinia private regional bus lines | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [sardegnamobilita.it](https://www.sardegnamobilita.it/open-data) |
+| `amts` | AMTS Catania S.p.A. | Catania urban buses, BRT and Alibus | [IODL 2.0](https://www.dati.gov.it/iodl/2.0/) | [amts.ct.it](https://www.amts.ct.it/open-data) |
+| `blablacar-bus` | BlaBlaCar Bus (Comuto) | European coaches, clipped to Italy (Milano, Torino, Venezia, Bologna, Firenze, Genova, Bari...) | [ODbL](https://opendatacommons.org/licenses/odbl/1-0/) | [data.gouv.fr](https://www.data.gouv.fr/datasets/blablacar-bus-horaires-theoriques-et-temps-reel-du-reseau-europeen) |
+| `trenitalia-france` | Trenitalia France | Paris - Lyon - Torino - Milano Frecciarossa, clipped to Italy | [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/) | [data.gouv.fr](https://www.data.gouv.fr/datasets/horaires-des-trains-trenitalia-france) |
+| `swiss-crossborder` | Swiss operators via opentransportdata.swiss (SBB, TILO, RhB, FART, PostAuto, lake ferries) | Swiss lines into Italy, clipped to the Italy polygon (Tirano, Domodossola and the Vigezzina, Como, Varese, Luino, Malpensa, Chiavenna, Campione, Lake Lugano and Lake Maggiore) | [opentransportdata.swiss terms of use (open data, cite the source)](https://opentransportdata.swiss/en/terms-of-use/) |  |
 
-### Attribution strings for open feeds (`feeds/catalog.json`)
+### Attribution strings
 
-These are the exact `attribution` strings configured in `feeds/catalog.json` and returned by `GET /v1/feed` and `GET /info`:
+The exact `attribution` of each feed in the catalogs:
 
 - `actv-aut`: `Dati trasporto pubblico: ACTV S.p.A. / Comune di Venezia`
 - `mom-treviso`: `Dati trasporto pubblico: MOM Mobilità di Marca S.p.A. (CC BY 4.0)`
@@ -47,8 +77,41 @@ These are the exact `attribution` strings configured in `feeds/catalog.json` and
 - `tper-bo`: `Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)`
 - `tper-fe`: `Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)`
 - `tper-mx`: `Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)`
-
-For licences and attributions across all feeds in the full national stack, see [`docs/italy-feeds.md`](italy-feeds.md).
+- `trenitalia`: `Dati ferroviari: Trenitalia S.p.A. / CCISS MMTIS, GTFS by deryclem/trenitalia-gtfs (CC BY 4.0)`
+- `italo`: `Dati: Italo - Nuovo Trasporto Viaggiatori S.p.A. via NAP/CCISS, GTFS by deryclem/italo-gtfs (CC BY 4.0)`
+- `trenord`: `Dati: Regione Lombardia, Orario Ferroviario Regionale (Trenord) (CC BY 4.0)`
+- `atm-milano`: `Dati: Comune di Milano / ATM S.p.A. (CC BY 4.0)`
+- `airpullman`: `Dati: Agenzia TPL bacino Milano, Monza e Brianza, Lodi e Pavia / Airpullman S.p.A. (CC BY 4.0)`
+- `movibus`: `Dati: Agenzia TPL bacino Milano, Monza e Brianza, Lodi e Pavia / Movibus S.r.l. (CC BY 4.0)`
+- `net`: `Dati: Agenzia TPL bacino Milano, Monza e Brianza, Lodi e Pavia / NET Nord Est Trasporti (CC BY 4.0)`
+- `stav`: `Dati: Agenzia TPL bacino Milano, Monza e Brianza, Lodi e Pavia / STAV S.p.A. (CC BY 4.0)`
+- `piemonte-amc`: `Dati: Regione Piemonte, AMP, CSI Piemonte, 5T (CC BY 4.0)`
+- `amt-genova`: `Dati: AMT Genova S.p.A. / Comune di Genova (CC BY 4.0)`
+- `autolinee-toscane`: `Dati: Regione Toscana / Autolinee Toscane S.p.A. (CC BY)`
+- `tft`: `Dati: Regione Toscana / TFT S.p.A. (CC BY)`
+- `toremar`: `Dati: Regione Toscana / Toremar S.p.A. (CC BY)`
+- `gest`: `Dati: Regione Toscana / GEST S.p.A. (CC BY)`
+- `roma`: `Dati: Roma Servizi per la Mobilita / Roma Capitale (CC BY 4.0)`
+- `calabria`: `Dati: Regione Calabria (CC BY 4.0)`
+- `amtab`: `Dati: AMTAB S.p.A. / Comune di Bari (CC BY 4.0)`
+- `stp-brindisi`: `Dati: STP Brindisi S.p.A. (CC BY 4.0)`
+- `stp-brindisi-urbano`: `Dati: STP Brindisi S.p.A. (CC BY 4.0)`
+- `stp-francavilla`: `Dati: STP Brindisi S.p.A. (CC BY 4.0)`
+- `stp-ostuni`: `Dati: STP Brindisi S.p.A. (CC BY 4.0)`
+- `sgm-lecce`: `Dati: SGM S.p.A. / Regione Puglia (CC BY 4.0)`
+- `cerignola`: `Dati: Comune di Cerignola (CC BY 4.0)`
+- `atm-messina`: `Dati: ATM S.p.A. Messina / Comune di Messina (CC BY 4.0)`
+- `arst`: `Dati: ARST S.p.A. / Regione Sardegna (CC BY 4.0)`
+- `ctm-cagliari`: `Dati: CTM S.p.A. Cagliari (CC BY 3.0)`
+- `aspo-olbia`: `Dati: ASPO S.p.A. / Regione Sardegna (CC BY 4.0)`
+- `atp-nuoro`: `Dati: ATP Nuoro / Regione Sardegna (CC BY 4.0)`
+- `atp-sassari`: `Dati: ATP Sassari / Regione Sardegna (CC BY 4.0)`
+- `sardegna-mare`: `Dati: Regione Sardegna (CC BY 4.0)`
+- `sardegna-privati`: `Dati: Regione Sardegna (CC BY 4.0)`
+- `amts`: `Dati: AMTS Catania S.p.A. (IODL 2.0)`
+- `blablacar-bus`: `Dati: BlaBlaCar Bus via data.gouv.fr (ODbL)`
+- `trenitalia-france`: `Dati: Trenitalia France via data.gouv.fr (Licence Ouverte 2.0)`
+- `swiss-crossborder`: `Dati: opentransportdata.swiss (Swiss national timetable)`
 
 ### Real-time sources
 
@@ -93,8 +156,13 @@ Attribution strings:
 | Bolzano, Papin (Open Data Hub) | Bolzano, Val Pusteria | CC0, but the feeds listed no station when checked: `https://gbfs.otp.opendatahub.com/bz/2.1/gbfs.json`, `.../papin/2.1/gbfs.json`. |
 | Carsharing Südtirol (Open Data Hub) | Alto Adige | The published address answers 404. |
 | Nova Gorica (nextbike) | Slovenia | Outside Italy. |
-| Bird | Florence, Milan, Rome | [Own licence agreement](https://www.bird.co/wp-content/uploads/2019/03/GBFS-Data-License-Agreement-2018-09-25.pdf), not an open licence; no vehicles in Florence and Milan. |
+| Bird | Florence, Milan, Rome | Own licence agreement (of 25 September 2018), not an open licence; no vehicles in Florence and Milan. |
 | Lime | Bari, Naples | 404, and its own terms. |
 | Cooltra | Milan, Rome | The feeds work but listed no vehicle. |
 | Zeus | Anzio, Augusta, Mazara del Vallo | No licence named (GBFS 2.2). |
 | Amicarnapoli | Naples | 404. |
+
+## Data in this documentation
+
+- The example of [the guide](index.md) and of [Examples](examples.md) uses the timetables of the [Administration des transports publics](https://data.public.lu/fr/datasets/horaires-et-arrets-des-transport-publics-gtfs/) of Luxembourg, GTFS under CC BY 4.0 and [NeTEx](https://data.public.lu/fr/datasets/horaires-et-arrets-des-transport-publics-netex/) under CC0, and streets of OpenStreetMap.
+- The recorded plans in [A plan in motion](internals/plan-in-motion.md) hold stops, lines and times of ten feeds: `actv-aut`, `mom-treviso`, `trenitalia`, `actv-nav`, `tt-urbano`, `tt-extra`, `sta`, `tper-bo`, `tper-fe` and `tper-mx`. Their walks follow streets of OpenStreetMap.

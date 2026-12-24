@@ -1,0 +1,476 @@
+.motion {
+  margin: 1.5rem 0 1rem;
+}
+
+.motion:not(.ready) > :not(.still),
+.motion.ready > .still {
+  display: none;
+}
+
+.journeys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 0.9rem;
+  padding: 0;
+  border: 0;
+}
+
+.journeys legend {
+  margin-bottom: 0.5rem;
+  padding: 0;
+  font-weight: 650;
+}
+
+.journeys label {
+  position: relative;
+  flex: 1 1 13rem;
+  cursor: pointer;
+}
+
+.journeys input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.journeys span {
+  display: block;
+  padding: 0.55rem 0.9rem;
+  border: 2px solid var(--rule);
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.journeys small {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--quiet);
+}
+
+.journeys input:checked + span {
+  border-color: #ffcc00;
+  color: #10182a;
+  background: #ffcc00;
+}
+
+.journeys input:checked + span small {
+  color: inherit;
+}
+
+.journeys input:focus-visible + span {
+  outline: 3px solid light-dark(#0b3d91, #ffffff);
+  outline-offset: 2px;
+}
+
+.stage {
+  position: relative;
+  overflow: hidden;
+  color: #fff;
+  background: #0b3d91;
+}
+
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.graph {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 9.5rem;
+  margin-left: -4.75rem;
+  padding: calc(2 * var(--r) + 5px) 0 0;
+  border: 0;
+  font: 600 0.8438rem/1.2 Archivo, sans-serif;
+  color: #fff;
+  background: none;
+  cursor: pointer;
+}
+
+.graph .note {
+  min-height: 1.2em;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: #ffcc00;
+}
+
+.graph .note span + span {
+  margin-left: 0.3em;
+}
+
+.graph.out {
+  color: #b9c8ea;
+}
+
+.graph.out .note {
+  color: #b9c8ea;
+}
+
+.graph:hover .graph-name {
+  text-decoration: underline;
+}
+
+.graph:focus-visible {
+  outline: 3px solid #ffcc00;
+  outline-offset: 3px;
+}
+
+.zoom {
+  position: absolute;
+  left: 50%;
+  bottom: 0.5rem;
+  display: flex;
+  gap: 0.35rem;
+  transform: translateX(-50%);
+}
+
+.zoom button {
+  min-width: 2.1rem;
+  height: 2.1rem;
+  padding: 0 0.6rem;
+  border: 1px solid #ffffff80;
+  font: 600 0.875rem/1 Archivo, sans-serif;
+  color: #fff;
+  background: #062561;
+  cursor: pointer;
+}
+
+.stage :focus-visible {
+  outline-color: #ffcc00;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  color: #fff;
+  background: #062561;
+}
+
+.controls > button {
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 2px solid #fff;
+  font: 650 1rem/1 Archivo, sans-serif;
+  color: #fff;
+  background: none;
+  cursor: pointer;
+}
+
+.controls > .play {
+  min-width: 7.2rem;
+  border-color: #ffcc00;
+  color: #10182a;
+  background: #ffcc00;
+}
+
+.controls > button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.controls :focus-visible {
+  outline-color: #fff;
+}
+
+.track {
+  display: flex;
+  flex: 1 1 24rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.track li {
+  position: relative;
+  flex: 1 1 0;
+  margin: 0;
+}
+
+.track li + li::before {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  top: 0.9rem;
+  right: 50%;
+  width: 100%;
+  height: 3px;
+  background: #ffffff66;
+}
+
+.track button {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  padding: 1.75rem 0 0.15rem;
+  border: 0;
+  font: 500 0.75rem/1.2 Archivo, sans-serif;
+  color: #dbe5ff;
+  background: none;
+  cursor: pointer;
+}
+
+.track button::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0.45rem;
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #062561;
+  transform: translateX(-50%);
+}
+
+.track button.past::before {
+  background: #fff;
+}
+
+.track button[aria-current] {
+  font-weight: 700;
+  color: #ffcc00;
+}
+
+.track button[aria-current]::before {
+  border-color: #ffcc00;
+  background: #ffcc00;
+}
+
+.story {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem 2.5rem;
+  min-height: 11rem;
+  padding: 1.1rem 1rem 0.9rem;
+  border: 2px solid #062561;
+  border-top: 0;
+  background: var(--shade);
+}
+
+.telling h2,
+.detail h2 {
+  margin: 0 0 0.4rem;
+  font-size: 1.375rem;
+}
+
+.telling p {
+  max-width: 40rem;
+  margin: 0;
+}
+
+.counters {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 0.35rem 1.75rem;
+  align-content: start;
+  margin: 0;
+}
+
+.counters dt {
+  font-size: 0.875rem;
+  line-height: 1.3;
+  color: var(--quiet);
+}
+
+.counters dd {
+  margin: 0;
+  min-width: 4.5rem;
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.detail {
+  margin-top: 1rem;
+  padding: 1.1rem 1rem 0.25rem;
+  border-left: 5px solid #ffcc00;
+  background: var(--shade);
+}
+
+.detail:has(.board) {
+  padding: 0;
+  border: 0;
+}
+
+.detail .board {
+  margin: 0;
+}
+
+.detail ol {
+  padding-left: 1.2rem;
+  font-size: 0.9688rem;
+}
+
+.detail .now {
+  font-weight: 600;
+}
+
+.recording {
+  max-width: none !important;
+  font-size: 0.8438rem;
+  color: var(--quiet);
+}
+
+.in-words {
+  margin-bottom: 2.5rem;
+}
+
+.in-words details {
+  border-top: 1px solid var(--rule);
+}
+
+.in-words details:last-child {
+  border-bottom: 1px solid var(--rule);
+}
+
+.in-words summary {
+  padding: 0.6rem 0;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.in-words :is(ol, ul, p) {
+  max-width: 44rem;
+}
+
+.in-words ul {
+  margin: 0.4rem 0 0.6rem;
+  font-size: 0.9375rem;
+}
+
+@media (max-width: 47rem) {
+  .stage.narrow .graph {
+    width: 19%;
+    margin-left: -9.5%;
+    font-size: 0.6875rem;
+    font-stretch: 84%;
+  }
+
+  .stage.narrow .graph-name {
+    font-size: 0;
+  }
+
+  .stage.narrow .graph-name::before {
+    content: attr(data-short);
+    font-size: 0.6875rem;
+  }
+
+  /* The links to the second row pass behind the names of the first. */
+  .stage.narrow :is(.graph-name, .note) {
+    background: #0b3d91;
+  }
+
+  .stage.narrow .note span {
+    display: block;
+    margin: 0;
+  }
+
+  .stage.narrow .zoom {
+    top: 0.4rem;
+    right: 0.4rem;
+    flex-direction: column;
+    bottom: auto;
+    left: auto;
+    transform: none;
+  }
+
+  .stage.narrow .zoom .reset {
+    display: none;
+  }
+
+  .controls {
+    padding: 0.6rem 0.5rem;
+  }
+
+  .controls > button {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .controls > .play {
+    flex-grow: 2;
+  }
+
+  .track {
+    flex-basis: 100%;
+    overflow-x: auto;
+  }
+
+  .track li {
+    min-width: 3.1rem;
+  }
+
+  /* The words go above the picture, so that both are on the screen at once. */
+  .motion.ready {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .story {
+    display: contents;
+  }
+
+  .telling {
+    order: 1;
+    min-height: 13.2rem;
+    padding: 0.8rem 0.9rem 0.6rem;
+    background: var(--shade);
+  }
+
+  .telling p {
+    font-size: 0.9688rem;
+    line-height: 1.45;
+  }
+
+  .stage {
+    order: 2;
+  }
+
+  .controls {
+    order: 3;
+  }
+
+  .counters {
+    order: 4;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.5rem;
+    padding: 0.7rem 0.9rem;
+    background: var(--shade);
+  }
+
+  .detail {
+    order: 5;
+  }
+
+  .journeys small {
+    display: inline;
+    margin-left: 0.4rem;
+  }
+
+  .counters dd {
+    min-width: 0;
+    font-size: 1rem;
+  }
+
+  .counters dt {
+    font-size: 0.75rem;
+  }
+
+  .counters div {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+}
