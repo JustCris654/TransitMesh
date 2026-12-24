@@ -218,7 +218,7 @@ export const STALE_DATA_S = 90
 export const KEEP_PREDICTION_S = 120
 /** The time with the page hidden does not count for that, up to this much. */
 export const KEEP_HIDDEN_S = 900
-/** So long after the last arrival, nobody needs the times and the screen any more. */
+/** So long after the end of the journey, nobody needs the times and the screen any more. */
 export const FORGOTTEN_S = 1800
 /** What another journey must save to be proposed when the next departure is taken. */
 export const BETTER_S = 300

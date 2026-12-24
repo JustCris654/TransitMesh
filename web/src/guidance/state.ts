@@ -368,10 +368,10 @@ export interface Needs {
   search: PlanRequest | null
 }
 
-/** The last ride is over for long, and nobody ended the guidance. */
+/** The journey is over for long, and nobody ended the guidance. */
 export function isForgotten(s: GuidanceState) {
   const last = s.itinerary.legs.findLastIndex(isTransitLeg)
-  return last >= 0 && s.nowMs > getAlightMs(s, last) + set.FORGOTTEN_S * 1000
+  return last >= 0 && s.nowMs > getAlightMs(s, last) + (getWalkAfterS(s, last) + set.FORGOTTEN_S) * 1000
 }
 
 /** What to ask the core, and how often. */
