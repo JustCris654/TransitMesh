@@ -1458,8 +1458,9 @@ because no timetable covers the date (`date_out_of_range`).
   a kick scooter must also spare at least 10 minutes, of travel time and time on the
   vehicle together, next to the whole way on it, whether that was asked for or not. A car
   is left no nearer to the destination than a third of the distance between the two ends,
-  as the crow flies: without traffic it is so much faster than the rest that journeys into
-  a town would drive to its middle and take the metro for one stop.
+  and no farther from the origin than the destination, as the crow flies: without traffic
+  it is so much faster than the rest that journeys into a town would drive to its middle,
+  or past it, and take the metro for one stop.
 - Parking places: where the vehicle is left the place has `parking`, with its `name` when
   it has one. `kind` is `bicycle_parking`; `park_and_ride`; `car_park`, a public car park
   beside a railway station that nobody marked as a park and ride; or `none_known`. A
@@ -2483,7 +2484,7 @@ graph.
 | Time to set off with one | bicycle and kick scooter 60 s with `parked_at`, else 0 s, car 120 s with `parked_at`, else 60 s |
 | Time to get to a platform and off it with a bicycle | 60 s each, on top of the time to change vehicles |
 | Longest walk between a parking place and the stop where the journey goes on | bicycle and kick scooter 200 m, car 500 m, from a car park that is not a park and ride 300 m |
-| Least distance to the destination from where a car is left | a third of that between the two ends |
+| Where a car is left, as the crow flies | at least a third of the distance between the two ends before the destination, and no farther from the origin than the destination |
 | Graph call timeout | 5 s |
 | Searches of `/plan` at once | the number of processors, `TM_MAX_SEARCHES`, and four times as many in the queue. One that waits more than 20 ms for a graph does not count |
 | Snap radius for origin/destination | 500 m |
