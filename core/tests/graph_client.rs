@@ -130,6 +130,10 @@ async fn reports_errors_as_graph_errors() {
         .await
         .unwrap_err();
     assert!(err.message.contains("400"), "{err}");
+    assert_eq!(client.counts(), (2, 2));
+    // The graph is well when it does not know what somebody asks for.
+    assert!(client.trip_detail("missing", None, &mut stats).await.is_err());
+    assert_eq!(client.counts(), (3, 2));
 
     let huge = axum::Router::new().fallback(|| async { vec![b' '; (64 << 20) + 1] });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -141,5 +145,5 @@ async fn reports_errors_as_graph_errors() {
 
     let down = GraphClient::new("http://127.0.0.1:9", Duration::from_millis(500));
     assert!(down.feed(&mut stats).await.is_err());
-    assert_eq!(stats.calls, 3, "failed calls are counted too");
+    assert_eq!(stats.calls, 4, "failed calls are counted too");
 }

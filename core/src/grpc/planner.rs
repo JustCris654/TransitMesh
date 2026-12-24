@@ -25,10 +25,13 @@ pub struct Planner {
 impl PlannerService for Planner {
     async fn plan(&self, request: Request<PlanRequest>) -> Result<Response<PlanResponse>, Status> {
         let request = convert::plan_request(request.into_inner())?;
-        let planner = self.state.planner()?;
-        let (now, fleets) = (Utc::now(), self.state.fleets());
-        let plan = planner.clone().plan(request, now, fleets).await?;
-        Ok(Response::new(convert::plan_response(plan, &planner)))
+        let search = async {
+            let planner = self.state.planner()?;
+            let (now, fleets) = (Utc::now(), self.state.fleets());
+            let plan = planner.clone().plan(request, now, fleets).await?;
+            Ok(convert::plan_response(plan, &planner))
+        };
+        Ok(Response::new(self.state.searches().run(search).await?))
     }
 
     async fn refresh_itinerary(

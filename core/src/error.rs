@@ -1,12 +1,14 @@
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
+use axum::{Extension, Json};
 use tm_contract::{ErrorBody, ErrorCode};
 use tonic::{Code, Status};
 
 use crate::graph_client::GraphError;
+use crate::limit::RETRY_AFTER_S;
 
-/// An error answered with the contract error body (`docs/contracts.md` 1.1).
+/// An error answered with the contract error body (`docs/contracts.md` 1.1). The
+/// response has the code as an extension too, for [`crate::metrics`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiError {
     pub code: ErrorCode,
@@ -41,7 +43,9 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let status = StatusCode::from_u16(self.code.http_status())
             .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-        (status, Json(ErrorBody::new(self.code, self.message))).into_response()
+        let is_busy = self.code == ErrorCode::TooManyRequests;
+        let retry = is_busy.then(|| [(header::RETRY_AFTER, RETRY_AFTER_S.to_string())]);
+        (status, retry, Extension(self.code), Json(ErrorBody::new(self.code, self.message))).into_response()
     }
 }
 
@@ -55,7 +59,8 @@ impl From<ApiError> for Status {
             ErrorCode::NotFound => Code::NotFound,
             ErrorCode::Unauthorized => Code::Unauthenticated,
             ErrorCode::Conflict => Code::AlreadyExists,
-            ErrorCode::PayloadTooLarge => Code::ResourceExhausted,
+            ErrorCode::PayloadTooLarge | ErrorCode::TooManyRequests => Code::ResourceExhausted,
+            ErrorCode::Timeout => Code::DeadlineExceeded,
             ErrorCode::OutsideCoverage | ErrorCode::DateOutOfRange => Code::FailedPrecondition,
             ErrorCode::NotReady | ErrorCode::GraphUnavailable => Code::Unavailable,
             ErrorCode::Internal => Code::Internal,
@@ -64,9 +69,11 @@ impl From<ApiError> for Status {
             e.message.truncate(end);
         }
         let mut status = Status::new(code, e.message);
-        let name = serde_json::to_value(e.code).unwrap_or_default();
-        if let Some(name) = name.as_str().and_then(|n| n.parse().ok()) {
+        if let Ok(name) = e.code.to_string().parse() {
             status.metadata_mut().insert("tm-error-code", name);
+        }
+        if e.code == ErrorCode::TooManyRequests {
+            status.metadata_mut().insert("retry-after", RETRY_AFTER_S.into());
         }
         status
     }

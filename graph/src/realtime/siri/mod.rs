@@ -128,6 +128,7 @@ impl Siri {
     pub fn snapshot(&mut self, feed: &Feed, index: &Index, now: i64) -> Snapshot {
         Snapshot {
             at: now,
+            renewed_at: now,
             trips: current(&mut self.state.trips, now).cloned().collect(),
             vehicles: current(&mut self.state.vehicles, now).cloned().collect(),
             alerts: current(&mut self.state.situations, now)

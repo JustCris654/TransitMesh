@@ -205,6 +205,7 @@ pub struct Registry {
     next_seq: u64,
     next_change: u64,
     graphs_version: u64,
+    built_at: Option<DateTime<Utc>>,
 }
 
 impl Registry {
@@ -238,6 +239,7 @@ impl Registry {
             next_seq: 0,
             next_change: 1,
             graphs_version: 0,
+            built_at: None,
         }
     }
 
@@ -245,6 +247,16 @@ impl Registry {
     /// swap.
     pub fn graphs_version(&self) -> u64 {
         self.graphs_version
+    }
+
+    /// When the serving planner was built.
+    pub fn built_at(&self) -> Option<DateTime<Utc>> {
+        self.built_at
+    }
+
+    /// Every `feed_id`, and whether it is in the serving planner.
+    pub fn in_use(&self) -> impl Iterator<Item = (&str, bool)> {
+        self.entries.iter().map(|e| (e.feed_id.as_str(), e.serving.is_some()))
     }
 
     /// `GET /admin/graphs`.
@@ -524,6 +536,7 @@ impl Registry {
         match result {
             Ok(linked) => {
                 self.graphs_version += 1;
+                self.built_at = Some(Utc::now());
                 for e in &mut self.entries {
                     e.serving = None;
                 }
