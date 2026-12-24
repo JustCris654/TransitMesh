@@ -684,7 +684,7 @@ function isOnBoat(s: GuidanceState) {
 function getOnBoard(s: GuidanceState, say: Say | null) {
   takeLateOne(s)
   enter(s, 'ride')
-  Object.assign(s, { givenUp: null, vehicle: null })
+  s.vehicle = null
   startHere(s)
   const { name, stopsLeft } = getExit(s)
   say?.('boarded', getTripKey(s, s.legIndex), TEXTS.boarded({ vehicle: nameVehicle(s, s.legIndex), stop: name, count: formatStopCount(stopsLeft) }))
