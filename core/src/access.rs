@@ -101,6 +101,11 @@ impl Access {
         Access(self.0 & !(15 << 3))
     }
 
+    /// The same street, where a bicycle is not even pushed.
+    pub fn without_cycling(self) -> Access {
+        Access(self.0 & !(3 << 1))
+    }
+
     pub fn is_road(self) -> bool {
         self.road() != Road::CLOSED
     }

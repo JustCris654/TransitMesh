@@ -31,6 +31,7 @@ of a `GET /v1/stops`-shaped JSON file given in `TM_MOCK_STOPS`.
 | `rental` | Journeys on shared vehicles, "Journeys on shared vehicles" below: `Fleet` with `trip`, `access` and `egress`. |
 | `fleets` | The vehicles of every sharing system linked to the streets, kept up to date by one task, and the trips on them that `/plan` offers. |
 | `parking` | The places where a traveller can leave their own vehicle, read once from `TM_PARKING_PATH` (`ParkingPlaces`), and those near a stop with the walks to it, once per planner generation (`Parkings`). |
+| `no_bicycles` | The islands of Venice where a bicycle is not even pushed, with the source. `osm::read_pbf` takes the bicycles off their streets. |
 | `own` | Journeys with the traveller's own bicycle, kick scooter or car, "Journeys on a vehicle of one's own" below: `Own` finds the ways on it, says which journeys are worth it and makes their legs. |
 | `bicycles` | `BicycleStops`: where a ride takes a bicycle on board, and the ways on it from one ride to the next, once per planner generation. |
 | `config` | Env parsing: `GraphSpec` list (`TM_GRAPH_URL`, `TM_GRAPHS`, `TM_GRAPHS_FILE`), `TM_BOUNDARIES_PATH`, `TM_PARKING_PATH`, `TM_REGISTER_TOKEN`, `TM_SHARING_FILE` and `Params`. |

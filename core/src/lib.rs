@@ -16,6 +16,7 @@ pub mod limit;
 pub mod locality;
 pub mod metrics;
 pub mod mock_graph;
+mod no_bicycles;
 pub mod osm;
 pub mod own;
 pub mod parking;

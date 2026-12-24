@@ -8,6 +8,8 @@ use tm_contract::Bbox;
 
 use crate::access::{Access, Cycling, Oneway, Road};
 use crate::geo::round_e7;
+use crate::no_bicycles;
+use crate::street::degrees;
 use crate::way::{Kind, NameIndex, Names, Way};
 
 /// Blobs decoded at a time: enough to keep every core busy, few enough that
@@ -50,6 +52,19 @@ impl RawOsm {
         self.way_ends.push(end);
         self.way_access.push(access);
         self.way_info.push(way);
+    }
+
+    /// Takes the bicycles off every way with a point where nobody may take one.
+    fn close_to_bicycles(&mut self) {
+        let mut first = 0;
+        for (access, &end) in self.way_access.iter_mut().zip(&self.way_ends) {
+            let mut refs = self.refs[first..end as usize].iter();
+            first = end as usize;
+            let point = |&i: &u32| self.points.get(i as usize).copied().map(degrees);
+            if refs.any(|i| point(i).is_some_and(no_bicycles::contains)) {
+                *access = access.without_cycling();
+            }
+        }
     }
 
     /// Adds a way whose points at `barriers` stop motor traffic. Each becomes
@@ -515,6 +530,7 @@ pub fn read_pbf(path: &Path) -> Result<RawOsm, String> {
             .map_err(error)?;
         if batch.is_empty() {
             raw.names = names.finish();
+            raw.close_to_bicycles();
             return Ok(raw);
         }
         let mut blocks = batch

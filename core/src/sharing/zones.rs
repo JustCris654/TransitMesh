@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer};
 use tm_contract::Bbox;
 
 use super::gbfs::Time;
-use crate::geo::extent;
+use crate::geo::{extent, ring_contains};
 
 /// What a ride may do at a place. `start` and `end` are about vehicles outside
 /// stations: a ride can always start and end at a station.
@@ -104,14 +104,6 @@ impl Zone {
                 rings.iter().filter(|ring| ring_contains(ring, [lon, lat])).count() % 2 == 1
             })
     }
-}
-
-fn ring_contains(ring: &[[f64; 2]], [lon, lat]: [f64; 2]) -> bool {
-    let crossings = ring.windows(2).filter(|w| {
-        let ([ax, ay], [bx, by]) = (w[0], w[1]);
-        (ay > lat) != (by > lat) && lon < ax + (lat - ay) / (by - ay) * (bx - ax)
-    });
-    crossings.count() % 2 == 1
 }
 
 /// `data` of `geofencing_zones.json`.

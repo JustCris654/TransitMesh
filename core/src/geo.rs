@@ -38,6 +38,15 @@ pub fn contains([min_lon, min_lat, max_lon, max_lat]: Bbox, [lon, lat]: [f64; 2]
     (min_lon..=max_lon).contains(&lon) && (min_lat..=max_lat).contains(&lat)
 }
 
+/// Whether a point is inside a closed ring, whose last point is the first one.
+pub fn ring_contains(ring: &[[f64; 2]], [lon, lat]: [f64; 2]) -> bool {
+    let crossings = ring.windows(2).filter(|w| {
+        let ([ax, ay], [bx, by]) = (w[0], w[1]);
+        (ay > lat) != (by > lat) && lon < ax + (lat - ay) / (by - ay) * (bx - ax)
+    });
+    crossings.count() % 2 == 1
+}
+
 /// The box with this much more on every side.
 pub fn grown([min_lon, min_lat, max_lon, max_lat]: Bbox, metres: f64) -> Bbox {
     let scale = LocalProjection::new((min_lat + max_lat) / 2.0);

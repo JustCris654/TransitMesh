@@ -1468,6 +1468,13 @@ because no timetable covers the date (`date_out_of_range`).
   is pushed, each as the indices of its first and last point in `geometry`. These legs do
   not count in `walk_distance_m`. All times are without traffic and without hills, as
   those of a shared vehicle.
+- Venice: no bicycle or kick scooter, own or shared, goes into the old town, the Giudecca,
+  Murano, Burano, Mazzorbo and Torcello, not even pushed: the
+  [municipality](https://www.comune.venezia.it/en/node/12223) forbids it. It gets as far as
+  the Tronchetto, the port, Piazzale Roma and, pushed, the station of Santa Lucia. No
+  journey starts or ends beyond with an own one, but it can be on a ferry that calls there.
+  This is the only such place that the core knows: elsewhere `pushed` does not say that it
+  is allowed.
 - `whole_way`: a leg from the origin to the destination, at the requested time. It is
   there when it is not longer than the limit (5) and saves at least 2 minutes next to the
   walk. With `parked_at` there is a walk of at most `max_access_m` to the vehicle first,
