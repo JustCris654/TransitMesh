@@ -1843,18 +1843,24 @@ the JSON API has the three calls it had before the gRPC API, and no later one.
 - **Arrival.** The last arrival plus the last walk, only while every ride can be
   taken and no change is lost.
 - **Alternatives.** The rules of 3.3, between the two places of the ride and from
-  the moment when the traveller can be there (for the first ride `ready_at`, or
-  now if that is later), for departures up to two hours after the end of the last
-  ride asked about. For that one `walk_after_s` goes from another stop by way of
-  that of the ride. A canceled or missed ride has them too. When the ride after it
-  cannot be taken or is not known, none of them has `keeps_connections`.
+  the moment when the traveller can be there, or now if that is later, for
+  departures up to two hours after the end of the last ride asked about. That moment
+  is `ready_at`, or the best known arrival of the ride before plus the walk. For the
+  last ride `walk_after_s` goes from another stop by way of that of the ride. A
+  canceled or missed ride has them too. When the ride before it cannot be taken or is
+  not known there are none: when the traveller is there depends on what they take
+  instead of that one. When the ride after it cannot be taken or is not known, none of
+  them has `keeps_connections`.
 - **Catching one.** `walk_before_s` counts from where the ride before ends, but for
   the first ride from the stop of that ride, where the traveller is at `ready_at`:
   the core does not know the origin. So one rule holds here and in a plan: the
   traveller catches a departure that leaves at least `walk_before_s` after they set
   out. That is at the `arrival` of the ride before; for the first ride when they
   leave the origin, here at `ready_at`; and now, when that is later. After a ride
-  the list has only those that also leave the time to change vehicles (5).
+  the list has only those that also leave the time to change vehicles (5). When the
+  arrival of the ride before is over, the traveller is on the way to the stop of this
+  one or waits there: `walk_before_s` is then what is left of that way, plus the walk
+  from there to another stop.
 - **Options.** `avoid_modes` and `walk_speed_mps` have the rules of 3.3 and are for
   the other departures: none is of these modes, and the walks to another stop
   take as long as at this speed. `walk_after_s` and the rides stay as they are.

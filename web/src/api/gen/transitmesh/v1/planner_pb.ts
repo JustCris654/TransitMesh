@@ -971,6 +971,10 @@ export type LegAlternative = Message<"transitmesh.v1.LegAlternative"> & {
    * `ready_at`; and now, when that is later. After a ride the list has only those
    * that leave at least 60 seconds later still, the time to change vehicles.
    *
+   * A ride whose arrival is over can still be in a refresh, because the vehicle may be
+   * late. For the ride after it these are then the seconds left on the way to its own
+   * stop, and from there to `from`.
+   *
    * @generated from field: optional uint32 walk_before_s = 17;
    */
   walkBeforeS?: number | undefined;
@@ -1278,8 +1282,8 @@ export type RefreshItineraryRequest = Message<"transitmesh.v1.RefreshItineraryRe
    * When the traveller can be at the stop where the first ride starts, as
    * `PlanRequest.departure`. Who is there already sends the time when they got
    * there, not the present one: with that the ride would be lost as soon as its
-   * timetable is over, and the vehicle may just be late. None of the `alternatives`
-   * of that ride has left before now. Empty: on board of the first ride already.
+   * timetable is over, and the vehicle may just be late. Empty: on board of the
+   * first ride already.
    *
    * @generated from field: string ready_at = 2;
    */
@@ -1485,9 +1489,10 @@ export type RideUpdate = Message<"transitmesh.v1.RideUpdate"> & {
 
   /**
    * Other departures between the two places, up to two hours after the end of the
-   * last ride of the request, as in `Leg.alternatives`. For a ride that has not begun, also a canceled one, when it
-   * is known from when the traveller can take another: from `ready_at` or now, the
-   * later one, or after the ride before.
+   * last ride of the request, as in `Leg.alternatives`: those that the traveller can
+   * still catch, by `LegAlternative.walk_before_s`. For a ride that has not begun,
+   * also a canceled one. None when the ride before cannot be taken or is not known:
+   * when the traveller is there depends on what they take instead of that one.
    *
    * @generated from field: repeated transitmesh.v1.LegAlternative alternatives = 10;
    */

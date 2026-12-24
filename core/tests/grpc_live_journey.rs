@@ -84,7 +84,7 @@ async fn stack() -> Stack {
             ("ring,ALL,L1,,17,", &ring),
             ("mill,ALL,F1,,,", &[("D", "14:00:00"), ("Mill A1", "14:10:00")]),
             ("mill,ALL,M1,,,", &[("Mill A1", "14:13:00"), ("Dock A2", "14:20:00")]),
-            ("mill,ALL,M2,,,", &[("Mill A2", "14:15:00"), ("Dock A1", "14:25:00")]),
+            ("mill,ALL,M2,,,", &[("Mill A2", "14:14:00"), ("Dock A1", "14:24:00")]),
             ("mill,ALL,M3,,,", &[("Mill A2", "14:25:00"), ("Dock A2", "14:35:00")]),
             ("mill,ALL,M4,,,", &[("Mill A2", "14:35:00"), ("Dock A1", "14:45:00")]),
         ],
@@ -392,8 +392,19 @@ async fn walks_to_and_from_other_stops_of_a_place() {
     let rides = [ride("city", "F1", [0, 1], 154), ride("city", "M2", [0, 1], 231)];
 
     // M1 leaves where the first bus ends, sooner than anybody is at the other stop.
-    let answer = stack.refresh("13:55", &rides).await;
-    assert_eq!(walks(&answer.rides[1]), ["M1 0 385", "M3 154 385", "M4 154 231"]);
+    // Two minutes after that bus should be there most of the way to M2 is behind, and
+    // later the traveller waits for what still leaves. The change is as tight as before.
+    for (now, expected) in [
+        ("14:10", &["M1 0 385", "M3 154 385", "M4 154 231"][..]),
+        ("14:12", &["M3 34 385", "M4 34 231"]),
+        ("14:25", &["M3 0 385", "M4 0 231"]),
+        ("14:26", &["M4 0 231"]),
+        ("14:36", &[]),
+    ] {
+        let answer = stack.ask(asked("13:55", &rides), now).await;
+        assert_eq!(walks(&answer.rides[1]), expected, "{now}");
+        assert_eq!(change(&answer.rides[1]), Some((86, Safe)));
+    }
     // Who is at the stop of M2 has to walk back for it.
     for (ready_at, expected) in [
         ("14:10", &["M1 154 385", "M3 0 385", "M4 0 231"][..]),
@@ -416,7 +427,8 @@ async fn a_refresh_survives_what_goes_wrong() {
     assert_eq!(line(bus), (Canceled, "08:00 08:10".into()));
     assert_eq!((change(bus), change(train), &answer.arrival), (None, None, &None));
     assert_eq!(others(bus), ["L1 08:00 true", "B2 08:30 false"]);
-    assert_eq!(line(train), (Scheduled, "08:20 08:50".into()));
+    // When the traveller is at the train depends on what they take instead.
+    assert_eq!((line(train), others(train)), ((Scheduled, "08:20 08:50".into()), vec![]));
 
     // It runs, but does not stop where the traveller wants to get off.
     stack.set(vec![skips("B1", "C")]);
