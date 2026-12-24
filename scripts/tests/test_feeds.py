@@ -2,12 +2,14 @@
 
 import argparse
 import datetime
+import http.server
 import importlib.util
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import zipfile
 
@@ -215,7 +217,7 @@ class RenewTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as data:
             source = os.path.join(data, "source.zip")
             one = feed("x", url=f"file://{source}")
-            args = argparse.Namespace(data_dir=data, binary="none")
+            args = argparse.Namespace(data_dir=data, binary="none", restart=None)
             states = {os.path.join(data, name): {"outputs": {}} for name in ("", "next", "waiting")}
 
             def renew(today):
@@ -251,25 +253,45 @@ class RenewTest(unittest.TestCase):
         texts = ("operator", "feed_name", "licence_name", "licence_url", "attribution")
         with tempfile.TemporaryDirectory() as tmp:
             source, data = os.path.join(tmp, "source.zip"), os.path.join(tmp, "data")
-            one = feed("x", url=f"file://{source}", service="graph-x", **{k: k for k in texts})
+            used, touch = os.path.join(data, "gtfs/x.zip"), f"touch {tmp}/{{service}}"
+            broken = []
+
+            def content(path):
+                with open(path, "rb") as f:
+                    return f.read()
+
+            class Graph(http.server.BaseHTTPRequestHandler):
+                """A graph that cannot load the files of broken."""
+
+                def do_GET(self):
+                    self.send_response(200)
+                    self.end_headers()
+                    status = "loading" if content(used) in broken else "ok"
+                    self.wfile.write(json.dumps({"status": status}).encode())
+
+                def log_message(self, *args):
+                    pass
+
+            graph = http.server.HTTPServer(("127.0.0.1", 0), Graph)
+            self.addCleanup(graph.server_close)
+            self.addCleanup(graph.shutdown)
+            threading.Thread(target=graph.serve_forever, daemon=True).start()
+            one = feed(
+                "x", url=f"file://{source}", service="graph-x", port=graph.server_port, **{k: k for k in texts}
+            )
             catalog = os.path.join(tmp, "catalog.json")
             with open(catalog, "w", encoding="utf-8") as f:
                 json.dump({"feeds": [one]}, f)
 
             def renew(restart):
                 cmd = [sys.executable, os.path.join(SCRIPTS, "feeds.py"), "--catalog", catalog]
-                cmd += ["--data-dir", data, "renew", "--binary", "none", "--restart", restart]
+                cmd += ["--data-dir", data, "renew", "--binary", "none", "--timeout", "3", "--restart", restart]
                 run = subprocess.run(cmd, capture_output=True, text=True)
                 return run.returncode, run.stdout
-
-            def content(path):
-                with open(path, "rb") as f:
-                    return f.read()
 
             def day(n):
                 return f"{datetime.date.today() + datetime.timedelta(n):%Y%m%d}"
 
-            used, touch = os.path.join(data, "gtfs/x.zip"), f"touch {tmp}/{{service}}"
             self.write_feed(source, day(-9), day(60))
             first = content(source)
             self.assertIn("renewed: x", renew(touch)[1])
@@ -284,6 +306,22 @@ class RenewTest(unittest.TestCase):
             self.assertEqual(content(used), content(source))
             self.assertEqual(content(os.path.join(data, "previous/gtfs/x.zip")), first)
 
+            code, report = renew("false")
+            self.assertEqual(code, 1)
+            self.assertNotIn("renewed", report)
+            self.assertIn("restart failed: x", report, "repeated until it works")
+
+            broken.append(content(used))
+            for _ in range(2):
+                code, report = renew(touch)
+                self.assertEqual(code, 1)
+                self.assertNotIn("renewed", report)
+                self.assertIn("refused: x: its graph did not start", report)
+                self.assertEqual(content(used), first)
+
+            self.write_feed(source, day(-9), day(91))
+            self.assertEqual(renew(touch)[0], 0)
+            self.assertEqual(content(used), content(source))
             os.replace(os.path.join(data, "previous/gtfs/x.zip"), used)
             self.assertEqual(renew("false"), (0, "unchanged: 1\n"), "an old file put back by hand stays")
 
