@@ -94,16 +94,16 @@ Every graph has numbers about itself at `GET /metrics` on its port, in the text 
 | Metric | Labels | What |
 | --- | --- | --- |
 | `tm_core_requests_total` | `method`, `result` | Answers. `result` is `ok` or the [code of the error](contracts.md#11-errors). |
-| `tm_core_searches` | `state` | Searches of journeys that are `running` and `waiting`. |
+| `tm_core_searches` | `state` | Searches of journeys now: `running`, `waiting` for their first turn, and `stalled` by a graph that is slow or hangs. A stalled one lets others run. |
 | `tm_core_searches_refused_total` | | Those refused because too many were waiting. |
-| `tm_core_search_seconds` | `le` | Histogram of their time, the wait included. |
+| `tm_core_search_seconds` | `le` | Histogram of the time of the others, the wait included. A search whose client went away counts until then; it has no answer in `tm_core_requests_total`. |
 | `tm_core_graph_in_use` | `feed_id` | 1 when the core plans with the graph, else 0. |
-| `tm_core_graph_calls_total`, `tm_core_graph_call_failures_total` | `feed_id` | Calls to a graph, one of them for every reading of the page, and those that failed. |
+| `tm_core_graph_calls_total`, `tm_core_graph_call_failures_total` | `feed_id` | Calls to a graph, one of them for every reading of the page, and those that failed or were refused. A trip or a stop that the graph does not have is no failure. |
 | `tm_core_rebuild_timestamp_seconds` | | When the graphs in use last changed. |
 | `tm_core_sharing_updated_timestamp_seconds` | `system_id` | Time of the shared vehicles, 0 before they are read. |
 | `tm_graph_first_day_timestamp_seconds`, `tm_graph_last_day_timestamp_seconds` | `feed_id` | First and last day of the timetable, at 00:00 UTC. |
 | `tm_graph_stops`, `tm_graph_trips` | `feed_id` | Size of the timetable. |
-| `tm_graph_realtime_answer_timestamp_seconds` | `feed_id`, `n`, `source` | Last good answer of a real-time source, 0 before the first. `n` is its place in the options. |
+| `tm_graph_realtime_answer_timestamp_seconds` | `feed_id`, `n`, `source` | Last good answer of a real-time source, 0 before the first. An empty GTFS Realtime message is as old as it says itself. `n` is its place in the options. |
 | `tm_graph_realtime_errors_total` | `feed_id`, `n`, `source` | Requests to it without a good answer. |
 | `tm_graph_realtime_trips` | `feed_id`, `matched` | Trips that the sources tell about now, `true` for those that fit the timetable. |
 
