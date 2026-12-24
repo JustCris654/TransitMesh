@@ -292,6 +292,7 @@ impl Index {
             bearing: number("Bearing").map(|b| b as f32),
             trip: Some(trip),
             stop_id: stop.map(|s| feed.stop_id(s).to_string()),
+            stop_sequence: None,
             measured_at,
         };
         let valid_until = self.time(activity, "ValidUntilTime");
