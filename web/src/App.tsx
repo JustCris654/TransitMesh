@@ -60,13 +60,7 @@ export function App() {
       const [first] = response.itineraries
       // Earlier and later itineraries leave the selection alone.
       if (first) setSelectedKey((key) => key ?? getItineraryKey(first))
-      void refreshIfUnknown(collectPlanFeedIds(response))
-    },
-    [refreshIfUnknown],
-  )
-  const handleStopsFeedIds = useCallback(
-    (feedIds: string[]) => {
-      void refreshIfUnknown(feedIds)
+      refreshIfUnknown(collectPlanFeedIds(response))
     },
     [refreshIfUnknown],
   )
@@ -285,7 +279,7 @@ export function App() {
         onUseStop={handleUseStop}
         onUsePoint={handleUsePoint}
         onStopsZoomChange={setIsStopsZoom}
-        onStopsFeedIds={handleStopsFeedIds}
+        onStopsFeedIds={refreshIfUnknown}
         onEndpointDrag={handleUsePoint}
         onMove={handleMapMove}
         pointsToShow={pointsToShow}
