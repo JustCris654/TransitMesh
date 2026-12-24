@@ -810,18 +810,21 @@ source, or while no source answers, every endpoint answers from it alone.
   before the first prediction therefore keeps the time that it had in the last
   state with the run: the last prediction of its own. A run that the sources no
   longer have is forgotten 5 minutes after its end.
-- **Place of the vehicle.** The position of the vehicle, if it is not more than 3
-  minutes old, limits every time, whatever the source predicts. Some sources name
-  the last stop until the vehicle is at the next one, others the next one while it
-  is still at the last, so the coordinates tell which of the two it has left; less
-  than 50 m from a stop it is there. A stop behind the vehicle is never later than
-  the moment of the position, also when the graph never saw a prediction for it: no
-  list of departures from now on has it. The vehicle does not leave the stop where
-  it is, or come to one ahead, before that moment. At its first stop, and a ferry at
-  any stop, it leaves a minute after it at the earliest: vehicles wait there. While
-  it stays the stops after it become as late, up to the next prediction. A ferry also
-  waits for its planned departure. Before its planned departure a run has left its
-  first stop only when the position names a later one.
+- **Place of the vehicle.** The position of the vehicle, if it is not more than
+  3 minutes old, limits every time, whatever the source predicts. Some sources
+  name the last stop until the vehicle is at the next one, others the next one
+  while it is still at the last, so the coordinates tell which of the two it
+  has left; less than 50 m from a stop it is there. A stop behind the vehicle
+  is never later than the moment of the position, also when the graph never saw
+  a prediction for it: no list of departures from now on has it. The vehicle
+  does not leave the stop where it is, or come to one ahead, before that
+  moment. At its first stop, and a ferry at any stop, it leaves a minute after
+  it at the earliest: vehicles wait there. While it stays the stops after it
+  become as late, up to the next prediction. To the stop that it comes to next
+  it needs as much of the planned time as it has of the way, of which a minute
+  counts. A ferry also waits for its planned departure. Before its planned
+  departure a run has left its first stop only when the position names a later
+  one.
 - **Versions.** Each new state has a `realtime_version`. The graph keeps the
   last two, so that all calls of one search see the same state: the core sends
   back the version of its first answer. The graph answers with the current state

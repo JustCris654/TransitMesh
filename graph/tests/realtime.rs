@@ -417,9 +417,9 @@ async fn a_stop_that_was_passed_keeps_its_time() {
         answer.vehicles[0].measured_at = MIDNIGHT + i64::from(hm(8, 1));
         answer
     };
-    apply(&state, hm(8, 1), failing(&[(2, hm(8, 3)), (3, hm(8, 13))]));
-    apply(&state, hm(8, 5), failing(&[(3, hm(8, 9))]));
-    assert_eq!(departures(&app).await[1], hm(8, 3));
+    apply(&state, hm(8, 1), failing(&[(2, hm(8, 11)), (3, hm(8, 21))]));
+    apply(&state, hm(8, 13), failing(&[(3, hm(8, 22))]));
+    assert_eq!(departures(&app).await[1], hm(8, 11));
 
     // In the end the source has only one delay for the run.
     let (state, app) = start(load_fixture());
@@ -458,12 +458,20 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
     // Still at A, and still at B.
     for named in [1, 2] {
         let (state, app) = start(load_fixture());
-        apply(&state, hm(8, 3), seen(&[(1, hm(8, 1)), (2, hm(8, 12))], Some((named, 0.0))));
+        apply(&state, hm(8, 3), seen(&[(1, hm(8, 1)), (2, hm(8, 13))], Some((named, 0.0))));
         assert_eq!(departures(&app).await[0], hm(8, 4));
-        apply(&state, hm(8, 14), seen(&[(3, hm(8, 22))], Some((named + 1, 1.0))));
-        assert_eq!(departures(&app).await, [hm(8, 4), hm(8, 14), hm(8, 22)]);
+        apply(&state, hm(8, 14), seen(&[(3, hm(8, 25))], Some((named + 1, 1.0))));
+        assert_eq!(departures(&app).await, [hm(8, 4), hm(8, 14), hm(8, 25)]);
         let (_, trip) = get(&app, &format!("/v1/trips/R1_0800?date={DATE}")).await;
-        assert_eq!(trip["stop_times"][1]["realtime_arrival"], hm(8, 12), "it is there");
+        assert_eq!(trip["stop_times"][1]["realtime_arrival"], hm(8, 13), "it is there");
+    }
+    // It is not yet at B when the source predicts, half-way and just before.
+    let (state, app) = start(load_fixture());
+    for (now, way, earliest) in [(hm(8, 15), 0.5, 60), (hm(8, 18), 0.95, 30)] {
+        apply(&state, now, seen(&[(2, hm(8, 14)), (3, hm(8, 26))], Some((1, way))));
+        let times = departures(&app).await;
+        assert!((earliest - 3..=earliest).contains(&(times[1] - now)), "{way} {times:?}");
+        assert_eq!(times[2], hm(8, 26));
     }
     // On its way to A before the start, from the side of B.
     let (state, app) = start(load_fixture());
