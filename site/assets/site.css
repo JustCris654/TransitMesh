@@ -486,6 +486,18 @@ pre code {
   background: none;
 }
 
+.code[data-lang='text'] pre {
+  white-space: normal;
+}
+
+.code .line {
+  display: block;
+  min-height: 1lh;
+  padding-left: 2ch;
+  text-indent: -2ch;
+  white-space: pre-wrap;
+}
+
 .comment {
   color: var(--quiet);
 }
@@ -776,6 +788,27 @@ footer {
 
   .menu a {
     padding: 0.6rem 0;
+  }
+
+  .stack thead {
+    display: none;
+  }
+
+  .stack tr {
+    display: block;
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .stack td {
+    display: inline;
+    padding: 0 0.5rem 0 0;
+    border: 0;
+  }
+
+  .stack td:last-child {
+    display: block;
+    padding-top: 0.15rem;
   }
 
   main {

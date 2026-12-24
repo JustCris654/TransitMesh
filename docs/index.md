@@ -12,7 +12,7 @@ This guide sets up two networks that meet at a border: the public transport of L
 
 - [Rust](https://rustup.rs) 1.83 or later, to build the two programs. With Docker instead, see [Deploy](deploy.md#with-docker-compose).
 - `curl`, [`jq`](https://jqlang.org) and [`osmium`](https://osmcode.org/osmium-tool/), which cuts and joins maps. Its package is called `osmium-tool` on Debian, Ubuntu and Homebrew.
-- 300 MB of downloads.
+- Room for about 260 MB of downloads.
 
 ```bash
 git clone https://github.com/JustCris654/TransitMesh.git
