@@ -24,11 +24,11 @@ use super::realtime::Realtime;
 use crate::alternatives::{enough_to_spare_s, place, Departures, Gap, Other};
 use crate::graph_client::{CallStats, GraphError};
 use crate::graphs::RegionalGraph;
-use crate::own::way_from_parking;
+use crate::own::{ride_from_stop_s, way_from_parking};
 use crate::plan::{check_own_vehicle, check_point, resolve_departure, ServiceClock};
-use crate::planner::{PlanGraphs, Segments};
+use crate::planner::{takes_bicycle, PlanGraphs, Segments};
 use crate::raptor::{PatternStore, Ride};
-use crate::stops::StopIdx;
+use crate::stops::{Changes, StopIdx};
 use crate::street::Snap;
 use crate::walk::{shortest_path, walk_duration_s};
 use crate::{ApiError, Planner};
@@ -143,6 +143,9 @@ pub async fn refresh(
     own_vehicle.as_ref().map(check_use).transpose()?;
     let to_place = request.to_place.map(convert::stop_ref);
     let to_place = to_place.map_or(Vec::new(), |stop| planner.stops_of_place(&stop));
+    let on_board = own_vehicle.as_ref().filter(|own| own.uses == [VehicleUse::OnBoard]);
+    let max_bicycle_s =
+        on_board.map(|own| own.max_ride()).transpose().map_err(ApiError::invalid_request)?;
     // The way to a vehicle that waits leads there, also from a stop of the place.
     let (end, to_place) = match own_vehicle.filter(|own| own.parked_at.is_some()) {
         Some(own) => (destination.and_then(|to| way_from_parking(planner, &own, &to)), Vec::new()),
@@ -160,7 +163,7 @@ pub async fn refresh(
     let (vehicles, alerts) = (vehicles?, alerts?);
     let journey = Journey {
         avoid_modes,
-        walk_mps,
+        changes: planner.changes(walk_mps, max_bicycle_s),
         end,
         to_place,
         ..Journey::new(planner, rides, &seen, ready_at.transpose()?, now.fixed_offset())
@@ -179,6 +182,11 @@ pub async fn refresh(
             planner.trip_segments(&o.store, listed, &mut graphs, &mut CallStats::default()).await;
         // Without an answer the times count as those of the timetable.
         segments = answer.unwrap_or_default();
+        if max_bicycle_s.is_some() {
+            for (listed, _) in &mut found {
+                listed.retain(|other| takes_bicycle(&o.store, &segments, &other.ride));
+            }
+        }
     }
 
     let refreshed = |i: usize| {
@@ -384,7 +392,7 @@ struct Journey<'a> {
     enough_s: i64,
     /// Those of the request, for other departures.
     avoid_modes: Vec<Mode>,
-    walk_mps: Option<f64>,
+    changes: Changes<'a>,
     /// Where the last walk leads: to the destination, or to the own vehicle that waits
     /// so many seconds from it.
     end: Option<(Snap, u32)>,
@@ -417,7 +425,7 @@ impl<'a> Journey<'a> {
             change_s: planner.params.min_transfer_s.into(),
             enough_s: enough_to_spare_s(on_board.sum::<i64>() as ServiceTime).into(),
             avoid_modes: Vec::new(),
-            walk_mps: None,
+            changes: Changes::default(),
             end: None,
             to_place: Vec::new(),
         }
@@ -503,6 +511,7 @@ impl<'a> Journey<'a> {
         let mut store =
             planner.pattern_store(&clock, false, from, until.min(from + MAX_WINDOW_SECONDS));
         store.avoid_modes.clone_from(&self.avoid_modes);
+        store.with_bicycle = self.changes.bicycle.is_some();
         stops.sort_unstable();
         stops.dedup();
         let mut graphs = PlanGraphs::new(planner.graphs.len());
@@ -521,10 +530,16 @@ impl<'a> Journey<'a> {
             return Some(0);
         }
         let Planner { street, stops, params, .. } = self.planner;
-        let ((end, from_there_s), start) = (self.end?, stops.snaps[stop as usize].as_ref()?);
-        let walk = shortest_path(street, start, &end, MAX_ACCESS_M.into())?;
-        let speed = self.walk_mps.unwrap_or(params.walk_speed_mps);
-        Some((walk_duration_s(walk.distance_m, speed) + from_there_s) as ServiceTime)
+        let (end, from_there_s) = self.end?;
+        let start = stops.snaps[stop as usize].as_ref();
+        let walk = start.and_then(|start| shortest_path(street, start, &end, MAX_ACCESS_M.into()));
+        let speed = self.changes.walk_mps.unwrap_or(params.walk_speed_mps);
+        let walk_s = walk.map(|walk| walk_duration_s(walk.distance_m, speed) + from_there_s);
+        let ride_s = self
+            .changes
+            .bicycle
+            .and_then(|(_, max_s)| ride_from_stop_s(self.planner, stop, &end, max_s));
+        walk_s.into_iter().chain(ride_s).min().map(|s| s as ServiceTime)
     }
 
     /// The rides that can take the place of the `i`-th one, and whether missing it
@@ -538,7 +553,7 @@ impl<'a> Journey<'a> {
             linked: &self.planner.stops,
             places: &self.planner.search,
             store,
-            changes: self.planner.changes(self.walk_mps, None),
+            changes: self.changes,
             latest: ServiceTime::MAX / 2,
         };
         let change_s = self.change_s as ServiceTime;

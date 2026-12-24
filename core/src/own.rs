@@ -581,6 +581,20 @@ pub fn way_from_parking(
     Some((foot, way.duration_s()))
 }
 
+/// The seconds from `stop` to `destination` on a bicycle that was on board.
+pub fn ride_from_stop_s(
+    planner: &Planner,
+    stop: StopIdx,
+    destination: &Snap,
+    max_ride_s: u32,
+) -> Option<u32> {
+    let ends = [*planner.bicycles.riding.snap(stop)?, *destination];
+    let bicycle = Vehicle::new(planner, Mode::Bicycle);
+    let around_s = [PLATFORM_S, 0];
+    let way = bicycle.way(planner, Travel::RideThenWalk, ends, around_s, max_ride_s)?;
+    Some(way.duration_s())
+}
+
 /// What a plan can ask for.
 pub fn known_uses(planner: &Planner) -> Vec<OwnVehicleUses> {
     let uses = |mode| {
