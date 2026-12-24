@@ -392,7 +392,8 @@ def clip_args(feed, poly):
 
 def download(feed, url, data_dir, outputs, known=None):
     """Downloads the file of a feed, which takes its place only when it is one.
-    Nothing happens when it is the one of the record known (see curl)."""
+    Nothing happens when it is the one of the record known, by what the server
+    says (see curl) or by its content."""
     raw = data_path(data_dir, raw_file(feed))
     part = raw + ".part"
     log(f"{feed['id']}: asking for {url}")
@@ -404,6 +405,11 @@ def download(feed, url, data_dir, outputs, known=None):
     except FeedError:
         os.remove(part)  # an error page, for example
         raise
+    record["sha256"] = sha256(part)
+    if known and known.get("sha256") == record["sha256"]:
+        known.update(record)
+        os.remove(part)
+        return
     os.replace(part, raw)
     outputs[rel(data_dir, raw)] = record
 
