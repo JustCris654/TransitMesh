@@ -123,7 +123,7 @@ impl Overlay {
             }
             let run = vehicle.trip.as_ref().and_then(|r| find_run(feed, &clock, r));
             let Some(run) = run else { continue };
-            if let Some(place) = place_of(feed, &clock, run, vehicle) {
+            if let Some(place) = place_of(feed, &clock, run, vehicle, before) {
                 let known = places.entry(run).or_insert(place);
                 *known = place.min(*known);
             }
@@ -506,12 +506,17 @@ fn place_of(
     clock: &Clock,
     (trip, date): (u32, NaiveDate),
     vehicle: &Vehicle,
+    before: Option<&Overlay>,
 ) -> Option<Place> {
-    let named = position_in_trip(feed, trip, vehicle)?;
     let seen_at = vehicle.measured_at.min(clock.now.timestamp()) - clock.start_of(date);
     let seen_at = seen_at as ServiceTime;
     let trip = &feed.trips[trip as usize];
     let pattern = &feed.patterns[trip.pattern as usize];
+    let planned = pattern.departures(trip.row as usize);
+    let known = before.and_then(|o| o.last_known(&trip.trip_id, date));
+    let known = known.filter(|k| k.stops.len() == planned.len());
+    let departures = known.map_or(planned, |k| &k.departures);
+    let named = position_in_trip(feed, trip, vehicle, seen_at, departures)?;
     let point = |i: usize| {
         let stop = &feed.stops[pattern.stops[i] as usize].stop;
         [stop.lon, stop.lat]
@@ -523,7 +528,7 @@ fn place_of(
     let detour = |i: usize| to(i) - metres(point(i), point(named));
     let is_beyond = || match named {
         // It can come from anywhere to its first stop.
-        0 => pattern.first_departure(trip.row as usize) <= seen_at && detour(1) < 0.0,
+        0 => planned[0] <= seen_at && detour(1) < 0.0,
         _ => detour(named + 1) < detour(named - 1),
     };
     let next_stop = if is_at(named) {
@@ -531,7 +536,7 @@ fn place_of(
     } else if named > 0 && is_at(named - 1) {
         named - 1
     } else {
-        named + usize::from(named + 1 < pattern.stops.len() && is_beyond())
+        named + usize::from(named + 1 < planned.len() && is_beyond())
     };
     let waits = next_stop == 0 || is_ferry(feed, trip.route);
     let leaves_at = seen_at + if waits { WAIT_S } else { 0 };
@@ -539,10 +544,9 @@ fn place_of(
     // The rest of the way takes as long as in the timetable. Of that a minute counts: by
     // then there is another position, and the source knows better how fast it goes.
     let next = next_stop + usize::from(leaves_at.is_some());
-    let way = if (1..pattern.stops.len()).contains(&next) {
-        let row = trip.row as usize;
-        let planned = pattern.arrivals(row)[next] - pattern.departures(row)[next - 1];
-        f64::from(planned) * to(next) / (to(next) + to(next - 1)).max(1.0)
+    let way = if (1..planned.len()).contains(&next) {
+        let time = pattern.arrivals(trip.row as usize)[next] - planned[next - 1];
+        f64::from(time) * to(next) / (to(next) + to(next - 1)).max(1.0)
     } else {
         0.0
     };
@@ -554,17 +558,26 @@ fn place_of(
     })
 }
 
-/// The position in its trip of the stop that a vehicle names.
-fn position_in_trip(feed: &Feed, trip: u32, vehicle: &Vehicle) -> Option<usize> {
-    let trip = &feed.trips[trip as usize];
+/// The position in its trip of the stop that a vehicle names. `departures` are the
+/// best known ones.
+fn position_in_trip(
+    feed: &Feed,
+    trip: &TripRec,
+    vehicle: &Vehicle,
+    seen_at: ServiceTime,
+    departures: &[ServiceTime],
+) -> Option<usize> {
     let stops = &feed.patterns[trip.pattern as usize].stops;
     let id = vehicle.stop_id.as_deref();
     let is_there =
         |&i: &usize| i < stops.len() && id.is_none_or(|id| feed.stop_id(stops[i]) == id);
     match vehicle.stop_sequence {
         Some(sequence) => trip.position_of(sequence).filter(is_there),
-        // The run can come there twice: the first time hides nothing.
-        None => id.and_then(|_| (0..stops.len()).find(is_there)),
+        // The run can come there twice, as at both ends of a round.
+        None => id.and_then(|_| {
+            let visits = (0..stops.len()).filter(is_there);
+            visits.min_by_key(|&i| (departures[i] - seen_at).abs())
+        }),
     }
 }
 
