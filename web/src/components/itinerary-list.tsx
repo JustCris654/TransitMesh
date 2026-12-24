@@ -1,8 +1,9 @@
 import type { Itinerary } from '../api/contract.ts'
 import { formatChanges, formatClock, formatDistance, formatDuration, getDayOffset } from '../lib/format.ts'
 import { countNetworkChanges, getItineraryKey, isTransitLeg } from '../lib/legs.ts'
+import { NO_TRAFFIC } from '../lib/own-vehicle.ts'
 import { collectAlerts } from '../lib/realtime.ts'
-import { describeSharedRides } from '../lib/sharing.ts'
+import { describeRides } from '../lib/sharing.ts'
 import { LegChips } from './leg-chips.tsx'
 
 /** Clickable itinerary cards: times, total duration, changes, walking and leg chips. */
@@ -27,7 +28,7 @@ export function ItineraryList({
             <button type="button" className="itinerary-card" aria-current={itinerary === selectedItinerary || undefined} onClick={() => onOpen(key)}>
               <ItinerarySummary itinerary={itinerary} referenceDate={referenceDate} />
               <LegChips legs={itinerary.legs} />
-              <AlertCount count={collectAlerts(itinerary.legs).length} />
+              <CardWarnings itinerary={itinerary} />
             </button>
           </li>
         )
@@ -36,12 +37,15 @@ export function ItineraryList({
   )
 }
 
-/** The texts are in the detail: a card only says that there are some. */
-function AlertCount({ count }: { count: number }) {
-  if (count === 0) return null
+/** The texts are in the detail: a card only says that there is something to read. */
+function CardWarnings({ itinerary: { legs, vehicle_use } }: { itinerary: Itinerary }) {
+  const alerts = collectAlerts(legs).length
+  const isBicycleUnsure = vehicle_use === 'on_board' && legs.some((leg) => leg.bicycles?.state === 'unknown')
+  const warnings = [isBicycleUnsure && 'Bici a bordo da verificare', alerts > 0 && (alerts === 1 ? '1 avviso' : `${alerts} avvisi`)].filter(Boolean)
+  if (warnings.length === 0) return null
   return (
-    <span className="alert-count">
-      <span aria-hidden="true">⚠</span> {count === 1 ? '1 avviso' : `${count} avvisi`}
+    <span className="card-warnings">
+      <span aria-hidden="true">⚠</span> {warnings.join(' · ')}
     </span>
   )
 }
@@ -72,11 +76,18 @@ export function ItinerarySummary({ itinerary, referenceDate }: { itinerary: Itin
 /** `1 cambio · 2,1 km in bici · 300 m a piedi`, or `solo a piedi · 1,2 km`. */
 function describeItinerary(itinerary: Itinerary) {
   const walk = formatDistance(itinerary.walk_distance_m)
-  const rides = describeSharedRides(itinerary.legs)
+  const rides = describeRides(itinerary.legs)
   const hasTransit = itinerary.legs.some(isTransitLeg)
   if (!hasTransit && rides.length === 0) return `solo a piedi · ${walk}`
   const changes = formatChanges({ transfers: itinerary.transfers, networkChanges: countNetworkChanges(itinerary) })
-  return [...(hasTransit ? [changes] : []), ...rides, `${walk} a piedi`].join(' · ')
+  const isByOwnCar = itinerary.legs.some((leg) => leg.own_vehicle && leg.mode === 'car')
+  return [
+    ...(hasTransit ? [changes] : []),
+    ...rides,
+    // With the own vehicle there is often no walk at all.
+    ...(itinerary.walk_distance_m > 0 || itinerary.vehicle_use === null ? [`${walk} a piedi`] : []),
+    ...(isByOwnCar ? [NO_TRAFFIC] : []),
+  ].join(' · ')
 }
 
 function DayOffset({ days }: { days: number }) {

@@ -52,6 +52,15 @@ describe('earlier and later itineraries', () => {
     }
   })
 
+  it('goes on from the end of the usual list, and keeps the same trips with the bicycle on board', () => {
+    const last = rides.at(-1)!
+    const onBoard = { ...last, vehicle_use: 'on_board' as const, departure: '2026-11-30T10:30:00+01:00' }
+    const itineraries = [...known.itineraries, onBoard]
+    const { departure } = toMoreRequest({ request, itineraries, direction: 'later', timeZone: TIME_ZONE })
+    expect(Date.parse(departure!)).toBeLessThan(Date.parse(onBoard.departure))
+    expect(mergeItineraries({ known, more: { ...known, itineraries }, direction: 'later', isArriveBy: false }).itineraries).toContain(onBoard)
+  })
+
   it('takes nothing from a core that ignores arrive_by', () => {
     const more = plan({ ...extend('earlier').next, arrive_by: false })
     expect(mergeItineraries({ known, more, direction: 'earlier', isArriveBy: false }).itineraries).toEqual(known.itineraries)

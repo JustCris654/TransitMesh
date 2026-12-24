@@ -43,13 +43,17 @@ function getLastDeparture(itineraries: Itinerary[]) {
   return Math.max(...withTrips(itineraries).map(({ departure }) => Date.parse(departure)))
 }
 
-/** A walk or a shared vehicle leaves at any time: it says nothing about where the list ends. */
+/**
+ * A walk or a vehicle leaves at any time: it says nothing about where the list ends.
+ * The itineraries with the own vehicle have a list of their own, which can end elsewhere.
+ */
 function withTrips(itineraries: Itinerary[]) {
   const timed = itineraries.filter(({ legs }) => legs.some((leg) => leg.trip_id !== null))
-  return timed.length > 0 ? timed : itineraries
+  const usual = timed.filter(({ vehicle_use }) => vehicle_use === null)
+  return [usual, timed, itineraries].find((list) => list.length > 0) ?? []
 }
 
-function getTripsKey({ legs }: Itinerary) {
+function getTripsKey({ legs, vehicle_use }: Itinerary) {
   // The day tells the runs of one trip apart; a time could have a new prediction.
-  return legs.map((leg) => (leg.trip_id === null ? leg.mode : `${leg.feed_id} ${leg.trip_id} ${(leg.scheduled_departure ?? leg.departure).slice(0, 10)}`)).join('|')
+  return `${vehicle_use}|` + legs.map((leg) => (leg.trip_id === null ? leg.mode : `${leg.feed_id} ${leg.trip_id} ${(leg.scheduled_departure ?? leg.departure).slice(0, 10)}`)).join('|')
 }
