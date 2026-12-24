@@ -375,6 +375,17 @@ fn seen(calls: &[(u32, i32)], place: Option<(u32, f64)>) -> Snapshot {
     }
 }
 
+/// The fixture with one part of `stop_times.txt` replaced.
+fn feed_with(name: &str, old: &str, new: &str) -> Feed {
+    let dir = copy_fixture(name);
+    let times = std::fs::read_to_string(dir.join("stop_times.txt")).unwrap();
+    assert!(times.contains(old));
+    std::fs::write(dir.join("stop_times.txt"), times.replace(old, new)).unwrap();
+    let feed = Feed::load(&dir, FeedMeta::actv("tiny"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    feed.unwrap()
+}
+
 fn start(feed: Feed) -> (AppState, Router) {
     let state = AppState::ready(feed);
     (state.clone(), app(state))
@@ -486,6 +497,11 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
     apply(&state, hm(8, 1), seen(&[(2, hm(8, 12))], Some((1, 0.0))));
     apply(&state, hm(8, 5), seen(&[], Some((1, 0.0))));
     assert_eq!(departures(&app).await, [hm(8, 6), hm(8, 16), hm(8, 26)]);
+    // Also when the second stop is just round the corner, and predicted for now.
+    let near = ("R1_0800,08:10:00,08:10:00", "R1_0800,08:00:00,08:00:00");
+    let (state, app) = start(feed_with("near", near.0, near.1));
+    apply(&state, hm(8, 3), seen(&[(2, hm(8, 3))], Some((1, 0.0))));
+    assert_eq!(departures(&app).await[..2], [hm(8, 4), hm(8, 4)]);
     // An early ferry waits at B for its planned departure, and a late one for a while.
     let mut ferries = load_fixture();
     ferries.routes.iter_mut().for_each(|r| r.mode = Mode::Ferry);
@@ -500,13 +516,9 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
 /// A run that ends at its first stop: `R1_0800` goes back from C to A, 8:40.
 #[tokio::test]
 async fn a_round_ends_where_it_began() {
-    let dir = copy_fixture("round");
-    let mut times = std::fs::read_to_string(dir.join("stop_times.txt")).unwrap();
-    times.push_str("R1_0800,08:40:00,08:40:00,A,4,\n");
-    std::fs::write(dir.join("stop_times.txt"), times).unwrap();
-    let feed = Feed::load(&dir, FeedMeta::actv("tiny"));
-    std::fs::remove_dir_all(&dir).unwrap();
-    let (state, app) = start(feed.unwrap());
+    let end = "R1_0800,08:20:00,08:20:00,C,3,2500\n";
+    let round = format!("{end}R1_0800,08:40:00,08:40:00,A,4,\n");
+    let (state, app) = start(feed_with("round", end, &round));
 
     // At the end its position has no number of the stop.
     apply(&state, hm(8, 30), seen(&[(4, hm(8, 44))], Some((4, 1.5))));
