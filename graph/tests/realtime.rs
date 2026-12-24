@@ -494,12 +494,15 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
     apply(&state, hm(8, 2), seen(&[(2, hm(8, 3))], Some((1, -2.0))));
     let times = departures(&app).await;
     assert!((hm(8, 4)..hm(8, 5)).contains(&times[0]) && times[1] >= times[0], "{times:?}");
-    // The source still names A when the bus has gone by B.
+    // The source still names A when the bus has gone by B, and then no stop.
     let (state, app) = start(load_fixture());
-    for (now, way) in [(hm(8, 9), 0.8), (hm(8, 11), 1.2), (hm(8, 13), 1.5)] {
-        apply(&state, now, seen(&[(3, hm(8, 21))], Some((1, way))));
-        assert_eq!(departures(&app).await[1], hm(8, 10));
+    for (now, named, way) in [(16, Some(1), 0.8), (18, Some(1), 1.2), (20, None, 1.5)] {
+        let mut answer = seen(&[(3, hm(8, 19))], Some((1, way)));
+        answer.vehicles[0].stop_sequence = named;
+        apply(&state, hm(8, now), answer);
     }
+    let times = departures(&app).await;
+    assert!(times[1] <= hm(8, 18) && times[2] > hm(8, 20), "{times:?}");
     // On its way to A before the start, from the side of B.
     let (state, app) = start(load_fixture());
     apply(&state, hm(7, 55), seen(&[(1, hm(8, 0))], Some((1, 0.5))));

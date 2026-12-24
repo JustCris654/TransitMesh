@@ -635,7 +635,9 @@ fn place_of(
         return last;
     }
     let departures = known.map_or(planned, |k| &k.departures);
-    let named = position_in_trip(feed, trip, vehicle, seen_at, departures)?;
+    let named = position_in_trip(feed, trip, vehicle, seen_at, departures);
+    // Without a stop of the trip it goes on from its last place.
+    let named = named.or_else(|| Some(last?.next_stop))?;
     let point = |i: usize| {
         let stop = &feed.stops[pattern.stops[i] as usize].stop;
         [stop.lon, stop.lat]
@@ -719,14 +721,13 @@ fn position_in_trip(
     let id = vehicle.stop_id.as_deref();
     let is_there =
         |&i: &usize| i < stops.len() && id.is_none_or(|id| feed.stop_id(stops[i]) == id);
-    match vehicle.stop_sequence {
-        Some(sequence) => trip.position_of(sequence).filter(is_there),
+    let by_sequence = vehicle.stop_sequence.and_then(|s| trip.position_of(s)).filter(is_there);
+    by_sequence.or_else(|| {
+        id?;
         // The run can come there twice, as at both ends of a round.
-        None => id.and_then(|_| {
-            let visits = (0..stops.len()).filter(is_there);
-            visits.min_by_key(|&i| (departures[i] - seen_at).abs())
-        }),
-    }
+        let visits = (0..stops.len()).filter(is_there);
+        visits.min_by_key(|&i| (departures[i] - seen_at).abs())
+    })
 }
 
 /// Predicted times for a run of the timetable: a stop without a prediction has
