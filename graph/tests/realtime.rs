@@ -481,14 +481,48 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
         let (_, trip) = get(&app, &format!("/v1/trips/R1_0800?date={DATE}")).await;
         assert_eq!(trip["stop_times"][1]["realtime_arrival"], hm(8, 13), "it is there");
     }
-    // It is not yet at B when the source predicts, half-way and just before.
+    // It is not yet at B when the source predicts, half-way and just before, and stands there.
     let (state, app) = start(load_fixture());
-    for (now, way, earliest) in [(hm(8, 15), 0.5, 60), (hm(8, 18), 0.95, 30)] {
+    for (now, way, earliest) in [(hm(8, 15), 0.5, 75), (hm(8, 18), 0.95, 45)] {
         apply(&state, now, seen(&[(2, hm(8, 14)), (3, hm(8, 26))], Some((1, way))));
         let times = departures(&app).await;
         assert!((earliest - 3..=earliest).contains(&(times[1] - now)), "{way} {times:?}");
         assert_eq!(times[2], hm(8, 26));
     }
+    // It comes from two kilometres before A, whatever the source predicts, and then stands.
+    let (state, app) = start(load_fixture());
+    for (now, way) in [(1, -3.0), (2, -2.0)] {
+        apply(&state, hm(8, now), seen(&[(2, hm(8, 3))], Some((1, way))));
+    }
+    let times = departures(&app).await;
+    assert!((hm(8, 4)..hm(8, 5)).contains(&times[0]) && times[1] >= times[0], "{times:?}");
+    apply(&state, hm(8, 6), seen(&[], Some((1, -2.0))));
+    assert_eq!(departures(&app).await[0], hm(8, 6));
+    // The source still names A when the bus has gone by B, and then no stop.
+    let (state, app) = start(load_fixture());
+    for (now, named, way) in [(16, Some(1), 0.8), (18, Some(1), 1.2), (20, None, 1.5)] {
+        let mut answer = seen(&[(3, hm(8, 19))], Some((1, way)));
+        answer.vehicles[0].stop_sequence = named;
+        apply(&state, hm(8, now), answer);
+    }
+    let times = departures(&app).await;
+    assert!(times[1] <= hm(8, 18) && times[2] > hm(8, 20), "{times:?}");
+    // It is not yet at B, but beside the straight way, and so nearer to C than to A.
+    let (state, app) = start(load_fixture());
+    apply(&state, hm(8, 16), seen(&[], Some((1, 0.8))));
+    let mut aside = seen(&[], Some((1, 1.0)));
+    (aside.vehicles[0].lat, aside.vehicles[0].lon) = (45.4895, 12.244);
+    apply(&state, hm(8, 17), aside);
+    assert!(departures(&app).await[1] > hm(8, 17));
+    // Another bus of the run stands at A.
+    let (state, app) = start(load_fixture());
+    let mut both = seen(&[(2, hm(8, 12))], Some((1, 0.0)));
+    both.vehicles.push(Vehicle {
+        vehicle_id: "bus 8".into(),
+        ..seen(&[], Some((1, 0.5))).vehicles.remove(0)
+    });
+    apply(&state, hm(8, 4), both);
+    assert!(departures(&app).await[0] <= hm(8, 4));
     // On its way to A before the start, from the side of B.
     let (state, app) = start(load_fixture());
     apply(&state, hm(7, 55), seen(&[(1, hm(8, 0))], Some((1, 0.5))));
@@ -507,7 +541,7 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
     let near = ("R1_0800,08:10:00,08:10:00", "R1_0800,08:00:00,08:00:00");
     let (state, app) = start(feed_with("near", near.0, near.1));
     apply(&state, hm(8, 3), seen(&[(2, hm(8, 3))], Some((1, 0.0))));
-    assert_eq!(departures(&app).await[..2], [hm(8, 4), hm(8, 4)]);
+    assert_eq!(departures(&app).await[..2], [hm(8, 4), hm(8, 4) + 15]);
     // An early ferry waits at B for its planned departure, and a late one for a while.
     let mut ferries = load_fixture();
     ferries.routes.iter_mut().for_each(|r| r.mode = Mode::Ferry);
@@ -551,6 +585,16 @@ async fn a_round_ends_where_it_began() {
         apply(&state, now, at_a(&[(1, hm(8, 23)), (4, hm(9, 3))]));
     }
     assert_eq!(departures(&app).await[..3], [hm(8, 23), hm(8, 33), hm(8, 43)]);
+
+    // The bus goes on from C to B. It is late, still before its first visit there, and an
+    // old prediction has the second one now.
+    let (state, app) = start(feed_with("twice", end, &format!("{end}R1_0800,08:30:00,08:30:00,B,4,\n")));
+    apply(&state, hm(8, 26), seen(&[(4, hm(8, 28))], Some((2, 0.5))));
+    let mut at_b = seen(&[], Some((2, 0.9)));
+    at_b.vehicles[0].stop_id = Some("B".into());
+    at_b.vehicles[0].stop_sequence = None;
+    apply(&state, hm(8, 28), at_b);
+    assert!(departures(&app).await[1] > hm(8, 28));
 
     // Before the start some sources name a stop too far ahead.
     let far = "R1_0800,08:20:00,08:20:00";
@@ -819,7 +863,7 @@ async fn a_run_that_its_source_loses_keeps_its_times_for_a_while() {
     let app = app(state.clone());
     let answer = |now: i32, trips: Vec<TripUpdate>| {
         let at = MIDNIGHT + i64::from(now);
-        apply(&state, now, Snapshot { at, trips, ..Snapshot::default() });
+        apply(&state, now, Snapshot { at, renewed_at: at, trips, ..Snapshot::default() });
     };
     let late = update("R1_0900", Some(DATE), vec![call(10, Some(Prediction::Delay(120)))]);
     let extra = busy_day().trips.remove(4);
@@ -846,6 +890,59 @@ async fn a_run_that_its_source_loses_keeps_its_times_for_a_while() {
     answer(hm(8, 56), vec![late]);
     apply(&state, hm(8, 57), Snapshot::default());
     assert_eq!(from_a().await, ["R1_0900 scheduled"]);
+
+    // Lost while it waits at its first stop, the bus is still there: until the source has
+    // given it up.
+    let known = seen(&[(1, hm(8, 13)), (2, hm(8, 23)), (3, hm(8, 33))], Some((1, 0.0)));
+    let lost = Snapshot::default();
+    let given_up = [(14, 15, &lost), (20, 21, &lost), (21, 21, &lost)];
+    // Or its position tells that it has left.
+    let gone = Snapshot { trips: vec![], ..seen(&[], Some((1, 0.5))) };
+    for later in [&given_up[..], &[(14, 15, &lost), (15, 15, &gone), (16, 15, &gone)]] {
+        let (state, app) = start(load_fixture());
+        for (now, departure, answer) in [&[(12, 13, &known)], later].concat() {
+            let at = MIDNIGHT + i64::from(hm(8, now));
+            apply(&state, hm(8, now), Snapshot { at, ..answer.clone() });
+            assert_eq!(departures(&app).await, [0, 10, 20].map(|way| hm(8, departure + way)));
+        }
+    }
+}
+
+/// A cancellation does not get old while its source is silent, whoever else answers.
+#[tokio::test]
+async fn only_its_own_source_takes_a_cancellation_back() {
+    let (state, app) = start(load_fixture());
+    let said = |now: i32, trips| {
+        let at = MIDNIGHT + i64::from(now);
+        Arc::new(Snapshot { at, renewed_at: at, trips, ..Snapshot::default() })
+    };
+    let silent = Arc::new(Snapshot::default());
+    let answer = |now: i32, sources: [Arc<Snapshot>; 2]| {
+        let now = DateTime::<Utc>::from_timestamp(MIDNIGHT + i64::from(now), 0).unwrap();
+        state.set_realtime(&sources, now);
+    };
+    let from_a = || board(&app, "A", hm(8, 1), hm(8, 51));
+    let timetable = ["R1_0805_SLOW scheduled", "R1_0810_FAST scheduled"];
+    let known = ["R1_0805_SLOW canceled", "R1_0810_FAST scheduled", "EXTRA added"];
+
+    let mut trips = busy_day().trips;
+    trips.retain(|t| t.change != TripChange::Updated);
+    answer(hm(8, 0), [said(hm(8, 0), trips), said(hm(8, 0), vec![])]);
+    assert_eq!(from_a().await, known);
+    answer(hm(8, 20), [silent.clone(), said(hm(8, 20), vec![])]);
+    assert_eq!(from_a().await, known);
+    answer(hm(8, 21), [silent.clone(), silent.clone()]);
+    assert_eq!(from_a().await, known);
+    // It answers, but with an old message without anything.
+    let mut stopped = said(hm(8, 0), vec![]);
+    Arc::make_mut(&mut stopped).at = MIDNIGHT + i64::from(hm(8, 21));
+    answer(hm(8, 21), [stopped, silent.clone()]);
+    assert_eq!(from_a().await, known);
+    // It is back without them, and then silent again.
+    answer(hm(8, 22), [said(hm(8, 22), vec![]), silent.clone()]);
+    assert_eq!(from_a().await, timetable);
+    answer(hm(8, 28), [silent.clone(), said(hm(8, 28), vec![])]);
+    assert_eq!(from_a().await, timetable);
 }
 
 /// Some sources have a boat on the run an hour before its own.
