@@ -503,6 +503,13 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
     }
     let times = departures(&app).await;
     assert!(times[1] <= hm(8, 18) && times[2] > hm(8, 20), "{times:?}");
+    // It is not yet at B, but beside the straight way, and so nearer to C than to A.
+    let (state, app) = start(load_fixture());
+    apply(&state, hm(8, 16), seen(&[], Some((1, 0.8))));
+    let mut aside = seen(&[], Some((1, 1.0)));
+    (aside.vehicles[0].lat, aside.vehicles[0].lon) = (45.4895, 12.244);
+    apply(&state, hm(8, 17), aside);
+    assert!(departures(&app).await[1] > hm(8, 17));
     // Another bus of the run stands at A.
     let (state, app) = start(load_fixture());
     let mut both = seen(&[(2, hm(8, 12))], Some((1, 0.0)));
