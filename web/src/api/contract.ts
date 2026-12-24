@@ -170,6 +170,10 @@ export interface LegAlternative {
   from_index: number | null
   to_index: number | null
   headsign: string | null
+  /** As in the leg. */
+  realtime_state: RealtimeState | null
+  scheduled_departure: DateTimeString | null
+  scheduled_arrival: DateTimeString | null
   /** `false`: it arrives too late for the rest of the itinerary, and says what missing the ride costs. */
   keeps_connections: boolean
 }

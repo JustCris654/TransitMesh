@@ -15,7 +15,7 @@ export interface GuidedJourney {
 
 const KEY = 'tm-guided-journey'
 /** To be raised when the shape of what is saved changes: a journey of another version is dropped. */
-const VERSION = 1
+const VERSION = 2
 
 export function saveJourney({ itinerary, request, timeZone }: Omit<GuidedJourney, 'isResumed'>) {
   writeStored(KEY, JSON.stringify({ version: VERSION, itinerary, request, timeZone, savedMs: Date.now() }))

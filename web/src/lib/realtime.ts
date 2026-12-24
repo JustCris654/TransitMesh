@@ -1,4 +1,4 @@
-import type { Alert, AlertEffect, Leg, RealtimeState } from '../api/contract.ts'
+import type { Alert, AlertEffect, Leg, LegAlternative, RealtimeState } from '../api/contract.ts'
 import { formatClock, formatWeekdayDate } from './format.ts'
 
 export type LiveKind = 'late' | 'early' | 'on-time' | 'canceled' | 'added' | 'live'
@@ -36,7 +36,7 @@ function getDelayMinutes({ time, scheduled }: { time: string; scheduled: string 
   return Number.isFinite(minutes) ? minutes : null
 }
 
-export function getDepartureTime(leg: Leg): LiveTime {
+export function getDepartureTime(leg: Leg | LegAlternative): LiveTime {
   return { state: leg.realtime_state, time: leg.departure, scheduled: leg.scheduled_departure }
 }
 

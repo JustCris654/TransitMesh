@@ -367,9 +367,15 @@ pub struct LegAlternative {
     pub trip_id: TripId,
     pub service_date: Option<NaiveDate>,
     pub headsign: Option<String>,
-    /// As in [`Leg`], like the two positions.
+    /// As in [`Leg`], like all up to the two positions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trip_short_name: Option<String>,
+    #[serde(default)]
+    pub realtime_state: RealtimeState,
+    #[serde(default)]
+    pub scheduled_departure: Option<DateTime<FixedOffset>>,
+    #[serde(default)]
+    pub scheduled_arrival: Option<DateTime<FixedOffset>>,
     pub from_index: u32,
     pub to_index: u32,
     /// Seconds from `arrival` to the next ride, without the time to change

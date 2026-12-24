@@ -331,6 +331,11 @@ async fn a_refresh_follows_the_journey() {
     let missed = &stack.refresh("08:02", &rides).await.rides[0];
     assert_eq!(change(missed), Some((-60, Lost)));
     assert_eq!(others(missed), ["B2 08:30 false"]);
+    assert_eq!(missed.alternatives[0].realtime_state(), RealtimeState::Unspecified);
+    stack.set(vec![late_by("B2", 120)]);
+    let next = &stack.refresh("08:02", &rides).await.rides[0].alternatives[0];
+    assert_eq!((next.realtime_state(), &next.departure[11..16]), (RealtimeState::Updated, "08:32"));
+    assert_eq!(&next.scheduled_departure()[11..16], "08:30");
 
     // Of the next bus the source predicts only the stop in between.
     let mut middle = late("B2", DAY, "B", 120);

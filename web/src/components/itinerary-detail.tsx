@@ -212,6 +212,7 @@ function Alternatives({ leg }: { leg: Leg }) {
                 {clock(other.departure)} → {clock(other.arrival)}
               </span>
               <LineChip mode={other.mode} label={getLineLabel(line)} colors={resolveLineColors(line)} />
+              <LiveBadge status={getLiveStatus(getDepartureTime(other))} />
               {other.headsign && <span>direzione {other.headsign}</span>}
               {/* Another stop of the same station. */}
               {other.from.name !== leg.from.name && <span>da {other.from.name}</span>}

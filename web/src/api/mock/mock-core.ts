@@ -721,7 +721,7 @@ function listOtherTrips({ leg, nowS }: { leg: Leg; nowS: number }): LegAlternati
     return listDepartures({ pattern, direction, stopId: pattern.stops[board].stop_id, fromS: departureS - ALTERNATIVES_SPAN_S, untilS: departureS + ALTERNATIVES_SPAN_S, nowS })
       .filter((trip) => trip.trip_id !== leg.trip_id && trip.realtime_state !== 'canceled')
       .map(
-        ({ trip_id, headsign, departure }): LegAlternative => ({
+        ({ trip_id, headsign, departure, scheduled_departure, realtime_state }): LegAlternative => ({
           mode: pattern.mode,
           feed_id: pattern.feed_id,
           from: leg.from,
@@ -735,6 +735,9 @@ function listOtherTrips({ leg, nowS }: { leg: Leg; nowS: number }): LegAlternati
           from_index: toTripIndex(board),
           to_index: toTripIndex(alight),
           headsign,
+          realtime_state,
+          scheduled_departure: realtime_state && scheduled_departure,
+          scheduled_arrival: realtime_state && scheduled_departure && formatTime(toEpochS(scheduled_departure) + rideS),
           keeps_connections: true,
         }),
       )

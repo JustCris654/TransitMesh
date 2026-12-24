@@ -86,13 +86,14 @@ describe('ItineraryDetail, other departures', () => {
   const alternatives = [
     { ...other('2026-12-01T23:36', '2026-12-01T23:58'), route: { ...second.route!, short_name: 'R 9' }, headsign: null, from: { ...second.from, name: 'Binario 4' } },
     { ...other('2026-12-02T00:20', '2026-12-02T01:10'), keeps_connections: false },
-    other('2026-12-02T00:30', '2026-12-02T00:50'),
+    { ...other('2026-12-02T00:30', '2026-12-02T00:50'), realtime_state: 'updated' as const, scheduled_departure: '2026-12-02T00:26:00+01:00' },
   ]
 
   it('lists them with their line, and says which one misses the connection', () => {
     const text = render({ ...ride, alternatives })
     expect(text).toContain('Altre partenze: 23:36, 00:20 (+1), 00:30 (+1)')
     expect(text).toContain('23:36 → 23:58 R 9 da Binario 4 00:20 (+1)')
+    expect(text.match(/In tempo reale: \+4 min/g)).toHaveLength(1)
     expect(text.match(/non arriva in tempo per il resto del viaggio/g)).toHaveLength(1 + first.alternatives.filter((ride) => !ride.keeps_connections).length)
     expect(text).not.toContain('Cambio stretto')
     expect(render({ alternatives: [] }).match(/Altre partenze/g)).toHaveLength(1)
