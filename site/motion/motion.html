@@ -1,25 +1,22 @@
 <link rel="stylesheet" href="{{base}}/motion.css">
 <div class="motion" id="motion" data-base="{{base}}">
-<fieldset class="journeys"><legend>Choose a journey</legend></fieldset>
-<div class="stage">
-<canvas aria-hidden="true"></canvas>
-<div class="graphs" role="group" aria-label="The ten graphs. Choose one to see what it was asked"></div>
-<div class="zoom" role="group" aria-label="Map in the core"><button type="button" data-zoom="1.5" aria-label="Zoom in">+</button><button type="button" data-zoom="0.667" aria-label="Zoom out">−</button><button type="button" data-zoom="0" class="reset">Whole journey</button></div>
+<p class="motion-alt">One core and ten timetables, each in a process of its own. In this recorded plan from Bologna airport to Treviso the core asks which lines leave near the start, rides them, and asks again about every stop it reaches, up to eight timetables at a time. After three rounds it has the journey: the Marconi Express at 09:45, a train at 10:01 and a bus at 11:10, there at 12:32. The real plan took 25 milliseconds.</p>
+<div class="motion-top">
+<div class="motion-journeys" role="group" aria-label="Journey"></div>
+<p class="motion-key" aria-hidden="true"><span><i class="ask"></i>question</span><span><i class="data"></i><i class="data"></i><i class="data"></i>timetable, 4 kB a ball</span></p>
 </div>
-<div class="controls">
-<button type="button" class="play">Play</button>
-<button type="button" class="back" aria-label="One step back">Back</button>
-<button type="button" class="forward" aria-label="One step forward">Next</button>
-<ol class="track" aria-label="Steps of the plan"></ol>
+<div class="motion-stage">
+<canvas role="img" aria-label="The core in the middle, ten timetables around it, and what they send each other"></canvas>
+<div class="motion-graphs" role="group" aria-label="The core and the ten timetables"></div>
 </div>
-<div class="story">
-<div class="telling" aria-live="polite"><h2 class="step-title"></h2><p class="step-text"></p></div>
-<dl class="counters"></dl>
+<div class="motion-say"><p class="say"></p><div class="more"></div></div>
+<ol class="motion-trip" aria-label="The journey"></ol>
+<div class="motion-time">
+<button type="button" class="motion-play" aria-label="Pause"><svg viewBox="0 0 20 20" aria-hidden="true"><path/></svg></button>
+<div class="motion-wave"><canvas aria-hidden="true"></canvas><input type="range" min="0" step="0.25" value="0" aria-label="Time in the plan"></div>
+<p class="motion-real"></p>
 </div>
-<div class="detail" hidden></div>
-<div class="still">{{still}}</div>
+<p class="motion-credits">Recorded example with ten timetables. Data: ACTV S.p.A. / Comune di Venezia, MOM Mobilità di Marca S.p.A., Trenitalia S.p.A. / CCISS MMTIS (GTFS by deryclem/trenitalia-gtfs), Trentino trasporti S.p.A., STA via Open Data Hub, TPER S.p.A. Walks © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</p>
+<noscript><style>.motion .motion-alt{position:static;clip-path:none;width:auto;height:auto}.motion>:not(.motion-alt,.motion-credits){display:none!important}</style></noscript>
 </div>
-<p class="recording">A recording of real plans in slow motion. Data: ACTV S.p.A. / Comune di Venezia, MOM Mobilità di Marca S.p.A., Trenitalia S.p.A. / CCISS MMTIS (GTFS by deryclem/trenitalia-gtfs), Trentino trasporti S.p.A., STA via Open Data Hub, TPER S.p.A. Walks: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</p>
-<div class="in-words">{{text}}</div>
-<noscript><p>The moving picture needs JavaScript. The text above says the same.</p></noscript>
 <script type="module" src="{{base}}/motion.js"></script>

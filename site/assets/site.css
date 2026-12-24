@@ -173,6 +173,15 @@ header {
   max-width: 44rem;
 }
 
+/* The picture and its controls should fit on a screen. */
+.wide main {
+  padding-top: 2rem;
+}
+
+.wide h1 {
+  margin-bottom: 0.75rem;
+}
+
 .reference .page {
   grid-template-columns: minmax(0, 60rem) 17rem;
   grid-template-areas: 'main index';
