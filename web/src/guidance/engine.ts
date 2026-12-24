@@ -32,6 +32,7 @@ import {
   goesOn,
   hasSignal,
   isAboard,
+  isAtExit,
   isOnLine,
   isQuiet,
   isRideUnknown,
@@ -796,7 +797,7 @@ function advanceOff(s: GuidanceState, say: Say) {
   if (distanceM <= set.OFF_HERE_M || (isOnLine(s) && (s.alongM ?? 0) >= alightM - set.OFF_HERE_M)) {
     s.since.at_alight ??= s.nowMs
     // After a stretch without a signal the stop can be well behind.
-    if (distanceM <= set.HERE_MAX_M) say('off_here', getStopKey(s), TEXTS.off_here({ stop: to.name, turns: describeFirstTurns(s) }))
+    if (isAtExit(s)) say('off_here', getStopKey(s), TEXTS.off_here({ stop: to.name, turns: describeFirstTurns(s) }))
   }
   // Beside the line after the time of the arrival: got off while there was no signal.
   if (!isOnLine(s) && !isFast(s) && s.nowMs >= getAlightMs(s, s.legIndex)) s.since.at_alight ??= s.nowMs
