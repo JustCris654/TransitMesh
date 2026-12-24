@@ -73,7 +73,7 @@ Every non-2xx response from either service has this body:
 | Service | Default bind | Env vars |
 | --- | --- | --- |
 | graph (`tm-graph`) | `0.0.0.0:8081` | `TM_GRAPH_ADDR`, `TM_FEED_PATH` (default `TM_GTFS_PATH`, else `data/gtfs/actv_aut.zip`), `TM_FEED_ID` (default `actv-aut`; also selects built-in name and licence for `actv-aut`, `mom-treviso`, `trenitalia-veneto`), `TM_FEED_NAME`, `TM_FEED_LICENCE_NAME`, `TM_FEED_LICENCE_URL`, `TM_FEED_ATTRIBUTION`; real time (2.11): `TM_REALTIME`, `TM_REALTIME_INTERVAL_S`; registration (3.5): `TM_REGISTER_URL`, `TM_ADVERTISE_URL`, `TM_REGISTER_INTERVAL_S`, `TM_REGISTER_TOKEN` |
-| core (`tm-core`) | `0.0.0.0:8080` | `TM_CORE_ADDR`, `TM_GRAPH_URL` (default `http://127.0.0.1:8081`), `TM_OSM_PATH` (default `data/osm/actv-walk.osm.pbf`), `TM_BOUNDARIES_PATH` and `TM_PARKING_PATH` (below); several graphs: `TM_GRAPHS`, `TM_GRAPHS_FILE`, `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` (below); searches at once (5): `TM_MAX_SEARCHES`; [metrics](deploy.md#watch-it-run): `TM_METRICS_ADDR`; registration (3.5): `TM_REGISTER_TOKEN`; shared vehicles (below): `TM_SHARING_FILE` |
+| core (`tm-core`) | `0.0.0.0:8080` | `TM_CORE_ADDR`, `TM_GRAPH_URL` (default `http://127.0.0.1:8081`), `TM_OSM_PATH` (default `data/osm/actv-walk.osm.pbf`), `TM_BOUNDARIES_PATH`, `TM_PARKING_PATH` and `TM_NO_BICYCLES_FILE` (below); several graphs: `TM_GRAPHS`, `TM_GRAPHS_FILE`, `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` (below); searches at once (5): `TM_MAX_SEARCHES`; [metrics](deploy.md#watch-it-run): `TM_METRICS_ADDR`; registration (3.5): `TM_REGISTER_TOKEN`; shared vehicles (below): `TM_SHARING_FILE` |
 | web (Vite dev) | `localhost:5173` | `TM_CORE_URL` (default `http://127.0.0.1:8080`); the dev server proxies the gRPC-web calls to the core. `TM_GEOCODER_URL` (optional): a Pelias geocoder, outside this contract. |
 
 Several graphs. `TM_GRAPHS` is a comma-separated list of `id=url`;
@@ -104,6 +104,12 @@ OpenStreetMap has as `amenity=bicycle_parking` and `amenity=parking`, with the
 coordinates on the ways. It is read once at startup. When it is not set, or the file
 cannot be read, the core says so in its log, no car can be parked, and a bicycle only
 at the stations, where no place is known.
+
+Areas without bicycles. `TM_NO_BICYCLES_FILE` names a GeoJSON file with the areas where
+nobody may take a bicycle or a kick scooter, not even pushed, which the map cannot say: a
+`FeatureCollection` of `Polygon`s, each one closed ring without holes. The core ignores the
+`properties`; those of `feeds/no-bicycles.geojson` have the name and the source. Not set,
+there is no such area. A file that cannot be read stops the core at startup.
 
 Shared vehicles. `TM_SHARING_FILE` names a JSON file with the public GBFS
 systems the core reads (3.6); not set, it reads none. The file is a catalog:
@@ -1468,13 +1474,10 @@ because no timetable covers the date (`date_out_of_range`).
   is pushed, each as the indices of its first and last point in `geometry`. These legs do
   not count in `walk_distance_m`. All times are without traffic and without hills, as
   those of a shared vehicle.
-- Venice: no bicycle or kick scooter, own or shared, goes into the old town, the Giudecca,
-  Murano, Burano, Mazzorbo and Torcello, not even pushed: the
-  [municipality](https://www.comune.venezia.it/en/node/12223) forbids it. It gets as far as
-  the Tronchetto, the port, Piazzale Roma and, pushed, the station of Santa Lucia. No
-  journey starts or ends beyond with an own one, but it can be on a ferry that calls there.
-  This is the only such place that the core knows: elsewhere `pushed` does not say that it
-  is allowed.
+- No bicycle or kick scooter, own or shared, goes into an area of `TM_NO_BICYCLES_FILE`
+  (1.2), not even pushed, as in the old town of Venice. No journey starts or ends there with
+  an own one, but it can be on a ferry that calls there. Elsewhere `pushed` does not say that
+  it is allowed.
 - `whole_way`: a leg from the origin to the destination, at the requested time. It is
   there when it is not longer than the limit (5) and saves at least 2 minutes next to the
   walk. With `parked_at` there is a walk of at most `max_access_m` to the vehicle first,

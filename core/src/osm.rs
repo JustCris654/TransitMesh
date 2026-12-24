@@ -8,7 +8,7 @@ use tm_contract::Bbox;
 
 use crate::access::{Access, Cycling, Oneway, Road};
 use crate::geo::round_e7;
-use crate::no_bicycles;
+use crate::no_bicycles::NoBicycles;
 use crate::street::degrees;
 use crate::way::{Kind, NameIndex, Names, Way};
 
@@ -43,6 +43,8 @@ pub struct RawOsm {
     pub marks: Vec<(u32, Kind)>,
     /// Header bbox of the extract (the clip bbox), when present.
     pub bbox: Option<Bbox>,
+    /// Where the ways have no bicycles, see [`RawOsm::close_to_bicycles`].
+    pub no_bicycles: NoBicycles,
 }
 
 impl RawOsm {
@@ -55,16 +57,17 @@ impl RawOsm {
     }
 
     /// Takes the bicycles off every way with a point where nobody may take one.
-    fn close_to_bicycles(&mut self) {
+    pub fn close_to_bicycles(&mut self, no_bicycles: NoBicycles) {
         let mut first = 0;
         for (access, &end) in self.way_access.iter_mut().zip(&self.way_ends) {
             let mut refs = self.refs[first..end as usize].iter();
             first = end as usize;
             let point = |&i: &u32| self.points.get(i as usize).copied().map(degrees);
-            if refs.any(|i| point(i).is_some_and(no_bicycles::contains)) {
+            if refs.any(|i| point(i).is_some_and(|point| no_bicycles.contains(point))) {
                 *access = access.without_cycling();
             }
         }
+        self.no_bicycles = no_bicycles;
     }
 
     /// Adds a way whose points at `barriers` stop motor traffic. Each becomes
@@ -530,7 +533,6 @@ pub fn read_pbf(path: &Path) -> Result<RawOsm, String> {
             .map_err(error)?;
         if batch.is_empty() {
             raw.names = names.finish();
-            raw.close_to_bicycles();
             return Ok(raw);
         }
         let mut blocks = batch

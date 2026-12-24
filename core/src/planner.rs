@@ -32,6 +32,7 @@ use crate::geo::haversine_m;
 use crate::graph_client::{CallStats, GraphClient, GraphError};
 use crate::graphs::{adjacency, graphs_in_corridor, select_graphs, CalendarCache, RegionalGraph};
 use crate::locality::Localities;
+use crate::no_bicycles::NoBicycles;
 use crate::osm::read_pbf;
 use crate::own::{self, Own};
 use crate::parking::{ParkingPlaces, Parkings};
@@ -518,8 +519,14 @@ pub struct GraphInput {
 /// Reads the OSM extract and builds the walk graph (CPU bound; call from a
 /// blocking thread).
 pub fn load_street_graph(path: &Path) -> Result<StreetGraph, String> {
+    load_streets(path, NoBicycles::default())
+}
+
+/// [`load_street_graph`] with the areas where nobody may take a bicycle.
+pub fn load_streets(path: &Path, no_bicycles: NoBicycles) -> Result<StreetGraph, String> {
     let started = Instant::now();
-    let raw = read_pbf(path)?;
+    let mut raw = read_pbf(path)?;
+    raw.close_to_bicycles(no_bicycles);
     let (raw_nodes, ways) = (raw.points.len(), raw.way_ends.len());
     let read_ms = started.elapsed().as_millis();
     let graph = StreetGraph::build(raw);
