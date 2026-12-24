@@ -296,7 +296,7 @@ export function getWalkLeft(s: GuidanceState) {
 /** Metres a second: the traveller's own pace of the last minute once they are under way, else that of the plan. */
 export function getPace(s: GuidanceState) {
   const leg = getLeg(s)
-  return getOwnPace(s) ?? (leg.mode === 'walk' && leg.distance_m > 0 && leg.duration_s > 0 ? leg.distance_m / leg.duration_s : 1.3)
+  return getOwnPace(s) ?? (leg.mode === 'walk' && leg.distance_m > 0 && leg.duration_s > 0 ? leg.distance_m / leg.duration_s : (s.request.walk_speed_mps ?? 1.3))
 }
 
 /** `null` until the walk is long enough to say. */
@@ -320,9 +320,18 @@ export function getMarginS(s: GuidanceState) {
 /** When to leave for the first ride, with some minutes to spare at the stop. */
 export function getLeaveMs(s: GuidanceState) {
   const index = getRideIndex(s)
-  const walkS = s.itinerary.legs.slice(0, index).reduce((sum, leg) => sum + leg.duration_s, 0)
   const spareS = s.itinerary.legs[index].mode === 'rail' ? set.TRAIN_MARGIN_S : set.BUS_MARGIN_S
-  return getDepartureMs(s, index) - (walkS + spareS) * 1000
+  return getDepartureMs(s, index) - (getWayThereS(s) + spareS) * 1000
+}
+
+/** Seconds on foot to the first ride. A plan that starts at its stop has none: then from where the traveller is, unless that is too far to walk. */
+export function getWayThereS(s: GuidanceState) {
+  const index = getRideIndex(s)
+  const planS = s.itinerary.legs.slice(0, index).reduce((sum, leg) => sum + leg.duration_s, 0)
+  const fix = getFix(s)
+  if (planS > 0 || !fix) return planS
+  const distanceM = haversineMetres(fix, s.itinerary.legs[index].from)
+  return distanceM > set.START_MAX_M ? 0 : (distanceM * set.WALK_DETOUR) / getPace(s)
 }
 
 /** When the traveller gets off the ride `index`: on board, by where the vehicle is. */

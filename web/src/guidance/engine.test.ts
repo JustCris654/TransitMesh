@@ -120,6 +120,18 @@ describe('a whole journey', () => {
     expect(ids(playBus({ journey: betweenPlaces, start: '16:54:00', lead: walkOn, plan, events })).slice(-2)).toEqual(['next_off', 'arrived'])
   })
 
+  it('says when to leave for the stop where the plan starts, from where the traveller is', () => {
+    const startMs = at('16:49:00')
+    const traveller = new Traveller({ journey: bus, startMs }).stay(100).walk(0).ride(1).stay(60)
+    const options = { journey: betweenPlaces, traveller, startMs, untilMs: traveller.atMs, plan: () => [bus.itinerary] }
+    const played = play(options)
+    expect(ids(played)).toEqual(['leave_now', 'rerouted', ...WHOLE.slice(1)])
+    expect(describeScreen(play({ ...options, untilMs: at('16:49:30') }).state).details).toEqual(['Il bus 4L passa alle 16:58, la fermata è a 6 min a piedi.'])
+    // From another town nobody comes on foot.
+    const distort = () => ({ lat: 45.41, lon: 11.88, accuracyM: 5 })
+    expect(ids(play({ ...options, distort, untilMs: at('16:55:50') }))).toEqual([])
+  })
+
   it('has one instruction on the screen at each moment', () => {
     const show = (time: string) => {
       const { context, title, figure, details } = describeScreen(playBus({ untilMs: at(time) }).state)
