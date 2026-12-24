@@ -1,4 +1,5 @@
 import type { FeedSummary, OwnVehicleMode, OwnVehicleUses, VehicleUse } from '../api/contract.ts'
+import { formatClock, formatWeekdayDate } from '../lib/format.ts'
 import { formatOperatorList, getFeedLabel } from '../lib/networks.ts'
 import { DEFAULT_MAX_RIDE_S, getParked, getUses, MAX_RIDE_OPTIONS, OWN_VEHICLE_MODES, type OwnVehicleChoice } from '../lib/own-vehicle-choice.ts'
 import { OWN_VEHICLE_WORDS } from '../lib/own-vehicle.ts'
@@ -73,7 +74,11 @@ export function OwnVehicleOptions({
                   </label>
                 ))}
               </div>
-              {parked && <span className="own-vehicle__note">{parked.label}</span>}
+              {parked && (
+                <span className="own-vehicle__note">
+                  {parked.label}, lasciat{OWN_VEHICLE_WORDS[mode].end} {formatWeekdayDate(parked.left_at)} alle {formatClock(parked.left_at)}
+                </span>
+              )}
             </fieldset>
           )}
           {!parked && (isOnBoard || chosen.includes('park')) && (
@@ -86,6 +91,14 @@ export function OwnVehicleOptions({
             />
           )}
         </>
+      )}
+      {choice.parked && (
+        <p className="own-vehicle__note">
+          Il posto dove hai lasciato {OWN_VEHICLE_WORDS[choice.parked.mode].the} resta solo in questo browser.{' '}
+          <button type="button" className="button button--chip button--small" onClick={() => onChange({ ...choice, parked: null, isParked: false })}>
+            Cancellalo
+          </button>
+        </p>
       )}
     </fieldset>
   )

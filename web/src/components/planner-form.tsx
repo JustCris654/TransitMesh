@@ -250,7 +250,7 @@ export function PlannerForm({
       {availableSharingModes.length > 0 && (
         <ModeChoice title="Mezzi condivisi" className="mode-choice--shared" modes={availableSharingModes} chosen={sharingModes} onChange={onSharingModesChange} />
       )}
-      {ownVehicles.length > 0 && <OwnVehicleOptions ownVehicles={ownVehicles} feeds={feeds} choice={ownVehicle} onChange={onOwnVehicleChange} />}
+      {(ownVehicles.length > 0 || ownVehicle.parked) && <OwnVehicleOptions ownVehicles={ownVehicles} feeds={feeds} choice={ownVehicle} onChange={onOwnVehicleChange} />}
     </form>
   )
 }

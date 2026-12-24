@@ -6,7 +6,7 @@ const ownVehicles: OwnVehicleUses[] = [
   { mode: 'bicycle', uses: ['whole_way', 'park', 'on_board'] },
   { mode: 'car', uses: ['park'] },
 ]
-const parked = { mode: 'bicycle' as const, lat: 45.4822, lon: 12.2311, label: 'Bici Park Mestre', parking_id: 'way/88291078' }
+const parked = { mode: 'bicycle' as const, lat: 45.4822, lon: 12.2311, label: 'Bici Park Mestre', left_at: '2027-01-11T07:41:00+01:00', parking_id: 'way/88291078' }
 const bicycle: OwnVehicleChoice = { mode: 'bicycle', uses: [], maxRideS: null, parked, isParked: false }
 const toRequest = (choice: Partial<OwnVehicleChoice>) => toOwnVehicle({ choice: { ...bicycle, ...choice }, ownVehicles })
 
@@ -28,17 +28,17 @@ it('asks only for what the core can do with the vehicle, and where it is', () =>
   expect(toRequest({ mode: null })).toBeUndefined()
 })
 
-it('remembers the place only as long as the vehicle stands there, and nothing that cannot be read', () => {
+it('starts the next day with the vehicle at home, and reads nothing that is broken', () => {
   const stored = new Map<string, string>()
   vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) })
-  expect(loadOwnVehicle().mode).toBeNull()
+  expect(loadOwnVehicle('2027-01-11').mode).toBeNull()
   saveOwnVehicle({ ...bicycle, isParked: true })
-  expect(loadOwnVehicle()).toEqual({ ...bicycle, isParked: true })
-  saveOwnVehicle(bicycle)
+  expect(loadOwnVehicle('2027-01-11')).toEqual({ ...bicycle, isParked: true })
+  expect(loadOwnVehicle('2027-01-12')).toEqual(bicycle)
+  saveOwnVehicle({ ...bicycle, parked: null })
   expect([...stored.values()].join()).not.toContain('45.48')
-  expect(loadOwnVehicle()).toEqual({ ...bicycle, parked: null })
   for (const broken of ['{"mo', '[]', '{"mode":"boat","uses":"all","maxRideS":7,"parked":{"mode":"car"}}']) {
     for (const key of stored.keys()) stored.set(key, broken)
-    expect(loadOwnVehicle()).toEqual({ mode: null, uses: [], maxRideS: null, parked: null, isParked: false })
+    expect(loadOwnVehicle('2027-01-11')).toEqual({ mode: null, uses: [], maxRideS: null, parked: null, isParked: false })
   }
 })

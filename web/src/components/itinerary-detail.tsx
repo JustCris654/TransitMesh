@@ -83,6 +83,7 @@ export function ItineraryDetail({ itinerary, origin, destination, referenceDate,
               )}
               <LegSteps
                 leg={leg}
+                next={legs[index + 1]}
                 change={getNetworkChange({ legs, index })}
                 fromName={placeName(leg.from, previous ?? leg)}
                 toName={placeName(leg.to, legs[index + 1] ?? leg)}
@@ -108,6 +109,7 @@ export function ItineraryDetail({ itinerary, origin, destination, referenceDate,
 
 interface LegStepsProps {
   leg: Leg
+  next: Leg | undefined
   change: NetworkChange | null
   fromName: string
   toName: string
@@ -116,8 +118,8 @@ interface LegStepsProps {
   onGoBack: (parked: ParkedVehicle) => void
 }
 
-function LegSteps({ leg, change, fromName, toName, isWithBicycle, onGoBack }: LegStepsProps) {
-  if (leg.own_vehicle) return <OwnLegStep leg={leg} fromName={fromName} toName={toName} onGoBack={onGoBack} />
+function LegSteps({ leg, next, change, fromName, toName, isWithBicycle, onGoBack }: LegStepsProps) {
+  if (leg.own_vehicle) return <OwnLegStep leg={leg} next={next} fromName={fromName} toName={toName} onGoBack={onGoBack} />
   if (isSharedLeg(leg)) return <SharedLegStep leg={leg} />
   if (leg.mode === 'walk')
     return (
