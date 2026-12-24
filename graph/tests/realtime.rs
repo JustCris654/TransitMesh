@@ -489,6 +489,12 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
         assert!((earliest - 3..=earliest).contains(&(times[1] - now)), "{way} {times:?}");
         assert_eq!(times[2], hm(8, 26));
     }
+    // The source still names A when the bus has gone by B.
+    let (state, app) = start(load_fixture());
+    for (now, way) in [(hm(8, 9), 0.8), (hm(8, 11), 1.2), (hm(8, 13), 1.5)] {
+        apply(&state, now, seen(&[(3, hm(8, 21))], Some((1, way))));
+        assert_eq!(departures(&app).await[1], hm(8, 10));
+    }
     // On its way to A before the start, from the side of B.
     let (state, app) = start(load_fixture());
     apply(&state, hm(7, 55), seen(&[(1, hm(8, 0))], Some((1, 0.5))));
