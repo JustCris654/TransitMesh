@@ -1866,8 +1866,9 @@ here: the JSON API has the three calls it had before the gRPC API, and no later 
   without the other too. With them the `walk_after_s` of an alternative to the last
   ride that ends at another stop is the walk from there to the destination, and 0 at a
   stop of the place. Without them, or when that walk is longer than 5 km, it goes by
-  way of the stop of the ride. The client says how long the walk after the ride
-  itself is, and `arrival` counts with that.
+  way of the stop of the ride; also when that is shorter, because the `walk_after_s` of
+  the ride can be with a shared vehicle. The client says how long the walk after the
+  ride itself is, and `arrival` counts with that.
 - **Options.** `avoid_modes` and `walk_speed_mps` have the rules of 3.3 and are for
   the other departures: none is of these modes, and the walks to another stop
   take as long as at this speed. `walk_after_s` and the rides stay as they are.

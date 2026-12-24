@@ -455,6 +455,13 @@ async fn a_refresh_lists_the_departures_of_the_plan() {
         let refused = stack.client.clone().refresh_itinerary(far).await;
         assert_eq!(refused.unwrap_err().code(), Code::FailedPrecondition);
     }
+
+    // A bicycle at the stop of the ride is worth the way to it.
+    let rides = [ride("city", "F1", [0, 1], 0), ride("city", "M1", [0, 1], 10)];
+    let to = point(east(300.0, town(2, 8)));
+    let known = RefreshItineraryRequest { to, ..asked("13:55", &rides) };
+    let refreshed = stack.ask(known, "13:55").await;
+    assert_eq!(walks(&refreshed.rides[1]), ["M2 154 164", "M3 154 10", "M4 154 164"]);
 }
 
 #[tokio::test]
