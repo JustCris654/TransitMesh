@@ -4,21 +4,19 @@
 mod common;
 
 use std::collections::HashMap;
-use std::future::IntoFuture;
-use std::path::Path;
 
 use axum::extract::Request;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use chrono::{DateTime, Duration, Timelike, Utc};
+use common::{config, connect, serve, spawn, town_path};
 use serde_json::{json, Value};
 use tm_contract::graph::{Pattern, PatternTrip, Stop};
 use tm_core::mock_graph::{self, MockGraph, MockGraphData};
 use tm_core::sharing::parse_catalog;
-use tm_core::Config;
 use tm_proto::v1::planner_service_client::PlannerServiceClient;
 use tm_proto::v1::{Itinerary, LatLon, Leg, Mode, PlanRequest};
-use tonic::transport::{Channel, Endpoint};
+use tonic::transport::Channel;
 use tonic::Code;
 
 /// `(lat, lon)` in the town of `fixtures/town.osm`, in blocks of 500 m.
@@ -84,13 +82,6 @@ fn bicycles() -> Vec<(&'static str, Value)> {
         ("station_information", json!({"stations": information})),
         ("station_status", json!({"stations": status})),
     ]
-}
-
-async fn serve(router: axum::Router) -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(axum::serve(listener, router).into_future());
-    url
 }
 
 /// The operators: `/<system>/<document>`.
@@ -175,14 +166,13 @@ async fn stack_with(timetable: MockGraphData) -> Stack {
             "licence_url": "https://example.org", "attribution": name})
     };
     let catalog = json!({"systems": [system("scooters", "Monopattini"), system("bicycles", "Biciclette")]});
-    let graph = mock_graph::spawn(timetable, "127.0.0.1:0").await.unwrap();
-    let town = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/town.osm.pbf");
-    let mut config = Config::single("127.0.0.1:0", &graph.url(), town);
+    let feed_id = timetable.feed.feed_id.clone();
+    let graph = spawn(timetable).await;
+    let mut config = config(&[(&feed_id, graph.url())], town_path());
     config.sharing = parse_catalog(&catalog.to_string()).unwrap();
     let (state, _) = tm_core::start(config);
-    let url = serve(tm_core::app(state)).await;
-    let channel = Endpoint::from_shared(url).unwrap().connect().await.unwrap();
-    let stack = Stack { client: PlannerServiceClient::new(channel), _graph: graph };
+    let client = PlannerServiceClient::new(connect(tm_core::app(state)).await);
+    let stack = Stack { client, _graph: graph };
     // Both systems are read and linked to the streets.
     for _ in 0..500 {
         let modes = [Mode::Bicycle, Mode::Scooter];

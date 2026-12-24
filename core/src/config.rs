@@ -45,6 +45,11 @@ impl GraphSpec {
             optional: false,
         }
     }
+
+    /// The configured id, or the URL for an unnamed graph (`TM_GRAPH_URL`).
+    pub fn display_id(&self) -> &str {
+        self.id.as_deref().unwrap_or(&self.url)
+    }
 }
 
 /// `TM_GRAPHS_FILE` content: `{"graphs": [{"id": .., "url": .., "optional": ..}]}`.
@@ -95,20 +100,6 @@ pub struct Config {
 }
 
 impl Config {
-    /// A single required graph, as in the MVP.
-    pub fn single(addr: &str, graph_url: &str, osm_path: impl Into<PathBuf>) -> Config {
-        Config {
-            addr: addr.into(),
-            graphs: vec![GraphSpec::required(None, graph_url)],
-            osm_path: osm_path.into(),
-            boundaries_path: None,
-            params: Params::default(),
-            register_token: None,
-            sharing: Vec::new(),
-            sharing_polling: Polling::default(),
-        }
-    }
-
     /// Reads the process environment; exits with a message on bad config.
     pub fn from_env() -> Config {
         let read_file = |path: &str| std::fs::read_to_string(path).map_err(|e| e.to_string());
@@ -134,10 +125,10 @@ impl Config {
         let registration = register_token.is_some();
         let graphs = if let Some(path) = env("TM_GRAPHS_FILE") {
             let raw = read_file(&path).map_err(|e| format!("TM_GRAPHS_FILE {path}: {e}"))?;
-            parse_graphs_file_with(&raw, registration)
+            parse_graphs_file(&raw, registration)
                 .map_err(|e| format!("TM_GRAPHS_FILE {path}: {e}"))?
         } else if let Some(raw) = env("TM_GRAPHS") {
-            parse_graphs_with(&raw, registration).map_err(|e| format!("TM_GRAPHS: {e}"))?
+            parse_graphs(&raw, registration).map_err(|e| format!("TM_GRAPHS: {e}"))?
         } else {
             vec![GraphSpec::required(
                 None,
@@ -184,16 +175,10 @@ fn parse_num(raw: &str, name: &str, min: f64, max: f64) -> Result<f64, String> {
 
 /// `TM_GRAPHS`: comma-separated `id=url` entries; `id?=url` marks an
 /// optional graph. Whitespace around entries is ignored. At least one graph
-/// must be required.
+/// must be required, unless graphs can register themselves (`registration`).
 ///
 /// `actv-aut=http://127.0.0.1:8081,mom-treviso?=http://127.0.0.1:8082`
-pub fn parse_graphs(raw: &str) -> Result<Vec<GraphSpec>, String> {
-    parse_graphs_with(raw, false)
-}
-
-/// [`parse_graphs`]; with `registration` the list may also be empty or all
-/// optional (graphs register themselves).
-pub fn parse_graphs_with(raw: &str, registration: bool) -> Result<Vec<GraphSpec>, String> {
+fn parse_graphs(raw: &str, registration: bool) -> Result<Vec<GraphSpec>, String> {
     let graphs = raw
         .split(',')
         .map(str::trim)
@@ -216,15 +201,9 @@ pub fn parse_graphs_with(raw: &str, registration: bool) -> Result<Vec<GraphSpec>
     validate(graphs, registration)
 }
 
-/// `TM_GRAPHS_FILE`: see [`GraphsFile`]; `id` is required in the file. At
-/// least one graph must be required.
-pub fn parse_graphs_file(raw: &str) -> Result<Vec<GraphSpec>, String> {
-    parse_graphs_file_with(raw, false)
-}
-
-/// [`parse_graphs_file`]; with `registration` the list may also be empty or
-/// all optional.
-pub fn parse_graphs_file_with(raw: &str, registration: bool) -> Result<Vec<GraphSpec>, String> {
+/// `TM_GRAPHS_FILE`: see [`GraphsFile`]; `id` is required in the file. The
+/// other rules are those of [`parse_graphs`].
+fn parse_graphs_file(raw: &str, registration: bool) -> Result<Vec<GraphSpec>, String> {
     let file: GraphsFile = serde_json::from_str(raw).map_err(|e| e.to_string())?;
     if file.graphs.iter().any(|g| g.id.is_none()) {
         return Err("every graph needs an id".into());
@@ -454,7 +433,7 @@ mod tests {
             "=http://x:1",
             "a?=http://x:1",
         ] {
-            assert!(parse_graphs(bad).is_err(), "{bad:?}");
+            assert!(config(&[("TM_GRAPHS", bad)], None).is_err(), "{bad:?}");
         }
         assert!(config(&[("TM_MAX_TRANSFERS", "many")], None).is_err());
         assert!(config(&[("TM_CROSS_TRANSFER_M", "-1")], None).is_err());
