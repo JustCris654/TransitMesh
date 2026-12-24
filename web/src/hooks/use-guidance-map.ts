@@ -254,8 +254,10 @@ function getTurn(a: number, b: number) {
 function getPadding() {
   const sheet = document.querySelector('.guidance')?.getBoundingClientRect()
   if (window.innerWidth >= 768) return { top: 64, right: 64, bottom: 64, left: (sheet?.right ?? 400) + 48 }
-  // The name of a stop stands below it.
-  return { top: 56, right: 60, bottom: window.innerHeight - (sheet?.top ?? window.innerHeight / 2) + 48, left: 60 }
+  const freePx = sheet?.top ?? window.innerHeight / 2
+  // The name of a stop stands below it. A large text leaves little of the map: the margins must fit in it.
+  const share = Math.min(1, freePx / 200)
+  return { top: 56 * share, right: 60, bottom: window.innerHeight - freePx + 48 * share, left: 60 }
 }
 
 function isMotionReduced() {
