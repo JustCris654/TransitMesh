@@ -95,7 +95,8 @@ message VehiclePosition {
   optional float bearing = 6;
   optional string route_id = 7;
   optional string trip_id = 8;
-  // The next stop, or the one where the vehicle stands.
+  // The stop that the source names: the next one or the one where the vehicle
+  // stands, in some sources the last one until it is at the next.
   optional string stop_id = 9;
   // When the position was measured, RFC 3339 with the offset of an `Alert`.
   string measured_at = 10;

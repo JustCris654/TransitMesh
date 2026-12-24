@@ -17,6 +17,7 @@ use super::{
     CallUpdate, Prediction, Snapshot, TripChange, TripRef, TripUpdate, Vehicle, MAX_AGE,
 };
 use crate::feed::{Feed, TripRec, DAY};
+use crate::geometry::metres;
 
 /// A prediction farther than this from the timetable is a mistake of its
 /// source (`time: 0`, another day), and so is an update without a date for a
@@ -30,6 +31,9 @@ const NEAR_S: i64 = 3600;
 /// A position older than this does not tell which stops the vehicle has passed:
 /// those that it left since then would still be ahead of it.
 const POSITION_AGE_S: i64 = 180;
+
+/// A vehicle this near a stop is at it.
+const AT_STOP_M: f64 = 50.0;
 
 /// One run of a trip as the real-time data has it, on the clock of its
 /// service date. Every list has one entry per stop.
@@ -115,10 +119,7 @@ impl Overlay {
             }
             let run = vehicle.trip.as_ref().and_then(|r| find_run(feed, &clock, r));
             let Some(run) = run else { continue };
-            if let Some(next_stop) = position_in_trip(feed, run.0, vehicle) {
-                let seen_at = vehicle.measured_at.min(now.timestamp()) - clock.start_of(run.1);
-                let seen_at = seen_at as ServiceTime;
-                let place = Place { next_stop, seen_at };
+            if let Some(place) = place_of(feed, &clock, run, vehicle) {
                 let known = places.entry(run).or_insert(place);
                 *known = place.min(*known);
             }
@@ -478,16 +479,58 @@ fn is_on_time(feed: &Feed, run: &Run) -> bool {
         && run.departures == pattern.departures(row)
 }
 
-/// Where the vehicle of a run was.
+/// Where the vehicle of a run was. Times are on the clock of the run.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Place {
-    /// The position in the trip of the stop where it is or heads for.
+    /// The position in the trip of the stop where it was, or else was on its way to.
     next_stop: usize,
-    /// On the clock of the run.
     seen_at: ServiceTime,
+    /// Before this it does not leave `next_stop`, if it was there.
+    leaves_at: Option<ServiceTime>,
 }
 
-/// The position in its trip of the stop that a vehicle is at or heads for.
+/// Some sources name the last stop until the vehicle is at the next one, others the
+/// next one while it is still at the last: its coordinates decide.
+fn place_of(
+    feed: &Feed,
+    clock: &Clock,
+    (trip, date): (u32, NaiveDate),
+    vehicle: &Vehicle,
+) -> Option<Place> {
+    let named = position_in_trip(feed, trip, vehicle)?;
+    let seen_at = vehicle.measured_at.min(clock.now.timestamp()) - clock.start_of(date);
+    let seen_at = seen_at as ServiceTime;
+    let trip = &feed.trips[trip as usize];
+    let pattern = &feed.patterns[trip.pattern as usize];
+    let point = |i: usize| {
+        let stop = &feed.stops[pattern.stops[i] as usize].stop;
+        [stop.lon, stop.lat]
+    };
+    let to = |i: usize| metres(point(i), [vehicle.lon, vehicle.lat]);
+    let is_at = |i: usize| to(i) <= AT_STOP_M;
+    // How much longer the way between a stop and `named` is by the vehicle, without the
+    // part from there to `named`.
+    let detour = |i: usize| to(i) - metres(point(i), point(named));
+    let is_beyond = || match named {
+        // It can come from anywhere to its first stop.
+        0 => pattern.first_departure(trip.row as usize) <= seen_at && detour(1) < 0.0,
+        _ => detour(named + 1) < detour(named - 1),
+    };
+    let next_stop = if is_at(named) {
+        named
+    } else if named > 0 && is_at(named - 1) {
+        named - 1
+    } else {
+        named + usize::from(named + 1 < pattern.stops.len() && is_beyond())
+    };
+    Some(Place {
+        next_stop,
+        seen_at,
+        leaves_at: is_at(next_stop).then_some(seen_at),
+    })
+}
+
+/// The position in its trip of the stop that a vehicle names.
 fn position_in_trip(feed: &Feed, trip: u32, vehicle: &Vehicle) -> Option<usize> {
     let trip = &feed.trips[trip as usize];
     let stops = &feed.patterns[trip.pattern as usize].stops;
@@ -508,9 +551,9 @@ fn position_in_trip(feed: &Feed, trip: u32, vehicle: &Vehicle) -> Option<usize> 
 /// Sources leave out the stops that the vehicle has passed, but some also those
 /// whose predicted time has gone by with the vehicle still on its way. So, once a
 /// run has left, a stop before the first prediction keeps the time that it had
-/// `before`, which is the last prediction of its own. `place` limits it: a stop
-/// behind the vehicle is never later than now, and one ahead of it never earlier
-/// than the moment when the vehicle was seen.
+/// `before`, which is the last prediction of its own. `place` limits every time, also a
+/// prediction: the vehicle left the stops behind it before it was seen, and leaves the
+/// one where it was and comes to those ahead after that.
 fn apply_calls(
     feed: &Feed,
     clock: &Clock,
@@ -546,14 +589,10 @@ fn apply_calls(
         let at = |p, scheduled| Some(scheduled + predict(p, scheduled)?);
         at(call.arrival, run.arrivals[i]).or(at(call.departure, run.departures[i]))
     };
-    // Some sources keep old predictions behind the vehicle. Those later than one
-    // ahead of it would make every stop after them as late.
-    if let Some(next_stop) = next_stop {
-        let ahead = (next_stop..count).filter_map(|i| predicted(i, updates[i]));
-        if let Some(ahead) = ahead.min() {
-            for (i, update) in updates.iter_mut().enumerate().take(next_stop) {
-                *update = update.filter(|u| predicted(i, Some(u)) <= Some(ahead));
-            }
+    // Some sources keep old predictions behind the vehicle.
+    if let Some(place) = place {
+        for (i, update) in updates.iter_mut().enumerate().take(place.next_stop) {
+            *update = update.filter(|u| predicted(i, Some(u)) <= Some(place.seen_at));
         }
     }
     // Without any prediction only the position tells what was passed, or the time.
@@ -599,21 +638,27 @@ fn apply_calls(
                 run.stop_states[i] = RealtimeState::Updated;
             }
         }
-        if i < first && Some(i) < next_stop {
-            known = known.map(|t| t.min(now));
-        }
-        let ahead = place.filter(|p| i > p.next_stop);
-        let not_before = ahead.map_or(ServiceTime::MIN, |p| p.seen_at);
-        if ahead.is_some() && is_ferry {
+        if is_ferry && next_stop.is_some_and(|next| i >= next) {
             // It waits for its planned departure.
             known[1] = known[1].max(scheduled[1]);
         }
-        for (known, prediction) in known.into_iter().zip(predictions) {
+        for (n, prediction) in predictions.into_iter().enumerate() {
             delay = prediction.or(delay);
             if delay.is_some() && run.stop_states[i] == RealtimeState::Scheduled {
                 run.stop_states[i] = RealtimeState::Updated;
             }
-            times.push((known + delay.unwrap_or(0)).max(not_before));
+            let mut time = known[n] + delay.unwrap_or(0);
+            match place {
+                Some(p) if i < p.next_stop => time = time.min(p.seen_at),
+                Some(Place { next_stop, leaves_at: Some(leaves_at), .. }) if i == next_stop => {
+                    if n == 1 {
+                        time = time.max(leaves_at);
+                    }
+                }
+                Some(p) => time = time.max(p.seen_at),
+                None => {}
+            }
+            times.push(time);
             is_predicted.push(prediction.is_some());
         }
     }

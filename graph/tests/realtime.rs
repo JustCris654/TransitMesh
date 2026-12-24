@@ -347,85 +347,85 @@ async fn predictions_follow_the_specification() {
     assert!(runs(&response, "R1_BACK_0830").is_empty());
 }
 
-/// The bus of `R1_0800`: A 8:00, B 8:10, C 8:20. `next` is the stop that its
-/// position names as the next one.
-#[tokio::test]
-async fn a_stop_that_was_passed_keeps_its_time() {
-    let answer = |calls: &[(u32, i32)], next: Option<u32>| {
-        let calls = calls.iter().map(|&(sequence, time)| call(sequence, at(time)));
-        let run = update("R1_0800", Some(DATE), calls.collect());
-        let vehicle = |sequence| Vehicle {
+/// What a source says about `R1_0800`: A 8:00, B 8:10, C 8:20. The vehicle names the stop
+/// `named`, and is `way` stops from A.
+fn seen(calls: &[(u32, i32)], place: Option<(u32, f64)>) -> Snapshot {
+    let calls = calls.iter().map(|&(sequence, time)| call(sequence, at(time)));
+    let run = update("R1_0800", Some(DATE), calls.collect());
+    let vehicle = |(named, way): (u32, f64)| {
+        let stops = [(45.4826, 12.2316), (45.49, 12.24), (45.5, 12.25)];
+        let (from, to) = (stops[(way as usize).min(1)], stops[(way as usize).min(1) + 1]);
+        let part = way - (way as usize).min(1) as f64;
+        Vehicle {
             trip: Some(run.trip.clone()),
             stop_id: None,
-            stop_sequence: Some(sequence),
+            stop_sequence: Some(named),
+            lat: from.0 + part * (to.0 - from.0),
+            lon: from.1 + part * (to.1 - from.1),
             ..busy_day().vehicles.remove(0)
-        };
-        Snapshot {
-            vehicles: next.map(vehicle).into_iter().collect(),
-            trips: vec![run],
-            ..Snapshot::default()
         }
     };
-    let start = |feed| {
-        let state = AppState::ready(feed);
-        (state.clone(), app(state))
-    };
-    let graph = || start(load_fixture());
-    let departure = |app: &Router, stop: usize| {
-        let app = app.clone();
-        async move {
-            let response = patterns(&app, all_day()).await;
-            runs(&response, "R1_0800")[0].departures[stop]
-        }
-    };
+    Snapshot {
+        vehicles: place.map(vehicle).into_iter().collect(),
+        trips: vec![run],
+        ..Snapshot::default()
+    }
+}
 
+fn start(feed: Feed) -> (AppState, Router) {
+    let state = AppState::ready(feed);
+    (state.clone(), app(state))
+}
+
+/// The departures of `R1_0800`.
+async fn departures(app: &Router) -> Vec<i32> {
+    let response = patterns(app, all_day()).await;
+    runs(&response, "R1_0800")[0].departures.clone()
+}
+
+#[tokio::test]
+async fn a_stop_that_was_passed_keeps_its_time() {
     // It leaves A early, and B comes later in every answer. For ten minutes the source
     // does not have the run.
-    let (state, app) = graph();
-    apply(&state, hm(7, 50), answer(&[(1, hm(7, 53)), (2, hm(7, 55))], Some(1)));
-    apply(&state, hm(7, 54), answer(&[(2, hm(7, 56))], Some(2)));
-    assert_eq!(departure(&app, 0).await, hm(7, 53));
+    let (state, app) = start(load_fixture());
+    apply(&state, hm(7, 50), seen(&[(1, hm(7, 53)), (2, hm(7, 55))], Some((1, 0.0))));
+    apply(&state, hm(7, 54), seen(&[(2, hm(7, 56))], Some((2, 0.5))));
+    assert_eq!(departures(&app).await[0], hm(7, 53));
     for now in [hm(7, 55), hm(8, 5)] {
         apply(&state, now, Snapshot::default());
     }
-    apply(&state, hm(8, 6), answer(&[(2, hm(8, 7))], Some(2)));
-    assert_eq!(departure(&app, 0).await, hm(7, 53));
+    apply(&state, hm(8, 6), seen(&[(2, hm(8, 7))], Some((2, 0.5))));
+    assert_eq!(departures(&app).await[0], hm(7, 53));
     // After midnight a source can put a time that has gone by a day too late.
-    apply(&state, hm(8, 7), answer(&[(2, hm(32, 6))], Some(2)));
-    assert_eq!(departure(&app, 0).await, hm(7, 53));
+    apply(&state, hm(8, 7), seen(&[(2, hm(32, 6))], Some((2, 0.5))));
+    assert_eq!(departures(&app).await[0], hm(7, 53));
     // The source brings the stop back: it was not passed.
-    apply(&state, hm(8, 8), answer(&[(1, hm(8, 8)), (2, hm(8, 10))], Some(1)));
-    assert_eq!(departure(&app, 0).await, hm(8, 8));
+    apply(&state, hm(8, 8), seen(&[(1, hm(8, 9)), (2, hm(8, 12))], Some((1, 0.0))));
+    assert_eq!(departures(&app).await[0], hm(8, 9));
 
     // The graph has just started: only the position tells that it has left A.
-    let (state, app) = graph();
-    apply(&state, hm(7, 54), answer(&[(3, hm(8, 6))], Some(3)));
-    assert_eq!(departure(&app, 0).await, hm(7, 54));
-    apply(&state, hm(7, 56), answer(&[(3, hm(8, 9))], Some(3)));
-    assert_eq!(departure(&app, 0).await, hm(7, 54));
-
-    // The source has an old prediction for B, which the bus has passed.
-    let (state, app) = graph();
-    apply(&state, hm(8, 11), answer(&[(2, hm(9, 11)), (3, hm(8, 12))], Some(3)));
-    assert_eq!(departure(&app, 1).await, hm(8, 10));
-    assert_eq!(departure(&app, 2).await, hm(8, 12));
+    let (state, app) = start(load_fixture());
+    apply(&state, hm(7, 54), seen(&[(3, hm(8, 6))], Some((3, 1.5))));
+    assert_eq!(departures(&app).await[0], hm(7, 54));
+    apply(&state, hm(7, 56), seen(&[(3, hm(8, 9))], Some((3, 1.5))));
+    assert_eq!(departures(&app).await[0], hm(7, 54));
 
     // The positions fail while the bus is at A, and then it passes B.
-    let (state, app) = graph();
+    let (state, app) = start(load_fixture());
     let failing = |calls: &[(u32, i32)]| {
-        let mut answer = answer(calls, Some(1));
+        let mut answer = seen(calls, Some((1, 0.0)));
         answer.vehicles[0].measured_at = MIDNIGHT + i64::from(hm(8, 1));
         answer
     };
     apply(&state, hm(8, 1), failing(&[(2, hm(8, 3)), (3, hm(8, 13))]));
     apply(&state, hm(8, 5), failing(&[(3, hm(8, 9))]));
-    assert_eq!(departure(&app, 1).await, hm(8, 3));
+    assert_eq!(departures(&app).await[1], hm(8, 3));
 
     // In the end the source has only one delay for the run.
-    let (state, app) = graph();
-    apply(&state, hm(7, 52), answer(&[(1, hm(7, 53)), (2, hm(8, 3))], Some(1)));
-    let one_delay = |next| {
-        let mut answer = answer(&[], next);
+    let (state, app) = start(load_fixture());
+    apply(&state, hm(7, 52), seen(&[(1, hm(7, 53)), (2, hm(8, 3))], Some((1, 0.0))));
+    let one_delay = |place| {
+        let mut answer = seen(&[], place);
         answer.trips[0].calls = vec![CallUpdate {
             arrival: Some(Prediction::Delay(-240)),
             ..CallUpdate::default()
@@ -433,46 +433,49 @@ async fn a_stop_that_was_passed_keeps_its_time() {
         answer
     };
     // Then its position is gone too.
-    for (now, next) in [(hm(7, 55), Some(3)), (hm(8, 17), None)] {
-        apply(&state, now, one_delay(next));
-        assert_eq!(departure(&app, 0).await, hm(7, 53));
-        assert_eq!(departure(&app, 1).await, hm(7, 55));
-        assert_eq!(departure(&app, 2).await, hm(8, 16));
+    for (now, place) in [(hm(7, 55), Some((3, 1.5))), (hm(8, 17), None)] {
+        apply(&state, now, one_delay(place));
+        assert_eq!(departures(&app).await, [hm(7, 53), hm(7, 55), hm(8, 16)]);
     }
 
-    // The time predicted for A has gone by, but the bus still waits there.
-    for next in [None, Some(1)] {
-        let (state, app) = graph();
-        apply(&state, hm(7, 54), answer(&[(1, hm(7, 55)), (2, hm(8, 11))], next));
-        apply(&state, hm(7, 56), answer(&[(2, hm(8, 11))], next));
-        assert_eq!(departure(&app, 0).await, hm(8, 0));
-    }
-    // The same for B, with a late bus on its way from A: it is not there before its
-    // position says so, and the time stays when it has passed.
-    let (state, app) = graph();
-    apply(&state, hm(8, 11), answer(&[(2, hm(8, 12)), (3, hm(8, 22))], Some(1)));
-    // Whether the source still predicts it, in the past, or not.
-    for old in [&[(2, hm(8, 12))][..], &[]] {
-        let calls = [old, &[(3, hm(8, 23))]].concat();
-        apply(&state, hm(8, 13), answer(&calls, Some(1)));
-        let response = patterns(&app, all_day()).await;
-        assert_eq!(runs(&response, "R1_0800")[0].arrivals[1], hm(8, 13));
-    }
-    apply(&state, hm(8, 14), answer(&[(3, hm(8, 23))], Some(3)));
-    assert_eq!(departure(&app, 1).await, hm(8, 13));
     // It left A when planned: that was a prediction too.
-    let (state, app) = graph();
-    apply(&state, hm(7, 59), answer(&[(1, hm(8, 0)), (2, hm(8, 10))], Some(1)));
-    apply(&state, hm(8, 1), answer(&[(2, hm(8, 10))], Some(2)));
+    let (state, app) = start(load_fixture());
+    apply(&state, hm(7, 59), seen(&[(1, hm(8, 0)), (2, hm(8, 10))], Some((1, 0.0))));
+    apply(&state, hm(8, 1), seen(&[(2, hm(8, 10))], Some((2, 0.5))));
     let (_, trip) = get(&app, &format!("/v1/trips/R1_0800?date={DATE}")).await;
     assert_eq!(trip["stop_times"][0]["realtime_state"], "updated");
-    // An early ferry waits at B.
+}
+
+/// Whatever the source predicts, and whichever stop the position names.
+#[tokio::test]
+async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
+    // Half-way to B, with an old prediction for A.
+    for named in [1, 2] {
+        let (state, app) = start(load_fixture());
+        apply(&state, hm(8, 4), seen(&[(1, hm(8, 9)), (2, hm(8, 16))], Some((named, 0.5))));
+        assert_eq!(departures(&app).await, [hm(8, 0), hm(8, 16), hm(8, 26)]);
+    }
+    // Still at A, and still at B.
+    for named in [1, 2] {
+        let (state, app) = start(load_fixture());
+        apply(&state, hm(8, 3), seen(&[(1, hm(8, 1)), (2, hm(8, 12))], Some((named, 0.0))));
+        assert_eq!(departures(&app).await[0], hm(8, 3));
+        apply(&state, hm(8, 14), seen(&[(3, hm(8, 22))], Some((named + 1, 1.0))));
+        assert_eq!(departures(&app).await, [hm(8, 3), hm(8, 14), hm(8, 22)]);
+        let (_, trip) = get(&app, &format!("/v1/trips/R1_0800?date={DATE}")).await;
+        assert_eq!(trip["stop_times"][1]["realtime_arrival"], hm(8, 12), "it is there");
+    }
+    // On its way to A before the start, from the side of B.
+    let (state, app) = start(load_fixture());
+    apply(&state, hm(7, 55), seen(&[(1, hm(8, 0))], Some((1, 0.5))));
+    assert_eq!(departures(&app).await[0], hm(8, 0));
+    // An early ferry waits at B for its planned departure.
     let mut ferries = load_fixture();
     ferries.routes.iter_mut().for_each(|r| r.mode = Mode::Ferry);
     let (state, app) = start(ferries);
-    apply(&state, hm(8, 4), answer(&[(2, hm(8, 5)), (3, hm(8, 21))], Some(1)));
-    apply(&state, hm(8, 6), answer(&[(3, hm(8, 21))], Some(1)));
-    assert_eq!(departure(&app, 1).await, hm(8, 10));
+    apply(&state, hm(8, 4), seen(&[(2, hm(8, 5)), (3, hm(8, 21))], Some((1, 0.5))));
+    apply(&state, hm(8, 6), seen(&[(3, hm(8, 21))], Some((2, 1.0))));
+    assert_eq!(departures(&app).await[1], hm(8, 10));
 }
 
 /// `R1_LATE` leaves A at 24:30.
