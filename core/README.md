@@ -460,10 +460,9 @@ curl -s -H 'Authorization: Bearer dev' localhost:8080/admin/graphs
    walk alone is as long as the direct walk are dropped: such journeys are
    never offered. With `from_place` or `to_place` all stops of that place
    (`StopSearch::place_of`) are access or egress stops with a walk of 0 m, whatever
-   `max_access_m`. A walk to the nearest stop of the place at the other end then
-   drops the others as the direct walk does: who is there takes no vehicle. All
-   that follows, from the choice of the graphs to the alternatives, reads these two
-   lists.
+   `max_access_m`, and they are dropped at the other end. With the same place at both
+   ends the two lists are empty. All that follows, from the choice of the graphs to
+   the alternatives, reads them.
 2. Transit is skipped when no stop is near enough, or when the nearest
    access plus nearest egress walk is already as long as the direct walk
    (e.g. origin = destination).

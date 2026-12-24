@@ -1110,15 +1110,14 @@ impl Planner {
         );
         // A journey whose access or egress alone walks as far as the direct
         // walk is never offered (`is_worth_offering`), so it must not prune
-        // the search either. Who walks to a stop of the place at the other end is
-        // there, and takes no vehicle from it.
-        let mut on_foot_m = walk.as_ref().map_or(f64::INFINITY, |w| w.distance_m);
-        for (walks, place) in [(&access, &places[1]), (&egress, &places[0])] {
-            let nearest = walks.iter().find(|w| place.contains(&w.stop));
-            on_foot_m = nearest.map_or(on_foot_m, |w| w.distance_m.min(on_foot_m));
-        }
-        access.retain(|a| a.distance_m < on_foot_m);
-        egress.retain(|e| e.distance_m < on_foot_m);
+        // the search either. Within a place there is only the direct walk.
+        let is_within = !places[0].is_empty() && places[0] == places[1];
+        let direct_m = walk.as_ref().map_or(f64::INFINITY, |w| w.distance_m);
+        let limit_m = if is_within { 0.0 } else { direct_m };
+        // Nobody takes a vehicle at a stop of the place where they go, or gets off
+        // at one of that where they start.
+        access.retain(|a| a.distance_m < limit_m && !places[1].contains(&a.stop));
+        egress.retain(|e| e.distance_m < limit_m && !places[0].contains(&e.stop));
         let (rentals, feeders) = match &sharing {
             None => Default::default(),
             Some(Sharing { fleets, modes, when }) => {
