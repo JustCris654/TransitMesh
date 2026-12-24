@@ -182,9 +182,12 @@ def raw_file(feed):
     """The file as published: the one in use, unless that has to be prepared."""
     if feed.get("clip"):
         return feed["clip"]["source_file"]
-    if feed.get("bicycles"):
-        return "_published".join(os.path.splitext(feed["file"]))
-    return feed["file"]
+    return beside(feed["file"]) if feed.get("bicycles") else feed["file"]
+
+
+def beside(path):
+    """Where the published file of a feed with rules for bicycles is."""
+    return "_published".join(os.path.splitext(path))
 
 
 # ---------------------------------------------------------------- state
@@ -479,14 +482,39 @@ def set_bicycles(source, target, rules):
     return note + (f", no route {', '.join(missing)}" if missing else "")
 
 
-def is_prepared(feed, data_dir, outputs, poly):
-    """Whether the file in use is what the catalog makes of the one as published."""
+def published(feed, data_dir, outputs):
+    """The file as published of the one in use: elsewhere than raw_file says when the
+    catalog has it prepared for the first time, or not any more."""
     raw = data_path(data_dir, raw_file(feed))
     final = data_path(data_dir, feed["file"])
+    record = outputs.get(rel(data_dir, final), {})
+    if raw == final:
+        return beside(final) if "clip_sig" in record and os.path.exists(beside(final)) else raw
+    is_published = "sha256" in record and "clip_sig" not in record and os.path.exists(final)
+    return final if is_published and not os.path.exists(raw) else raw
+
+
+def settle(feed, data_dir, outputs):
+    """Puts that file where raw_file says; the one in use stays until the new one is ready."""
+    raw = data_path(data_dir, raw_file(feed))
+    source = published(feed, data_dir, outputs)
+    if source != raw:
+        (os.replace if source == beside(data_path(data_dir, feed["file"])) else shutil.copy2)(source, raw)
+        outputs[rel(data_dir, raw)] = outputs.pop(rel(data_dir, source), {})
+
+
+def is_prepared(feed, data_dir, outputs, poly):
+    """Whether the file in use is what the catalog makes of the one as published. One that
+    somebody has put back is left alone: that of before is still beside it."""
+    raw = data_path(data_dir, raw_file(feed))
+    final = data_path(data_dir, feed["file"])
+    record = outputs.get(rel(data_dir, final), {})
     if raw == final:
         return True
-    made_as = outputs.get(rel(data_dir, final), {}).get("clip_sig")
-    return os.path.exists(final) and made_as == signature(feed, sha256(raw), poly)
+    if not os.path.exists(final):
+        return False
+    is_other = "clip_sig" in record and record.get("sha256") not in (None, sha256(final))
+    return is_other or record.get("clip_sig") == signature(feed, sha256(raw), poly)
 
 
 def prepare_feed(feed, data_dir, outputs, poly, force=False):
@@ -516,7 +544,9 @@ def prepare_feed(feed, data_dir, outputs, poly, force=False):
     log(f"{feed['id']}: {note}")
     validate(new)
     os.replace(new, final)
-    outputs[rel(data_dir, final)] = {"clip_sig": signature(feed, sha256(raw), poly), "clip_summary": note}
+    outputs[rel(data_dir, final)] = {
+        "clip_sig": signature(feed, sha256(raw), poly), "clip_summary": note, "sha256": sha256(final)
+    }
     return note
 
 
@@ -533,9 +563,10 @@ def process_feed(feed, args, state, poly):
         url, note = feed["url"], f"{e}; using catalog url"
     if note:
         log(f"{feed['id']}: {note}")
+    settle(feed, data_dir, outputs)
     rec = outputs.get(rel(data_dir, raw), {})
     new_version = bool(feed.get("resolve")) and rec.get("url") not in (None, url)
-    # A prepared file in its place: the catalog has nothing to prepare any more.
+    # Still a prepared file: that of a cut feed as published is not known any more.
     old = new_version or "clip_sig" in rec
     if os.path.exists(raw) and os.path.getsize(raw) > 0 and not args.force and not old:
         log(f"{feed['id']}: keeping existing {rel(data_dir, raw)} (FORCE=1 to re-download)")
@@ -544,7 +575,7 @@ def process_feed(feed, args, state, poly):
         download(feed, url, data_dir, outputs)
         download_note = "downloaded"
     raw_boarding = check_file(feed, raw)
-    prepared = prepare_feed(feed, data_dir, outputs, poly, args.force)
+    prepared = prepare_feed(feed, data_dir, outputs, poly, args.force or download_note == "downloaded")
 
     s = {} if is_netex(feed) else summary(final)
     lines += [
@@ -879,6 +910,10 @@ def decide(old, new, today):
 def move(feed, source, target, states):
     """Moves an edition to another directory. The download goes last: while it is
     in its place, a run that was interrupted is done again."""
+    old = data_path(target, beside(feed["file"]))
+    if os.path.exists(old) and raw_file(feed) != beside(feed["file"]):
+        os.remove(old)
+        states[target]["outputs"].pop(rel(target, old), None)
     for path in dict.fromkeys((feed["file"], raw_file(feed))):
         new = data_path(target, path)
         os.makedirs(os.path.dirname(new), exist_ok=True)
@@ -900,33 +935,38 @@ def renew_feed(feed, args, states, poly, today):
     newest of the publisher and the one that waits for its first day. A good one
     takes the place of the old one. states has the state of each directory."""
     used, coming, waiting = states
+    # For the one in use, when the catalog prepares it differently now.
+    again = os.path.join(used, "again")
+    states = {**states, again: {"outputs": {}}}
     raw = {place: data_path(place, raw_file(feed)) for place in states}
     key = rel(used, raw[used])
+    source = published(feed, used, states[used]["outputs"])
+    for place in (coming, waiting):
+        settle(feed, place, states[place]["outputs"])
 
     # What the publisher had the last time.
-    last = next((place for place in (coming, waiting, used) if os.path.exists(raw[place])), None)
-    known = states[last]["outputs"].get(key) if last else None
+    last = next((place for place in (coming, waiting) if os.path.exists(raw[place])), None)
+    known = states[last]["outputs"].get(key) if last else states[used]["outputs"].get(rel(used, source))
     try:
         url, _ = resolve_url(feed)
         download(feed, url, coming, states[coming]["outputs"], known)
     except FeedError as e:
         yield "failed", str(e)  # and go on: the one that waits may start today
-    # The catalog prepares the one in use differently now: it comes once more.
-    again = os.path.exists(raw[used]) and not is_prepared(feed, used, states[used]["outputs"], poly)
-    if again and not os.path.exists(raw[coming]):
-        os.makedirs(os.path.dirname(raw[coming]), exist_ok=True)
-        shutil.copy2(raw[used], raw[coming])
-        record = states[used]["outputs"].get(key, {})
-        states[coming]["outputs"][key] = {k: v for k, v in record.items() if k != "refused"}
     save_state(coming, states[coming])
 
-    for place in (coming, waiting):
+    for place in (coming, again, waiting):
+        if place == again:
+            outputs = states[used]["outputs"]
+            shutil.rmtree(again, ignore_errors=True)  # of a run that was interrupted
+            if os.path.exists(source) and (source != raw[used] or not is_prepared(feed, used, outputs, poly)):
+                os.makedirs(os.path.dirname(raw[again]))
+                shutil.copy2(source, raw[again])
+                states[again]["outputs"][key] = outputs.get(rel(used, source), {})
         if not os.path.exists(raw[place]):
             continue
         record, in_use = (states[p]["outputs"].get(key, {}) for p in (place, used))
         content = sha256(raw[place])
-        same = os.path.exists(raw[used]) and content == sha256(raw[used])
-        if same and not (again and place == coming):
+        if place != again and os.path.exists(raw[used]) and content == sha256(raw[used]):
             if content != in_use.get("sha256"):
                 states[used]["outputs"][key] = record
             drop(feed, place, states)
@@ -936,16 +976,18 @@ def renew_feed(feed, args, states, poly, today):
             drop(feed, place, states)  # a newer one was good at once
             continue
         try:
-            prepare_feed(feed, place, states[place]["outputs"], poly)
+            note = prepare_feed(feed, place, states[place]["outputs"], poly)
             new = edition(feed, place, args)
             verdict, reason = decide(edition_in_use(feed, args), new, today)
+            # A line that the publisher calls something else now has lost its rule.
+            reason += "".join(re.findall(", no route .*", note))
             if verdict != "refused" and has_binary(args):
                 line, ok, _ = smoke_feed(feed, args, place)
                 if not ok:
                     raise FeedError(line)
         except FeedError as e:
             verdict, reason = "refused", str(e)
-        if same:
+        if place == again:
             reason = f"prepared again, {reason}"
         if verdict == "renewed":
             final, previous = (data_path(d, feed["file"]) for d in (used, os.path.join(used, "previous")))
@@ -965,7 +1007,9 @@ def renew_feed(feed, args, states, poly, today):
         ):
             move(feed, coming, waiting, states)
         yield verdict, reason
-        if not os.path.exists(raw[place]):
+        if place == again:
+            shutil.rmtree(again)
+        elif not os.path.exists(raw[place]):
             return
 
 
