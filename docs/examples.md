@@ -116,7 +116,7 @@ curl -s http://127.0.0.1:8080/plan -H 'content-type: application/json' -d '{
 Milliseconds and calls in all, then for each graph:
 
 ```json
-[5,17]
+[6,17]
 ["luxembourg","used",10]
 ["longwy","used",7]
 ```

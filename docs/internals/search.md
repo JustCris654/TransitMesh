@@ -73,6 +73,18 @@ With `sharing_modes` the core also looks for the stops that a shared bicycle, ki
 
 What is free now may be gone soon: vehicles found on the street count for the next 30 minutes, after that only stations do.
 
+## With the traveller's own vehicle
+
+`own_vehicle` asks for a bicycle, a kick scooter or a car of the traveller. What it may be used for makes a search of its own each, at the same time as the usual one, so the journeys without it stay exactly those of a request that does not ask:
+
+- **The whole way** needs no timetable. It is one search over the streets.
+- **Left near a stop.** The core finds all parking places within reach of the vehicle, and from each the stops within a short walk. A station counts as a whole, so a place on one side serves the platforms of the other. These stops, with the time that the ride takes, are the beginning of a usual search. For a vehicle that waits somewhere, `parked_at`, the same runs at the other end.
+- **On board.** The search asks the graphs only for trips that take a bicycle, and may also ride between two stops, up to 15 minutes.
+
+Without traffic a car beats everything else, so a plan would drive into the middle of the city and take the metro for one stop. Two rules keep it a way to a train: the car stays at least a third of the way from the destination, and it is not driven past it.
+
+A journey that leaves the vehicle near a stop has to be worth it: it must save time against the journeys on foot in the same answer. When none does, the core searches once more with rides half as long, because a long ride that arrives a little earlier can hide a short one that is the better offer. The way back is never dropped for being slow, since the traveller has to fetch the vehicle anyway.
+
 ## From on board
 
 With `on_board` the request names a trip instead of an origin. That one run becomes a line of its own, which begins at a stop that exists only for this search. Staying on, getting off and changing are then rides like any others, and the search needs no special case. If the vehicle should already have left its next stop, it is taken to be that much late from there on.
