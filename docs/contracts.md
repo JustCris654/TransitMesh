@@ -865,9 +865,11 @@ source, or while no source answers, every endpoint answers from it alone.
   times. An added run or a cancellation is taken back at once by an answer of
   its source without it.
 - **Age.** A source that stops answering, or whose data is old, counts for 5
-  more minutes. After that its predictions are those of runs left out, and when no
-  source of the graph answers any more these trips have the timetable again. Its
-  added runs and cancellations hold until the run is over: they do not get old.
+  more minutes. After that its predictions are those of runs left out, and when
+  no source of the graph answers any more these trips have the timetable again.
+  Its added runs and cancellations hold until the run is over: they do not get
+  old. The stops that a run skips do not hold: they go together with its
+  predictions.
 
 ### 2.12 `GET /v1/alerts`
 
