@@ -21,11 +21,18 @@ use crate::ride::Places;
 use crate::stops::{LinkedStops, StopIdx, StopWalk};
 use crate::street::StreetGraph;
 
-/// Longest walk between a stop and a place for bicycles, a park and ride, and
-/// another car park.
+/// Longest walk between a stop and a place for bicycles, a park and ride, and any
+/// place beside a station: another car park, or one for bicycles, because the point
+/// of a large station is far from its doors.
 const MAX_BICYCLE_WALK_M: f64 = 200.0;
 const MAX_PARK_AND_RIDE_WALK_M: f64 = 500.0;
-const MAX_CAR_PARK_WALK_M: f64 = 300.0;
+const MAX_STATION_WALK_M: f64 = 300.0;
+/// The same to the other stops of a station that has a place for bicycles: every
+/// feed has a point of its own for a station.
+const MAX_SAME_STATION_WALK_M: f64 = 500.0;
+
+/// A bicycle can be left at stops of these also where no place for it is known.
+const STATIONS: [Mode; 2] = [Mode::Rail, Mode::Ferry];
 
 /// Time to park a vehicle and to lock it, longer where something has to be found
 /// to lock it to.
@@ -295,6 +302,7 @@ impl Parkings {
         street: &StreetGraph,
         stops: &LinkedStops,
         modes: &[Vec<(Mode, u32)>],
+        station_of: impl Fn(StopIdx) -> Option<StopIdx> + Sync,
         places: &ParkingPlaces,
         walk_mps: f64,
     ) -> Parkings {
@@ -305,13 +313,25 @@ impl Parkings {
         let spot = |place: &Arc<ParkingPlace>| {
             let (max_m, leave_ms) = match place.kind {
                 ParkingKind::ParkAndRide => (MAX_PARK_AND_RIDE_WALK_M, LEAVE_CAR_MS),
-                ParkingKind::CarPark => (MAX_CAR_PARK_WALK_M, LEAVE_CAR_MS),
-                _ => (MAX_BICYCLE_WALK_M, LEAVE_BICYCLE_MS),
+                ParkingKind::CarPark => (MAX_STATION_WALK_M, LEAVE_CAR_MS),
+                _ => (MAX_SAME_STATION_WALK_M, LEAVE_BICYCLE_MS),
             };
             let snap = street.snap(place.point, max_m)?;
             let mut near = stops.walks_from(street, &snap, max_m, walk_mps);
             if place.kind == ParkingKind::CarPark {
                 near.retain(|walk| has(walk.stop, &[Mode::Rail]));
+            }
+            if place.kind == ParkingKind::BicycleParking {
+                let is_station = |walk: &StopWalk| {
+                    has(walk.stop, &STATIONS) && walk.distance_m <= MAX_STATION_WALK_M
+                };
+                let stations = near.iter().filter(|walk| is_station(walk));
+                let stations: Vec<_> = stations.filter_map(|w| station_of(w.stop)).collect();
+                near.retain(|walk| {
+                    walk.distance_m <= MAX_BICYCLE_WALK_M
+                        || is_station(walk)
+                        || station_of(walk.stop).is_some_and(|s| stations.contains(&s))
+                });
             }
             let at = At::Place(place.clone());
             (!near.is_empty()).then_some(Spot { at, leave_ms, stops: near })
@@ -332,7 +352,7 @@ impl Parkings {
         };
         let stations = (0..stops.stops.len() as StopIdx)
             .into_par_iter()
-            .filter(|stop| !known.contains(stop) && has(*stop, &[Mode::Rail, Mode::Ferry]));
+            .filter(|stop| !known.contains(stop) && has(*stop, &STATIONS));
         let stations: Vec<Spot> = stations.filter_map(station).collect();
         let without_place = stations.len();
         bicycles.extend(stations);

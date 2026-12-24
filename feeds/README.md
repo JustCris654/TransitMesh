@@ -7,6 +7,7 @@ These catalogs belong to the two Compose files at the root of the repository, wh
 | `catalog.json` | 10 networks of north-east Italy, for `docker-compose.yml`. Data in `data/` |
 | `italy.json` | 44 networks of the whole country, for `docker-compose.italy.yml`. Data in `data/italy/` |
 | `sharing.json` | 5 systems of shared vehicles, which the core reads live in both stacks |
+| `venice-no-bicycles.geojson` | The old town of Venice and the islands around it, where [nobody may take a bicycle](../docs/configuration.md#areas-without-bicycles). Both catalogs name it as `no_bicycles_file` in their `compose` block |
 
 Everything else follows from a catalog: what is downloaded, the Compose file, the names, the licences and the credits. `licence_name`, `licence_url` and `attribution` of each feed go to its graph, and from there to every client.
 

@@ -1,5 +1,8 @@
 {
   "checked_on": "2026-11-29",
+  "compose": {
+    "no_bicycles_file": "feeds/venice-no-bicycles.geojson"
+  },
   "extract": {
     "name": "nord-est",
     "url": "https://download.geofabrik.de/europe/italy/nord-est-latest.osm.pbf",

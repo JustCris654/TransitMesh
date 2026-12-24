@@ -4,7 +4,8 @@
   "file": "docker-compose.italy.yml",
   "data_dir": "data/italy",
   "region": "Italia",
-  "project": "transitmesh-italy"
+  "project": "transitmesh-italy",
+    "no_bicycles_file": "feeds/venice-no-bicycles.geojson"
  },
  "extract": {
   "name": "italy",

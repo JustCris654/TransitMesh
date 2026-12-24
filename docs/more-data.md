@@ -187,7 +187,7 @@ If the operator says on its pages which lines take bicycles, you can write that 
 - `max_ride_s` is the longest way on the vehicle to a stop: 20 minutes for a bicycle, 15 for a kick scooter and 30 for a car, unless the request says otherwise. The whole way may take 90 minutes by bicycle and 45 by kick scooter.
 - Parking places are as good as the map is. Nobody knows how many are free, and a car park beside a station can have rules that the map does not have.
 - A yes to a bicycle on board can have conditions, such as a ticket or a reservation, that the timetable does not tell.
-- In the old town of Venice bicycles are forbidden. That is in the code, because the map does not say it.
+- A bicycle is pushed where the map says that riding is forbidden. If a place does not even allow that, and the map does not know, [draw the area](configuration.md#areas-without-bicycles).
 
 ## Addresses
 
