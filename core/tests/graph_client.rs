@@ -24,24 +24,18 @@ async fn reads_startup_endpoints_and_counts_calls() {
     let feed = client.feed(&mut stats).await.unwrap();
     assert_eq!(feed.timezone, "Europe/Rome");
     assert_eq!(feed.counts.stops, 6);
-    assert_eq!(client.stops(None, &mut stats).await.unwrap().stops.len(), 6);
-    let near = client
-        .stops(Some([12.239, 45.489, 12.2425, 45.4935]), &mut stats)
-        .await
-        .unwrap();
-    assert_eq!(near.stops.len(), 2, "S1, S2");
+    assert_eq!(client.stops(&mut stats).await.unwrap().stops.len(), 6);
     assert_eq!(
         client.routes(&mut stats).await.unwrap().routes[0].route_id,
         "R1"
     );
     let cal = client
-        .calendar(date("2027-01-15"), Some(date("2027-01-16")), &mut stats)
+        .calendar(date("2027-01-15"), date("2027-01-16"), &mut stats)
         .await
         .unwrap();
     assert!(cal.days[0].in_feed_range && !cal.days[1].in_feed_range);
-    assert_eq!(client.health(&mut stats).await.unwrap().service, "graph");
-    assert_eq!(stats.calls, 6);
-    assert_eq!(mock.call_count(), 6);
+    assert_eq!(stats.calls, 4);
+    assert_eq!(mock.call_count(), 4);
     assert!(stats.elapsed > Duration::ZERO);
 }
 

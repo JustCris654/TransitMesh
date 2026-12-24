@@ -3,22 +3,15 @@
 
 mod common;
 
-use std::path::Path;
 use std::sync::Arc;
 
-use common::{load_feed, load_feed_in, post_json, send, serve};
-use tm_core::{Config, GraphSpec, Planner};
+use common::*;
 use tm_graph::realtime::{Alert, AlertTarget, Effect, Snapshot};
 use tm_proto::v1::mobility_service_client::MobilityServiceClient;
 use tm_proto::v1::planner_service_client::PlannerServiceClient;
 use tm_proto::v1::realtime_service_client::RealtimeServiceClient;
 use tm_proto::v1::*;
-use tonic::transport::{Channel, Endpoint};
-
-/// `[lon, lat]` of a crossing in the streets of the fixture `town`.
-fn town(row: u32, col: u32) -> [f64; 2] {
-    [12.24 + 0.0064 * f64::from(col), 45.49 + 0.0045 * f64::from(row)]
-}
+use tonic::transport::Channel;
 
 /// A bus of a feed in Rome goes from A to B. Close to it a coach of a feed in
 /// UTC leaves from C, which has no timezone, for E in London by way of D in
@@ -59,17 +52,11 @@ async fn stack() -> (Channel, axum::Router) {
     let now = chrono::DateTime::from_timestamp(1_797_400_000, 0).unwrap();
     let snapshot = Snapshot { alerts: vec![alert], ..Snapshot::default() };
     coach.set_realtime(&[Arc::new(snapshot)], now);
-    let streets = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/town.osm.pbf");
-    let mut config = Config::single("127.0.0.1:0", "http://unused", streets);
-    let bus = tm_graph::app(tm_graph::AppState::ready(bus));
-    config.graphs = vec![
-        GraphSpec::required(Some("bus"), &serve(bus).await),
-        GraphSpec::required(Some("coach"), &serve(tm_graph::app(coach)).await),
-    ];
-    let planner = Planner::load(&config).await.unwrap();
-    let router = tm_core::app(tm_core::AppState::ready(planner));
-    let url = serve(router.clone()).await;
-    (Endpoint::from_shared(url).unwrap().connect().await.unwrap(), router)
+    let bus = serve(graph(bus)).await;
+    let coach = serve(tm_graph::app(coach)).await;
+    let core = start_core(config(&[("bus", bus), ("coach", coach)], town_path())).await;
+    let router = tm_core::app(core);
+    (connect(router.clone()).await, router)
 }
 
 fn point([lon, lat]: [f64; 2]) -> Option<LatLon> {

@@ -42,7 +42,7 @@ use crate::config::{is_graph_id, is_graph_url};
 use crate::geo::{haversine_m, LocalProjection};
 
 pub use poll::{start, Polling};
-pub use zones::{RideRules, Rule, Zone, Zones};
+pub use zones::{RideRules, Zone, Zones};
 
 /// One system of the catalog (`TM_SHARING_FILE`). The catalog has more fields,
 /// for its readers.
@@ -388,13 +388,6 @@ impl System {
             .within(area)
             .filter(move |&s| modes.intersects(self.stations[s].modes))
     }
-}
-
-fn bbox_of(points: impl Iterator<Item = [f64; 2]>) -> Option<Bbox> {
-    points.fold(None, |bbox, [lon, lat]| {
-        let [a, b, c, d] = bbox.unwrap_or([lon, lat, lon, lat]);
-        Some([a.min(lon), b.min(lat), c.max(lon), d.max(lat)])
-    })
 }
 
 /// Points by row of latitude, then longitude.

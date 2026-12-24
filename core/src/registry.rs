@@ -585,11 +585,10 @@ pub async fn run_worker(state: AppState, config: Config) -> Result<(), String> {
     {
         let now = Utc::now();
         let mut registry = state.registry();
-        for (i, g) in statics.into_iter().enumerate() {
-            let id = g.display_id();
-            match g.snapshot {
-                Some(s) => registry.static_loaded(i, &g.spec, s, now),
-                None => registry.static_unavailable(&id, params.optional_graph_wait),
+        for (i, (spec, snapshot)) in config.graphs.iter().zip(statics).enumerate() {
+            match snapshot {
+                Some(s) => registry.static_loaded(i, spec, s, now),
+                None => registry.static_unavailable(spec.display_id(), params.optional_graph_wait),
             }
         }
     }
