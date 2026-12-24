@@ -13,6 +13,7 @@ use tm_contract::Bbox;
 
 use crate::access::{Access, Profile, Use};
 use crate::geo::{haversine_m, project_on_segment, round_e7, LocalProjection};
+use crate::no_bicycles::NoBicycles;
 use crate::osm::{PointE7, RawOsm, MISSING};
 use crate::sidewalks;
 use crate::way::{Kind, Names, Way};
@@ -130,6 +131,7 @@ pub struct StreetGraph {
     meetings: [HashSet<(u8, u32)>; 2],
     grid: Grid,
     bbox: Bbox,
+    pub no_bicycles: NoBicycles,
 }
 
 /// Size figures for logs and `/info`-style reporting.
@@ -172,6 +174,7 @@ impl StreetGraph {
             names,
             marks,
             bbox,
+            no_bicycles,
         } = raw;
         // A node is a vertex when a way ends or turns back there, or it is used
         // twice.
@@ -287,6 +290,7 @@ impl StreetGraph {
             meetings,
             grid: Grid::new(extent),
             bbox: bbox.unwrap_or(extent),
+            no_bicycles,
         };
         graph.index_edges();
         graph.name_sidewalks();

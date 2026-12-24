@@ -1184,6 +1184,7 @@ CORE_BOUNDARIES_PATH = "data/osm/boundaries.osm.pbf"
 CORE_PARKING_PATH = "data/osm/parking.osm.pbf"
 # GBFS systems of the core (shared vehicles), the same for every catalog.
 SHARING_CATALOG = "feeds/sharing.json"
+NO_BICYCLES = "feeds/no-bicycles.geojson"
 
 
 def compose_settings(catalog):
@@ -1315,6 +1316,8 @@ def compose_text(catalog, out_name=None, catalog_path=DEFAULT_CATALOG):
     w(f"      TM_BOUNDARIES_PATH: {yq(CORE_BOUNDARIES_PATH)}")
     w("      # Where an own vehicle can be left; without the file no car can.")
     w(f"      TM_PARKING_PATH: {yq(CORE_PARKING_PATH)}")
+    w("      # Where nobody may take a bicycle, not even pushed.")
+    w(f"      TM_NO_BICYCLES_FILE: {yq(NO_BICYCLES)}")
     w("      # Shared vehicles, read live from public GBFS feeds; empty turns them off.")
     w(f"      TM_SHARING_FILE: {yq(SHARING_CATALOG)}")
     w("      # id=url per graph; id?=url marks a graph flagged optional in the catalog.")
@@ -1326,7 +1329,8 @@ def compose_text(catalog, out_name=None, catalog_path=DEFAULT_CATALOG):
         w(f"        {e}{',' if i < len(entries) - 1 else ''}")
     w("    volumes:")
     w(f"      - ./{data_dir}:/app/data:ro")
-    w(f"      - ./{SHARING_CATALOG}:/app/{SHARING_CATALOG}:ro")
+    for path in (NO_BICYCLES, SHARING_CATALOG):
+        w(f"      - ./{path}:/app/{path}:ro")
     w("    depends_on:")
     for f in feeds:
         w(f"      {f['service']}:")

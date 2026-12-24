@@ -16,6 +16,7 @@ The core is configured with environment variables, a graph with options or envir
 | `TM_SHARING_FILE` | off | Catalog of the shared vehicles to read, for example `feeds/sharing.json`. Any public [GBFS](https://gbfs.org) system can be in it: [format](contracts.md#12-processes-and-configuration). |
 | `TM_BOUNDARIES_PATH` | off | `.osm.pbf` file with the Italian municipalities, for the town next to the name of a stop. `scripts/fetch-data.sh` makes it. |
 | `TM_PARKING_PATH` | off | `.osm.pbf` file with the parking places for bicycles and cars, where a traveller can leave their own. Without it no car can be left, and a bicycle only at stations, where no place is known. `scripts/fetch-data.sh` makes it. |
+| `TM_NO_BICYCLES_FILE` | off | GeoJSON file with the areas where nobody may take a bicycle or a kick scooter, not even pushed: [format](contracts.md#12-processes-and-configuration). `feeds/no-bicycles.geojson` has an example. |
 | `TM_MAX_TRANSFERS` | `10` | Most changes in a journey, `0` to `10`. A request can ask for fewer. |
 | `TM_CROSS_TRANSFER_M` | `1000` | Longest walk between stops of two networks, `0` to `2000` metres. |
 | `TM_MAX_SEARCHES` | the processors | Journeys searched at once, `1` to `10000`. Four times as many wait in a queue, and beyond that the answer is an error that says when to try again. Other questions do not wait. |
