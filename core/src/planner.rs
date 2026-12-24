@@ -112,6 +112,7 @@ struct Prepared {
     origin: Option<Snap>,
     on_board: Option<OnBoard>,
     destination: Snap,
+    places: EndPlaces,
     access: Vec<StopWalk>,
     egress: Vec<StopWalk>,
     walk: Option<WalkPath>,
@@ -153,6 +154,10 @@ impl Prepared {
         ([first, last], [journey.departure, journey.arrival - last_s])
     }
 }
+
+/// The stops of the places that a request names as origin and destination. Each
+/// of them is the end itself.
+type EndPlaces = [Vec<StopIdx>; 2];
 
 /// The vehicle that the traveller is on.
 struct OnBoard {
@@ -828,10 +833,13 @@ impl Planner {
             (None, None) => return Err(ApiError::invalid_request("from is required")),
         };
 
+        let places = [&request.from_place, &request.to_place]
+            .map(|named| named.as_ref().map_or(Vec::new(), |stop| self.stops_of_place(stop)));
+
         let planner = self.clone();
         let prepare = move || match on_board {
-            Some(on_board) => planner.prepare_on_board(on_board, to, access_m, walk_mps),
-            None => planner.prepare(from, to, access_m, walk_mps, sharing),
+            Some(on_board) => planner.prepare_on_board(on_board, to, places, access_m, walk_mps),
+            None => planner.prepare(from, to, places, access_m, walk_mps, sharing),
         };
         let prepared = tokio::task::spawn_blocking(prepare)
             .await
@@ -982,6 +990,32 @@ impl Planner {
         request.walk_speed_mps.unwrap_or(self.params.walk_speed_mps)
     }
 
+    /// The stops of the place that `named` belongs to. None when the feed has no
+    /// such stop, or not any more.
+    fn stops_of_place(&self, named: &plan::StopRef) -> Vec<StopIdx> {
+        let graph = self.graph_idx(&named.feed_id);
+        let stop = graph.and_then(|graph| self.stops.idx(graph, &named.stop_id));
+        let place = stop.and_then(|stop| self.search.place_of(stop));
+        place.map_or(Vec::new(), |place| place.stops.to_vec())
+    }
+
+    /// The stops of the `place` at an end of the journey, then those in walking
+    /// distance of the point `end`, nearest first.
+    fn stops_near(
+        &self,
+        end: &Snap,
+        place: &[StopIdx],
+        max_access_m: f64,
+        walk_mps: f64,
+    ) -> Vec<StopWalk> {
+        let mut walks = self.stops.walks_from(&self.street, end, max_access_m, walk_mps);
+        if !place.is_empty() {
+            walks.retain(|w| !place.contains(&w.stop));
+            walks.splice(0..0, place.iter().map(|&stop| StopWalk::none(stop)));
+        }
+        walks
+    }
+
     /// The vehicle that the traveller says to be on.
     async fn on_board(
         &self,
@@ -1011,16 +1045,18 @@ impl Planner {
         &self,
         on_board: OnBoard,
         to: [f64; 2],
+        places: EndPlaces,
         max_access_m: f64,
         walk_mps: f64,
     ) -> Result<Prepared, ApiError> {
         let destination = self.snap_request_point(to, "destination")?;
-        let egress = self.stops.walks_from(&self.street, &destination, max_access_m, walk_mps);
-        let access = vec![StopWalk { stop: self.stops.vehicle(), distance_m: 0.0, duration_s: 0 }];
+        let egress = self.stops_near(&destination, &places[1], max_access_m, walk_mps);
+        let access = vec![StopWalk::none(self.stops.vehicle())];
         Ok(Prepared {
             origin: None,
             on_board: Some(on_board),
             destination,
+            places,
             access,
             egress,
             walk: None,
@@ -1036,16 +1072,15 @@ impl Planner {
         &self,
         from: [f64; 2],
         to: [f64; 2],
+        places: EndPlaces,
         max_access_m: f64,
         walk_mps: f64,
         sharing: Option<Sharing>,
     ) -> Result<Prepared, ApiError> {
         let origin = self.snap_request_point(from, "origin")?;
         let destination = self.snap_request_point(to, "destination")?;
-        let stops_near =
-            |snap| self.stops.walks_from(&self.street, snap, max_access_m, walk_mps);
-        let mut access = stops_near(&origin);
-        let mut egress = stops_near(&destination);
+        let mut access = self.stops_near(&origin, &places[0], max_access_m, walk_mps);
+        let mut egress = self.stops_near(&destination, &places[1], max_access_m, walk_mps);
         let walk = shortest_path(
             &self.street,
             &origin,
@@ -1054,11 +1089,15 @@ impl Planner {
         );
         // A journey whose access or egress alone walks as far as the direct
         // walk is never offered (`is_worth_offering`), so it must not prune
-        // the search either.
-        if let Some(w) = &walk {
-            access.retain(|a| a.distance_m < w.distance_m);
-            egress.retain(|e| e.distance_m < w.distance_m);
+        // the search either. Who walks to a stop of the place at the other end is
+        // there, and takes no vehicle from it.
+        let mut on_foot_m = walk.as_ref().map_or(f64::INFINITY, |w| w.distance_m);
+        for (walks, place) in [(&access, &places[1]), (&egress, &places[0])] {
+            let nearest = walks.iter().find(|w| place.contains(&w.stop));
+            on_foot_m = nearest.map_or(on_foot_m, |w| w.distance_m.min(on_foot_m));
         }
+        access.retain(|a| a.distance_m < on_foot_m);
+        egress.retain(|e| e.distance_m < on_foot_m);
         let (rentals, feeders) = match &sharing {
             None => Default::default(),
             Some(Sharing { fleets, modes, when }) => {
@@ -1088,6 +1127,7 @@ impl Planner {
             origin: Some(origin),
             on_board: None,
             destination,
+            places,
             access,
             egress,
             walk,
@@ -1990,12 +2030,12 @@ impl Planner {
                 }
                 JourneyLeg::Access { to, duration_s, .. } => {
                     let snap = self.stops.snaps[to as usize].as_ref()?;
-                    let start = prepared.origin.as_ref()?;
-                    let path = self.walk_path(start, snap, origin, &self.stop_place(to));
+                    let origin = (prepared.origin.as_ref()?, origin);
+                    let (start, from) = self.end_at(to, &prepared.places[0], origin)?;
+                    let path = self.walk_path(start, snap, &from, &self.stop_place(to));
                     let times = walk_times(time, duration_s, [to, to]);
                     time += duration_s as ServiceTime;
-                    let (from, to) = (origin.clone(), self.stop_place(to));
-                    self.walk_leg(lists_steps, from, to, path, times)
+                    self.walk_leg(lists_steps, from, self.stop_place(to), path, times)
                 }
                 JourneyLeg::Transfer {
                     from,
@@ -2017,10 +2057,12 @@ impl Planner {
                     from, duration_s, ..
                 } => {
                     let snap = self.stops.snaps[from as usize].as_ref()?;
+                    let destination = (&prepared.destination, destination);
+                    let (end, to) = self.end_at(from, &prepared.places[1], destination)?;
                     let place = self.stop_place(from);
-                    let path = self.walk_path(snap, &prepared.destination, &place, destination);
+                    let path = self.walk_path(snap, end, &place, &to);
                     let times = walk_times(time, duration_s, [from, from]);
-                    self.walk_leg(lists_steps, place, destination.clone(), path, times)
+                    self.walk_leg(lists_steps, place, to, path, times)
                 }
                 JourneyLeg::Ride {
                     pattern,
@@ -2111,6 +2153,22 @@ impl Planner {
 
     fn stop_place(&self, s: StopIdx) -> Place {
         stop_place(self.stops.stop(s), self.graph_id(self.stops.graph(s)))
+    }
+
+    /// The end of a journey whose first ride starts, or last one ends, at `stop`:
+    /// the point `end` of the request, or the stop itself when it is one of the
+    /// `place` there.
+    fn end_at<'a>(
+        &'a self,
+        stop: StopIdx,
+        place: &[StopIdx],
+        (snap, end): (&'a Snap, &Place),
+    ) -> Option<(&'a Snap, Place)> {
+        if !place.contains(&stop) {
+            return Some((snap, end.clone()));
+        }
+        let Stop { lat, lon, .. } = *self.stops.stop(stop);
+        Some((self.stops.snaps[stop as usize].as_ref()?, Place { lat, lon, ..end.clone() }))
     }
 
     /// A* walk between two snaps; a straight line if none is found (the

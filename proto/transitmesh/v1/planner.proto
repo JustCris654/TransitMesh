@@ -3,6 +3,7 @@ syntax = "proto3";
 package transitmesh.v1;
 
 import "transitmesh/v1/common.proto";
+import "transitmesh/v1/mobility.proto";
 import "transitmesh/v1/realtime.proto";
 import "transitmesh/v1/sharing.proto";
 
@@ -65,6 +66,16 @@ message PlanRequest {
   // version with the same `trip_short_name`, is no change: the leg is on that trip.
   // Not with `arrive_by`. `sharing_modes` has no effect.
   OnBoard on_board = 14;
+  // `from` or `to` is a place: a station, or the stops that a traveller sees as
+  // one. It is named by any of its stops, best the first one of
+  // `StopPlace.stops`, and has all those that `GetPlaces` gives for it. Each of
+  // them is the end itself: a journey starts or ends there without a walk. The
+  // walks to other stops, the whole way on foot and the shared vehicles count from
+  // the coordinates, best the `position` of the place. With a stop that is not
+  // known, or is not part of any place, only the coordinates count.
+  // `from_place` is not used with `on_board`.
+  StopRef from_place = 15;
+  StopRef to_place = 16;
 }
 
 // A vehicle under way.
@@ -282,8 +293,10 @@ message LegAlternative {
 }
 
 message Place {
-  // Stop name, or "Origin" and "Destination" for the points of the request.
+  // Stop name, or "Origin" and "Destination" for the ends of the request.
   string name = 1;
+  // Of the stop, or as in the request. An end that is a place is where the stop
+  // of the ride there is, with a walk of 0 metres and 0 seconds between the two.
   double lat = 2;
   double lon = 3;
   // Set when the place is a stop.
