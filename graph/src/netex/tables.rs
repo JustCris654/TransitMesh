@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use chrono::{Datelike, NaiveDate, TimeDelta, Utc};
 use tm_contract::{
     graph::{Route, Stop},
-    BicycleState, Mode,
+    Mode,
 };
 
 use super::records::{Dates, Day, Facilities, Line, Link, Pattern, Place, Records};
@@ -245,10 +245,9 @@ impl<'a> Linker<'a> {
     }
 
     /// What the first of these facilities that names bicycles says of them.
-    fn bicycles(&self, facilities: &Facilities) -> Option<BicycleState> {
-        let sets = facilities.sets.iter().filter_map(|id| self.records.facility_sets.get(id));
-        let mut states = [facilities.bicycles].into_iter().chain(sets.map(|(_, state)| *state));
-        states.find(|state| *state != BicycleState::Unknown)
+    fn bicycles(&self, Facilities { bicycles, sets }: &Facilities) -> Option<bool> {
+        let of_set = |id| self.records.facility_sets.get(id).and_then(|(_, bicycles)| *bicycles);
+        bicycles.or_else(|| sets.iter().find_map(of_set))
     }
 
     /// Every `Line`, sorted by id.
@@ -274,7 +273,7 @@ impl<'a> Linker<'a> {
                 mode: Mode::from_gtfs_route_type(line.route_type),
                 color: line.color.clone(),
                 text_color: line.text_color.clone(),
-                bicycles: BicycleState::Unknown,
+                bicycles: false,
             }
         };
         lines.into_iter().map(route).collect()

@@ -21,7 +21,7 @@ use tm_contract::plan::{
     WarningCode,
 };
 use tm_contract::realtime::RealtimeState;
-use tm_contract::{Bbox, BicycleState, ErrorCode, Mode, ServiceTime};
+use tm_contract::{Bbox, ErrorCode, Mode, ServiceTime};
 
 use crate::alternatives::{Alternatives, Departures, Other};
 use crate::config::{GraphSpec, Params};
@@ -782,7 +782,7 @@ impl Planner {
                         .iter()
                         .map(|&h| self.graph_id(h).to_string())
                         .collect(),
-                    bicycles: BicycleState::best(g.routes.values().map(|r| r.bicycles)),
+                    bicycles: g.routes.values().any(|r| r.bicycles),
                 }
             })
             .collect();
@@ -2323,7 +2323,6 @@ impl Planner {
             walk_before_s: before_s as u32,
             walk_after_s: onward_s as u32,
             keeps_connections,
-            bicycles: None,
         }
     }
 

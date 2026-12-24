@@ -39,7 +39,7 @@ function makeLeg(overrides: Partial<Leg>): Leg {
     alerts: [],
     rental: null,
     own_vehicle: null,
-    bicycles: null,
+    bicycles: false,
     alternatives: [],
     tight_change: false,
     steps: [],

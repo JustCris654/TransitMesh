@@ -4,7 +4,7 @@ use chrono::{DateTime, Datelike, FixedOffset, SecondsFormat, TimeZone};
 use chrono_tz::Tz;
 use tm_contract::plan::{self, GraphPlanStatus, GraphRole, ParkingKind, VehicleUse, WarningCode};
 use tm_contract::realtime::{Alert, Effect, RealtimeState, Vehicle};
-use tm_contract::{Bbox, BicycleRule, BicycleState, Geometry, LatLon, Mode};
+use tm_contract::{Bbox, Geometry, LatLon, Mode};
 use tm_proto::v1;
 
 use super::mobility::{check_id, parse_date};
@@ -91,7 +91,6 @@ pub fn own_vehicle(own: v1::OwnVehicle) -> Result<plan::OwnVehicle, ApiError> {
         parked_at: own.parked_at.map(|p| LatLon { lat: p.lat, lon: p.lon }),
         parking_id: own.parking_id,
         max_ride_s: own.max_ride_s,
-        include_unknown: own.include_unknown,
     })
 }
 
@@ -103,20 +102,6 @@ fn vehicle_use(u: VehicleUse) -> i32 {
         VehicleUse::OnBoard => Use::OnBoard,
     };
     u as i32
-}
-
-fn bicycle_state(state: BicycleState) -> i32 {
-    use v1::bicycle_rule::State;
-    let state = match state {
-        BicycleState::Unknown => State::Unknown,
-        BicycleState::Allowed => State::Allowed,
-        BicycleState::NotAllowed => State::NotAllowed,
-    };
-    state as i32
-}
-
-pub fn bicycle_rule(BicycleRule { state, note, source_url }: BicycleRule) -> v1::BicycleRule {
-    v1::BicycleRule { state: bicycle_state(state), note, source_url }
 }
 
 pub fn stop_ref(v1::StopRef { feed_id, stop_id }: v1::StopRef) -> plan::StopRef {
@@ -189,7 +174,7 @@ pub fn info_response(r: plan::InfoResponse) -> v1::GetInfoResponse {
                 stop_count: f.stop_count,
                 modes: f.modes.into_iter().map(|m| mode(m) as i32).collect(),
                 connected_feeds: f.connected_feeds,
-                bicycles: bicycle_state(f.bicycles),
+                bicycles: f.bicycles,
             })
             .collect(),
         attributions: r.attributions,
@@ -355,7 +340,6 @@ pub fn leg_alternative(a: plan::LegAlternative, planner: &Planner) -> v1::LegAlt
         to_index: a.to_index,
         walk_before_s: Some(a.walk_before_s),
         walk_after_s: Some(a.walk_after_s),
-        bicycles: a.bicycles.map(bicycle_rule),
     }
 }
 
@@ -406,7 +390,7 @@ fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
         to_index: l.to_index,
         geometry_follows_line: l.geometry_follows_line,
         own_vehicle: l.own_vehicle.map(own_ride),
-        bicycles: l.bicycles.map(bicycle_rule),
+        bicycles: l.bicycles,
     }
 }
 

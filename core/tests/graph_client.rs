@@ -51,7 +51,7 @@ async fn round_and_segment_calls() {
         exclude_pattern_ids: vec![],
         alighting: false,
         realtime_version: None,
-        bicycles: Vec::new(),
+        bicycles: false,
     };
     let round = client
         .patterns_by_stops(&request, &mut stats)
@@ -123,7 +123,7 @@ async fn reports_errors_as_graph_errors() {
         exclude_pattern_ids: vec![],
         alighting: false,
         realtime_version: None,
-        bicycles: Vec::new(),
+        bicycles: false,
     };
     let err = client
         .patterns_by_stops(&bad_window, &mut stats)

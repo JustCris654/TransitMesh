@@ -8,7 +8,6 @@ use axum::{http::StatusCode, Router};
 use chrono::{DateTime, NaiveDate, Utc};
 use common::{
     assert_departures_are_those_of_the_stops, assert_pattern_invariants, copy_fixture, get, hm, load_fixture,
-    load_with_rules,
     post,
 };
 use serde_json::{json, Value};
@@ -928,7 +927,7 @@ async fn an_added_run_of_the_evening_before_is_still_to_come() {
 #[tokio::test]
 async fn a_run_that_two_trips_have_is_listed_once() {
     // After midnight by the timetable of the evening before and by that of the day,
-    // and a second bus at 8.
+    // and a second bus at 8. Only the one of the day takes a bicycle.
     let dir = copy_fixture("copies");
     for (trip_id, start) in [("NIGHT", hm(28, 36)), ("MORNING", hm(4, 36)), ("R1_0800_BIS", hm(8, 0))] {
         let append = |file: &str, line: String| {
@@ -936,7 +935,8 @@ async fn a_run_that_two_trips_have_is_listed_once() {
             text.push_str(&line);
             std::fs::write(dir.join(file), text).unwrap();
         };
-        append("trips.txt", format!("R1,WK,{trip_id},Charlie,0,SH1\n"));
+        let bikes_allowed = u8::from(trip_id == "MORNING");
+        append("trips.txt", format!("R1,WK,{trip_id},Charlie,0,SH1,{bikes_allowed}\n"));
         for (stop, sequence, after) in [("A", 1, 0), ("B", 2, 600), ("C", 3, 1200)] {
             let minutes = (start + after) / 60;
             let time = format!("{:02}:{:02}:00", minutes / 60, minutes % 60);
@@ -960,10 +960,10 @@ async fn a_run_that_two_trips_have_is_listed_once() {
     assert_eq!(dates, [date("2026-12-01"), date(DATE)]);
     assert!(runs(&response, "MORNING").is_empty());
     assert!(runs(&response, "R1_0800_BIS").is_empty());
-    // It is no copy for who asks only for trips that the first one is not of.
+    // The other one is of no use to who has a bicycle.
     let mut request = all_day();
-    request["bicycles"] = json!(["unknown"]);
-    assert_eq!(runs(&patterns(&app, request).await, "R1_0800_BIS").len(), 1);
+    request["bicycles"] = true.into();
+    assert!(!runs(&patterns(&app, request).await, "MORNING").is_empty());
     assert_departures_are_those_of_the_stops(&app, DATE, MIDNIGHT, &["A", "B", "C"]).await;
 
     // The one that real time knows stands for both, whichever it is.
@@ -996,28 +996,21 @@ async fn a_run_that_two_trips_have_is_listed_once() {
 
 #[tokio::test]
 async fn a_bicycle_goes_on_the_runs_of_real_time() {
-    // `R1_0800` is late, `R1_0900` skips a stop, `EXTRA` is only in real time.
-    let rule = json!([{"routes": ["1"], "state": "allowed", "note": "Gratis.", "source_url": "https://a.example"}]);
-    for (feed, expected) in [
-        (load_fixture(), [1, 0, 0]),
-        (load_with_rules(rule), [1, 1, 1]),
-    ] {
-        let state = AppState::ready(feed);
-        let app = app(state.clone());
-        apply(&state, hm(8, 0), busy_day());
-        let mut request = all_day();
-        request["bicycles"] = json!(["allowed"]);
-        let response = patterns(&app, request).await;
-        let found = ["R1_0800", "R1_0900", "EXTRA"].map(|id| runs(&response, id).len());
-        assert_eq!(found, expected);
+    let state = AppState::ready(load_fixture());
+    let app = app(state.clone());
+    apply(&state, hm(8, 0), busy_day());
+    let mut request = all_day();
+    request["bicycles"] = true.into();
+    let response = patterns(&app, request).await;
+    // `R1_0900` skips a stop, `EXTRA` is only in real time: nobody says it of them.
+    let found = ["R1_0800", "R1_0900", "EXTRA"].map(|id| runs(&response, id).len());
+    assert_eq!(found, [1, 0, 0]);
 
-        let segment = json!({"trip_id": "EXTRA", "service_date": DATE, "from_index": 0, "to_index": 1});
-        let (_, body) = post(&app, "/v1/trip-segments", json!({"segments": [segment]})).await;
-        let rule = &body["segments"][0]["bicycles"];
-        let is_known = expected[2] == 1;
-        assert_eq!(rule["state"], if is_known { "allowed" } else { "unknown" });
-        assert_eq!(rule["note"], if is_known { json!("Gratis.") } else { Value::Null });
-    }
+    let segment = |id| json!({"trip_id": id, "service_date": DATE, "from_index": 0, "to_index": 1});
+    let segments = ["R1_0800", "EXTRA"].map(segment);
+    let (_, body) = post(&app, "/v1/trip-segments", json!({ "segments": segments })).await;
+    let bicycles = [0, 1].map(|i| body["segments"][i].get("bicycles").is_some());
+    assert_eq!(bicycles, [true, false]);
 }
 
 #[tokio::test]

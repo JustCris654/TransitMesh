@@ -155,9 +155,8 @@ without the vehicle.
   pushed. With a car, card and step say "tempi senza traffico".
 - A parking place is a "P" on the map, or a "?" where none for bicycles is known. The
   step lists what is known of it; the rest is left out, and never shown as a no.
-- With the bicycle on board, every ride says whether it takes one, with the rule of the
-  operator and a link to it. Where nobody knows, the step says whom to ask, and the
-  card "Bici a bordo da verificare".
+- A ride that takes bicycles says "Bici ammessa", in every itinerary. The others say
+  nothing: a "no" can also mean that the feed does not tell.
 - "Torna a riprenderla", where an itinerary leaves the vehicle, swaps the two ends and
   asks for the way back from that place. "Dove l'ho lasciato" is then chosen in the form,
   also at the next visit. The place is only in the `localStorage` of the browser and goes
@@ -342,7 +341,7 @@ three-graph `GetInfo` of the real stack. `mock-core.ts` plans over it for any
 origin/destination with the contract's rules: contiguous legs, delayed first
 walk, rides on the invented shared vehicles of `mock-sharing.ts`, one itinerary for
 each use of an own vehicle where a train alone does the rest (with the parking places of
-`mock-parking.ts`; the train to Padova takes bicycles, of the one to Treviso nobody knows),
+`mock-parking.ts`; only the train to Padova takes bicycles),
 delays, a canceled, an added trip and alerts for the lines near the current
 time (press "Adesso"; MOM has no real-time data), the search by name and the
 departures of every stop, live positions of the trips

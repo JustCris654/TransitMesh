@@ -28,7 +28,7 @@ export function ItineraryList({
             <button type="button" className="itinerary-card" aria-current={itinerary === selectedItinerary || undefined} onClick={() => onOpen(key)}>
               <ItinerarySummary itinerary={itinerary} referenceDate={referenceDate} />
               <LegChips legs={itinerary.legs} />
-              <CardWarnings itinerary={itinerary} />
+              <AlertCount count={collectAlerts(itinerary.legs).length} />
             </button>
           </li>
         )
@@ -37,15 +37,12 @@ export function ItineraryList({
   )
 }
 
-/** The texts are in the detail: a card only says that there is something to read. */
-function CardWarnings({ itinerary: { legs, vehicle_use } }: { itinerary: Itinerary }) {
-  const alerts = collectAlerts(legs).length
-  const isBicycleUnsure = vehicle_use === 'on_board' && legs.some((leg) => leg.bicycles?.state === 'unknown')
-  const warnings = [isBicycleUnsure && 'Bici a bordo da verificare', alerts > 0 && (alerts === 1 ? '1 avviso' : `${alerts} avvisi`)].filter(Boolean)
-  if (warnings.length === 0) return null
+/** The texts are in the detail: a card only says that there are some. */
+function AlertCount({ count }: { count: number }) {
+  if (count === 0) return null
   return (
-    <span className="card-warnings">
-      <span aria-hidden="true">⚠</span> {warnings.join(' · ')}
+    <span className="alert-count">
+      <span aria-hidden="true">⚠</span> {count === 1 ? '1 avviso' : `${count} avvisi`}
     </span>
   )
 }

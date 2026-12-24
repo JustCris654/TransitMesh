@@ -201,19 +201,16 @@ describe('ItineraryDetail, own vehicle', () => {
     expect(text).not.toContain('Torna a riprenderla')
   })
 
-  it('names the rule of each ride with the bicycle on board, and no unknown one as a yes', () => {
+  it('says which rides take the bicycle, and where it is pushed', () => {
     const toPadova = find({ mode: 'bicycle', uses: ['on_board'] })
-    const { html, text } = renderText(toPadova)
-    expect(text).toContain('Bici ammessa. Solo sui treni con il pittogramma')
-    expect(html).toContain('href="https://www.trenitalia.com/it/regionale/bici-e-mezzi-elettrici.html"')
+    const { text } = renderText(toPadova)
+    expect(text).toContain('Bici ammessa')
     expect(text).toMatch(/di cui 1 min per salire · \d+ m con la bici a mano/)
     // Ridden, then pushed to the platform.
     const [ridden, pushed] = toItineraryFeatures(toPadova).legs.features
     expect([ridden, pushed].map(({ properties }) => [properties.legIndex, properties.isWalk])).toEqual([[0, false], [0, true]])
     expect(pushed.geometry.coordinates[0]).toEqual(ridden.geometry.coordinates.at(-1))
 
-    const unsure = renderText(find({ mode: 'bicycle', uses: ['on_board'], include_unknown: true }, { to: treviso })).text
-    expect(unsure).toContain('Non sappiamo se la bici è ammessa. Chiedi a Trenitalia.')
-    expect(unsure).not.toContain('Bici ammessa')
+    expect(renderText(find({ mode: 'bicycle', uses: ['park'] }, { to: treviso })).text).not.toMatch(/ammessa/)
   })
 })

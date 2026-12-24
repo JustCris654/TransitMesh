@@ -334,7 +334,7 @@ impl Network {
                     mode: trip.mode,
                     color: None,
                     text_color: None,
-                    bicycles: Default::default(),
+                    bicycles: false,
                 });
             }
             if patterns.last().is_none_or(|p| p.pattern_id != trip.pattern) {

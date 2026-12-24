@@ -24,7 +24,7 @@ export function OwnVehicleOptions({
   const modes = [null, ...OWN_VEHICLE_MODES.filter((known) => ownVehicles.some((vehicle) => vehicle.mode === known))]
   const parked = getParked(choice)
   const isOnBoard = chosen.includes('on_board')
-  const bicycleFeeds = feeds.filter(({ bicycles }) => bicycles === 'allowed').map(getFeedLabel)
+  const bicycleFeeds = feeds.filter(({ bicycles }) => bicycles).map(getFeedLabel)
   return (
     <fieldset className="own-vehicle">
       <legend className="departure__label">Il tuo mezzo</legend>
@@ -60,15 +60,7 @@ export function OwnVehicleOptions({
                 </label>
               )
             })}
-            {isOnBoard && (
-              <>
-                {bicycleFeeds.length > 0 && <p className="own-vehicle__note">Almeno su alcune corse di {formatOperatorList(bicycleFeeds)}.</p>}
-                <label className="own-vehicle__check own-vehicle__check--more">
-                  <input type="checkbox" checked={choice.includeUnknown} onChange={(event) => onChange({ ...choice, includeUnknown: event.target.checked })} />
-                  Anche dove non si sa se la bici è ammessa
-                </label>
-              </>
-            )}
+            {isOnBoard && <p className="own-vehicle__note">Almeno su alcune corse di {formatOperatorList(bicycleFeeds)}.</p>}
           </fieldset>
           {choice.parked?.mode === mode && (
             <fieldset className="own-vehicle__place">

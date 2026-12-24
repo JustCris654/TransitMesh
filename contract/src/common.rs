@@ -68,43 +68,6 @@ impl Mode {
     }
 }
 
-/// Whether a vehicle of public transport takes a bicycle that is not folded.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BicycleState {
-    /// Neither the feed nor the operator decides it for this ride.
-    #[default]
-    Unknown,
-    Allowed,
-    NotAllowed,
-}
-
-impl BicycleState {
-    /// What holds for several rides together: `allowed` when one of them takes
-    /// bicycles, else `unknown` when one may.
-    pub fn best(states: impl IntoIterator<Item = BicycleState>) -> BicycleState {
-        let rank = |state: &BicycleState| match state {
-            BicycleState::Allowed => 0,
-            BicycleState::Unknown => 1,
-            BicycleState::NotAllowed => 2,
-        };
-        states.into_iter().min_by_key(rank).unwrap_or_default()
-    }
-}
-
-/// What is known of bicycles on board of a ride.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
-pub struct BicycleRule {
-    pub state: BicycleState,
-    /// The rule in words, for the traveller: the ticket, which trains have room,
-    /// the hours. In the language of the settings of the graph.
-    pub note: Option<String>,
-    /// Page of the operator with the rule.
-    pub source_url: Option<String>,
-}
-
 /// Parses the `bbox` query parameter: `min_lon,min_lat,max_lon,max_lat`.
 pub fn parse_bbox(raw: &str) -> Result<Bbox, String> {
     let parts: Vec<f64> = raw

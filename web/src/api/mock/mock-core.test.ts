@@ -183,20 +183,18 @@ describe('buildMockPlan', () => {
 
 describe('buildMockPlan, own vehicle', () => {
   const bicycle = { mode: 'bicycle' as const, uses: ['whole_way' as const, 'park' as const, 'on_board' as const] }
-  const toTreviso = { from: centro.point, to: treviso.point, departure: '2026-12-01T08:00:00+01:00' }
+  const toVenezia = { from: centro.point, to: venezia.point, departure: '2026-12-01T08:00:00+01:00' }
 
   it('adds one itinerary for each use and leaves the others alone, also by time of arrival', () => {
-    for (const request of [toTreviso, { ...toTreviso, arrive_by: true }]) {
+    for (const request of [toVenezia, { ...toVenezia, arrive_by: true }]) {
       const usual = plan(request).itineraries
-      const { itineraries } = plan({ ...request, own_vehicle: { ...bicycle, include_unknown: true } })
+      const { itineraries } = plan({ ...request, own_vehicle: bicycle })
       const uses = itineraries.flatMap(({ vehicle_use }) => vehicle_use ?? [])
       expect(new Set(uses)).toEqual(new Set(['whole_way', 'park', 'on_board']))
       expect(uses.filter((use) => use === 'whole_way')).toHaveLength(1)
-      const withoutRules = itineraries.filter(({ vehicle_use }) => vehicle_use === null).map((itinerary) => ({ ...itinerary, legs: itinerary.legs.map((leg) => ({ ...leg, bicycles: null })) }))
-      expect(withoutRules).toEqual(usual)
-      const states = itineraries.flatMap(({ legs }) => legs.flatMap(({ route, bicycles }) => (route ? [bicycles?.state] : [])))
-      expect(new Set(states)).toEqual(new Set(['unknown', 'not_allowed']))
-      for (const { legs, walk_distance_m } of itineraries) {
+      expect(itineraries.filter(({ vehicle_use }) => vehicle_use === null)).toEqual(usual)
+      for (const { legs, vehicle_use, walk_distance_m } of itineraries) {
+        if (vehicle_use === 'on_board') expect(legs.every(({ route, bicycles }) => bicycles === (route !== null))).toBe(true)
         expect(walk_distance_m).toBe(legs.reduce((sum, leg) => (leg.mode === 'walk' ? sum + leg.distance_m : sum), 0))
         for (const [index, leg] of legs.entries()) {
           expect(leg.own_vehicle !== null).toBe(leg.mode === 'bicycle')
@@ -207,8 +205,8 @@ describe('buildMockPlan, own vehicle', () => {
     }
   })
 
-  it('takes a train of which nothing is known only when asked, and refuses what the core refuses', () => {
-    const uses = (own_vehicle: PlanRequest['own_vehicle']) => plan({ ...toTreviso, own_vehicle }).itineraries.flatMap(({ vehicle_use }) => vehicle_use ?? [])
+  it('takes the bicycle only on trains that take it, and refuses what the core refuses', () => {
+    const uses = (own_vehicle: PlanRequest['own_vehicle']) => plan({ ...toVenezia, to: treviso.point, own_vehicle }).itineraries.flatMap(({ vehicle_use }) => vehicle_use ?? [])
     expect(uses({ ...bicycle, uses: ['on_board'] })).toEqual([])
     expect(uses({ ...bicycle, uses: ['park'], max_ride_s: 300 })).toEqual([])
     const parked_at = stazione.point
@@ -312,11 +310,11 @@ describe('buildMockPlan, interregional', () => {
   })
 
   it('plans Venezia → Padova and Mestre → Treviso by train', () => {
-    const toPadova = day({ from: venezia.point, to: padova.point }).itineraries
-    expect(toPadova.length).toBeGreaterThan(0)
-    for (const itinerary of toPadova) expectContractInvariants(itinerary, Date.parse(DAY))
-    expect(toPadova.some((itinerary) => chain(itinerary) === 'rail:trenitalia-veneto')).toBe(true)
-    expect(toPadova[0].legs.at(-2)?.to.name).toBe('PADOVA')
+    const toVenezia = day({ from: venezia.point, to: padova.point }).itineraries
+    expect(toVenezia.length).toBeGreaterThan(0)
+    for (const itinerary of toVenezia) expectContractInvariants(itinerary, Date.parse(DAY))
+    expect(toVenezia.some((itinerary) => chain(itinerary) === 'rail:trenitalia-veneto')).toBe(true)
+    expect(toVenezia[0].legs.at(-2)?.to.name).toBe('PADOVA')
 
     const toTreviso = day({ from: stazione.point, to: treviso.point }).itineraries
     expect(toTreviso.some((itinerary) => chain(itinerary) === 'rail:trenitalia-veneto > bus:mom-treviso')).toBe(true)

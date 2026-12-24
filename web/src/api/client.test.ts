@@ -5,7 +5,7 @@ import { createApiClient, isAbortError } from './client.ts'
 import { parseBooleanFlag, readApiConfig } from './config.ts'
 import type { Bbox } from './contract.ts'
 import { createApiError, describeError, isApiError } from './errors.ts'
-import { BicycleRule_State, Mode, RealtimeState } from './gen/transitmesh/v1/common_pb.ts'
+import { Mode, RealtimeState } from './gen/transitmesh/v1/common_pb.ts'
 import { MobilityService, type ListStopsInBboxRequest } from './gen/transitmesh/v1/mobility_pb.ts'
 import {
   Change_Verdict,
@@ -278,7 +278,7 @@ describe('fetchPlan', () => {
               alerts: [],
               rental: null,
               own_vehicle: null,
-              bicycles: null,
+              bicycles: false,
               alternatives: [],
               tight_change: false,
               steps: [
@@ -319,7 +319,7 @@ describe('fetchPlan', () => {
               ],
               rental: null,
               own_vehicle: null,
-              bicycles: null,
+              bicycles: false,
               alternatives: [
                 {
                   mode: 'rail',
@@ -339,7 +339,6 @@ describe('fetchPlan', () => {
                   scheduled_departure: '2026-12-01T08:39:00+01:00',
                   scheduled_arrival: null,
                   keeps_connections: false,
-                  bicycles: null,
                 },
               ],
               tight_change: true,
@@ -379,7 +378,7 @@ describe('fetchPlan', () => {
                 price: null,
               },
               own_vehicle: null,
-              bicycles: null,
+              bicycles: false,
               alternatives: [],
               tight_change: false,
               steps: [],
@@ -419,8 +418,8 @@ describe('fetchPlan', () => {
               {
                 vehicleUse: OwnVehicle_Use.PARK,
                 legs: [
-                  { mode: Mode.BUS, from: place, to: place, geometry: {}, bicycles: { state: BicycleRule_State.NOT_ALLOWED, note: 'Solo pieghevole.' } },
-                  { mode: Mode.TRAM, from: place, to: place, geometry: {}, bicycles: { state: BicycleRule_State.UNSPECIFIED } },
+                  { mode: Mode.BUS, from: place, to: place, geometry: {}, bicycles: true },
+                  { mode: Mode.TRAM, from: place, to: place, geometry: {} },
                   { mode: Mode.CAR, from: parked, to: place, geometry: {}, ownVehicle: { takeS: 120, leaveS: 0, pushed: [{ startIndex: 2, endIndex: 4 }] } },
                 ],
               },
@@ -430,13 +429,12 @@ describe('fetchPlan', () => {
         },
       })
     })
-    const own_vehicle = { mode: 'car' as const, uses: ['park' as const], parked_at: { lat: 45, lon: 12 }, parking_id: 'way/1', max_ride_s: 600, include_unknown: true }
+    const own_vehicle = { mode: 'car' as const, uses: ['park' as const], parked_at: { lat: 45, lon: 12 }, parking_id: 'way/1', max_ride_s: 600 }
     const [itinerary] = (await client.fetchPlan({ request: { ...request, own_vehicle } })).itineraries
-    expect(received[0].ownVehicle).toMatchObject({ mode: Mode.CAR, uses: [OwnVehicle_Use.PARK], parkedAt: { lat: 45, lon: 12 }, parkingId: 'way/1', maxRideS: 600, includeUnknown: true })
+    expect(received[0].ownVehicle).toMatchObject({ mode: Mode.CAR, uses: [OwnVehicle_Use.PARK], parkedAt: { lat: 45, lon: 12 }, parkingId: 'way/1', maxRideS: 600 })
     expect(itinerary.vehicle_use).toBe('park')
     const [bus, tram, car] = itinerary.legs
-    expect(bus.bicycles).toEqual({ state: 'not_allowed', note: 'Solo pieghevole.', source_url: null })
-    expect(tram.bicycles?.state).toBe('unknown')
+    expect([bus, tram].map(({ bicycles }) => bicycles)).toEqual([true, false])
     expect(car).toMatchObject({ mode: 'car', rental: null, own_vehicle: { take_s: 120, leave_s: 0, pushed: [[2, 4]] } })
     expect(car.from.parking).toEqual({ parking_id: 'way/1', kind: 'park_and_ride', covered: false, supervised: null, fee: null, capacity: 80, opening_hours: null })
   })
@@ -556,7 +554,7 @@ describe('fetchInfo', () => {
               stopCount: 4358,
               modes: [Mode.BUS, Mode.FERRY],
               connectedFeeds: ['actv-aut'],
-              bicycles: BicycleRule_State.ALLOWED,
+              bicycles: true,
             },
             { ...feed, feedId: 'far-away' },
           ],
@@ -572,8 +570,8 @@ describe('fetchInfo', () => {
       bbox: [11.49, 44.98, 12.9, 46.22],
       timezone: 'Europe/Rome',
       feeds: [
-        { ...summary, feed_id: 'mom-treviso', bbox: [11.53, 45.4, 12.84, 46.18], stop_count: 4358, modes: ['bus', 'ferry'], connected_feeds: ['actv-aut'], bicycles: 'allowed' },
-        { ...summary, feed_id: 'far-away', bbox: null, stop_count: 0, modes: [], connected_feeds: [], bicycles: 'unknown' },
+        { ...summary, feed_id: 'mom-treviso', bbox: [11.53, 45.4, 12.84, 46.18], stop_count: 4358, modes: ['bus', 'ferry'], connected_feeds: ['actv-aut'], bicycles: true },
+        { ...summary, feed_id: 'far-away', bbox: null, stop_count: 0, modes: [], connected_feeds: [], bicycles: false },
       ],
       attributions: ['x'],
       unavailable_graphs: ['tper-bo'],

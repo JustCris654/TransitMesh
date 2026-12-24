@@ -1,7 +1,7 @@
-import type { BicycleRule, BicycleState, Leg, OwnVehicleMode, Parking, ParkingKind, Place } from '../api/contract.ts'
+import type { Leg, OwnVehicleMode, Parking, ParkingKind, Place } from '../api/contract.ts'
 import { lineLengthMetres } from './geo.ts'
 
-/** The ways on the traveller's own vehicle, the places to leave it, and bicycles on board. */
+/** The ways on the traveller's own vehicle, and the places to leave it. */
 
 /** Of no operator and no kind of transport; the shared vehicles have a colour of their own. */
 export const OWN_COLOR = '#4B6A00'
@@ -79,16 +79,4 @@ const HOURS_WORDS: Record<string, string> = { Mo: 'lun', Tu: 'mar', We: 'mer', T
 /** The days in Italian. The rest of the syntax of OpenStreetMap stays as it is. */
 function translateHours(hours: string) {
   return hours.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH|off|24\/7)\b/g, (word) => HOURS_WORDS[word])
-}
-
-export const BICYCLE_STATE_LABELS: Record<BicycleState, string> = {
-  allowed: 'Bici ammessa',
-  not_allowed: 'Bici non ammessa',
-  unknown: 'Non sappiamo se la bici è ammessa',
-}
-
-/** `Bici ammessa. 6 posti per treno.`; what nobody knows sends to the operator. */
-export function describeBicycleRule({ rule: { state, note }, operator }: { rule: BicycleRule; operator: string | null }) {
-  const ask = state === 'unknown' ? ` Chiedi a ${operator ?? 'chi gestisce la corsa'}.` : ''
-  return `${BICYCLE_STATE_LABELS[state]}.${ask}${note ? ` ${note}` : ''}`
 }
