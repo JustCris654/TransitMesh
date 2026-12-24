@@ -14,18 +14,18 @@ const LON_STEP_M: f64 = 109.1;
 fn loads_the_usable_ways() {
     let g = fixture_graph();
     let stats = g.stats();
-    assert_eq!(stats.nodes, 18, "16 grid nodes + 2 island nodes");
+    assert_eq!(stats.nodes, 20, "16 grid nodes + 4 island nodes");
     assert_eq!(
         stats.walkable_edges,
-        24 + 1 + 1,
-        "grid + private foot=yes diagonal + island"
+        24 + 1 + 2,
+        "grid + private foot=yes diagonal + islands"
     );
     assert_eq!(
         stats.edges,
         stats.walkable_edges + 2,
         "the motorway and the primary road without pedestrians"
     );
-    assert_eq!(stats.components, 2);
+    assert_eq!(stats.components, 3);
     assert_eq!(stats.largest_component_nodes, 16);
     assert_eq!(
         g.bbox(),

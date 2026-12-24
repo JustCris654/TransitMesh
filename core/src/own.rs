@@ -1,7 +1,8 @@
 //! Journeys with a bicycle, a kick scooter or a car of the traveller's own
 //! (`docs/contracts.md` 3.3 and 5): the whole way on it, or to a parking place near a
 //! stop (`crate::parking`) and on by public transport. When it waits somewhere, the
-//! other way round: to a stop near it, and from there on it.
+//! other way round: to a stop near it, and from there on it. A bicycle can also go on
+//! board of the rides that take one (`crate::bicycles`).
 //!
 //! Where the vehicle is tells where somebody lives, so it never goes to the log.
 
@@ -12,12 +13,13 @@ use tm_contract::plan::{Leg, OwnRide, OwnVehicle, OwnVehicleUses, Place, Vehicle
 use tm_contract::{LatLon, Mode, ServiceTime};
 
 use crate::access::Profile;
+use crate::bicycles::PLATFORM_S;
 use crate::fleets::{leg, saves_time, spares_effort};
 use crate::geo::haversine_m;
 use crate::parking::Spots;
 use crate::plan::{DirectWalk, ServiceClock};
-use crate::planner::{EndLegs, Prepared};
-use crate::raptor::{Journey, JourneyLeg};
+use crate::planner::{Prepared, WayLegs};
+use crate::raptor::{Journey, JourneyLeg, PatternStore};
 use crate::rental::NOWHERE;
 use crate::ride::{Anchor, Motion, Paces, Part, Router, Travel};
 use crate::stops::{StopIdx, StopWalk};
@@ -187,7 +189,8 @@ pub struct Own {
     start: Snap,
     /// `None` when the traveller has it with them at the origin.
     parked: Option<Parked>,
-    max_ride_s: u32,
+    destination: Snap,
+    pub max_ride_s: u32,
     /// On it to the destination.
     way: Option<Way>,
     feeders: HashMap<StopIdx, Feeder>,
@@ -195,6 +198,8 @@ pub struct Own {
     /// The stops where a journey by public transport starts and ends when the vehicle
     /// is left near one of them, if that was asked for.
     pub park: Option<[Vec<StopWalk>; 2]>,
+    /// The same when it goes on board.
+    pub on_board: Option<[Vec<StopWalk>; 2]>,
 }
 
 impl Own {
@@ -220,25 +225,43 @@ impl Own {
         let start = vehicle.snap(planner, parked.as_ref().map_or(origin, |p| &p.foot).query)?;
         let is_parked = parked.is_some();
         let max_s = vehicle.max_whole_way_s().max(is_parked.then_some(max_ride_s));
-        let has_feeders = !is_parked && asked.uses.contains(&VehicleUse::Park);
-        let (way, feeders) = rayon::join(
+        let is_for = |vehicle_use| asked.uses.contains(&vehicle_use);
+        // Within a place there is no public transport.
+        let is_within = !p.places[0].is_empty() && p.places[0] == p.places[1];
+        let is_for_the_whole_way = is_for(VehicleUse::WholeWay);
+        let [is_for_park, is_for_on_board] =
+            [VehicleUse::Park, VehicleUse::OnBoard].map(|asked| is_for(asked) && !is_within);
+        let has_feeders = !is_parked && is_for_park;
+        let (way, (feeders, on_board)) = rayon::join(
             || vehicle.way_to(planner, &p.destination, start, is_parked, max_s?),
-            || match has_feeders {
-                true => feeders(planner, &vehicle, start, &p.destination, max_ride_s, walk_mps),
-                false => HashMap::new(),
+            || {
+                rayon::join(
+                    || match has_feeders {
+                        true => {
+                            feeders(planner, &vehicle, start, &p.destination, max_ride_s, walk_mps)
+                        }
+                        false => HashMap::new(),
+                    },
+                    || {
+                        is_for_on_board
+                            .then(|| stops_with_it(planner, &vehicle, start, p, max_ride_s))
+                    },
+                )
             },
         );
         let mut own = Own {
             vehicle,
             start,
             parked,
+            destination: p.destination,
             max_ride_s,
             way,
             feeders,
-            is_for_the_whole_way: asked.uses.contains(&VehicleUse::WholeWay),
+            is_for_the_whole_way,
             park: None,
+            on_board,
         };
-        if asked.uses.contains(&VehicleUse::Park) {
+        if is_for_park {
             own.park = own.stops(planner, p, max_access_m, walk_mps);
         }
         Some(own)
@@ -292,22 +315,28 @@ impl Own {
         walk.is_none_or(|w| duration_s + MIN_WHOLE_WAY_GAIN_S <= w.duration_s).then_some(duration_s)
     }
 
-    /// Whether `journey` between two stops of [`Self::park`] is worth it next to those
-    /// that are `walked`, to the `walk` and to the whole way on the vehicle.
+    /// Whether `journey` with the vehicle in this use is worth it next to those that are
+    /// `walked`, to the `walk` and to the whole way on the vehicle.
     pub fn is_worth_it(
         &self,
+        vehicle_use: VehicleUse,
         journey: &Journey,
         walked: &[Journey],
         walk: Option<DirectWalk>,
     ) -> bool {
+        let is_worth_it = |moving_s| {
+            self.whole_way().is_none_or(|whole| spares_effort(journey, moving_s, whole))
+        };
+        if vehicle_use == VehicleUse::OnBoard {
+            // Who walks instead arrives without the bicycle.
+            return is_worth_it(journey.legs.iter().filter_map(ridden_s).sum());
+        }
         let fed = match journey.legs.first() {
             Some(JourneyLeg::Access { to, .. }) => self.feeders.get(to).map(|f| f.moving_s),
             _ => None,
         };
         let moving_s = fed.or(self.way.as_ref().map(|way| way.moving_s)).unwrap_or(0);
-        let whole_way = self.whole_way();
-        saves_time(journey, walked, walk)
-            && whole_way.is_none_or(|whole| spares_effort(journey, moving_s, whole))
+        saves_time(journey, walked, walk) && is_worth_it(moving_s)
     }
 
     /// The legs of the whole way. `at` has the time so many seconds after the start.
@@ -355,7 +384,7 @@ impl Own {
         [origin, destination]: [&Place; 2],
         clock: &ServiceClock,
         lists_steps: bool,
-    ) -> Option<EndLegs> {
+    ) -> Option<WayLegs> {
         // With the offset at the stop, as every way to one.
         let from = |start: ServiceTime, stop: StopIdx| {
             let zone = planner.zone(stop);
@@ -381,7 +410,7 @@ impl Own {
                 let ends = [origin.clone(), place.clone()];
                 let ridden = way.leg(planner, ends, [at(0), left], lists_steps);
                 let walked = planner.walk_leg(lists_steps, place, to, path, [left, there]);
-                Some([Some(vec![ridden, walked]), None])
+                Some([(0, vec![ridden, walked])].into())
             }
             (Some(_), _, &JourneyLeg::Egress { from: stop, duration_s, .. }) => {
                 let walk_s = duration_s - self.way.as_ref()?.duration_s();
@@ -389,11 +418,102 @@ impl Own {
                 let at = from(journey.arrival - duration_s as ServiceTime, stop);
                 let legs =
                     self.legs_from(planner, start, walk_s, destination.clone(), at, lists_steps)?;
-                Some([None, Some(legs)])
+                Some([(journey.legs.len() - 1, legs)].into())
             }
             _ => None,
         }
     }
+
+    /// The legs on the bicycle of a `journey` that takes it on board of its rides, which
+    /// are in `store`.
+    pub fn ridden_legs(
+        &self,
+        planner: &Planner,
+        store: &PatternStore,
+        journey: &Journey,
+        [origin, destination]: [&Place; 2],
+        clock: &ServiceClock,
+        lists_steps: bool,
+    ) -> Option<WayLegs> {
+        let snap = |stop| planner.bicycles.riding.snap(stop).copied();
+        let place = |stop| planner.stop_place(stop);
+        let mut time = journey.departure;
+        let mut legs = WayLegs::new();
+        for (i, leg) in journey.legs.iter().enumerate() {
+            if let Some(ride) = store.ride(leg) {
+                time = ride.arrival;
+            }
+            let Some(around_s) = around_s(leg) else { continue };
+            let (travel, ends, places, stops) = match *leg {
+                JourneyLeg::Access { to, .. } => {
+                    (Travel::Ride, [self.start, snap(to)?], [origin.clone(), place(to)], [to, to])
+                }
+                JourneyLeg::Transfer { from, to, .. } => {
+                    (Travel::Ride, [snap(from)?, snap(to)?], [place(from), place(to)], [from, to])
+                }
+                JourneyLeg::Egress { from, .. } => {
+                    let places = [place(from), destination.clone()];
+                    (Travel::RideThenWalk, [snap(from)?, self.destination], places, [from, from])
+                }
+                JourneyLeg::Ride { .. } => continue,
+            };
+            let way = self.vehicle.way(planner, travel, ends, around_s, self.max_ride_s)?;
+            let times = [time, time + way.duration_s() as ServiceTime];
+            let [left, there] = [0, 1].map(|end| clock.at(times[end], planner.zone(stops[end])));
+            legs.insert(i, vec![way.leg(planner, places, [left, there], lists_steps)]);
+        }
+        Some(legs)
+    }
+}
+
+/// In a journey that takes a bicycle on board: the seconds of `leg` before the bicycle
+/// moves and after it has stopped. `None` when nobody rides it there.
+fn around_s(leg: &JourneyLeg) -> Option<[u32; 2]> {
+    // On the bicycle nothing is walked.
+    leg.way().filter(|&(duration_s, walked_m)| duration_s > 0 && walked_m == 0.0)?;
+    Some(match leg {
+        JourneyLeg::Access { .. } => [0, PLATFORM_S],
+        JourneyLeg::Egress { .. } => [PLATFORM_S, 0],
+        _ => [PLATFORM_S, PLATFORM_S],
+    })
+}
+
+/// The seconds on the bicycle in the same `leg`.
+fn ridden_s(leg: &JourneyLeg) -> Option<u32> {
+    let [take_s, leave_s] = around_s(leg)?;
+    Some(leg.way()?.0 - take_s - leave_s)
+}
+
+/// The first and the last stops of the journeys that take the bicycle along: the
+/// fastest way at each end, on it or walking with it in hand.
+fn stops_with_it(
+    planner: &Planner,
+    bicycle: &Vehicle,
+    start: Snap,
+    p: &Prepared,
+    max_ride_s: u32,
+) -> [Vec<StopWalk>; 2] {
+    let riding = &planner.bicycles.riding;
+    let [start, end] = [start, p.destination].map(|snap| [Anchor { snap, ms: 0 }]);
+    let router = |travel| bicycle.router(planner, travel);
+    let (there, back) = rayon::join(
+        || router(Travel::Ride).reach(&start, riding, max_ride_s * 1000),
+        || router(Travel::RideThenWalk).reach_back(&end, riding, max_ride_s * 1000),
+    );
+    let fastest = |walks: &[StopWalk], ridden: Vec<(StopIdx, u32)>, other_end: &[StopIdx]| {
+        let walks = walks.iter().map(|walk| walk.at_speed(Some(planner.params.walk_speed_mps)));
+        let mut ways: HashMap<StopIdx, StopWalk> = walks.map(|walk| (walk.stop, walk)).collect();
+        for (stop, ms) in ridden.into_iter().filter(|(stop, _)| !other_end.contains(stop)) {
+            let duration_s = ms.div_ceil(1000) + PLATFORM_S;
+            if ways.get(&stop).is_none_or(|walk| duration_s < walk.duration_s) {
+                ways.insert(stop, StopWalk { stop, distance_m: 0.0, duration_s });
+            }
+        }
+        let mut ways: Vec<StopWalk> = ways.into_values().collect();
+        ways.sort_unstable_by_key(|way| way.stop);
+        ways
+    };
+    [fastest(&p.access, there, &p.places[1]), fastest(&p.egress, back, &p.places[0])]
 }
 
 /// The fastest way to each stop near a parking place that the vehicle reaches in
@@ -470,6 +590,9 @@ pub fn known_uses(planner: &Planner) -> Vec<OwnVehicleUses> {
         }
         if !planner.parkings.of(mode).spots.is_empty() {
             uses.push(VehicleUse::Park);
+        }
+        if mode == Mode::Bicycle && planner.graphs.iter().any(|g| g.takes_bicycles()) {
+            uses.push(VehicleUse::OnBoard);
         }
         OwnVehicleUses { mode, uses }
     };
