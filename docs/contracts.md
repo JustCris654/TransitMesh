@@ -166,6 +166,12 @@ bodies only to a graph that has answered in rkyv. When such a graph refuses
 one with 400, the core sends the same request again as JSON. Core and graphs
 can therefore be upgraded in any order.
 
+What a new version adds works when both have it. The core reads the lists of a graph
+(2.2 to 2.4) at its start, and again when the `feed_version` changes: when only the
+graph was upgraded, `bicycles` of its routes is known after the core has started again.
+A graph from before `bicycles` ignores it in 2.6 and answers with every trip. The core
+checks each ride (2.7), so no journey takes a bicycle where nobody says that it can.
+
 ## 2. Graph API (`graph/`)
 
 Consumed only by the core. All paths except `/health` are under `/v1`. Bodies
