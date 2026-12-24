@@ -7,6 +7,7 @@ use serde::{Deserialize, Deserializer};
 use tm_contract::Bbox;
 
 use super::gbfs::Time;
+use crate::geo::extent;
 
 /// What a ride may do at a place. `start` and `end` are about vehicles outside
 /// stations: a ride can always start and end at a station.
@@ -216,7 +217,7 @@ impl Data {
             let ring = |r: Vec<Position>| r.into_iter().map(|p| p.0).collect();
             let polygon = |p: Vec<Vec<Position>>| p.into_iter().map(ring).collect();
             let polygons: Vec<Polygon> = polygons.into_iter().map(polygon).collect();
-            let bbox = super::bbox_of(polygons.iter().flatten().flatten().copied())?;
+            let bbox = extent(polygons.iter().flatten().flatten().copied())?;
             let rules = f.properties.rules.into_iter().map(Rule::from).collect();
             is_active.then_some(Zone { bbox, polygons, rules })
         });

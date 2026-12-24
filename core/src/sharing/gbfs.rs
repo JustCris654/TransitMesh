@@ -11,9 +11,10 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 use super::{
-    bbox_of, zones, Index, Links, Modes, RentalMode, ReturnRule, Station, StationVehicles, System,
+    zones, Index, Links, Modes, RentalMode, ReturnRule, Station, StationVehicles, System,
     SystemSpec, Vehicle, VehicleType, Zones,
 };
+use crate::geo::extent;
 
 /// The documents that are read, in the order in which they are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -440,7 +441,7 @@ impl Documents {
                 attribution: spec.attribution.clone(),
             },
             modes: types.list.iter().map(|t| t.mode).collect(),
-            bbox: bbox_of(vehicle_points.clone().chain(station_points.clone())),
+            bbox: extent(vehicle_points.clone().chain(station_points.clone())),
             updated_at: updated_at.into_iter().flatten().min(),
             vehicle_index: Index::new(vehicle_points),
             station_index: Index::new(station_points),

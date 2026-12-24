@@ -23,7 +23,7 @@ use tm_contract::realtime::RealtimeState;
 use tm_contract::{Bbox, ErrorCode, Mode, ServiceTime};
 
 use crate::alternatives::{Alternatives, Departures, Other};
-use crate::config::{Config, GraphSpec, Params};
+use crate::config::{GraphSpec, Params};
 use crate::error::ApiError;
 use crate::fleets::{saves_time, Fed, Feeder, Feeders, Fleets, Rental, When};
 use crate::geo::haversine_m;
@@ -377,37 +377,6 @@ pub struct GraphInput {
     pub calendar: CalendarCache,
 }
 
-impl GraphInput {
-    /// A graph with an empty calendar cache.
-    pub fn new(client: GraphClient, snapshot: impl Into<Arc<GraphSnapshot>>) -> GraphInput {
-        GraphInput {
-            client,
-            snapshot: snapshot.into(),
-            calendar: CalendarCache::default(),
-        }
-    }
-}
-
-/// Startup outcome of one static graph.
-#[derive(Debug)]
-pub struct StaticGraph {
-    pub spec: GraphSpec,
-    pub client: GraphClient,
-    /// `None`: optional graph that did not answer within
-    /// `Params::optional_graph_wait`.
-    pub snapshot: Option<GraphSnapshot>,
-}
-
-impl StaticGraph {
-    /// The configured id, or the URL for an unnamed graph (`TM_GRAPH_URL`).
-    pub fn display_id(&self) -> String {
-        self.spec
-            .id
-            .clone()
-            .unwrap_or_else(|| self.spec.url.clone())
-    }
-}
-
 /// Reads the OSM extract and builds the walk graph (CPU bound; call from a
 /// blocking thread).
 pub fn load_street_graph(path: &Path) -> Result<StreetGraph, String> {
@@ -438,7 +407,7 @@ pub async fn fetch_graph_snapshot(client: &GraphClient) -> Result<GraphSnapshot,
     let mut stats = CallStats::default();
     let feed = client.feed(&mut stats).await?;
     let StopsResponse { stops, stop_routes, stop_timezones } =
-        client.stops(None, &mut stats).await?;
+        client.stops(&mut stats).await?;
     let routes = client.routes(&mut stats).await?.routes;
     tracing::info!(
         url = %client.base_url(),
@@ -486,13 +455,13 @@ pub async fn fetch_with_retry(
     }
 }
 
-/// Fetches every static graph in parallel ([`fetch_with_retry`]), returned in
+/// Fetches every static graph in parallel ([`fetch_with_retry`]), in
 /// configuration order. A graph whose `feed_id` is not its configured id, or
 /// two graphs reporting one `feed_id`, is a startup error.
 pub async fn fetch_static_graphs(
     specs: &[GraphSpec],
     params: &Params,
-) -> Result<Vec<StaticGraph>, String> {
+) -> Result<Vec<Option<GraphSnapshot>>, String> {
     let params = *params;
     let fetches: Vec<_> = specs
         .iter()
@@ -503,42 +472,31 @@ pub async fn fetch_static_graphs(
                 if let Some(id) = &spec.id {
                     client = client.labelled(id);
                 }
-                let snapshot = fetch_with_retry(&spec, &client, &params).await;
-                StaticGraph {
-                    spec,
-                    client,
-                    snapshot,
-                }
+                fetch_with_retry(&spec, &client, &params).await
             })
         })
         .collect();
-    let mut out: Vec<StaticGraph> = Vec::with_capacity(fetches.len());
-    for fetch in fetches {
-        let graph = fetch.await.map_err(|e| e.to_string())?;
-        match &graph.snapshot {
+    let mut out: Vec<Option<GraphSnapshot>> = Vec::with_capacity(fetches.len());
+    for (spec, fetch) in specs.iter().zip(fetches) {
+        let snapshot = fetch.await.map_err(|e| e.to_string())?;
+        match &snapshot {
             Some(s) => {
-                let spec = &graph.spec;
                 if let Some(id) = spec.id.as_deref().filter(|id| *id != s.feed.feed_id) {
                     return Err(format!(
                         "graph {} at {} reports feed_id {:?}, expected {id:?}",
                         id, spec.url, s.feed.feed_id
                     ));
                 }
-                let duplicate = out.iter().any(|o| {
-                    o.snapshot
-                        .as_ref()
-                        .is_some_and(|o| o.feed.feed_id == s.feed.feed_id)
-                });
-                if duplicate {
+                if out.iter().flatten().any(|o| o.feed.feed_id == s.feed.feed_id) {
                     return Err(format!("two graphs report feed_id {:?}", s.feed.feed_id));
                 }
                 s.validate()?;
             }
             None => {
-                tracing::error!(graph = %graph.display_id(), url = %graph.spec.url, wait_s = params.optional_graph_wait.as_secs_f64(), "optional graph did not answer; planning without it");
+                tracing::error!(graph = %spec.display_id(), url = %spec.url, wait_s = params.optional_graph_wait.as_secs_f64(), "optional graph did not answer; planning without it");
             }
         }
-        out.push(graph);
+        out.push(snapshot);
     }
     Ok(out)
 }
@@ -665,35 +623,6 @@ impl Planner {
             stop_zones,
             params,
         })
-    }
-
-    /// One-shot load of the static graphs, without registry or rebuild
-    /// worker (tests and tools; the server starts through
-    /// [`crate::start`]): OSM and the graph snapshots load concurrently; each
-    /// graph is retried until it answers (optional graphs: until
-    /// `optional_graph_wait`, then left out). A graph whose `feed_id` is not
-    /// the configured id is an error.
-    pub async fn load(config: &Config) -> Result<Planner, String> {
-        let params = config.params;
-        let osm_path = config.osm_path.clone();
-        let street = tokio::task::spawn_blocking(move || load_street_graph(&osm_path));
-        let boundaries_path = config.boundaries_path.clone();
-        let mut graphs = Vec::new();
-        let mut unavailable = Vec::new();
-        for g in fetch_static_graphs(&config.graphs, &params).await? {
-            let id = g.display_id();
-            match g.snapshot {
-                Some(s) => graphs.push(GraphInput::new(g.client, s)),
-                None => unavailable.push(id),
-            }
-        }
-        let street = Arc::new(street.await.map_err(|e| e.to_string())??);
-        tokio::task::spawn_blocking(move || {
-            let localities = Localities::load(boundaries_path.as_deref());
-            Planner::build(street, &localities, graphs, unavailable, params)
-        })
-        .await
-        .map_err(|e| e.to_string())?
     }
 
     pub fn graph_id(&self, g: GraphIdx) -> &str {
@@ -1271,7 +1200,7 @@ impl Planner {
                     let idx = g.idx;
                     tasks.push(tokio::spawn(async move {
                         let mut s = CallStats::default();
-                        let r = client.calendar(from, Some(to), &mut s).await;
+                        let r = client.calendar(from, to, &mut s).await;
                         (idx, r, s)
                     }));
                 }
