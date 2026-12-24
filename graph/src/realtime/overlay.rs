@@ -59,7 +59,8 @@ pub struct Run {
     /// The trip of the timetable; `None` for an added one.
     pub trip: Option<u32>,
     pub state: RealtimeState,
-    /// The furthest stop that a position had the vehicle at or on its way to.
+    /// The furthest stop that a position had the vehicle at or on its way to, since the
+    /// second answer with the run.
     reached: usize,
     /// Unix time of the last answer of a source that had it.
     said_at: i64,
@@ -396,8 +397,10 @@ fn read_run(
             if let Some(before) = before.filter(is_again) {
                 return Some(before.clone());
             }
+            // Without earlier times the end of a round can be taken for its start, and the
+            // start for the end.
             let reached = place.map_or(0, |p| p.next_stop);
-            run.reached = before.map_or(reached, |b| b.reached.max(reached));
+            run.reached = before.map_or(0, |b| b.reached.max(reached));
         }
     }
     Some(run)
