@@ -23,8 +23,8 @@
 #        the town of every place. Without the file places have none.
 #        TM_PARKING_PATH (data/osm/parking.osm.pbf): where a traveller can leave
 #        their own bicycle or car. Without the file no car can be left.
-#        TM_NO_BICYCLES_FILE (feeds/no-bicycles.geojson): where nobody may take a
-#        bicycle, not even pushed.
+#        TM_NO_BICYCLES_FILE (feeds/venice-no-bicycles.geojson): the areas where
+#        nobody may take a bicycle, not even pushed. Set it empty for none.
 #        TM_SHARING_FILE (feeds/sharing.json): the shared vehicles, read live
 #        from public GBFS feeds. Set it empty to turn them off.
 #        A missing GTFS file stops dev.sh for a required feed and is skipped
@@ -41,7 +41,7 @@ single="${TM_SINGLE:-0}"
 
 export TM_BOUNDARIES_PATH="${TM_BOUNDARIES_PATH-data/osm/boundaries.osm.pbf}"
 export TM_PARKING_PATH="${TM_PARKING_PATH-data/osm/parking.osm.pbf}"
-export TM_NO_BICYCLES_FILE="${TM_NO_BICYCLES_FILE-feeds/no-bicycles.geojson}"
+export TM_NO_BICYCLES_FILE="${TM_NO_BICYCLES_FILE-feeds/venice-no-bicycles.geojson}"
 export TM_SHARING_FILE="${TM_SHARING_FILE-feeds/sharing.json}"
 
 log() { printf '[dev] %s\n' "$*" >&2; }

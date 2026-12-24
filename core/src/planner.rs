@@ -526,7 +526,7 @@ pub fn load_street_graph(path: &Path) -> Result<StreetGraph, String> {
 pub fn load_streets(path: &Path, no_bicycles: NoBicycles) -> Result<StreetGraph, String> {
     let started = Instant::now();
     let mut raw = read_pbf(path)?;
-    raw.close_to_bicycles(no_bicycles);
+    raw.no_bicycles = no_bicycles;
     let (raw_nodes, ways) = (raw.points.len(), raw.way_ends.len());
     let read_ms = started.elapsed().as_millis();
     let graph = StreetGraph::build(raw);

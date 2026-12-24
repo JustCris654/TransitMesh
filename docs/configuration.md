@@ -16,12 +16,34 @@ The core is configured with environment variables, a graph with options or envir
 | `TM_SHARING_FILE` | off | Catalog of the shared vehicles to read, for example `feeds/sharing.json`. Any public [GBFS](https://gbfs.org) system can be in it: [format](contracts.md#12-processes-and-configuration). |
 | `TM_BOUNDARIES_PATH` | off | `.osm.pbf` file with the Italian municipalities, for the town next to the name of a stop. `scripts/fetch-data.sh` makes it. |
 | `TM_PARKING_PATH` | off | `.osm.pbf` file with the parking places for bicycles and cars, where a traveller can leave their own. Without it no car can be left, and a bicycle only at stations, where no place is known. `scripts/fetch-data.sh` makes it. |
-| `TM_NO_BICYCLES_FILE` | off | GeoJSON file with the areas where nobody may take a bicycle or a kick scooter, not even pushed: [format](contracts.md#12-processes-and-configuration). `feeds/no-bicycles.geojson` has an example. |
+| `TM_NO_BICYCLES_FILE` | off | GeoJSON file with areas where nobody may take a bicycle or a kick scooter, not even pushed: see [below](#areas-without-bicycles). |
 | `TM_MAX_TRANSFERS` | `10` | Most changes in a journey, `0` to `10`. A request can ask for fewer. |
 | `TM_CROSS_TRANSFER_M` | `1000` | Longest walk between stops of two networks, `0` to `2000` metres. |
 | `TM_MAX_SEARCHES` | the processors | Journeys searched at once, `1` to `10000`. Four times as many wait in a queue, and beyond that the answer is an error that says when to try again. Other questions do not wait. |
 | `TM_METRICS_ADDR` | off | Address and port of the [metrics](deploy.md#watch-it-run), for example `127.0.0.1:9180`. |
 | `RUST_LOG` | `info` | What goes into the log, for example `tm_core=debug`. |
+
+### Areas without bicycles
+
+Where riding is forbidden the core lets a traveller push the bicycle, as people do. Some places forbid that too, such as the old town of Venice. OpenStreetMap has a tag for it, `bicycle:pushing=no`, and the core follows it. Where the map does not have the tag yet, draw the area:
+
+1. Draw one polygon for each area, for example on [geojson.io](https://geojson.io), and give it a `name`, and a `source` for whoever reads the file later.
+2. Save it as GeoJSON: a `FeatureCollection` of `Polygon`s without holes, each point as `[longitude, latitude]`.
+3. Start the core with `TM_NO_BICYCLES_FILE=my-areas.geojson`.
+
+```json
+{"type": "FeatureCollection", "features": [{
+  "type": "Feature",
+  "properties": {"name": "Old town", "source": "https://example.org/rules"},
+  "geometry": {"type": "Polygon", "coordinates": [[
+    [12.33, 45.43], [12.35, 45.43], [12.35, 45.44], [12.33, 45.44], [12.33, 45.43]
+  ]]}
+}]}
+```
+
+At the start the core logs the names of the areas and how many streets it closed, and warns when there is none, which often means that longitude and latitude are swapped. A file with a mistake stops the start and names the area. People on foot and cars are not affected, and without the variable nothing is closed. The file is read once: restart the core after a change. [`feeds/venice-no-bicycles.geojson`](../feeds/venice-no-bicycles.geojson) is a real one.
+
+The better place for the rule is OpenStreetMap itself, where everybody gains from it.
 
 ## Graph (`tm-graph`)
 
