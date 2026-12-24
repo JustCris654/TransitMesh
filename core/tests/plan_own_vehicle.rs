@@ -545,6 +545,22 @@ async fn goes_the_whole_way() {
     assert!(stack.plan(way(200)).await.is_empty());
 }
 
+/// Who goes to fetch the vehicle comes back to where they are.
+#[tokio::test]
+async fn fetches_the_vehicle() {
+    let stack = stack(|_| {}).await;
+    let bicycle = parked(Mode::Bicycle, &[Park], PARKING);
+    let place = Some(StopRef { feed_id: "rail".into(), stop_id: "Nord".into() });
+    let nord = town(2.0, 8.0);
+    let from_the_point = request(nord, nord, "20:20", bicycle);
+    let from_the_place =
+        PlanRequest { from_place: place.clone(), to_place: place, ..from_the_point.clone() };
+    for request in [from_the_point, from_the_place] {
+        let expected = "park 20:26:00-20:50:20: walk 0, K2, walk 69 @ node/1, bicycle 60+1151+0";
+        assert_eq!(stack.plan(request).await[0], expected);
+    }
+}
+
 /// On foot to a vehicle that is near, and not by a train that takes longer. It does not
 /// matter that the traveller would be home earlier without it.
 #[tokio::test]

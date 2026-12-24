@@ -227,8 +227,8 @@ impl Own {
         let is_parked = parked.is_some();
         let max_s = vehicle.max_whole_way_s().max(is_parked.then_some(max_ride_s));
         let is_for = |vehicle_use| asked.uses.contains(&vehicle_use);
-        // Within a place there is no public transport.
-        let is_within = !p.places[0].is_empty() && p.places[0] == p.places[1];
+        // Within a place there is no public transport, except to fetch the vehicle.
+        let is_within = !is_parked && !p.places[0].is_empty() && p.places[0] == p.places[1];
         let [is_for_park, is_for_on_board] =
             [VehicleUse::Park, VehicleUse::OnBoard].map(|asked| is_for(asked) && !is_within);
         let has_feeders = !is_parked && is_for_park;
@@ -290,11 +290,14 @@ impl Own {
             return Some([access, p.egress.clone()]);
         };
         let way = self.way.as_ref().filter(|way| way.moving_s <= self.max_ride_s)?;
+        // The way to the vehicle can be longer than the direct walk, which limits the
+        // stops of the plan.
+        let access = planner.stops_near(p.origin.as_ref()?, &p.places[0], max_access_m, walk_mps);
         let street = &planner.street;
         let mut egress = planner.stops.walks_from(street, &parked.foot, max_access_m, walk_mps);
         egress.retain(|walk| !p.places[0].contains(&walk.stop));
         egress.iter_mut().for_each(|walk| walk.duration_s += way.duration_s());
-        Some([p.access.clone(), egress])
+        Some([access, egress])
     }
 
     /// The seconds of the way without public transport, on foot to a vehicle that waits,
