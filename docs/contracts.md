@@ -1796,11 +1796,22 @@ Stops become one place when they have the same `parent_station` in one feed, or,
 in any feed:
 
 - the same name, at most 300 m from the main stop of the place;
-- or a name that contains the other, at most 400 m from it, if both are stations:
-  served by rail, or named so (`Stazione`, `F.S.`, `Ferrovia`).
+- or a name that contains the other, if both are stations: served by rail, or
+  named so (`Stazione`, `F.S.`, `Ferrovia`, `Metro`, `M1`). Two stations can be
+  400 m apart if one of them is served by rail;
+- or two names of an airport (`Aeroporto`, `Airport`, `Flughafen`), at most 500 m
+  apart, whatever else they say: `Aeroporto Marco Polo` and `Venezia Aeroporto`. A
+  `Via Aeroporto`, `Bivio Aeroporto` or `Aeroporto Militare` is no airport;
+- or two names of a bus station (`Autostazione`, `Terminal`, `Movicentro`,
+  `Centro Intermodale`, `Bus Station`), at most 130 m apart, or one such name and
+  one that it contains: `Arezzo Terminal` and `Arezzo`.
 
 Names are compared without case, accents, the order of the words, the marks of a
 station and a platform code at the end (`C4`, `"B"`).
+
+The place has the name of its main stop. An airport or a bus station has that of
+its railway station, or else the one that most of its stops have, and an English
+one only if there is no other.
 
 `locality` is the municipality (*comune*) that holds the main stop, with its name
 in Italian. It is not set abroad, for a stop whose position is in the sea, in a
@@ -1813,9 +1824,10 @@ the town counts as a whole name, so `duomo milano` gives the `Duomo` of Milan
 first. The whole name of a town gives first a place of that town, although other
 towns have stops with that name: `bologna` gives Bologna Centrale, not the metro
 station Bologna in Rome. That one comes first when `near` is in Rome: places less
-than 10 km from `near` come before those far away, stations too. With a word that
-is not typed to its end the large stations come first, wherever they are; a last
-word of one or two letters counts as typed to its end.
+than 10 km from `near` come before those far away, stations too. When the town is
+farther than that, its largest station comes first, not the nearest. With a word
+that is not typed to its end the large stations come first, wherever they are; a
+last word of one or two letters counts as typed to its end.
 
 `SearchStops` and `ListPlacesInBbox` also have the `unavailable_feeds` of `GetInfo`
 (`unavailable_graphs` in 3.2): a place that is missing can be in one of them.
