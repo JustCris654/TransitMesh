@@ -42,6 +42,8 @@ of a `GET /v1/stops`-shaped JSON file given in `TM_MOCK_STOPS`.
 | `mock_graph` | Fake graph server over in-memory data, for tests and `tm-mock-graph`. `set_wire` makes it play a graph of another version. |
 | `plan`, `planner` | Departure parsing, service clock, journey selection, itinerary assembly, the `/plan` flow, graph snapshots, `Planner::build` over the shared street network. |
 | `serve` | The server: HTTP/1.1 and h2c on one port, the limit of requests per connection, the end of silent connections, graceful shutdown. |
+| `limit` | How many searches of `/plan` run at once, the queue behind them and their deadline. A search that waits for a graph that hangs gives its turn to another. |
+| `metrics` | The page of `TM_METRICS_ADDR` and the count of the answers. It asks the graphs for theirs when it is read. |
 | `registry` | Graph registry keyed by `feed_id` (static and registered entries, states, stored snapshots, `graphs_version`) and the single rebuild worker that builds and swaps every planner generation. |
 | `grpc` | gRPC and gRPC-web on the HTTP port: `mod` (services, reflection), `planner` (`PlannerService`), `refresh` (its `RefreshItinerary`), `mobility` (`MobilityService`), `sharing` (`SharingService`), `realtime` (`RealtimeService`, which keeps each graph's answer for 10 s), `convert` (contract types to proto messages). |
 | `sharing` | Shared vehicles, "Shared vehicles" below: `mod` (the state and its spatial index), `gbfs` (documents of GBFS 1.1, 2.x and 3.0), `zones` (geofencing), `poll` (one task per system). |

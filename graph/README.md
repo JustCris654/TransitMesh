@@ -129,7 +129,8 @@ The feed catalogs have the open sources of their feeds (`realtime`), which
 `GET /v1/calendar?from=[&to=]`, `POST /v1/patterns-by-stops`,
 `POST /v1/trip-segments`, `GET /v1/trips?limit=`, `GET /v1/trips/{trip_id}`,
 `GET /v1/stops/{stop_id}?date=`, `GET /v1/alerts`, `GET /v1/vehicles`,
-`POST /v1/departures`. Every error, including unknown paths and wrong
+`POST /v1/departures`, and `GET /metrics` in the format of Prometheus
+([its metrics](../docs/deploy.md#watch-it-run)). Every error, including unknown paths and wrong
 methods (404 `not_found`), has the contract's JSON error body.
 
 Bodies are JSON by default. A client with the same rkyv schema can ask for

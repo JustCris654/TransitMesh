@@ -62,8 +62,10 @@ Every non-2xx response from either service has this body:
 | `payload_too_large` | 413 | graph | A documented list limit is exceeded. |
 | `outside_coverage` | 422 | core | Origin or destination is outside the street network or more than 500 m from any walkable way. |
 | `date_out_of_range` | 422 | core | Departure date outside the `valid_from..=valid_to` of every feed. Also when nothing was found and the date is outside that of every feed with a stop near the origin, or near the destination: `message` has the dates of those feeds (`2026-11-16..2027-01-15, ...`), when that is so at both only of the end whose timetable ends first. Any other graph out of its validity is only left out with a warning. |
+| `too_many_requests` | 429 | core | As many searches of `/plan` run as the core allows, and the queue behind them is full. `Retry-After` has the seconds to wait before the next try. Only `/plan` answers it. |
 | `not_ready` | 503 | both | Still loading data at startup. |
 | `graph_unavailable` | 502 | core | A graph call failed, returned non-2xx, or timed out, and no other graph of the plan answered. With several graphs, a failing graph is left out with a `warnings` entry (3.3) instead. |
+| `timeout` | 504 | core | A search of `/plan` did not end within 30 seconds, its wait in the queue included. |
 | `internal` | 500 | both | Anything else. |
 
 ### 1.2 Processes and configuration
@@ -71,7 +73,7 @@ Every non-2xx response from either service has this body:
 | Service | Default bind | Env vars |
 | --- | --- | --- |
 | graph (`tm-graph`) | `0.0.0.0:8081` | `TM_GRAPH_ADDR`, `TM_FEED_PATH` (default `TM_GTFS_PATH`, else `data/gtfs/actv_aut.zip`), `TM_FEED_ID` (default `actv-aut`; also selects built-in name and licence for `actv-aut`, `mom-treviso`, `trenitalia-veneto`), `TM_FEED_NAME`, `TM_FEED_LICENCE_NAME`, `TM_FEED_LICENCE_URL`, `TM_FEED_ATTRIBUTION`; real time (2.11): `TM_REALTIME`, `TM_REALTIME_INTERVAL_S`; registration (3.5): `TM_REGISTER_URL`, `TM_ADVERTISE_URL`, `TM_REGISTER_INTERVAL_S`, `TM_REGISTER_TOKEN` |
-| core (`tm-core`) | `0.0.0.0:8080` | `TM_CORE_ADDR`, `TM_GRAPH_URL` (default `http://127.0.0.1:8081`), `TM_OSM_PATH` (default `data/osm/actv-walk.osm.pbf`), `TM_BOUNDARIES_PATH` (below); several graphs: `TM_GRAPHS`, `TM_GRAPHS_FILE`, `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` (below); registration (3.5): `TM_REGISTER_TOKEN`; shared vehicles (below): `TM_SHARING_FILE` |
+| core (`tm-core`) | `0.0.0.0:8080` | `TM_CORE_ADDR`, `TM_GRAPH_URL` (default `http://127.0.0.1:8081`), `TM_OSM_PATH` (default `data/osm/actv-walk.osm.pbf`), `TM_BOUNDARIES_PATH` (below); several graphs: `TM_GRAPHS`, `TM_GRAPHS_FILE`, `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` (below); searches at once (5): `TM_MAX_SEARCHES`; [metrics](deploy.md#watch-it-run): `TM_METRICS_ADDR`; registration (3.5): `TM_REGISTER_TOKEN`; shared vehicles (below): `TM_SHARING_FILE` |
 | web (Vite dev) | `localhost:5173` | `TM_CORE_URL` (default `http://127.0.0.1:8080`); the dev server proxies the gRPC-web calls to the core. `TM_GEOCODER_URL` (optional): a Pelias geocoder, outside this contract. |
 
 Several graphs. `TM_GRAPHS` is a comma-separated list of `id=url`;
@@ -1977,7 +1979,7 @@ A request message has at most 64 KiB, counted after decompression. A larger one
 answers `OUT_OF_RANGE`, or `RESOURCE_EXHAUSTED` when it is compressed.
 
 A call that is not finished within its `grpc-timeout` is stopped and answers
-`DEADLINE_EXCEEDED`.
+`DEADLINE_EXCEEDED`. A `Plan` has 30 seconds at most, whatever the client asks for.
 
 Errors carry the `message` of the JSON API, and its `code` (1.1) in the
 `tm-error-code` metadata:
@@ -1987,11 +1989,12 @@ Errors carry the `message` of the JSON API, and its `code` (1.1) in the
 | `INVALID_ARGUMENT` | `invalid_request` |
 | `NOT_FOUND` | `not_found` |
 | `FAILED_PRECONDITION` | `outside_coverage`, `date_out_of_range` |
-| `RESOURCE_EXHAUSTED` | `payload_too_large` |
+| `RESOURCE_EXHAUSTED` | `payload_too_large`, `too_many_requests` with the seconds to wait in the `retry-after` metadata |
+| `DEADLINE_EXCEEDED` | `timeout` |
 | `UNAVAILABLE` | `not_ready`, `graph_unavailable` |
 | `INTERNAL` | `internal` |
 
-An error of the gRPC layer itself, such as `UNIMPLEMENTED` or a message that is too
+An error of the gRPC layer itself, such as `UNIMPLEMENTED`, a `grpc-timeout` that is over or a message that is too
 large or cannot be decoded, has no `tm-error-code`.
 
 ## 4. How the core uses the graph (non-normative)
@@ -2065,6 +2068,7 @@ graph.
 | Longest walk to one, and from its station | 10 min, car 15 min |
 | Longest way to the first stop or from the last one with one, everything included | 15 min |
 | Graph call timeout | 5 s |
+| Searches of `/plan` at once | the number of processors, `TM_MAX_SEARCHES`, and four times as many in the queue. One that waits more than 250 ms for a graph does not count |
 | Snap radius for origin/destination | 500 m |
 
 ## 6. Out of scope
