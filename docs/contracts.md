@@ -1858,8 +1858,9 @@ here: the JSON API has the three calls it had before the gRPC API, and no later 
   leave the origin, here at `ready_at`; and now, when that is later. After a ride
   the list has only those that also leave the time to change vehicles (5). When the
   arrival of the ride before is over, the traveller is on the way to the stop of this
-  one or waits there: `walk_before_s` is then what is left of that way, plus the walk
-  from there to another stop.
+  one or waits there: `walk_before_s` is then what is left of that way, and to another
+  stop the walk on from there, or back to where the ride before ends and from there,
+  whichever is shorter.
 - **Destination.** `to` and `to_place` have the rules of 3.3 and are optional, each
   without the other too. With them the `walk_after_s` of an alternative to the last
   ride that ends at another stop is the walk from there to the destination, and 0 at a
