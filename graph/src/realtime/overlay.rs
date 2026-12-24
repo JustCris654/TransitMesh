@@ -4,7 +4,7 @@
 //! runs it knows are left out of the patterns of the [`Feed`] on their service
 //! date; those that still run come back in patterns of their own.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Utc};
@@ -46,6 +46,9 @@ const AGAIN_S: ServiceTime = 600;
 /// For so long what a source said last about a run is nearer to the truth than the
 /// timetable. Most of the runs that a source loses are back before.
 const KEEP_S: i64 = 600;
+
+/// A ferry this far from its timetable is on another run than its source says.
+const FERRY_OFFSET_S: ServiceTime = 1800;
 
 /// One run of a trip as the real-time data has it, on the clock of its
 /// service date. Every list has one entry per stop.
@@ -149,9 +152,10 @@ impl Overlay {
         let updates = snapshots.iter().flat_map(|s| s.trips.iter().map(|u| (s.at, u)));
         let (known, others): (Vec<_>, Vec<_>) = updates.partition(is_known);
         let mut found: BTreeMap<(NaiveDate, String), Run> = BTreeMap::new();
+        let mut mistaken = HashSet::new();
         let mut unmatched = 0;
         for (said_at, update) in others.into_iter().chain(known) {
-            match read_run(feed, &clock, update, &places, before) {
+            match read_run(feed, &clock, update, &places, before, &mut mistaken) {
                 Some(run) => {
                     let run = Run { said_at, ..run };
                     found.insert((run.date, run.trip_id.clone()), run);
@@ -165,7 +169,8 @@ impl Overlay {
         let mut left_out = Vec::new();
         for run in before.iter().flat_map(|b| b.runs.iter().chain(&b.left_out)) {
             let key = (run.date, run.trip_id.clone());
-            if found.contains_key(&key) {
+            let is_mistaken = run.trip.is_some_and(|t| mistaken.contains(&(t, run.date)));
+            if is_mistaken || found.contains_key(&key) {
                 continue;
             }
             let end = clock.start_of(run.date) + run.arrivals.last().map_or(0, |&t| i64::from(t));
@@ -223,7 +228,7 @@ impl Overlay {
         }
         let vehicles: Vec<wire::Vehicle> = vehicles
             .into_values()
-            .map(|v| wire_vehicle(feed, &clock, &by_trip, &runs, v))
+            .map(|v| wire_vehicle(feed, &clock, &by_trip, &runs, &mistaken, v))
             .collect();
         let alerts = Alerts::new(feed, &clock, snapshots.iter().flat_map(|s| &s.alerts));
         tracing::debug!(
@@ -329,12 +334,14 @@ pub(crate) fn day_start(date: NaiveDate, tz: Tz) -> i64 {
     (noon - Duration::hours(12)).timestamp()
 }
 
+/// The run of an update. One that is `mistaken` for the run of its vehicle goes there.
 fn read_run(
     feed: &Feed,
     clock: &Clock,
     update: &TripUpdate,
     places: &HashMap<(u32, NaiveDate), Place>,
     before: Option<&Overlay>,
+    mistaken: &mut HashSet<(u32, NaiveDate)>,
 ) -> Option<Run> {
     if update.change == TripChange::Added {
         return added_run(feed, clock, update);
@@ -357,11 +364,16 @@ fn read_run(
             let before = before.filter(|b| b.trip == run.trip);
             apply_calls(feed, clock, &mut run, &update.calls, place, before);
 
+            let rec = &feed.trips[trip as usize];
+            let planned = feed.patterns[rec.pattern as usize].departures(rec.row as usize);
             let now = (clock.now.timestamp() - clock.start_of(date)) as ServiceTime;
             let to_come = run.departures.partition_point(|&t| t <= now);
+            let offset = run.departures.get(to_come).map_or(0, |t| t - planned[to_come]);
+            if is_ferry(feed, run.route) && offset.abs() > FERRY_OFFSET_S {
+                mistaken.insert((trip, date));
+                return None;
+            }
             let next = place.map_or(to_come, |p| p.next_stop);
-            let trip = &feed.trips[trip as usize];
-            let planned = feed.patterns[trip.pattern as usize].departures(trip.row as usize);
             // Named too far ahead before the start, it comes back in time.
             let is_again = |b: &&Run| {
                 b.reached > next + 1 && now - planned[next].max(b.departures[next]) > AGAIN_S
@@ -439,6 +451,7 @@ fn wire_vehicle(
     clock: &Clock,
     by_trip: &HashMap<String, Vec<u32>>,
     runs: &[Run],
+    mistaken: &HashSet<(u32, NaiveDate)>,
     v: &Vehicle,
 ) -> wire::Vehicle {
     let found = v.trip.as_ref().and_then(|r| {
@@ -451,6 +464,9 @@ fn wire_vehicle(
             return Some((&run.trip_id, run.route, Some(run.date)));
         }
         if let Some((t, date)) = find_run(feed, clock, r) {
+            if mistaken.contains(&(t, date)) {
+                return None;
+            }
             let trip = &feed.trips[t as usize];
             return Some((&trip.trip_id, trip.route, Some(date)));
         }

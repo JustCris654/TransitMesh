@@ -809,6 +809,27 @@ async fn a_run_that_its_source_loses_keeps_its_times_for_a_while() {
     assert_eq!(from_a().await, ["R1_0900 scheduled"]);
 }
 
+/// Some sources have a boat on the run an hour before its own.
+#[tokio::test]
+async fn a_boat_far_from_its_timetable_is_on_another_run() {
+    for (mode, is_believed) in [(Mode::Ferry, false), (Mode::Bus, true)] {
+        let mut feed = load_fixture();
+        feed.routes.iter_mut().for_each(|r| r.mode = mode);
+        let (state, app) = start(feed);
+        for (now, late) in [(hm(8, 0), 29), (hm(8, 1), 31)] {
+            let calls = [(1, hm(8, late)), (2, hm(8, 10 + late)), (3, hm(8, 20 + late))];
+            let at = MIDNIGHT + i64::from(now);
+            apply(&state, now, Snapshot { at, ..seen(&calls, Some((1, 0.0))) });
+            let is_late = late == 29 || is_believed;
+            let expected = if is_late { hm(8, late) } else { hm(8, 0) };
+            assert_eq!(departures(&app).await[0], expected);
+            let (_, vehicles) = get(&app, "/v1/vehicles").await;
+            let vehicle = &vehicles["vehicles"][0];
+            assert_eq!(vehicle["trip_id"], if is_late { json!("R1_0800") } else { Value::Null });
+        }
+    }
+}
+
 /// The trips on the board of `stop_id` from `from` to `to`, on the clock of
 /// [`DATE`], with their states.
 async fn board(app: &Router, stop_id: &str, from: i32, to: i32) -> Vec<String> {
