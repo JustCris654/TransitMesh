@@ -460,6 +460,12 @@ async fn a_stop_that_was_passed_keeps_its_time() {
     }
     apply(&state, hm(8, 14), answer(&[(3, hm(8, 23))], Some(3)));
     assert_eq!(departure(&app, 1).await, hm(8, 13));
+    // It left A when planned: that was a prediction too.
+    let (state, app) = graph();
+    apply(&state, hm(7, 59), answer(&[(1, hm(8, 0)), (2, hm(8, 10))], Some(1)));
+    apply(&state, hm(8, 1), answer(&[(2, hm(8, 10))], Some(2)));
+    let (_, trip) = get(&app, &format!("/v1/trips/R1_0800?date={DATE}")).await;
+    assert_eq!(trip["stop_times"][0]["realtime_state"], "updated");
     // An early ferry waits at B.
     let mut ferries = load_fixture();
     ferries.routes.iter_mut().for_each(|r| r.mode = Mode::Ferry);

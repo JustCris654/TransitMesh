@@ -591,8 +591,13 @@ fn apply_calls(
             }
         };
         let mut known = scheduled;
-        if i < first && has_left {
-            known = before.map_or(scheduled, |b| [b.arrivals[i], b.departures[i]]);
+        if let Some(before) = before.filter(|_| i < first && has_left) {
+            known = [before.arrivals[i], before.departures[i]];
+            // Also when the last prediction was that it is on time.
+            let was_live = before.stop_states[i] == RealtimeState::Updated;
+            if was_live && run.stop_states[i] == RealtimeState::Scheduled {
+                run.stop_states[i] = RealtimeState::Updated;
+            }
         }
         if i < first && Some(i) < next_stop {
             known = known.map(|t| t.min(now));
