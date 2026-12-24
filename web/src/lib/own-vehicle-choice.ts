@@ -8,8 +8,7 @@ import { readStored, writeStored } from './storage.ts'
 export const OWN_VEHICLE_MODES: readonly OwnVehicleMode[] = ['bicycle', 'scooter', 'car']
 const VEHICLE_USES: readonly VehicleUse[] = ['whole_way', 'park', 'on_board']
 
-/** Contract bounds and defaults for `OwnVehicle.max_ride_s` (seconds). */
-export const MAX_RIDE_MIN_S = 300
+/** The highest `OwnVehicle.max_ride_s` of the contract, and its defaults (seconds). */
 export const MAX_RIDE_MAX_S = 3600
 export const DEFAULT_MAX_RIDE_S: Record<OwnVehicleMode, number> = { bicycle: 1200, scooter: 900, car: 1800 }
 

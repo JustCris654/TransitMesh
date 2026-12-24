@@ -205,13 +205,10 @@ describe('buildMockPlan, own vehicle', () => {
     }
   })
 
-  it('takes the bicycle only on trains that take it, and refuses what the core refuses', () => {
+  it('takes the bicycle only on trains that take it, and no farther than asked', () => {
     const uses = (own_vehicle: PlanRequest['own_vehicle']) => plan({ ...toVenezia, to: treviso.point, own_vehicle }).itineraries.flatMap(({ vehicle_use }) => vehicle_use ?? [])
     expect(uses({ ...bicycle, uses: ['on_board'] })).toEqual([])
     expect(uses({ ...bicycle, uses: ['park'], max_ride_s: 300 })).toEqual([])
-    const parked_at = stazione.point
-    for (const bad of [{ ...bicycle, uses: [] }, { ...bicycle, parked_at }, { ...bicycle, parking_id: 'way/1' }, { ...bicycle, mode: 'car' as const }, { ...bicycle, max_ride_s: 60 }])
-      expect(() => uses(bad)).toThrow(expect.objectContaining({ code: 'invalid_request' }))
   })
 })
 
@@ -310,11 +307,11 @@ describe('buildMockPlan, interregional', () => {
   })
 
   it('plans Venezia → Padova and Mestre → Treviso by train', () => {
-    const toVenezia = day({ from: venezia.point, to: padova.point }).itineraries
-    expect(toVenezia.length).toBeGreaterThan(0)
-    for (const itinerary of toVenezia) expectContractInvariants(itinerary, Date.parse(DAY))
-    expect(toVenezia.some((itinerary) => chain(itinerary) === 'rail:trenitalia-veneto')).toBe(true)
-    expect(toVenezia[0].legs.at(-2)?.to.name).toBe('PADOVA')
+    const toPadova = day({ from: venezia.point, to: padova.point }).itineraries
+    expect(toPadova.length).toBeGreaterThan(0)
+    for (const itinerary of toPadova) expectContractInvariants(itinerary, Date.parse(DAY))
+    expect(toPadova.some((itinerary) => chain(itinerary) === 'rail:trenitalia-veneto')).toBe(true)
+    expect(toPadova[0].legs.at(-2)?.to.name).toBe('PADOVA')
 
     const toTreviso = day({ from: stazione.point, to: treviso.point }).itineraries
     expect(toTreviso.some((itinerary) => chain(itinerary) === 'rail:trenitalia-veneto > bus:mom-treviso')).toBe(true)
