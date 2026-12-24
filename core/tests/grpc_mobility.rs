@@ -7,15 +7,12 @@ use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use axum::http::StatusCode;
-use axum::response::IntoResponse;
 use base64::prelude::{Engine, BASE64_URL_SAFE_NO_PAD};
-use common::{fixture_path, load_feed, serve};
-use tm_core::{Config, GraphSpec, Planner};
+use common::*;
 use tm_proto::v1::mobility_service_client::MobilityServiceClient;
 use tm_proto::v1::*;
 use tonic::codec::CompressionEncoding;
-use tonic::transport::{Channel, Endpoint};
+use tonic::transport::Channel;
 use tonic::{Code, Status};
 
 type Client = MobilityServiceClient<Channel>;
@@ -65,34 +62,17 @@ async fn stack() -> Stack {
             ("R1,ALL,T2,,9002,", &[("S1", "05:00:00"), ("S2", "06:00:00")]),
         ],
     );
-    let rail_is_down = Arc::new(AtomicBool::new(false));
-    let down = rail_is_down.clone();
-    let rail = tm_graph::app(tm_graph::AppState::ready(rail)).layer(axum::middleware::from_fn(
-        move |request, next: axum::middleware::Next| {
-            let is_down = down.load(Ordering::SeqCst);
-            async move {
-                match is_down {
-                    true => StatusCode::SERVICE_UNAVAILABLE.into_response(),
-                    false => next.run(request).await,
-                }
-            }
-        },
-    ));
-    let graph = |feed| tm_graph::app(tm_graph::AppState::ready(feed));
-    let mut graphs = vec![
-        GraphSpec::required(Some("z-rail"), &serve(rail).await),
-        GraphSpec::required(Some("a-bus"), &serve(graph(bus)).await),
-        GraphSpec::required(Some("m-idle"), &serve(graph(idle)).await),
+    let (rail, rail_is_down) = with_switch(graph(rail));
+    let mut graphs = [
+        ("z-rail", serve(rail).await),
+        ("a-bus", serve(graph(bus)).await),
+        ("m-idle", serve(graph(idle)).await),
     ];
     let mut clients = Vec::new();
     for _ in 0..2 {
-        let mut config = Config::single("127.0.0.1:0", "http://unused", fixture_path());
-        config.graphs = graphs.clone();
+        let core = start_core(config(&graphs, fixture_path())).await;
+        clients.push(MobilityServiceClient::new(connect(tm_core::app(core)).await));
         graphs.reverse();
-        let planner = Planner::load(&config).await.unwrap();
-        let url = serve(tm_core::app(tm_core::AppState::ready(planner))).await;
-        let channel = Endpoint::from_shared(url).unwrap().connect().await.unwrap();
-        clients.push(MobilityServiceClient::new(channel));
     }
     Stack {
         clients: clients.try_into().unwrap(),

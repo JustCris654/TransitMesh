@@ -4,25 +4,21 @@
 
 mod common;
 
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::http::StatusCode;
 use axum::middleware::{from_fn, Next};
-use axum::response::IntoResponse;
-use common::{load_feed, post_json, send, serve};
+use common::*;
 use tm_core::grpc::{realtime::Realtime, refresh::refresh};
-use tm_core::{Config, GraphSpec, Planner};
 use tm_graph::realtime::{
-    Alert, AlertTarget, CallUpdate, Effect, Prediction, Snapshot, TripChange, TripRef, TripUpdate,
-    Vehicle,
+    Alert, AlertTarget, CallUpdate, Effect, Prediction, Snapshot, TripChange, TripUpdate, Vehicle,
 };
 use tm_proto::v1::change::Verdict::{self, Lost, Safe, Tight};
 use tm_proto::v1::planner_service_client::PlannerServiceClient;
 use tm_proto::v1::ride_update::State::{self, Canceled, Live, Scheduled, Unavailable, Unknown};
 use tm_proto::v1::*;
-use tonic::transport::{Channel, Endpoint};
+use tonic::transport::Channel;
 use tonic::Code;
 
 const DAY: &str = "2026-12-16";
@@ -43,12 +39,6 @@ struct Stack {
     /// What the graph `city` hears after its next answers on these paths, one
     /// after the other.
     news: Arc<Mutex<Vec<(&'static str, Vec<TripUpdate>)>>>,
-}
-
-/// `[lon, lat]` of a crossing in the streets of the fixture `town`, 500 m from the
-/// next ones.
-fn town(row: u32, col: u32) -> [f64; 2] {
-    [12.24 + 0.0064 * f64::from(col), 45.49 + 0.0045 * f64::from(row)]
 }
 
 /// The place that is so many metres east of a crossing.
@@ -101,19 +91,7 @@ async fn stack() -> Stack {
         ],
     );
     let (city, rail) = (tm_graph::AppState::ready(city), tm_graph::AppState::ready(rail));
-    let rail_is_down = Arc::new(AtomicBool::new(false));
-    let down = rail_is_down.clone();
-    let rail_app = tm_graph::app(rail.clone()).layer(from_fn(
-        move |request, next: Next| {
-            let is_down = down.load(Ordering::SeqCst);
-            async move {
-                match is_down {
-                    true => StatusCode::SERVICE_UNAVAILABLE.into_response(),
-                    false => next.run(request).await,
-                }
-            }
-        },
-    ));
+    let (rail_app, rail_is_down) = with_switch(tm_graph::app(rail.clone()));
     let news: Arc<Mutex<Vec<(&str, Vec<TripUpdate>)>>> = Arc::default();
     let (pending, state) = (news.clone(), city.clone());
     let city_app = tm_graph::app(city.clone()).layer(from_fn(move |request, next: Next| {
@@ -124,42 +102,17 @@ async fn stack() -> Stack {
             let answer = next.run(request).await;
             let mut pending = pending.lock().unwrap();
             if pending.first().is_some_and(|(after, _)| path.starts_with(after)) {
-                set(&state, Snapshot { trips: pending.remove(0).1, ..Snapshot::default() });
+                set_realtime(&state, Snapshot { trips: pending.remove(0).1, ..Snapshot::default() });
             }
             answer
         }
     }));
-    let streets = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/town.osm.pbf");
-    let mut config = Config::single("127.0.0.1:0", "http://unused", streets);
-    config.graphs = vec![
-        GraphSpec::required(Some("city"), &serve(city_app).await),
-        GraphSpec::required(Some("rail"), &serve(rail_app).await),
-    ];
-    let planner = Planner::load(&config).await.unwrap();
-    let core = tm_core::AppState::ready(planner);
+    let feeds = [("city", serve(city_app).await), ("rail", serve(rail_app).await)];
+    let core = start_core(config(&feeds, town_path())).await;
     let live = Realtime::new(core.clone());
     let router = tm_core::app(core.clone());
-    let url = serve(router.clone()).await;
-    let channel = Endpoint::from_shared(url).unwrap().connect().await.unwrap();
-    let client = PlannerServiceClient::new(channel);
+    let client = PlannerServiceClient::new(connect(router.clone()).await);
     Stack { core, live, client, router, city, rail, rail_is_down, news }
-}
-
-fn set(graph: &tm_graph::AppState, snapshot: Snapshot) {
-    let now = chrono::DateTime::from_timestamp(MIDNIGHT + 8 * 3600, 0).unwrap();
-    graph.set_realtime(&[Arc::new(snapshot)], now);
-}
-
-fn update(trip_id: &str, date: &str, change: TripChange, calls: Vec<CallUpdate>) -> TripUpdate {
-    TripUpdate {
-        trip: TripRef {
-            trip_id: Some(trip_id.into()),
-            start_date: Some(date.parse().unwrap()),
-            ..TripRef::default()
-        },
-        change,
-        calls,
-    }
 }
 
 /// From `stop_id` on the trip is `delay_s` late.
@@ -169,7 +122,7 @@ fn late(trip_id: &str, date: &str, stop_id: &str, delay_s: i32) -> TripUpdate {
         arrival: Some(Prediction::Delay(delay_s)),
         ..CallUpdate::default()
     };
-    update(trip_id, date, TripChange::Updated, vec![call])
+    trip_update(trip_id, date, TripChange::Updated, vec![call])
 }
 
 /// The same from its first stop, A.
@@ -183,12 +136,12 @@ fn skips(trip_id: &str, stop_id: &str) -> TripUpdate {
         skipped: true,
         ..CallUpdate::default()
     };
-    update(trip_id, DAY, TripChange::Updated, vec![call])
+    trip_update(trip_id, DAY, TripChange::Updated, vec![call])
 }
 
 impl Stack {
     fn set(&self, trips: Vec<TripUpdate>) {
-        set(&self.city, Snapshot { trips, ..Snapshot::default() });
+        set_realtime(&self.city, Snapshot { trips, ..Snapshot::default() });
     }
 
     /// What the call answers at `now`, a time of [`DAY`].
@@ -470,7 +423,7 @@ async fn a_refresh_survives_what_goes_wrong() {
     let rides = journey();
 
     // A canceled bus has its timetable, and others in its place.
-    stack.set(vec![update("B1", DAY, TripChange::Canceled, vec![])]);
+    stack.set(vec![trip_update("B1", DAY, TripChange::Canceled, vec![])]);
     let answer = stack.refresh("07:55", &rides).await;
     let [bus, train] = &answer.rides[..] else { panic!("{answer:?}") };
     assert_eq!(line(bus), (Canceled, "08:00 08:10".into()));
@@ -564,7 +517,7 @@ async fn a_refresh_names_the_right_call_run_and_vehicle() {
         active: vec![(Some(from), None)],
         targets: vec![AlertTarget { stop_id: Some(stop_id.into()), ..AlertTarget::default() }],
     };
-    set(&stack.city, Snapshot {
+    set_realtime(&stack.city, Snapshot {
         trips: vec![late("N1", DAY_BEFORE, "A", 120)],
         vehicles: vec![vehicle],
         alerts: vec![alert("moved", 0, "C"), alert("elsewhere", 0, "B"), alert("late", 1 << 40, "C")],
@@ -644,7 +597,7 @@ async fn a_plan_starts_on_board() {
     let detour = "B1 0-1 08:01 08:06, B2 1-2 08:36 08:40, T2 0-1 09:20 09:50";
     assert_eq!(stack.plan(on("B1", 1), "08:01", s).await, [detour]);
     // It is said not to run, but somebody is on it.
-    stack.set(vec![update("B1", DAY, TripChange::Canceled, vec![])]);
+    stack.set(vec![trip_update("B1", DAY, TripChange::Canceled, vec![])]);
     assert_eq!(stack.plan(on("B1", 1), "08:01", s).await, [planned]);
     stack.set(vec![]);
 
@@ -694,7 +647,7 @@ async fn only_trains_have_a_number() {
         assert_eq!(refreshed[1].alternatives[0].trip_short_name(), "2203");
         // Then the train is a run of the real-time data.
         let trips = vec![late("T1", DAY, "R", 60)];
-        set(&stack.rail, Snapshot { trips, ..Snapshot::default() });
+        set_realtime(&stack.rail, Snapshot { trips, ..Snapshot::default() });
     }
 }
 

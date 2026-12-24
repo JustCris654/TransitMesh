@@ -18,13 +18,12 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use chrono::DateTime;
-use common::{fixture_path, grid, post_json, send};
+use common::{config, fixture_path, grid, post_json, send, spawn, start_core};
 use tm_contract::graph::{Pattern, PatternTrip, Route, Stop};
 use tm_contract::plan::{Itinerary, Leg, Place, PlanResponse};
 use tm_contract::Mode;
 use tm_core::geo::haversine_m;
 use tm_core::mock_graph::{self, MockGraph, MockGraphData};
-use tm_core::{app, AppState, Config, GraphSpec, Planner};
 
 const SEEDS: usize = 150;
 /// Networks planned at the same time.
@@ -365,7 +364,6 @@ impl Network {
             ..mock_graph::data_with_stops(stops)
         }
         .with_feed_id(FEEDS[graph])
-        .with_derived_feed_fields()
     }
 
     /// Seconds to change from a stop to another (or the same) stop.
@@ -715,19 +713,12 @@ impl Case {
 
 /// A core over the two graphs of `net`. The graphs stop when dropped.
 async fn serve(net: &Network) -> (Vec<MockGraph>, axum::Router) {
-    let mut config = Config::single("127.0.0.1:0", "http://unused", fixture_path());
-    config.graphs.clear();
+    let mocks = vec![spawn(net.graph_data(0)).await, spawn(net.graph_data(1)).await];
+    let graphs = [0, 1].map(|graph: usize| (FEEDS[graph], mocks[graph].url()));
+    let mut config = config(&graphs, fixture_path());
     config.params.max_transfer_m = TRANSFER_M;
     config.params.max_cross_transfer_m = CROSS_TRANSFER_M;
-    let mut mocks = Vec::new();
-    for (graph, feed) in FEEDS.iter().enumerate() {
-        let mock = mock_graph::spawn(net.graph_data(graph), "127.0.0.1:0");
-        mocks.push(mock.await.unwrap());
-        let url = mocks[graph].url();
-        config.graphs.push(GraphSpec::required(Some(feed), &url));
-    }
-    let planner = Planner::load(&config).await.expect("planner loads");
-    (mocks, app(AppState::ready(planner)))
+    (mocks, tm_core::app(start_core(config).await))
 }
 
 async fn ask(
