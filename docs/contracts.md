@@ -1045,8 +1045,7 @@ order (`feed_id` = graph id):
   (adjacency used for graph selection).
 
 `unavailable_graphs`: ids of static optional graphs that did not answer
-before the startup deadline; they are not used until the core restarts, or
-until they register themselves (3.5).
+before the startup deadline; they are added when they answer (3.5).
 
 With registration (3.5) `feeds` lists the graphs of the planner serving
 requests now (static graphs in configuration order, then registered ones in
@@ -1605,7 +1604,9 @@ pulls the graph's `/v1/feed`, `/v1/stops` and `/v1/routes`, rebuilds its
 planner (stop linking, transfers, adjacency; the street network is shared)
 next to the serving one and swaps it in atomically. A request runs entirely
 on the planner it started with. The registry is in memory only: graphs repeat
-the registration as a heartbeat, so a restarted core relearns them.
+the registration as a heartbeat, so a restarted core relearns them. For the
+static graphs the core does the same by itself, with or without a token: every
+10 s it reads their `/v1/feed`, so one restarted on another timetable is reloaded.
 
 **Enabling and auth.** The three endpoints exist only when the core has
 `TM_REGISTER_TOKEN`; without it they answer 404 `not_found` like any unknown

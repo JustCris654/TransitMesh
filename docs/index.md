@@ -115,7 +115,7 @@ NeTEx needs no conversion and no other option. A graph takes an XML file, plain 
 curl -L -o data/luxembourg/netex.zip https://data.public.lu/fr/datasets/r/2619554d-a57e-4af4-9da3-44e2eebfe8c4
 ```
 
-Stop the graph and the core, and start the graph on the other file:
+Stop the graph and start it on the other file. The core can go on:
 
 ```bash
 target/release/tm-graph --port 8081 --feed data/luxembourg/netex.zip \
@@ -124,7 +124,7 @@ target/release/tm-graph --port 8081 --feed data/luxembourg/netex.zip \
   --attribution "Administration des transports publics, data.public.lu"
 ```
 
-Then start the core with the same command as before, and ask the same question. A core with a list in `TM_GRAPHS` reads the stops of its graphs once, when it starts. The next section does without that restart.
+The core looks at the graphs of its list every 10 seconds. When it has seen the new timetable, ask the same question.
 
 GTFS and NeTEx graphs can stand side by side under one core. Some publishers keep the coordinates of the stops in a national registry, a file of its own: put it in one directory with the timetable and give the directory to the graph. What the reader takes from a NeTEx file, and what it leaves out, is in the [README of `tm-graph`](../graph/README.md#netex).
 
