@@ -519,14 +519,18 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
 async fn a_round_ends_where_it_began() {
     let end = "R1_0800,08:20:00,08:20:00,C,3,2500\n";
     let round = format!("{end}R1_0800,08:40:00,08:40:00,A,4,\n");
-    let (state, app) = start(feed_with("round", end, &round));
+    let load = || feed_with("round", end, &round);
+    let (state, app) = start(load());
+    // The position has no number of the stop.
+    let at_a = |calls: &[(u32, i32)]| {
+        let mut answer = seen(calls, Some((1, 0.0)));
+        answer.vehicles[0].stop_id = Some("A".into());
+        answer.vehicles[0].stop_sequence = None;
+        answer
+    };
 
-    // At the end its position has no number of the stop.
     apply(&state, hm(8, 30), seen(&[(4, hm(8, 44))], Some((4, 1.5))));
-    let mut end = seen(&[], Some((4, 0.0)));
-    end.vehicles[0].stop_id = Some("A".into());
-    end.vehicles[0].stop_sequence = None;
-    apply(&state, hm(8, 43), end);
+    apply(&state, hm(8, 43), at_a(&[]));
     let round = departures(&app).await;
     assert_eq!(round[..3], [hm(8, 0), hm(8, 10), hm(8, 20)]);
     // The bus goes on with the next round, and the source has the same trip for it.
@@ -535,6 +539,13 @@ async fn a_round_ends_where_it_began() {
         apply(&state, hm(8, 55), seen(again, place));
         assert_eq!(departures(&app).await, round);
     }
+
+    // First seen at its start, and later than half a round: one answer is wrong.
+    let (state, app) = start(load());
+    for now in [hm(8, 21), hm(8, 22)] {
+        apply(&state, now, at_a(&[(1, hm(8, 23)), (4, hm(9, 3))]));
+    }
+    assert_eq!(departures(&app).await[..3], [hm(8, 23), hm(8, 33), hm(8, 43)]);
 
     // Before the start some sources name a stop too far ahead.
     let (state, app) = start(load_fixture());
