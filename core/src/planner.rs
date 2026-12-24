@@ -1178,7 +1178,7 @@ impl Planner {
 
     /// The stops of the `place` at an end of the journey, then those in walking
     /// distance of the point `end`, nearest first.
-    fn stops_near(
+    pub(crate) fn stops_near(
         &self,
         end: &Snap,
         place: &[StopIdx],

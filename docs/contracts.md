@@ -1476,7 +1476,8 @@ because no timetable covers the date (`date_out_of_range`).
   it, and public transport. With `parked_at` the other way round: public transport to a
   stop at most `max_access_m` on foot from the vehicle, that walk, and a leg on it to the
   destination. These are not compared with the itineraries without the vehicle: who comes
-  back for it does not leave it there to be home earlier. From an origin at most
+  back for it does not leave it there to be home earlier. Who only fetches it asks with
+  `from` and `to` at the same place. From an origin at most
   `max_access_m` on foot from the vehicle one more itinerary, for a car too, has no public
   transport: that walk, at the requested time, and the leg on it. It is left out when it is
   there as `whole_way`, and so is every one by public transport that takes as long or
