@@ -495,6 +495,8 @@ struct Place {
     seen_at: ServiceTime,
     /// Before this it does not leave `next_stop`, if it was there.
     leaves_at: Option<ServiceTime>,
+    /// Before this it is not at the stop that it came to next.
+    comes_at: ServiceTime,
 }
 
 /// Some sources name the last stop until the vehicle is at the next one, others the
@@ -533,10 +535,22 @@ fn place_of(
     };
     let waits = next_stop == 0 || is_ferry(feed, trip.route);
     let leaves_at = seen_at + if waits { WAIT_S } else { 0 };
+    let leaves_at = is_at(next_stop).then_some(leaves_at);
+    // The rest of the way takes as long as in the timetable. Of that a minute counts: by
+    // then there is another position, and the source knows better how fast it goes.
+    let next = next_stop + usize::from(leaves_at.is_some());
+    let way = if (1..pattern.stops.len()).contains(&next) {
+        let row = trip.row as usize;
+        let planned = pattern.arrivals(row)[next] - pattern.departures(row)[next - 1];
+        f64::from(planned) * to(next) / (to(next) + to(next - 1)).max(1.0)
+    } else {
+        0.0
+    };
     Some(Place {
         next_stop,
         seen_at,
-        leaves_at: is_at(next_stop).then_some(leaves_at),
+        leaves_at,
+        comes_at: seen_at + (way as ServiceTime).min(WAIT_S),
     })
 }
 
@@ -564,7 +578,7 @@ fn position_in_trip(feed: &Feed, trip: u32, vehicle: &Vehicle) -> Option<usize> 
 /// `before`, which is the last prediction of its own. `place` limits every time, also a
 /// prediction: the vehicle left the stops behind it before it was seen, and leaves the
 /// one where it was and comes to those ahead after that. While it waits at a stop the
-/// next ones become as late.
+/// next ones become as late, and to the next one it needs the rest of the planned time.
 fn apply_calls(
     feed: &Feed,
     clock: &Clock,
@@ -673,6 +687,9 @@ fn apply_calls(
                         // So the stops after it are as late, until the next prediction.
                         delay = Some(time - scheduled[n]);
                     }
+                }
+                Some(p) if i == p.next_stop + usize::from(p.leaves_at.is_some()) => {
+                    time = time.max(p.comes_at);
                 }
                 Some(p) => time = time.max(p.seen_at),
                 None => {}
