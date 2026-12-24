@@ -3,19 +3,17 @@
 
 mod common;
 
-use std::future::IntoFuture;
 use std::path::PathBuf;
 
-use common::{boundaries_path, fixture_path};
+use common::*;
 use tm_contract::graph::{Pattern, Route, Stop};
 use tm_core::mock_graph::{self, MockGraphData};
-use tm_core::{Config, GraphSpec, Planner};
 use tm_proto::v1::mobility_service_client::MobilityServiceClient;
 use tm_proto::v1::{
     BoundingBox, GetPlacesRequest, LatLon, ListPlacesInBboxRequest, ListStopsRequest, Mode,
     SearchStopsRequest, StopPlace, StopRef,
 };
-use tonic::transport::{Channel, Endpoint};
+use tonic::transport::Channel;
 use tonic::Code;
 
 /// `(stop_id, name, metres to the north, metres to the east, routes)`.
@@ -186,9 +184,7 @@ async fn client(feeds: &[&str]) -> MobilityServiceClient<Channel> {
 }
 
 async fn client_with(feeds: &[&str], boundaries: Option<PathBuf>) -> MobilityServiceClient<Channel> {
-    let mut config = Config::single("127.0.0.1:0", "http://unused", fixture_path());
-    config.boundaries_path = boundaries;
-    config.graphs.clear();
+    let mut graphs = Vec::new();
     for &id in feeds {
         let rows = match id {
             "rail" => RAIL,
@@ -197,24 +193,17 @@ async fn client_with(feeds: &[&str], boundaries: Option<PathBuf>) -> MobilitySer
             "names" => NAMES,
             _ => BUS,
         };
-        let graph = mock_graph::spawn(feed(id, rows), "127.0.0.1:0")
-            .await
-            .unwrap();
-        config
-            .graphs
-            .push(GraphSpec::required(Some(id), &graph.url()));
+        let graph = spawn(feed(id, rows)).await;
+        graphs.push((id, graph.url()));
         // The graph stops when its handle is dropped.
         std::mem::forget(graph);
     }
+    let mut config = config(&graphs, fixture_path());
+    config.boundaries_path = boundaries;
     // The stops are far from the small street grid of the fixture.
     config.params.stop_snap_radius_m = 50_000.0;
-    let planner = Planner::load(&config).await.unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let core = tm_core::app(tm_core::AppState::ready(planner));
-    tokio::spawn(axum::serve(listener, core).into_future());
-    let channel = Endpoint::from_shared(url).unwrap().connect().await.unwrap();
-    MobilityServiceClient::new(channel)
+    let core = tm_core::app(start_core(config).await);
+    MobilityServiceClient::new(connect(core).await)
 }
 
 fn request(query: &str) -> SearchStopsRequest {

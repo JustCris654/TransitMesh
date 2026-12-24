@@ -1,14 +1,15 @@
 //! The documentation page at `GET /` and the files it reads.
 
+mod common;
+
 use axum::body::{to_bytes, Body};
 use axum::http::{Request, StatusCode};
-use tm_core::{app, AppState};
 use tower::ServiceExt;
 
 #[tokio::test]
 async fn serves_the_page_and_the_api_description() {
     // A core that is still loading serves them too.
-    let router = app(AppState::loading());
+    let router = common::loading_core();
     let get = |path: String| {
         let request = Request::get(&path).body(Body::empty()).unwrap();
         let response = router.clone().oneshot(request);

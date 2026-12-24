@@ -45,6 +45,11 @@ impl GraphSpec {
             optional: false,
         }
     }
+
+    /// The configured id, or the URL for an unnamed graph (`TM_GRAPH_URL`).
+    pub fn display_id(&self) -> &str {
+        self.id.as_deref().unwrap_or(&self.url)
+    }
 }
 
 /// `TM_GRAPHS_FILE` content: `{"graphs": [{"id": .., "url": .., "optional": ..}]}`.
@@ -95,20 +100,6 @@ pub struct Config {
 }
 
 impl Config {
-    /// A single required graph, as in the MVP.
-    pub fn single(addr: &str, graph_url: &str, osm_path: impl Into<PathBuf>) -> Config {
-        Config {
-            addr: addr.into(),
-            graphs: vec![GraphSpec::required(None, graph_url)],
-            osm_path: osm_path.into(),
-            boundaries_path: None,
-            params: Params::default(),
-            register_token: None,
-            sharing: Vec::new(),
-            sharing_polling: Polling::default(),
-        }
-    }
-
     /// Reads the process environment; exits with a message on bad config.
     pub fn from_env() -> Config {
         let read_file = |path: &str| std::fs::read_to_string(path).map_err(|e| e.to_string());
