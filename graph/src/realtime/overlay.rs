@@ -770,6 +770,10 @@ fn apply_calls(
     for i in (0..times.len() - 1).rev().filter(|&i| !is_predicted[i]) {
         times[i] = times[i].min(times[i + 1]);
     }
+    // But a vehicle that is still at a stop has not left it, whatever comes after.
+    if let Some(Place { next_stop, leaves_at: Some(leaves_at), .. }) = place {
+        times[2 * next_stop + 1] = times[2 * next_stop + 1].max(leaves_at);
+    }
     for i in 1..times.len() {
         times[i] = times[i].max(times[i - 1]);
     }
