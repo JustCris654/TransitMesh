@@ -1279,7 +1279,8 @@ because no timetable covers the date (`date_out_of_range`).
   operator does not say is `null`. The leg begins when the traveller is at the
   vehicle and ends when it is given back, so its duration includes the time to
   take it and to return it. Its `from` and `to` have the name of the station and
-  its `station_id`, or the name of the system for a vehicle in the street.
+  its `station_id`. In the street the `name` is empty, also in the walk to the
+  vehicle or from it.
 - With `sharing_modes` the answer has, for each mode, the fastest trip from door
   to door on a shared vehicle: a walk, a ride and a walk, without the walks of no
   length. It leaves at the requested time, or arrives then with `arrive_by`. A

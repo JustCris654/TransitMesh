@@ -951,7 +951,9 @@ export const LegAlternativeSchema: GenMessage<LegAlternative> = /*@__PURE__*/
  */
 export type Place = Message<"transitmesh.v1.Place"> & {
   /**
-   * Stop name, or "Origin" and "Destination" for the points of the request.
+   * Name of the stop or sharing station, "Origin" and "Destination" for the points
+   * of the request. Empty where a shared vehicle is taken or left in the street:
+   * `rental` of its leg says what stands there.
    *
    * @generated from field: string name = 1;
    */

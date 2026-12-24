@@ -136,7 +136,7 @@ describe('ItineraryDetail, shared vehicles', () => {
   it('shows a vehicle taken in the street and left at the destination', () => {
     const [itinerary] = plan({ to: { lat: 45.4727, lon: 12.2735 }, sharing_modes: ['scooter'] }).filter(({ legs }) => legs[1]?.mode === 'scooter')
     const { text } = renderText(itinerary)
-    expect(text).toContain('Partenza → Mezzo condiviso')
+    expect(text).toContain('Partenza → Monopattino')
     expect(text).toContain('Prendi il mezzo in strada')
     expect(text).toMatch(/autonomia [\d,]+ km · 1 € \+ 0,25 €\/min/)
     expect(text).toContain("Lascia il mezzo dove l&#x27;operatore lo consente")

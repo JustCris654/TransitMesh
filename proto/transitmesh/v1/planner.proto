@@ -292,7 +292,9 @@ message LegAlternative {
 }
 
 message Place {
-  // Stop name, or "Origin" and "Destination" for the points of the request.
+  // Name of the stop or sharing station, "Origin" and "Destination" for the points
+  // of the request. Empty where a shared vehicle is taken or left in the street:
+  // `rental` of its leg says what stands there.
   string name = 1;
   double lat = 2;
   double lon = 3;

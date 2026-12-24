@@ -6,6 +6,7 @@ import { formatClock, formatDistance, formatDuration, formatNetworkChangeWalk, f
 import {
   describeOtherStop,
   describeTransitLeg,
+  getLegLabel,
   getLegOperator,
   getLineLabel,
   getNetworkChange,
@@ -42,7 +43,7 @@ export interface ItineraryDetailProps {
 
 /** Step-by-step list of the selected itinerary. */
 export function ItineraryDetail({ itinerary, origin, destination, referenceDate, onBack, onStart }: ItineraryDetailProps) {
-  const placeName = (place: Place) => getPlaceName({ place, origin, destination })
+  const placeName = (place: Place, neighbour: Leg) => getPlaceName({ place, neighbour, origin, destination })
   const lastLeg = itinerary.legs[itinerary.legs.length - 1]
   const [openedMs] = useState(Date.now)
 
@@ -76,8 +77,8 @@ export function ItineraryDetail({ itinerary, origin, destination, referenceDate,
               <LegSteps
                 leg={leg}
                 change={getNetworkChange({ legs: itinerary.legs, index })}
-                fromName={placeName(leg.from)}
-                toName={placeName(leg.to)}
+                fromName={placeName(leg.from, previous ?? leg)}
+                toName={placeName(leg.to, itinerary.legs[index + 1] ?? leg)}
               />
             </li>
           )
@@ -87,7 +88,7 @@ export function ItineraryDetail({ itinerary, origin, destination, referenceDate,
           <span className="step__dot step__dot--destination" aria-hidden="true" />
           <span className="step__body">
             <span>
-              <strong>Arrivo</strong> · {placeName(lastLeg.to)}
+              <strong>Arrivo</strong> · {placeName(lastLeg.to, lastLeg)}
             </span>
           </span>
         </li>
@@ -306,11 +307,12 @@ function NetworkChangeBadge({ change }: { change: NetworkChange }) {
 
 /**
  * The core names request points `Origin`/`Destination`: show the name of
- * the chosen place or address, else "Partenza" / "Destinazione".
+ * the chosen place or address, else "Partenza" / "Destinazione". It has no name for a
+ * shared vehicle in the street: show the kind of vehicle, that of the `neighbour` leg.
  */
-function getPlaceName({ place, origin, destination }: { place: Place; origin: Endpoint | null; destination: Endpoint | null }) {
+function getPlaceName({ place, neighbour, origin, destination }: { place: Place; neighbour: Leg; origin: Endpoint | null; destination: Endpoint | null }) {
   if (place.stop_id !== null || place.station_id !== null) return place.name
   if (place.name === 'Origin') return origin?.isNamed ? origin.label : 'Partenza'
   if (place.name === 'Destination') return destination?.isNamed ? destination.label : 'Destinazione'
-  return place.name || 'Mezzo condiviso'
+  return place.name || getLegLabel(neighbour)
 }
