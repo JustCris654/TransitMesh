@@ -35,6 +35,9 @@ const POSITION_AGE_S: i64 = 180;
 /// A vehicle this near a stop is at it.
 const AT_STOP_M: f64 = 50.0;
 
+/// A vehicle is not faster than this as the crow flies, unless the timetable has it so.
+const FASTEST_MPS: f64 = 17.0;
+
 /// A source can name the same stop still when its vehicle is on its way to the third one
 /// after it, most of all where it did not stop.
 const BEHIND: usize = 3;
@@ -665,12 +668,23 @@ fn place_of(
     let waits = next_stop == 0 || is_ferry(feed, trip.route);
     let leaves_at = seen_at + if waits { WAIT_S } else { 0 };
     let leaves_at = is_at(next_stop).then_some(leaves_at);
-    // The rest of the way takes as long as in the timetable. Of that a minute counts: by
-    // then there is another position, and the source knows better how fast it goes.
+    // The rest of the way takes as long as in the timetable, between a minute and the time
+    // at the highest speed: how late it is the source knows better, and the times of some
+    // timetables are whole minutes.
     let next = next_stop + usize::from(leaves_at.is_some());
-    let way = if (1..planned.len()).contains(&next) {
-        let time = pattern.arrivals(trip.row as usize)[next] - planned[next - 1];
-        f64::from(time) * to(next) / (to(next) + to(next - 1)).max(1.0)
+    let way = if next < planned.len() {
+        let fastest = to(next) / FASTEST_MPS;
+        let in_timetable = || {
+            let time = pattern.arrivals(trip.row as usize)[next] - planned[next - 1];
+            f64::from(time) * to(next) / (to(next) + to(next - 1)).max(1.0)
+        };
+        let time = match next {
+            // It is on another run, or its position is wrong.
+            0 if fastest > f64::from(TOO_EARLY_S) => return None,
+            0 => fastest,
+            _ => in_timetable(),
+        };
+        time.clamp(fastest.min(60.0), fastest.max(60.0))
     } else {
         0.0
     };
@@ -679,7 +693,7 @@ fn place_of(
         next_stop,
         seen_at,
         leaves_at,
-        comes_at: seen_at + (way as ServiceTime).min(WAIT_S),
+        comes_at: seen_at + way as ServiceTime,
     })
 }
 
@@ -725,7 +739,7 @@ fn position_in_trip(
 /// `before`, which is the last prediction of its own. `place` limits every time, also a
 /// prediction: the vehicle left the stops behind it before it was seen, and leaves the
 /// one where it was and comes to those ahead after that. While it waits at a stop the
-/// next ones become as late, and to the next one it needs the rest of the planned time.
+/// next ones become as late, and to the next one it needs the time for the way.
 fn apply_calls(
     feed: &Feed,
     clock: &Clock,
@@ -833,9 +847,6 @@ fn apply_calls(
                         delay = Some(time - scheduled[n]);
                     }
                 }
-                Some(p) if i == p.next_stop + usize::from(p.leaves_at.is_some()) => {
-                    time = time.max(p.comes_at);
-                }
                 Some(p) => time = time.max(p.seen_at),
                 None => {}
             }
@@ -847,9 +858,15 @@ fn apply_calls(
     for i in (0..times.len() - 1).rev().filter(|&i| !is_predicted[i]) {
         times[i] = times[i].min(times[i + 1]);
     }
-    // But a vehicle that is still at a stop has not left it, whatever comes after.
-    if let Some(Place { next_stop, leaves_at: Some(leaves_at), .. }) = place {
-        times[2 * next_stop + 1] = times[2 * next_stop + 1].max(leaves_at);
+    // But a vehicle that is still at a stop has not left it, and one on its way to a stop
+    // is not there, whatever comes after.
+    if let Some(p) = place {
+        let next = 2 * (p.next_stop + usize::from(p.leaves_at.is_some()));
+        for (i, earliest) in [(2 * p.next_stop + 1, p.leaves_at), (next, Some(p.comes_at))] {
+            if let (Some(time), Some(earliest)) = (times.get_mut(i), earliest) {
+                *time = (*time).max(earliest);
+            }
+        }
     }
     for i in 1..times.len() {
         times[i] = times[i].max(times[i - 1]);
