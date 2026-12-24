@@ -1460,7 +1460,8 @@ export const RideUpdate_State = {
   SCHEDULED: 1,
 
   /**
-   * `departure` or `arrival` is predicted or measured.
+   * At least one stop of the ride is predicted or measured. When it is one in
+   * between, `departure` and `arrival` can be those of the timetable.
    *
    * @generated from enum value: STATE_LIVE = 2;
    */

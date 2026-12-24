@@ -331,6 +331,14 @@ async fn a_refresh_follows_the_journey() {
     let missed = &stack.refresh("08:02", &rides).await.rides[0];
     assert_eq!(change(missed), Some((-60, Lost)));
     assert_eq!(others(missed), ["B2 08:30 false"]);
+
+    // Of the next bus the source predicts only the stop in between.
+    let mut middle = late("B2", DAY, "B", 120);
+    middle.calls.push(CallUpdate { stop_id: Some("C".into()), ..CallUpdate::default() });
+    stack.set(vec![middle]);
+    let next = &stack.refresh("08:25", &[ride("city", "B2", [0, 2], 0)]).await.rides[0];
+    assert_eq!(line(next), (Live, "08:30 08:40".into()));
+    assert_eq!(&next.stops[1].arrival[11..16], "08:38");
 }
 
 /// Somebody waits at the stop since 07:55 for a bus that may just be late.

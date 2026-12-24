@@ -82,14 +82,14 @@ impl Seen<'_> {
         &self.detail.stop_times[pos].stop
     }
 
+    /// Sources can leave out the first and the last stop: one in between is enough.
     fn state(&self) -> State {
-        let is_live = |pos: usize| {
-            let state = self.detail.stop_times[pos].realtime_state;
-            matches!(state, RealtimeState::Updated | RealtimeState::Added)
+        let is_live = |stop: &TripStopTime| {
+            matches!(stop.realtime_state, RealtimeState::Updated | RealtimeState::Added)
         };
         if self.detail.realtime_state == RealtimeState::Canceled {
             State::Canceled
-        } else if is_live(self.from) || is_live(self.to) {
+        } else if self.detail.stop_times[self.from..=self.to].iter().any(is_live) {
             State::Live
         } else {
             State::Scheduled

@@ -406,7 +406,8 @@ message RideUpdate {
     // now and then, often when it is about to leave. The vehicle is not on time
     // again: keep its last live times for that long.
     STATE_SCHEDULED = 1;
-    // `departure` or `arrival` is predicted or measured.
+    // At least one stop of the ride is predicted or measured. When it is one in
+    // between, `departure` and `arrival` can be those of the timetable.
     STATE_LIVE = 2;
     // The trip does not run. The times are those of the timetable.
     STATE_CANCELED = 3;
