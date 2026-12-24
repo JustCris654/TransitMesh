@@ -608,8 +608,7 @@ fn apply_calls(
             if delay.is_some() && run.stop_states[i] == RealtimeState::Scheduled {
                 run.stop_states[i] = RealtimeState::Updated;
             }
-            let time = known + delay.unwrap_or(0);
-            times.push(if prediction.is_some() { time } else { time.max(not_before) });
+            times.push((known + delay.unwrap_or(0)).max(not_before));
             is_predicted.push(prediction.is_some());
         }
     }

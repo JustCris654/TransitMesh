@@ -451,8 +451,13 @@ async fn a_stop_that_was_passed_keeps_its_time() {
     // position says so, and the time stays when it has passed.
     let (state, app) = graph();
     apply(&state, hm(8, 11), answer(&[(2, hm(8, 12)), (3, hm(8, 22))], Some(1)));
-    apply(&state, hm(8, 13), answer(&[(3, hm(8, 23))], Some(1)));
-    assert_eq!(departure(&app, 1).await, hm(8, 13));
+    // Whether the source still predicts it, in the past, or not.
+    for old in [&[(2, hm(8, 12))][..], &[]] {
+        let calls = [old, &[(3, hm(8, 23))]].concat();
+        apply(&state, hm(8, 13), answer(&calls, Some(1)));
+        let response = patterns(&app, all_day()).await;
+        assert_eq!(runs(&response, "R1_0800")[0].arrivals[1], hm(8, 13));
+    }
     apply(&state, hm(8, 14), answer(&[(3, hm(8, 23))], Some(3)));
     assert_eq!(departure(&app, 1).await, hm(8, 13));
     // An early ferry waits at B.
