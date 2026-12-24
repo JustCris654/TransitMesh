@@ -1,5 +1,6 @@
 """Tests for scripts/feeds.py catalog rules. Run: python3 -m unittest discover -s scripts/tests"""
 
+import argparse
 import datetime
 import importlib.util
 import json
@@ -190,8 +191,8 @@ class RenewTest(unittest.TestCase):
                 self.assertEqual(result[0], verdict, result)
                 self.assertIn(reason, result[1])
 
-    def write_feed(self, path, first, last, last_trip_day):
-        """A GTFS with 40 trips a day and one more on last_trip_day."""
+    def write_feed(self, path, first, last, last_trip_day=None):
+        """A GTFS with 40 trips a day and one more on last_trip_day, by default the last."""
         with zipfile.ZipFile(path, "w") as z:
             z.writestr("stops.txt", "stop_id,stop_lat,stop_lon\na,45,12\n")
             z.writestr("trips.txt", "trip_id,service_id\n" + "".join(f"{n},all\n" for n in range(40)) + "x,one\n")
@@ -200,7 +201,7 @@ class RenewTest(unittest.TestCase):
                 "calendar.txt",
                 f"service_id,start_date,end_date,{days}\nall,{first},{last},1,1,1,1,1,1,1\n",
             )
-            z.writestr("calendar_dates.txt", f"service_id,date,exception_type\none,{last_trip_day},1\n")
+            z.writestr("calendar_dates.txt", f"service_id,date,exception_type\none,{last_trip_day or last},1\n")
 
     def test_a_few_trips_do_not_move_the_last_day(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -209,6 +210,42 @@ class RenewTest(unittest.TestCase):
             found = feeds.read_edition(path)
         self.assertEqual((found.stops, found.first, found.last), (1, "20261201", "20261212"))
         self.assertEqual((found.trips["20261212"], found.trips["20270202"]), (40, 1))
+
+    def test_a_good_edition_waits_whatever_comes_in_the_meantime(self):
+        with tempfile.TemporaryDirectory() as data:
+            source = os.path.join(data, "source.zip")
+            one = feed("x", url=f"file://{source}")
+            args = argparse.Namespace(data_dir=data, binary="none")
+            states = {os.path.join(data, name): {"outputs": {}} for name in ("", "next", "waiting")}
+
+            def renew(today):
+                return [verdict for verdict, _ in feeds.renew_feed(one, args, states, "", today)]
+
+            def content(path):
+                with open(path, "rb") as f:
+                    return f.read()
+
+            self.write_feed(source, "20261201", "20270110")
+            os.makedirs(os.path.join(data, "next"))
+            self.assertEqual(renew("20261224"), ["renewed"])
+            self.write_feed(source, "20261230", "20270115")
+            good = content(source)
+            self.assertEqual(renew("20261224"), ["waiting"])
+            self.write_feed(source, "20270116", "20270601")
+            later = content(source)
+            self.assertEqual(renew("20261225"), ["waiting", "waiting"])
+            os.remove(source)
+            self.assertEqual(renew("20261226"), ["failed", "waiting", "waiting"])
+            self.write_feed(source, "20261201", "20261202")
+            self.assertEqual(renew("20261227"), ["refused", "waiting"])
+            self.assertEqual(renew("20261230"), ["refused", "renewed"])
+            used = os.path.join(data, "gtfs/x.zip")
+            self.assertEqual(content(used), good)
+            with open(source, "wb") as f:
+                f.write(later)
+            self.assertEqual(renew("20261231"), ["waiting"])
+            self.assertEqual(renew("20270116"), ["renewed"])
+            self.assertEqual(content(used), later)
 
     def test_the_new_file_takes_the_place_of_the_old_one(self):
         texts = ("operator", "feed_name", "licence_name", "licence_url", "attribution")
@@ -233,13 +270,13 @@ class RenewTest(unittest.TestCase):
                 return f"{datetime.date.today() + datetime.timedelta(n):%Y%m%d}"
 
             used, touch = os.path.join(data, "gtfs/x.zip"), f"touch {tmp}/{{service}}"
-            self.write_feed(source, day(-9), day(60), day(60))
+            self.write_feed(source, day(-9), day(60))
             first = content(source)
             self.assertIn("renewed: x", renew(touch)[1])
             self.assertTrue(os.path.exists(os.path.join(tmp, "graph-x")))
             self.assertEqual(renew("false"), (0, "unchanged: 1\n"), "the same file: no restart")
 
-            self.write_feed(source, day(-9), day(90), day(90))
+            self.write_feed(source, day(-9), day(90))
             code, report = renew("false")
             self.assertEqual(code, 1)
             self.assertIn("renewed: x", report)
@@ -250,7 +287,7 @@ class RenewTest(unittest.TestCase):
             os.replace(os.path.join(data, "previous/gtfs/x.zip"), used)
             self.assertEqual(renew("false"), (0, "unchanged: 1\n"), "an old file put back by hand stays")
 
-            self.write_feed(source, day(-9), day(30), day(30))
+            self.write_feed(source, day(-9), day(30))
             code, report = renew(touch)
             self.assertEqual(code, 1)
             self.assertIn("refused: x", report)
