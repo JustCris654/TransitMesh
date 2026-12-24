@@ -748,6 +748,18 @@ describe('the next change', () => {
     expect(played.state.itinerary.legs[3].trip_id).toBe(change.itinerary.legs[3].alternatives[1].trip_id)
   })
 
+  it('that is lost, and its vehicle comes so late that they take it, also after the phone was locked on the way', () => {
+    const played = playBus({
+      journey: change,
+      lead: (traveller) => lead(420)(traveller).walk(2).ride(3, { lateS: 300 }).walk(4).stay(60),
+      answer: late(420),
+      plan: plan([]),
+      events: [{ type: 'hidden', atMs: at('17:13:00') }, { type: 'visible', atMs: at('17:13:30') }],
+    })
+    expect(ids(played)).toContain('change_lost')
+    expect(played.state.itinerary.legs[3].trip_id).toBe(change.itinerary.legs[3].trip_id)
+  })
+
   it('that was lost, and is not after all: the ride is announced as any other', () => {
     const played = playBus({
       journey: withLeg(change, 3, { alternatives: [] }),
