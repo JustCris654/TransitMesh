@@ -205,7 +205,7 @@ def parse_args(argv):
         poly = flag.split("=", 1)[1]
         with open(poly, encoding="utf-8") as f:
             return src, dst, parse_poly(f.read()), f"polygon {poly}"
-    if len(argv) != 3 or argv[2].startswith("-"):
+    if len(argv) != 3 or argv[2].startswith("--"):
         sys.exit(__doc__)
     src, dst, raw_bbox = argv
     bbox = [float(v) for v in raw_bbox.split(",")]
