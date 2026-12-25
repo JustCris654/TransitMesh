@@ -28,8 +28,7 @@ use crate::{
     feed::{Feed, TripRec, DAY},
     geometry::segment_geometry,
     query::{
-        invalid_request, is_copy, query_error, routes_at, rows_departing_by, stop_and_station,
-        QueryError, Ride,
+        invalid_request, is_copy, routes_at, rows_departing_by, stop_and_station, Ride,
     },
     realtime::{
         alerts::Subject,
@@ -117,7 +116,7 @@ async fn vehicles(
 }
 
 /// `GET /v1/trips`: by `trip_id`, or by start time then `trip_id` for a route.
-fn list_trips(feed: &Feed, query: &TripsQuery) -> Result<TripsResponse, QueryError> {
+fn list_trips(feed: &Feed, query: &TripsQuery) -> Result<TripsResponse, ErrorBody> {
     if !(1..=MAX_TRIPS_PER_REQUEST).contains(&query.limit) {
         return Err(invalid_request(format!(
             "limit must be between 1 and {MAX_TRIPS_PER_REQUEST}"
@@ -174,11 +173,11 @@ fn trip_detail(
     overlay: Option<&Overlay>,
     trip_id: &str,
     date: Option<NaiveDate>,
-) -> Result<TripDetail, QueryError> {
+) -> Result<TripDetail, ErrorBody> {
     let ride = Ride::find(feed, overlay, trip_id, date)?;
     if let (None, Some(trip), Some(date)) = (ride.run, ride.trip, date) {
         if !feed.calendar.runs_on(trip.service, date) {
-            return Err(query_error(
+            return Err(ErrorBody::new(
                 ErrorCode::NotFound,
                 format!("trip {trip_id:?} does not run on {date}"),
             ));
@@ -251,7 +250,7 @@ fn stop_detail(
     overlay: Option<&Overlay>,
     stop_id: &str,
     date: NaiveDate,
-) -> Result<StopDetail, QueryError> {
+) -> Result<StopDetail, ErrorBody> {
     let stop = feed
         .stop_by_id
         .get(stop_id)
@@ -345,13 +344,13 @@ fn next_departures(
     feed: &Feed,
     overlay: Option<&Overlay>,
     request: &DeparturesRequest,
-) -> Result<DeparturesResponse, QueryError> {
+) -> Result<DeparturesResponse, ErrorBody> {
     let &DeparturesRequest { from, to, max_per_line, .. } = request;
     if request.stop_ids.is_empty() {
         return Err(invalid_request("stop_ids must not be empty"));
     }
     if request.stop_ids.len() > MAX_STOPS_PER_DEPARTURES {
-        return Err(query_error(
+        return Err(ErrorBody::new(
             ErrorCode::PayloadTooLarge,
             format!("at most {MAX_STOPS_PER_DEPARTURES} stop_ids per request"),
         ));
@@ -517,6 +516,6 @@ fn trip_summary(feed: &Feed, trip: &TripRec) -> Trip {
     }
 }
 
-fn not_found(field: &str, id: &str) -> QueryError {
-    query_error(ErrorCode::NotFound, format!("unknown {field} {id:?}"))
+fn not_found(field: &str, id: &str) -> ErrorBody {
+    ErrorBody::new(ErrorCode::NotFound, format!("unknown {field} {id:?}"))
 }
