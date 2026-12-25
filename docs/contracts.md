@@ -1128,55 +1128,57 @@ This example shows two departures from the first stop in a window starting at 23
 
 ## 3. Core API (`core/`)
 
-The JSON API of the core. The web app uses the gRPC API (3.6).
+The following endpoints form the core's JSON API. The web app uses gRPC-web (3.6).
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/health` | Same shape as 2.1 with `"service": "core"`; `"loading"` until OSM is loaded, stops are linked and the graph has answered `/v1/feed` (with several graphs: every required graph; optional ones are waited for at most `TM_OPTIONAL_GRAPH_WAIT_S`). |
-| GET | `/info` | Map extent, timezone, feeds (with per-graph coverage) and attribution lines for the UI. |
-| GET | `/stops` | Transit stops of the loaded graphs inside a bbox, for the map. |
+| GET | `/health` | Readiness. Returns the structure in 2.1 with `"service": "core"`. The status remains `"loading"` until the core loads the OSM data, receives `/v1/feed` from each required graph and links the stops. The core waits at most `TM_OPTIONAL_GRAPH_WAIT_S` for optional graphs. |
+| GET | `/info` | Map extent, time zone, feeds, coverage by graph and attribution text for clients. |
+| GET | `/stops` | Stops within a map bounding box across the loaded graphs. |
 | POST | `/plan` | Plan a journey. |
-| POST | `/admin/graphs` | A graph registers itself, or sends a heartbeat (3.5; not used by the web app). |
-| GET | `/admin/graphs` | The core's graph registry (3.5). |
+| POST | `/admin/graphs` | Register a graph or send a heartbeat (3.5). The web app does not call this endpoint. |
+| GET | `/admin/graphs` | List entries in the graph registry (3.5). |
 | DELETE | `/admin/graphs/{feed_id}` | Remove a registered graph (3.5). |
 
-The same port serves the gRPC API (3.6).
+The core serves gRPC on the same port (3.6).
 
 ### 3.1 `GET /health`
 
-As 2.1, with `"service": "core"`. With registration on and an empty static
-list, `"loading"` lasts until the first registered graph is built in.
+The response follows 2.1 with `"service": "core"`. The core reports `"loading"` whenever it
+has no active planner. With registration enabled and an empty static list, the core needs
+at least one registered graph to build the first planner. Removing the last graph also
+leaves the core without a planner (3.5).
 
 ### 3.2 `GET /info`
 
-`bbox` is the street network extent (the clip bbox of the OSM extract).
-`attributions` must be shown on the map: OSM, then one line per feed.
-`timezone` is the first graph's.
+`bbox` gives the extent of the street network (the clipping bounds of the OSM extract).
+Clients must display `attributions` on the map in order, starting with OSM and then one line
+per feed. The first graph supplies the planning `timezone`.
 
-There is one `feeds` entry per graph that answered at startup, in configuration
-order (`feed_id` = graph id):
+The `feeds` list contains one entry per graph in the active planner. Initially, it lists the
+graphs that responded at startup in configuration order. Each `feed_id` identifies a graph.
 
-- `bbox`: coverage, the bbox of the graph's stops linked to the street
-  network (`null` when none is).
-- `stop_count`: those stops.
-- `modes`: modes of the graph's routes, sorted (`walk` < `bus` < `tram` <
-  `rail` < `ferry`).
-- `connected_feeds`: graphs reachable by at least one interchange walk
-  (adjacency used for graph selection).
-- `bicycles: true`, left out when false: at least one trip of the graph takes a bicycle.
+- `bbox` encloses the graph's stops linked to the street network. It is `null` if no stops
+  are linked.
+- `stop_count` counts linked stops.
+- `modes` lists route modes in ascending order (`walk` < `bus` < `tram` < `rail` < `ferry`).
+- `connected_feeds` lists adjacent graphs reachable by at least one walking transfer. The
+  core uses these links for graph selection.
+- `bicycles: true` indicates that at least one trip permits bicycles. The core omits the
+  field otherwise.
 
-`own_vehicles` lists what `own_vehicle` can ask for in `/plan` (3.3) on this core: each
-`mode` with its `uses`. Another one is no error, but finds nothing: a car without
-parking places (`TM_PARKING_PATH`), a bicycle on board when no graph takes one.
+`own_vehicles` lists each `mode` and the `uses` available through `own_vehicle` in `/plan`
+(3.3). A valid but unavailable combination yields no matching itinerary. Examples include
+parking a car without parking data (`TM_PARKING_PATH`) and carrying a bicycle when no graph
+permits it.
 
-`unavailable_graphs`: ids of static optional graphs that did not answer
-before the startup deadline; they are added when they answer (3.5).
+`unavailable_graphs` lists optional static graphs that missed the startup deadline. The core
+incorporates them when they respond (3.5).
 
-With registration (3.5) `feeds` lists the graphs of the planner serving
-requests now (static graphs in configuration order, then registered ones in
-first-registration order) and can change between two calls. A client that
-meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
-(attribution must cover every feed it shows).
+With registration (3.5), `feeds` may change between calls. Static graphs appear in
+configuration order, followed by registered graphs in order of first registration. Clients
+that encounter an unfamiliar `feed_id` in `/plan` or `/stops` must refresh `/info` to
+display attribution for every feed they show.
 
 <!-- example: core.info.response -->
 ```json
@@ -1219,21 +1221,21 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
 
 | Field | Type | Rule |
 | --- | --- | --- |
-| `from`, `to` | `{lat, lon}` | Required. Outside coverage: 422 `outside_coverage`. `from` is not used with `on_board`, and can then be left out. |
-| `from_place`, `to_place` | `{feed_id, stop_id}` | Optional. The end is the place that this stop belongs to, see below. `from_place` is not used with `on_board`. |
-| `on_board` | object | Optional. The plan starts on a vehicle under way instead of at `from`, see below. Not with `arrive_by` or `own_vehicle` (400); `sharing_modes` has no effect. |
-| `departure` | string | Optional, default now. RFC 3339 with offset, or a local wall-clock time without offset (`2026-11-30T06:15:00`) interpreted in the timezone of `/info`. Unparseable: 400. Local date without a timetable: 422 `date_out_of_range` (section 1). |
-| `arrive_by` | bool | Optional, default false. True: `departure`, then required (else 400), is the latest arrival at `to` instead of the earliest departure from `from`. |
-| `max_itineraries` | int | Optional, `3..=5`, default 3, else 400. An upper bound. |
-| `search_window_s` | int | Optional, `1800..=43200` (30 min to 12 h), default 10800 (3 h), else 400 `invalid_request`. Itineraries leave in `[departure, departure + search_window_s]` and may arrive after it. With `arrive_by` they arrive in `[departure - search_window_s, departure]`. |
-| `max_access_m` | int | Optional, `100..=5000`, default 1000, else 400 `invalid_request`. Longest walk, along the streets, from the origin to the first stop and from the last stop to the destination (each, not the sum). The stops of a `from_place` or `to_place` need none. |
-| `sharing_modes` | array | Optional, default `[]`. Shared vehicles the journey may use: `bicycle`, `scooter` (kick scooter), `moped`, `car`, else 400 `invalid_request`. |
-| `own_vehicle` | object | Optional. A vehicle of the traveller and what may be done with it, see below. |
-| `max_transfers` | int | Optional. Most changes of vehicle, 0 for direct journeys only. The limit of the core (default 10) holds next to it. |
-| `avoid_modes` | array | Optional, default `[]`. Public transport not to use: `bus`, `tram`, `rail`, `ferry`, else 400 `invalid_request`. |
-| `walk_speed_mps` | number | Optional, `0.5..=2.0`, default 1.3, else 400 `invalid_request`. Every walk takes longer or shorter; the limits of a walk are distances and stay the same. The walks to and from a shared vehicle keep the default, and so do those with an own bicycle in hand. |
-| `leg_alternatives` | bool | Optional, default false. True: every transit leg lists its `alternatives`. |
-| `walk_steps` | bool | Optional, default false. True: every walk leg lists its `steps`, and so does every way on an own bicycle or kick scooter. |
+| `from`, `to` | `{lat, lon}` | The destination is required. The origin is also required unless the request includes `on_board`, in which case the core ignores `from`. A point outside coverage returns 422 `outside_coverage`. |
+| `from_place`, `to_place` | `{feed_id, stop_id}` | Optional. Use the place containing the specified stop as the origin or destination. The core ignores `from_place` with `on_board`. |
+| `on_board` | object | Optional. Start aboard a vehicle already in service instead of at `from`. Combining this field with `arrive_by` or `own_vehicle` returns 400. The core validates `sharing_modes` but offers no shared vehicles. |
+| `departure` | string | Optional, defaults to now. Supply an RFC 3339 timestamp with offset or a local time without offset (`2026-11-30T06:15:00`) in the time zone from `/info`. An invalid time returns 400. A local date without timetable coverage returns 422 `date_out_of_range` (section 1). |
+| `arrive_by` | bool | Optional, defaults to false. When true, `departure` is required (otherwise 400) and specifies the latest arrival at `to` instead of the earliest departure from `from`. |
+| `max_itineraries` | int | Optional. Upper bound on standard itineraries, `3..=5`, default 3. Other values return 400. |
+| `search_window_s` | int | Optional, `1800..=43200` (30 min to 12 h), default 10800 (3 h). Other values return 400 `invalid_request`. The normal departure window is `[departure, departure + search_window_s]`. Itineraries may arrive later. With `arrive_by` the arrival window is `[departure - search_window_s, departure]`. Both windows include both bounds. See the fallback below. |
+| `max_access_m` | int | Optional, `100..=5000`, default 1000. Other values return 400 `invalid_request`. This street distance limit applies separately to the walk from the origin to the first stop and from the last stop to the destination. Stops in `from_place` or `to_place` require no walk. |
+| `sharing_modes` | array | Optional, defaults to `[]`. Permitted shared vehicle modes are `bicycle`, `scooter` (kick scooter), `moped` and `car`. Other values return 400 `invalid_request`. |
+| `own_vehicle` | object | Optional. Specify the traveller's own vehicle and its permitted uses below. |
+| `max_transfers` | int | Optional. Maximum number of transfers. Use 0 for direct itineraries only. The core applies the lower of this value and its configured limit (default 10). |
+| `avoid_modes` | array | Optional, defaults to `[]`. Exclude public transport modes from the search. Allowed values are `bus`, `tram`, `rail` and `ferry`. Other values return 400 `invalid_request`. |
+| `walk_speed_mps` | number | Optional, `0.5..=2.0`, default 1.3. Other values return 400 `invalid_request`. Walking speed affects durations only. Distance limits stay fixed. Walks to and from shared vehicles and walks pushing the traveller's own bicycle use the default speed. |
+| `leg_alternatives` | bool | Optional, defaults to false. Set to true to request `alternatives` for transit legs. |
+| `walk_steps` | bool | Optional, defaults to false. Set to true to request `steps` for walking legs and legs on the traveller's own bicycle or kick scooter. |
 
 <!-- example: core.plan.request -->
 ```json
@@ -1251,7 +1253,8 @@ meets a `feed_id` it does not know in `/plan` or `/stops` refetches `/info`
 }
 ```
 
-Minimal request (departs now, 3 itineraries, default window and access walk):
+The minimal request uses the current time, a limit of 3 standard itineraries and the default
+search window and walking distance.
 
 <!-- example: core.plan.request_minimal -->
 ```json
@@ -1261,14 +1264,16 @@ Minimal request (departs now, 3 itineraries, default window and access walk):
 }
 ```
 
-From or to a place (`from_place`, `to_place`): the traveller chose a station or a
-stop. Any of its stops names it, best the first one of `StopPlace.stops`, and it has
-all those that `GetPlaces` gives for that stop (3.6), of any feed. Each of them is the
-end itself: a journey starts or ends there without a walk, however far it is from
-the coordinates. These stay required, best those of the place: from them count the
-walks to other stops, the direct walk and the shared vehicles. A stop that is not
-known (any more), or that is part of no place, is not an error: then only the
-coordinates count.
+**Origin and destination places.** Use `from_place` or `to_place` when the traveller selects
+a station or stop. Identify the place by any member stop, preferably the first in
+`StopPlace.stops`. All stops returned by `GetPlaces` for that stop (3.6) qualify, including
+stops in other feeds. The journey may start or end at any of them without a walk, regardless
+of distance from the supplied coordinates.
+
+Coordinates remain required for these endpoints. Use the place coordinates where possible.
+The core uses them for walks to other stops, the direct walk and shared vehicle access. If
+the stop is unknown, has disappeared or belongs to no place, the core uses only the
+coordinates.
 
 <!-- example: core.plan.request_to_place -->
 ```json
@@ -1279,13 +1284,13 @@ coordinates count.
 }
 ```
 
-From on board (`on_board`): the traveller is on the trip `trip_id` of `feed_id`
-that runs on `service_date`, and `next_index` is the 0-based position, at least 1,
-of its next stop (2.7), or of the stop where it stands and one can still get off.
-This holds at the time `departure`, by default now. An unknown `feed_id` or a
-`next_index` that the trip does not have is 400, a trip that does not run on that
-date 404 `not_found`, and a graph that does not answer 502. No position is asked
-for.
+**Starting on board.** Set `on_board` to identify the traveller's current trip by `trip_id`,
+`feed_id` and `service_date`. At the requested `departure` time (default now), `next_index`
+gives the 0-based index of the next stop (2.7), or the current stop if the traveller can
+still alight. The minimum index is 1. No vehicle position is required.
+
+An unknown `feed_id` or an invalid `next_index` returns 400. If the trip has no service on
+the specified date, the core returns 404 `not_found`. A graph failure returns 502.
 
 <!-- example: core.plan.request_on_board -->
 ```json
@@ -1301,16 +1306,16 @@ for.
 }
 ```
 
-With their own vehicle (`own_vehicle`): the traveller has a bicycle, a kick scooter or a
-car, and asks for one or more uses of it.
+**The traveller's own vehicle.** In `own_vehicle`, specify a bicycle, kick scooter or car
+and at least one permitted use.
 
 | Field | Type | Rule |
 | --- | --- | --- |
-| `mode` | string | Required. `bicycle`, `scooter` (kick scooter) or `car`, else 400. |
-| `uses` | array | Required, at least one, else 400. `whole_way`: from door to door without public transport. `park`: it is left at a parking place near a stop, and the journey goes on by public transport. `on_board`: it is taken along on rides that take it (`bicycles` in the answer). A `car` has only `park`, and only a `bicycle` has `on_board`, else 400. |
-| `parked_at` | `{lat, lon}` | Optional. Where the vehicle stands, for the way back. Without it the traveller has the vehicle with them at the origin. Not with `on_board` (400). |
-| `parking_id` | string | Optional, only with `parked_at` (else 400). The `parking_id` of that place in an earlier answer, for what is known of it. One that the core does not know, or not any more, is no error. |
-| `max_ride_s` | int | Optional, `300..=3600`, default 1200 for a bicycle, 900 for a kick scooter and 1800 for a car, with `parked_at` 3600 for each, else 400. Longest way on the vehicle to a stop, from one or between two, without the time to take it and to park it. `max_access_m` stays the limit of what is walked, also from the parking place to the stop. The whole way has a limit of the core (5). |
+| `mode` | string | Required. Choose `bicycle`, `scooter` (kick scooter) or `car`. Other values return 400. |
+| `uses` | array | Required. Supply at least one use or the core returns 400. Use `whole_way` for door-to-door travel without public transport, `park` to park near a stop and continue by public transport, or `on_board` to carry a bicycle on rides that allow it (`bicycles` in the response). A `car` supports only `park`. Only a `bicycle` supports `on_board`. Invalid combinations return 400. |
+| `parked_at` | `{lat, lon}` | Optional. Supply the parked vehicle's location for the return journey. Otherwise the core assumes the traveller has the vehicle at the origin. Combining this field with `on_board` returns 400. |
+| `parking_id` | string | Optional. Requires `parked_at` (otherwise 400). Supply the `parking_id` from a previous response to retrieve parking details. Unknown or obsolete IDs are valid. |
+| `max_ride_s` | int | Optional, `300..=3600`. Defaults to 1200 for bicycles, 900 for kick scooters and 1800 for cars. With `parked_at` the default is 3600 for all modes. Out-of-range values return 400. This limit applies separately to travel by vehicle to, from or between stops, excluding pickup and parking time. `max_access_m` still limits walks, including the walk from parking to a stop. The core sets a separate limit for door-to-door travel (5). |
 
 <!-- example: core.plan.request_own_vehicle -->
 ```json
@@ -1322,7 +1327,7 @@ car, and asks for one or more uses of it.
 }
 ```
 
-In the evening, with the bicycle at the station where it was left:
+For the return journey, supply the location of the bicycle parked at the station.
 
 <!-- example: core.plan.request_way_back -->
 ```json
@@ -1338,298 +1343,397 @@ In the evening, with the bicycle at the station where it was left:
 }
 ```
 
-**Response.** HTTP 200 even when nothing is found (`itineraries: []`), unless that is
-because no timetable covers the date (`date_out_of_range`).
+**Response.** A successful search returns HTTP 200, even if the core finds no itinerary
+(`itineraries: []`). Missing timetable coverage can instead produce `date_out_of_range`
+(1.1).
 
-- `itineraries`: at most `max_itineraries`, departing at or after the
-  requested time, sorted by `arrival` then `transfers`. The core starts from the
-  Pareto set over (arrival, transfers) of the journeys from the requested
-  departure, each with the latest departure that still makes its arrival, and
-  may fill remaining slots with later departures. The rules that follow leave some
-  of them out. No transit itinerary
-  is dominated by another one (departure no earlier, arrival no later, no more
-  transfers), and one with more transfers than another saves at least 2
-  minutes for each of them (later departure plus earlier arrival). Next to one
-  with no more transfers it asks for at most 2 seconds more effort for every
-  second that it saves. The effort is its duration plus its time on foot, so
-  walking counts twice, save that between a parked vehicle and a stop; what its
-  rides take longer does not count. One with
-  fewer transfers than the fastest arrives at most 30 minutes later for each
-  it spares. When nothing leaves in the search window and the direct walk is
-  longer than 5 km, the itineraries are the next departures, up to 24 hours
-  after the requested time. A walk-only
-  itinerary (one `walk` leg, `transfers: 0`) is included when the direct walk
-  is at most 2 km, or at most 5 km and arrives first; it counts toward the
-  limit. The itineraries on shared vehicles below come on top of it.
-- Two itineraries that differ only by the feed or the version of their trains are
-  one: every ride is on the same trip, or on a train with the same
-  `trip_short_name` that by the timetable leaves within 2 minutes, from and to stops
-  at most 1 km apart. Two rides in a row on trains with the same number, the second
-  from the station where the first one ends, count as one ride in this: nobody
-  changes from a train to itself. The one with fewer transfers is listed, then the
-  one with more rides in real time, then the one with less to walk, in steps of
-  100 m, then the one with more headsigns, then the first by the `feed_id` and
-  `trip_id` of its rides.
-- With `arrive_by` the same rules hold with time running back from the
-  requested arrival: the latest departures come first (sorted by `departure`,
-  latest first, then `transfers`), each itinerary has the earliest arrival for
-  its departure, and free slots go to earlier arrivals. The direct walk
-  arrives at the requested time.
-- Itinerary `departure` = first leg's departure, `arrival` = last leg's arrival,
-  `duration_s = arrival - departure`, `transfers` = transit legs - 1 (min 0),
-  `walk_distance_m` = sum of walk legs' `distance_m`.
-- Legs are contiguous: leg `i + 1`'s `from` equals leg `i`'s `to`, and its
-  `departure` is at or after leg `i`'s `arrival` (any gap is waiting). A
-  transfer at the same stop has no walk leg between the two transit legs.
-- An itinerary with a ride has a walk leg from the origin to the first stop and one
-  from the last stop to the destination, unless a shared vehicle or `on_board` takes
-  its place. At a stop that is the end itself, exactly at the coordinates or in the
-  place of the request, it has 0 m, 0 s, and the stop at both of its points.
-- No journey walks from the origin to a stop of `to_place` to take a vehicle there,
-  or gets off at a stop of `from_place` to walk to the destination. When both are the
-  same place, there is no public transport.
-- Fields that are left out where they do not apply, or have nothing to say:
-  `vehicle_use` of an itinerary; `trip_short_name`, `from_index`, `to_index`,
+**Itinerary selection.** The `itineraries` list contains at most `max_itineraries` standard
+results. The core adds shared vehicle itineraries and itineraries using the traveller's own
+vehicle separately, as described below.
+
+1. For a departure search, itineraries leave at or after the requested time. The core starts
+   with the Pareto set for arrival time and transfer count. For each arrival, it finds the
+   latest departure that still achieves that arrival. It may fill remaining slots with later
+   departures. Results are sorted by `arrival`, then `transfers`.
+2. The core excludes dominated transit itineraries. An itinerary dominates another if it
+   departs no earlier, arrives no later and requires no more transfers, with an improvement
+   in at least one criterion.
+3. Each additional transfer must save at least 2 minutes. Time saved is the sum of any gain
+   from departing later and any gain from arriving earlier.
+4. Compared with an itinerary with no more transfers, each second saved may cost at most 2
+   seconds of additional effort. Effort is total duration plus walking time, so walking
+   counts twice except between a parked vehicle and a stop. The core discounts any increase
+   in time on public transport.
+5. An itinerary with fewer transfers than the fastest option may arrive at most 30 minutes
+   later per transfer avoided.
+
+If no itinerary departs within the search window and no direct walk of at most 5 km is
+available, the core looks for the next departures up to 24 hours after the requested time.
+A walking itinerary (one `walk` leg, `transfers: 0`) counts towards the limit. It qualifies
+if the walk is at most 2 km, or at most 5 km and arrives no later than the earliest transit
+option.
+
+**Duplicate trains.** The core merges itineraries that differ only in which feed or
+timetable version supplies a train. Each corresponding ride must use the same trip segment
+or a train with the same `trip_short_name`, scheduled departures at most 2 minutes apart and
+corresponding boarding and alighting stops at most 1 km apart. For this comparison,
+consecutive legs on trains with the same number count as one ride if the second starts at
+the station where the first ends.
+
+The core prefers fewer transfers, then more rides with real-time data, then less walking (in
+100 m bands), then more headsigns. The final tie-breaker is the sequence of `feed_id` and
+`trip_id` pairs in ascending order.
+
+**Arrival searches.** With `arrive_by` the core applies the same rules backwards from the
+requested arrival time. It sorts by `departure`, latest first, then `transfers`. Each
+itinerary has the earliest arrival for its departure. Earlier arrivals may fill remaining
+slots. A direct walk ends at the requested time.
+
+**Itinerary fields and legs.**
+
+- `departure` is the first leg's departure and `arrival` is the last leg's arrival. The core
+  computes `duration_s = arrival - departure`. The `transfers` count is the number of
+  transit legs minus 1, with a minimum of 0. The `walk_distance_m` total is the sum of
+  `distance_m` over walking legs.
+- Legs are contiguous. The `from` of leg `i + 1` equals the `to` of leg `i`. Its `departure`
+  is at or after the `arrival` of leg `i`. Any gap represents waiting time. Transfers at the
+  same stop have no intervening walking leg.
+- A transit itinerary normally includes a walk from the origin to the first stop and another
+  from the last stop to the destination. Vehicle access or egress can replace a walk.
+  Starting with `on_board` eliminates the initial walk. If the stop coincides with the
+  supplied coordinates or belongs to the requested place, the walk has 0 m distance and 0 s
+  duration, with the stop at both endpoints.
+- The core excludes itineraries that walk to a stop in `to_place` to board or alight in
+  `from_place` to walk to the destination. If both places are identical, the core excludes public
+  transport except when the traveller needs to retrieve a parked vehicle.
+
+**Omitted fields.** The core omits the following fields when empty or inapplicable. An
+absent flag means false. All other fields are present.
+
+- An itinerary may omit `vehicle_use`.
+- Leg fields subject to omission are `trip_short_name`, `from_index`, `to_index`,
   `geometry_follows_line`, `rental`, `own_vehicle`, `bicycles`, `alternatives`,
-  `tight_change` and `steps` of a leg; `trip_short_name` of an alternative;
-  `name_source`, `crossed_street` and `traffic_lights` of a step; `station_id` and
-  `parking` of a place. A flag that is missing is false. All others are always there.
-- `from` / `to` places: request points are named `"Origin"` / `"Destination"`
-  with `stop_id: null`, `feed_id: null` and the request coordinates, or those of the
-  stop where the journey starts or ends in a `from_place` or `to_place`; stops
-  carry `stop_id`, `feed_id` (the graph the id belongs to), the GTFS name
-  and the stop coordinates. Intermediate stops (`StopCall`) belong to their
-  leg's `feed_id`.
-- Walk legs: `feed_id`, `route`, `trip_id`, `headsign` are `null`,
-  `intermediate_stops` is `[]`, `geometry` is the OSM path, `distance_m` its
-  length.
-- Transit legs: `feed_id` = the graph of the trip; a walk leg between
-  two transit legs of different feeds is an interchange.
-  `service_date` is the one of the trip, `null` for walk legs: after midnight it
-  can be the day before `departure`.
-  `route.agency_name` is the operator (from the graph's `Route.agency_name`).
-  `mode` is `rail` for GTFS `route_type` 1, 2, 12 and 100 to 199.
-  `departure` = trip departure at the boarding stop, `arrival`
-  = trip arrival at the alighting stop, `intermediate_stops` = stops strictly
-  between them, `geometry` from `/v1/trip-segments`, `distance_m` = geometry
-  length.
-- Transit legs only, left out of the others: `from_index` and `to_index` are the
-  0-based positions of `from` and `to` in the stops of the trip (2.7, 2.9). They
-  name one call where a trip stops twice at the same place.
-  `geometry_follows_line: true`, left out when false, says that `geometry` is the
-  line of the vehicle (`from_shape` in 2.7) and not straight from stop to stop.
-  `trip_short_name` is the number of the train (2.10), also in `alternatives`, and
-  left out when there is none.
-- Real time (2.11): the search uses the best known times, so a delayed trip is
-  found at its new time and a canceled one is not. `realtime_state` of a
-  transit leg is `scheduled`, `updated` or `added`; when `updated`,
-  `scheduled_departure` and `scheduled_arrival` are the timetable. An
-  intermediate stop has its own `realtime_state`: `canceled` when the trip passes
-  without stopping. Each of the `alternatives` has the same three fields as the
-  leg. `alerts` are those of 2.7, with the ids of the leg's `feed_id`.
-- With `on_board` every itinerary begins with a transit leg on that trip, without
-  a walk before it. Its `from` is the stop before the next one (`from_index` is
-  `next_index - 1`), its `departure` the requested time or, when the vehicle still
-  stands there, the time when it leaves; `to` is where the traveller gets off, at
-  a change or to walk to the destination. A journey that stays on board to the end
-  has only this ride. It counts as a ride in `transfers`, needs the time to change
-  vehicles after it, and has no `alternatives`. The vehicle has its best known
-  times, but reaches no stop before `departure`: when it should have left the next
-  one already, it is that much late from there on. The traveller is right
-  about the trip: one that is said not to run has the times of its timetable, and
-  can be left at every stop, because its restrictions (2.6) are not known then.
-  There are no later departures and no direct walk: the answer is the Pareto set
-  over arrival and transfers, less what the rules above leave out.
-- A train can go on after the end of the trip of `on_board`, as a trip of another
-  feed or another version of it. Who gets off later than that has a first leg on
-  that trip and no change: nobody leaves the train. Its `from` and `from_index` are
-  those of the stop before the next one that both trips have, or of its first stop
-  when it starts farther ahead: such a trip is not taken when another one arrives
-  as early. Its `departure` is always that of a leg on the trip of `on_board`, and
-  it is at least as late as that trip. Both have the same `trip_short_name`, leave a
-  station (at most 1 km apart) within 2 minutes of each other, and one of them ends
-  where the other calls. Of equally close visits to a station, the one nearest
-  in time counts. The parts of a train that splits on the way stay two
-  trains, with a change between them.
-- With `leg_alternatives` a transit leg has `alternatives`, left out when there
-  are none: other departures of any line of its feed between its two stops, or
-  others of the same places (3.6), by `departure`. A vehicle that comes by the stop of
-  the leg is there from that stop, else from the nearest one, and to the stop that
-  brings the traveller on first. Those with
-  `keeps_connections: true` fit between the legs around it, changes included;
-  before the first leg the limit is the requested time, after the last one it is
-  the requested arrival with `arrive_by`. At most 3 of them are listed, the
-  nearest to the leg's own departure; for the last transit leg, only those that no
-  other one beats at both ends. The best departure after the leg's own is always
-  there, with `keeps_connections: false` when it is too late for the rest of the
-  itinerary: it tells what a missed connection costs. `walk_before_s` are the
-  seconds to its stop from where the ride before ends, or from the origin, and
-  `walk_after_s` those from its arrival to the stop of the next ride, or to the
-  destination: with another stop not those of the leg. The traveller catches it when
-  it leaves at least `walk_before_s` after the arrival of the ride before; for the
-  first ride, after they leave the origin. A departure is there once, and never when
-  it is the one of the leg: two trips are one departure when they are of the same
-  line (`route_id`) and at the same two stops at the same times, or when they are
-  versions of one train, with the same `trip_short_name` and less than 2 minutes
-  between them. All of
-  them are trips that the search has looked at, at their best known times and
-  without canceled ones, so a leg near the end of these can have no later
-  departure, or only one that is slower than the next that runs.
-- `tight_change: true`, left out when false, marks a transit leg after a change
-  that is a risk: after the walk there is less time than a fifteenth of the time
-  on vehicles (at least 2 minutes, at most 5), and as far as the search knows the
-  next departure arrives more than 30 minutes later.
-- With `walk_steps` a walk leg has `steps`, what to do along the way as data: the
-  client writes the sentences. The first is `depart`, the last `arrive`, and
-  their `distance_m` add up to that of the leg. `start_index` is the point of the
-  leg's `geometry` where a step starts. Between the two there is a step where the
-  traveller could go wrong:
-  - `turn`: a turn with another way to take, a fork, or the corner of a street. A
-    bend without a choice is none. Neither is a move of less than 10 m to one
-    side, unless another way goes on straighter;
-  - `continue`: nothing to do, a street with a name starts here and lasts for at
-    least 40 m. It can have a `direction`: a client shows it, without an alert;
-  - `cross`: over `crossed_street`, with `traffic_lights` or without. Left out
-    when the walk goes straight on along the same street and only passes a side
-    street, and when it only goes from the middle of a street to its side;
-  - `roundabout`: over it into the street of the step;
-  - `stairs`, `elevator`, `bridge` and `underpass`. The last two include the
-    stairs at their ends, and a bridge is one for pedestrians. When a street with
-    a name follows, its `continue` or `turn` is where they end.
+  `tight_change` and `steps`.
+- An alternative may omit `trip_short_name`.
+- A step may omit `name_source`, `crossed_street` and `traffic_lights`.
+- A location may omit `station_id` and `parking`.
 
-  `direction` is the change of direction where the step starts: `straight`,
-  `slight_left`, `left`, `sharp_left` and the same to the right. For `arrive` it is
-  the side of the place. For `depart` it is `null`: a client takes the first
-  heading from the line. `way` is the kind of way that the step takes: `street`,
-  `pedestrian_street`, `square`, `footway` (sidewalks and crossings included),
-  `cycleway`, `path` or `steps`. It is `null` for `arrive`, which leaves the
-  streets, and for a `depart` that only leads to where the next step starts.
-  `name` is what the way is called, `null` when that is not known. `name_source`
-  tells where the name comes from: `way`, the way itself has it, or
-  `street_alongside`, the way has none and it is that of the street next to it,
-  as for most sidewalks. `maneuver` and `way` can get new values: a client that
-  does not know one shows the `name` and goes on along the line.
-- Shared vehicles: a ride has the `mode` of the vehicle, the fields of a walk leg
-  and `rental`, which walk and transit legs do not have. `rental` tells what to
-  take: `system_id`, `system_name`, `mode`, `vehicle_id` (`null` when it is taken
-  at a station), `type_name`, `motorized`, `range_m`, the links `android_url`,
-  `ios_url` and `web_url`, and `price` as the operator describes it; what the
-  operator does not say is `null`. The leg begins when the traveller is at the
-  vehicle and ends when it is given back, so its duration includes the time to
-  take it and to return it. Its `from` and `to` have the name of the station and
-  its `station_id`. In the street the `name` is empty, also in the walk to the
-  vehicle or from it.
-- With `sharing_modes` the answer has, for each mode, the fastest trip from door
-  to door on a shared vehicle: a walk, a ride and a walk, without the walks of no
-  length. It leaves at the requested time, or arrives then with `arrive_by`. A
-  mode has none when the trip does not save at least 5 minutes next to the walk,
-  is longer than people ride such a vehicle, or is mostly on foot (limits in 5).
-- The answer also has the journeys by public transport that take such a trip to
-  the first stop, from the last one, or both, instead of the walk;
-  `max_access_m` does not limit it, and the ride may be short. They are the
-  options from the requested time only, with the fastest vehicle among the
-  modes. One is there when it saves at least 5 minutes, by later departure plus
-  earlier arrival, next to every itinerary that walks instead (2 more for each
-  transfer it has more), and is 5 minutes shorter than the direct walk. Next to
-  the trip from door to door with the same mode, what it spares in travel time
-  and in time on the vehicle is at least 10 minutes together.
-- A vehicle is given back where its operator takes it: at a station with a free
-  dock, or anywhere outside the zones where a ride cannot end. No ride passes a
-  zone closed to it, or is longer than the range of the vehicle allows.
-- Vehicles in the street, and the vehicles and free docks of the stations, are
-  those of now. They count for a trip from door to door, or a way to or from a
-  stop, that starts within 30 minutes; one that starts later goes from station to
-  station, whatever these have now. A journey starts as late as its first
-  departure allows, so with an hour to wait it takes a vehicle later.
-- Own vehicle: the itineraries that use it have a `vehicle_use`, left out of the others.
-  They come on top of `max_itineraries`, in the same order as all: one for `whole_way`,
-  and at most `max_itineraries` each for `park` and `on_board`, found and filled up with
-  later departures (earlier arrivals with `arrive_by`) by the rules above. The others are
-  those of a request without `own_vehicle`. No itinerary uses an own and a shared
-  vehicle, or the own one in two of the uses.
-- A way on it is a leg with the `mode` of the vehicle, the fields of a walk leg and
-  `own_vehicle`, which no other leg has; `rental` is left out. `take_s` and `leave_s` are
-  the seconds in the leg before the vehicle moves and after it has stopped: to unlock it
-  or to get into it, to park and to lock it, for a bicycle that goes on board to get off
-  a platform and to one. `pushed` lists the stretches where a bicycle or a kick scooter
-  is pushed, each as the indices of its first and last point in `geometry`. These legs do
-  not count in `walk_distance_m`. All times are without traffic and without hills, as
-  those of a shared vehicle.
-- Where riding is not allowed a bicycle or a kick scooter, own or shared, is pushed, also with
-  `bicycle=no`; on stairs only with `bicycle=dismount`. It is not even pushed where the map
-  has `bicycle:pushing=no` and in the areas of `TM_NO_BICYCLES_FILE` (1.2). No journey starts
-  or ends in such an area with an own one, but it can be on a ferry that calls there.
-- `whole_way`: a leg from the origin to the destination, at the requested time. It is
-  there when it is not longer than the limit (5) and saves at least 2 minutes next to the
-  walk. With `parked_at` there is a walk of at most `max_access_m` to the vehicle first,
-  and it is there also when it saves nothing.
-- `park`: a leg on the vehicle from the origin to a parking place, a walk to a stop near
-  it, and public transport. With `parked_at` the other way round: public transport to a
-  stop at most `max_access_m` on foot from the vehicle, that walk, and a leg on it to the
-  destination. These are not compared with the itineraries without the vehicle: who comes
-  back for it does not leave it there to be home earlier. Who only fetches it asks with
-  `from` and `to` at the same place. From an origin at most
-  `max_access_m` on foot from the vehicle one more itinerary, for a car too, has no public
-  transport: that walk, at the requested time, and the leg on it. It is left out when it is
-  there as `whole_way`, and so is every one by public transport that takes as long or
-  longer. Without `parked_at` one is there
-  when it saves at least 5 minutes, by later departure plus earlier arrival, next to every
-  itinerary of the answer without a vehicle, own or shared (2 more for each transfer it
-  has more), and is 5 minutes shorter than the direct walk. A bicycle or a kick scooter
-  must also spare at least 10 minutes, of travel time and time on the vehicle together,
-  next to the whole way on it, whether that was asked for or not. When no journey that was
-  found is worth it, there is a second search with ways of at most half of `max_ride_s`: a
-  shorter way can be worth it where a longer one that arrives earlier is not. A car is left no nearer
-  to the destination than a third of the distance between the two ends, and no farther
-  from the origin than the destination, as the crow flies: without traffic it is so much
-  faster than the rest that journeys into a town would drive to its middle, or past it,
-  and take the metro for one stop.
-- Parking places: where the vehicle is left the place has `parking`, with its `name` when
-  it has one. `kind` is `bicycle_parking`; `park_and_ride`; `car_park`, a public car park
-  beside a railway station that nobody marked as a park and ride; or `none_known`. A
-  bicycle can be left at a `bicycle_parking` near any stop, and at a stop of trains, metros
-  or ferries also where none is mapped near it: that is `none_known`, where the place is
-  the stop, with its name and its ids, and the traveller has to find something to lock it
-  to. A car can be left at a `park_and_ride` near any stop and at a `car_park`. Places that
-  are private or for customers, except a `park_and_ride`, whose customers are the
-  passengers, those along a street, and those that allow no more than some hours are not
-  used. `covered`, `supervised`, `fee`, `capacity`
-  (all places, not the free ones) and `opening_hours` (in the syntax of OpenStreetMap)
-  are `null` when they are not known, which is not a no. `parking_id` is opaque, and
-  `null` for `none_known`. With `parked_at` the place has `parking` when the core knows
-  the `parking_id`; else its `name` is empty.
-- `on_board`: every ride takes the bicycle, and so do its `alternatives`. The ways at both
-  ends and between two rides are on it where that is faster, else it is walked with the
-  bicycle in hand, in a walk leg that counts as walked. Between two rides it is ridden for
-  at most 15 minutes, or `max_ride_s` when that is less. These itineraries are not compared
-  with those without the bicycle, whose traveller arrives without it. One is there when it
-  spares at least 10 minutes, as for `park`, next to the whole way on the bicycle.
-- The next departures after the search window are listed for `park` and `on_board` only when
-  no other itinerary is an answer, as for those without the vehicle.
-- `bicycles: true` on a transit leg, whatever the request asks for: the timetable says
-  that this ride takes a bicycle that is not folded. Left out when it says no, or nothing,
-  as most do.
-- `own_vehicle` with other fields: `max_transfers`, `avoid_modes`, `search_window_s` and
-  `arrive_by` hold as for the other itineraries. The ways on the vehicle count from the
-  coordinates, also from a `from_place` or to a `to_place`; the stops of these places need
-  none. In the `alternatives` of a leg `walk_before_s` and `walk_after_s` are the seconds
-  that the traveller needs with the vehicle, parking included.
-- `timing.total_ms`: wall time of the whole request; `graph_ms`: summed wall
-  time of graph calls made for this request; `graph_calls`: their count (cache
-  hits are not counted).
-- `timing` fields: `graph_wall_ms`, the wall time spent waiting on graphs
-  (below `graph_ms` when calls to several graphs overlapped); `rounds`, RAPTOR
-  rounds scanned; `graphs`, one entry per graph selected for the plan (graphs
-  not listed were not called) with `role` (`endpoint`: has a stop within
-  walking distance of the origin or destination, in its place, or in reach of a vehicle;
-  `bridge`: in the corridor and
-  connected to an endpoint graph), `status` (`used`, `no_service`,
-  `out_of_range`, `failed`), and its `calls` and summed `ms`.
-- `warnings`: non-fatal problems, `[]` normally. `code`
-  `graph_unavailable` (a graph failed or timed out: the plan was made without
-  it, or its legs got straight-line geometry if only `trip-segments` failed)
-  or `graph_out_of_range` (the date is outside that graph's validity), with
-  `graph_id` and a message.
+**Locations and leg types.**
+
+- The `from` and `to` locations for request points use the names `"Origin"` and
+  `"Destination"`, with `stop_id: null`, `feed_id: null` and the supplied coordinates. If
+  the journey starts or ends at a stop within `from_place` or `to_place`, the core uses that
+  stop's coordinates. Stops carry `stop_id`, `feed_id` (the graph that owns the ID), the
+  feed's stop name and the stop coordinates. Intermediate stops (`StopCall`) belong to the
+  leg's `feed_id`.
+- On walking legs, `feed_id`, `route`, `trip_id` and `headsign` are `null` and
+  `intermediate_stops` is `[]`. The `geometry` follows the OSM path and `distance_m` gives
+  its length.
+- On transit legs, `feed_id` identifies the graph serving the trip. A walking transfer
+  between transit legs in different feeds is an interchange. The trip's `service_date` may
+  precede the calendar date of `departure` after midnight. It is `null` on walking legs.
+- `route.agency_name` identifies the operator (the graph's `Route.agency_name`). The `mode`
+  follows the mapping in section 1. In particular, `rail` includes GTFS `route_type` values
+  1, 2, 12 and 100 to 199.
+- `departure` and `arrival` are the times at the boarding and alighting stops respectively.
+  Only stops strictly between them appear in `intermediate_stops`. The core obtains
+  `geometry` from `/v1/trip-segments` and computes its length in `distance_m`.
+- Only transit legs include `from_index` and `to_index`, the 0-based indices of `from` and
+  `to` in the trip's stop sequence (2.7, 2.9). These indices distinguish repeated visits to
+  the same stop.
+- `geometry_follows_line: true` indicates that `geometry` follows the vehicle's route shape
+  (`from_shape` in 2.7). The core omits the flag for straight segments between stops.
+- `trip_short_name` gives the train number (2.10) on the leg and in `alternatives`. The core
+  omits it when unavailable.
+
+**Real-time data (2.11).** The search uses the best available times. Delayed trips appear at
+their predicted times and the search excludes canceled trips. A transit leg's
+`realtime_state` is `scheduled`, `updated` or `added`. For an `updated` leg,
+`scheduled_departure` and `scheduled_arrival` give the original timetable times.
+Intermediate stops have their own `realtime_state`, set to `canceled` for skipped stops.
+Each entry in `alternatives` has the same three timing and status fields as the leg. The
+`alerts` follow 2.7 and use IDs from the leg's `feed_id`. In JSON, the bounds of alert
+periods remain Unix timestamps as in 2.12.
+
+**Itineraries starting on board.** With `on_board`, the first leg is a transit leg on the
+specified vehicle. No walk precedes it.
+
+- The `from` stop immediately precedes the next stop (`from_index` equals `next_index - 1`).
+  The `departure` is the requested time or, if the vehicle is still waiting there, its later
+  departure time. The `to` stop is where the traveller alights to transfer or walk to the
+  destination.
+- If the traveller stays aboard until the destination stop, the itinerary has only one ride.
+  The initial ride counts towards `transfers`, requires the usual minimum transfer time
+  before another ride and has no `alternatives`.
+- The core uses the best available times but never schedules an arrival before `departure`. If
+  the next stop's departure time has passed, the core delays the remaining trip accordingly.
+  The traveller's report takes precedence over a cancellation. The core uses scheduled times
+  for a canceled trip and allows alighting at every stop because it lacks the pattern
+  restrictions (2.6).
+- The core returns the Pareto set for arrival and transfer count subject to the filters
+  above. It offers neither later departures nor a direct walk.
+
+**Through trains.** A train may continue beyond the end of the trip in `on_board` under
+another feed or trip version. If the traveller alights beyond that point, the core
+represents the first leg using the continuing trip, without a transfer.
+
+- The leg's `from` and `from_index` refer to the stop preceding the next common stop, or to
+  the continuing trip's first stop if it starts further along the route. In the latter case
+  the core prefers another option arriving just as early.
+- The `departure` remains the departure the core would report on the original `on_board`
+  trip. The continuing trip inherits at least the original trip's delay.
+- Both trips must have the same `trip_short_name` and a common station where the stops are
+  at most 1 km apart and departures are at most 2 minutes apart. One trip must terminate at
+  a station served by the other. When two visits are equally close geographically, the core
+  selects the closest in time. Sections of a train that divide en route remain separate
+  trains and require a transfer.
+
+**Alternative departures.** With `leg_alternatives` enabled, a transit leg may include
+`alternatives` sorted by `departure`. The core omits an empty list. It considers any route
+in the same feed between the leg's stops or reachable stops in the same places (3.6). For
+each vehicle it prefers the original boarding stop if possible, otherwise the nearest
+eligible stop. It chooses the alighting stop that lets the traveller continue soonest.
+
+- Alternatives marked `keeps_connections: true` fit between surrounding rides, including
+  walking and minimum transfer times. The requested departure constrains the first ride in a
+  departure search. The requested arrival constrains the last ride with `arrive_by`.
+- The core selects up to 3 fitting departures closest to the original departure. For the
+  last transit leg it excludes options if another departs no earlier and reaches the
+  destination no later.
+- It also includes the later departure that allows the earliest onward travel, if available
+  and not already listed. This extra entry may bring the total above three. If it misses
+  a connection or the arrival deadline, `keeps_connections: false` shows the consequence
+  of missing the original departure.
+- `walk_before_s` gives the time from the previous ride's alighting stop or the origin to
+  the alternative's boarding stop. `walk_after_s` gives the time from its alighting stop to
+  the next boarding stop or the destination. These durations reflect the alternative's
+  stops. Allow `walk_before_s` from the origin, or from the previous arrival plus the
+  minimum transfer time.
+- Each departure appears once. The original departure never appears. The core matches the
+  same trip instance, or the same route (`route_id`), stops, times and train number if
+  present. It also matches versions of a train with the same `trip_short_name` and
+  departures at most 2 minutes apart at the same station (1 km tolerance).
+
+The core uses only trips examined during the search, with the best available times and
+excluding canceled trips. Near the end of the available schedule window the list may omit
+later departures or include a slower service than the next available one.
+
+**Tight connections.** The core sets `tight_change: true` on the transit leg after a risky
+transfer and omits the flag otherwise. Both conditions must hold.
+
+- After the transfer walk, the remaining time is less than one fifteenth of total time on
+  public transport. The core rounds the threshold down to whole seconds and limits it to
+  between 2 and 5 minutes.
+- The earliest onward arrival using a later departure would be more than 30 minutes later,
+  or the available search window establishes that much delay without finding a later
+  departure.
+
+**Navigation steps.** Set `walk_steps` to request structured `steps` for walking legs and
+legs on the traveller's own bicycle or kick scooter. The client supplies the wording.
+The first step is `depart` and the last is `arrive`. The sum of
+the step distances (`distance_m`) equals the leg distance. Each `start_index` identifies the
+point in the leg's `geometry` where the step begins.
+
+The core inserts intermediate steps at decision points and features along the route.
+
+- `turn` indicates a turn with another available path, a fork or a street corner. The core
+  ignores bends without a choice and lateral shifts of less than 10 m unless another path
+  continues more directly ahead.
+- `continue` marks the start of a named street that the route follows for at least 40 m.
+  Clients display the optional `direction` without prompting the traveller to turn.
+- `cross` indicates a crossing of `crossed_street`, with `traffic_lights` where applicable.
+  The core omits this step when the route continues straight along the same street past a
+  side street or merely moves from the centre of a street to its edge.
+- `roundabout` directs the traveller through a roundabout onto the street identified by the
+  step.
+- `stairs`, `elevator`, `bridge` and `underpass` identify features on the route. Pedestrian
+  bridges and underpasses include stairs at either end. If a named street follows, its
+  `continue` or `turn` step begins at the exit.
+
+The `direction` describes the turn at the start of the step. Values include `straight`,
+`slight_left`, `left`, `sharp_left` and the corresponding right turns. For `arrive` it
+indicates which side the destination is on. For `depart` it is `null`. Derive the initial
+heading from the geometry.
+
+The `way` field classifies the path as `street`, `pedestrian_street`, `square`, `footway`
+(including pavements and crossings), `cycleway`, `path` or `steps`. It is `null` for
+`arrive` and for a `depart` step that only connects the origin to the next step.
+
+The `name` is the path name or `null` if unknown. The `name_source` value `way` indicates
+the path's own name. The value `street_alongside` indicates a name taken from an adjacent
+street, as for most unnamed pavements. Future versions may extend `maneuver` and `way`. For
+an unfamiliar value, display the `name` and continue along the geometry.
+
+**Shared vehicle legs.** A shared vehicle ride uses the vehicle's `mode` and the fields of a
+walking leg. Only a shared vehicle leg includes `rental`. The `rental` object identifies the
+system and vehicle through `system_id`, `system_name`, `mode` and `vehicle_id` (`null` for
+station pickups). It also includes `type_name`, `motorized`, `range_m`, the links
+`android_url`, `ios_url` and `web_url`, and the operator's description of the `price`.
+Unspecified details are `null`.
+
+The leg begins when the traveller reaches the vehicle and ends on return, including pickup
+and return time. At stations, `from` and `to` include the station name and `station_id`. For
+on-street locations the `name` is empty, including on adjacent walking legs.
+
+**Shared vehicle selection.**
+
+- For each requested mode in `sharing_modes`, the core offers the fastest eligible
+  door-to-door option. This consists of a walk, a ride and a walk, omitting zero-length
+  walks. It leaves at the requested time or arrives then with `arrive_by`. It must save at
+  least 5 minutes over walking, meet the mode's duration limits (5) and cover at least half
+  the distance by vehicle.
+- A transit itinerary may replace the access walk, egress walk or both with a shared vehicle
+  trip. The `max_access_m` limit and minimum door-to-door ride duration do not apply. The
+  core considers the fastest vehicle across requested modes for the initial search time
+  only.
+- Compared with every transit option using walks instead, the combined itinerary must save
+  at least 5 minutes through later departure and earlier arrival, plus 2 minutes per
+  additional transfer. It must also be at least 5 minutes shorter than the direct walk.
+  Compared with door-to-door travel by the same mode, the sum of total travel time and
+  riding time must decrease by at least 10 minutes.
+- The traveller must return the vehicle at a station with a free dock or, where the operator
+  permits on-street returns, outside restricted return zones. A ride cannot cross a
+  prohibited area or exceed the vehicle's range.
+- When direct, access or egress travel starts within 30 minutes of the current time, the
+  core uses current on-street vehicles, station vehicle counts and free dock counts. For
+  trips outside this interval it considers only station-to-station travel, regardless of
+  current availability. The journey starts as late as the first transit departure allows,
+  so a long wait may defer vehicle pickup.
+
+**Itineraries using the traveller's own vehicle.** Only these itineraries include
+`vehicle_use`. They are additional to the standard `max_itineraries` limit and follow the
+same sort order. The core can return one `whole_way` itinerary and up to `max_itineraries`
+transit itineraries each for `park` and `on_board`. It uses the same rules to fill remaining
+slots with later departures (earlier arrivals with `arrive_by`). Other results remain those
+of a request without `own_vehicle`. An itinerary cannot combine a shared vehicle with the
+traveller's vehicle or combine two uses of the latter.
+
+A leg on the traveller's own vehicle uses the vehicle's `mode` and the fields of a walking
+leg. Only these legs include `own_vehicle`. They omit `rental`.
+
+- `take_s` and `leave_s` give the seconds before and after movement, respectively. They
+  cover unlocking or entering the vehicle, parking and locking it, or leaving and accessing
+  platforms with a bicycle.
+- `pushed` lists sections where the traveller pushes a bicycle or kick scooter. Each section
+  gives the indices of its first and last points in `geometry`.
+- Vehicle legs contribute nothing to `walk_distance_m`. As with shared vehicles, travel
+  times exclude traffic and gradients.
+
+**Dismounting.** Travellers must push bicycles and kick scooters, whether shared or their
+own, where riding is prohibited, including on ways tagged `bicycle=no`. Stairs permit
+pushing only with `bicycle=dismount`. Pushing is prohibited on ways tagged
+`bicycle:pushing=no` and in areas defined by `TM_NO_BICYCLES_FILE` (1.2). Travellers cannot
+start or end a journey in such an area with their own bicycle or kick scooter. They may take
+one on a ferry that calls there.
+
+**Direct travel (`whole_way`).** The vehicle leg connects origin and destination at the
+requested time. It must meet the duration limit (5) and save at least 2 minutes over
+walking. With `parked_at`, the traveller first walks at most `max_access_m` to the vehicle.
+The time saving requirement then does not apply.
+
+**Parking and retrieval (`park`).** On an outbound journey, the traveller rides or drives
+from the origin to a parking facility, walks to a nearby stop and continues by public
+transport.
+
+With `parked_at` the order reverses. The traveller takes public transport to a stop within
+`max_access_m` walking distance of the vehicle, walks to it and continues by vehicle to the
+destination. The core does not compare these results with itineraries that leave the vehicle
+behind. To plan a trip solely to retrieve a vehicle, specify the same location for `from`
+and `to`.
+
+If the origin is within `max_access_m` walking distance of the vehicle, the core can offer
+one additional itinerary without public transport, including for a car. The traveller walks
+to the vehicle at the requested time and continues by vehicle. The core omits this option if
+`whole_way` already covers it. It also excludes transit options that take as long or longer.
+
+Without `parked_at`, the following selection rules apply.
+
+- Compared with each itinerary without a shared vehicle or the traveller's own vehicle,
+  parking must save at least 5 minutes through later departure and earlier arrival, plus 2
+  minutes per extra transfer. The itinerary must also be at least 5 minutes shorter than the
+  direct walk.
+- For bicycles and kick scooters, the sum of total travel time and riding time must decrease
+  by at least 10 minutes compared with riding the entire route, even if the request omits
+  that option.
+- If the first parking search finds itineraries but none qualifies, the core retries with
+  access durations limited to half of `max_ride_s`. A shorter ride may qualify even when a
+  longer ride with an earlier arrival does not.
+- A car park must be at least one third of the straight-line origin-to-destination distance
+  from the destination and no further from the origin than the destination is. These bounds
+  prevent traffic-free driving estimates from favouring a drive into or beyond the city
+  centre followed by a single metro stop.
+
+**Parking facilities.** The parking location includes `parking` and a `name` if available.
+The `kind` determines where a traveller may park.
+
+- `bicycle_parking` is mapped bicycle parking near any stop.
+- `park_and_ride` is a designated park and ride facility near any stop.
+- `car_park` is a public car park beside a railway station without a park and ride
+  designation.
+- `none_known` indicates a rail, metro or ferry stop without nearby mapped bicycle parking.
+  The core still allows bicycle parking there and uses the stop's name, IDs and coordinates.
+  The traveller must find a suitable place to lock the bicycle.
+
+Bicycles and kick scooters may use `bicycle_parking` or the `none_known` fallback. Cars may use
+`park_and_ride` or `car_park`. The core excludes private parking, on-street parking and
+parking with a maximum stay shorter than a day. It excludes customer-only parking except at
+`park_and_ride` facilities, where passengers are the customers.
+
+Unknown values of `covered`, `supervised`, `fee`, `capacity` and `opening_hours` are `null`.
+This indicates missing information. Capacity counts all spaces, including occupied spaces.
+Opening hours use OpenStreetMap syntax. Treat `parking_id` as opaque. It is `null` for
+`none_known`. With `parked_at`, the core includes `parking` if it recognises the
+`parking_id`. Otherwise the location has an empty `name`.
+
+**Bicycle carriage (`on_board`).** Every transit ride and all its `alternatives` must permit
+bicycles. For access, egress and transfers, the traveller cycles when faster or pushes the
+bicycle on a walking leg that counts towards the walking total. Between rides, the cycling
+limit is the lower of 15 minutes and `max_ride_s`. The core does not compare these
+itineraries with those that leave the bicycle behind. They must save at least 10 minutes in
+combined travel and riding time compared with cycling the whole route, as for `park`.
+
+**Interactions with other options.**
+
+- The core offers departures beyond the search window for `park` and `on_board` only when no
+  other itinerary qualifies, as for standard itineraries.
+- Regardless of the request, `bicycles: true` on a transit leg indicates explicit timetable
+  permission for an unfolded bicycle. The core omits the flag for a prohibition or missing
+  information.
+- With `own_vehicle`, the usual rules for `max_transfers`, `avoid_modes`, `search_window_s`
+  and `arrive_by` apply. The core computes vehicle routes from the supplied coordinates even
+  with `from_place` or `to_place`. Member stops require no access or egress leg by vehicle.
+  For `alternatives`, `walk_before_s` and `walk_after_s` include travel by vehicle and
+  parking time.
+
+**Timing and warnings.**
+
+- `timing.total_ms` measures elapsed planning time, excluding the initial queue wait.
+  `graph_ms` sums elapsed times for all graph calls and `graph_calls` counts those calls.
+  Cache hits do not count.
+- Within `timing`, `graph_wall_ms` measures time waiting for graphs. For concurrent searches,
+  the core reports the largest of their individual wait totals. Overlapping calls can make
+  this value smaller than `graph_ms`. The `rounds` field counts RAPTOR rounds
+  scanned.
+- `graphs` includes one entry per graph selected for the plan. The core does not query
+  unlisted graphs. Each entry gives the graph's `role`, `status`, call count (`calls`) and
+  cumulative time (`ms`).
+- An `endpoint` graph has a stop within walking or vehicle range of the origin or
+  destination, or in one of the requested places. A `bridge` graph lies in the corridor and
+  connects to an endpoint graph. Possible statuses are `used`, `no_service`, `out_of_range`
+  and `failed`.
+- `warnings` lists non-fatal problems and normally contains `[]`. Each entry includes a
+  `code`, `graph_id` and message. A `graph_unavailable` warning indicates a failure or
+  timeout. If only `trip-segments` fails, the core keeps the graph's legs with straight
+  lines between stops and no real-time details. Other failures exclude the graph. If all
+  graphs queried by the standard search fail, including during segment retrieval, the core
+  returns 502 (1.1). A failure confined to an additional parking or bicycle carriage search
+  can remove those options without failing the standard search. A `graph_out_of_range`
+  warning indicates that the requested date falls outside the graph's validity period.
+
+The timing values in the next two examples illustrate the response format. The ACTV
+example was published on 16 December 2026 in commit 892bf70d and the Trenitalia Veneto
+example on 24 December 2026 in commit b3efe2cf. Neither records the hardware or build
+used for the timings.
 
 <!-- example: core.plan.response -->
 ```json
@@ -1794,8 +1898,8 @@ because no timetable covers the date (`date_out_of_range`).
 }
 ```
 
-With `own_vehicle`, cut down to two itineraries and without `intermediate_stops`: the
-bicycle left at the station, and taken along.
+This `own_vehicle` example shows two itineraries, one with the bicycle parked at the station
+and one with the bicycle on board. The example leaves the `intermediate_stops` lists empty.
 
 <!-- example: core.plan.response_own_vehicle -->
 ```json
@@ -2061,7 +2165,7 @@ bicycle left at the station, and taken along.
 }
 ```
 
-Error example (origin in the Adriatic):
+The following error response uses an origin in the Adriatic.
 
 <!-- example: core.plan.error -->
 ```json
@@ -2075,22 +2179,17 @@ Error example (origin in the Adriatic):
 
 ### 3.4 `GET /stops`
 
-Transit stops of the loaded graphs inside a bbox, for the map. Served from the
-stops the core already holds in memory (no graph call).
+The core returns transit stops within a map bounding box from its in-memory index, without
+querying any graph.
 
-Query:
+- `bbox=min_lon,min_lat,max_lon,max_lat` is required. Bounds are inclusive, as in 2.3.
+- The optional `graph_id` restricts the result to one graph (`feeds[].feed_id` in `/info`).
 
-- `bbox=min_lon,min_lat,max_lon,max_lat` (required; the core never dumps every
-  stop of the region). The bounds are inclusive, as in 2.3.
-- `graph_id` (optional): only the stops of that graph (`feeds[].feed_id` of
-  `/info`).
+The response includes all matching stops, even those without a link to the street network.
+Each stop's `feed_id` identifies its graph. The core sorts by `feed_id`, then `stop_id`.
 
-Every loaded stop inside the bbox is returned, including stops that are not
-linked to the street network. `feed_id` is the graph the stop belongs to.
-Sorted by `feed_id`, then `stop_id`.
-
-Errors: missing, malformed or inverted `bbox`, or an unknown `graph_id`: 400
-`invalid_request`; while the core is loading: 503 `not_ready`.
+A missing, malformed or inverted `bbox` or an unknown `graph_id` returns 400
+`invalid_request`. Without an active planner the core returns 503 `not_ready`.
 
 `GET /stops?bbox=12.24,45.49,12.25,45.50`
 
@@ -2118,23 +2217,24 @@ Errors: missing, malformed or inverted `bbox`, or an unknown `graph_id`: 400
 
 ### 3.5 Graph registration (`/admin/graphs`)
 
-How it works inside: [Networks at run time](internals/hot-reload.md).
-A graph started with `TM_REGISTER_URL` announces itself to the core; the core
-pulls the graph's `/v1/feed`, `/v1/stops` and `/v1/routes`, rebuilds its
-planner (stop linking, transfers, adjacency; the street network is shared)
-next to the serving one and swaps it in atomically. A request runs entirely
-on the planner it started with. The registry is in memory only: graphs repeat
-the registration as a heartbeat, so a restarted core relearns them. For the
-static graphs the core does the same by itself, with or without a token: every
-10 s it reads their `/v1/feed`, so one restarted on another timetable is reloaded.
+A graph configured with `TM_REGISTER_URL` registers with the core. The core retrieves
+`/v1/feed`, `/v1/stops` and `/v1/routes` from the graph and builds a new planner alongside
+the active one. It reuses the street network, links stops, computes transfers and builds
+graph adjacency lists. The core switches planners atomically. Each request uses the planner
+it started with. See [Planner generations and hot reload](internals/hot-reload.md).
 
-**Enabling and auth.** The three endpoints exist only when the core has
-`TM_REGISTER_TOKEN`; without it they answer 404 `not_found` like any unknown
-path. Every request must send `Authorization: Bearer <token>`, else 401
-`unauthorized`. They answer while the core is loading (no 503): changes wait
-for the street network and go into the first planner build.
+The registry exists only in memory. Graphs repeat registration as a heartbeat, so the core
+rediscovers them after a restart. Regardless of token configuration, the core polls
+`/v1/feed` on each static graph every 10 s and reloads any graph whose timetable version
+changes.
 
-**`POST /admin/graphs`.** Body (unknown fields ignored):
+**Authentication and availability.** The three admin endpoints require a non-empty
+`TM_REGISTER_TOKEN` on the core. Otherwise they return 404 `not_found` like unknown paths.
+Every request must include `Authorization: Bearer <token>` or the core returns 401
+`unauthorized`. These endpoints remain available during startup without returning 503. The
+core applies queued changes to the first planner once the street network is available.
+
+**`POST /admin/graphs`.** The core ignores unknown fields in the request body.
 
 <!-- example: core.admin.register.request -->
 ```json
@@ -2145,30 +2245,32 @@ for the street network and go into the first planner build.
 }
 ```
 
-Checks, in order:
+The core validates a registration in the following order.
 
-1. Body shape; `feed_id` a slug (as graph ids in `TM_GRAPHS`); `url` an
-   `http://` or `https://` base URL (a trailing `/` is dropped): else 400
-   `invalid_request`.
-2. The core calls `GET {url}/v1/feed` (graph timeout, 5 s). No answer or
-   non-2xx: 502 `graph_unavailable`. `feed_id` or `feed_version` different
-   from the body: 400 `invalid_request`.
-3. By `feed_id` (the registry key):
-   - unknown: new `registered` entry, `pending`, answer 202;
-   - known, same `url` and `feed_version`, entry `active` or `pending`:
-     heartbeat, `last_seen` updated, answer 200 with the entry's status;
-   - known, same `url`, entry `failed` or `unavailable`: retried,
-     `pending`, 202 (so a static optional graph that missed the startup
-     deadline comes back by registering itself);
-   - known, same `url`, new `feed_version` (the graph reloaded its GTFS):
-     `pending`, 202;
-   - known, other `url`: if `GET {old url}/v1/feed` still answers with the
-     same `feed_id`, 409 `conflict`; otherwise the graph moved: the URL is
-     replaced, `pending`, 202. This applies to static graphs too, whose
-     entry keeps `source: "static"`.
+1. Check the body structure. The `feed_id` must be a slug as in `TM_GRAPHS`. The `url` must
+   be an `http://` or `https://` base URL. The core strips a trailing `/`. Validation
+   failures return 400 `invalid_request`.
+2. Call `GET {url}/v1/feed` with the graph timeout (5 s). No response or a non-2xx response
+   returns 502 `graph_unavailable`. A `feed_id` or `feed_version` that differs from the
+   request body returns 400 `invalid_request`.
+3. Look up the registry entry by `feed_id`.
 
-The planner rebuild runs in the background after the answer. Several changes
-within 500 ms are applied in one rebuild.
+The registry determines the response as follows.
+
+- For an unknown ID, create a `registered` entry in the `pending` state and return 202.
+- For the same `url` and `feed_version` on an `active` or `pending` entry, record a
+  heartbeat, update `last_seen` and return 200 with the current status.
+- For the same `url` on a `failed` or `unavailable` entry, retry the load, set the state to
+  `pending` and return 202. This allows an optional static graph to register after missing
+  the startup deadline.
+- For the same `url` with a new `feed_version`, queue a reload, set the state to `pending`
+  and return 202.
+- For a different `url`, call `GET {old url}/v1/feed`. If the previous URL still serves the
+  same `feed_id`, return 409 `conflict`. Otherwise, replace the URL, set the state to
+  `pending` and return 202. Static entries retain `source: "static"`.
+
+The core rebuilds the planner in the background and batches changes received within 500 ms
+into one rebuild.
 
 <!-- example: core.admin.register.response -->
 ```json
@@ -2179,15 +2281,17 @@ within 500 ms are applied in one rebuild.
 }
 ```
 
-`status`: `pending` (a rebuild including the graph is queued or running:
-202 when this request queued it, 200 on a heartbeat that arrives while it is
-still pending) or `active` (200, the graph is in the serving planner with
-this URL and version). `graphs_version` is the version of the serving planner: 0
-before the first build, +1 at each swap. To wait for a graph, poll
-`GET /admin/graphs` until its entry is `active`.
+The response `status` is `pending` while a rebuild is queued or running. The registration
+that queued the rebuild returns 202. A subsequent heartbeat during the rebuild returns 200.
+An `active` response (200) indicates that the active planner includes the graph at the
+requested URL and version.
 
-**`GET /admin/graphs`.** Every graph the core knows, in planner order
-(static in configuration order, then registered in first-registration order):
+`graphs_version` identifies the active planner generation. It starts at 0 before the first
+build and increases by +1 at each swap. To wait for a graph, poll `GET /admin/graphs` until
+its entry is `active`.
+
+**`GET /admin/graphs`.** The core lists all known graphs in planner order, first static
+graphs in configuration order and then registered graphs in order of first registration.
 
 <!-- example: core.admin.graphs.response -->
 ```json
@@ -2218,27 +2322,32 @@ before the first build, +1 at each swap. To wait for a graph, poll
 }
 ```
 
-- `source`: `static` (configuration) or `registered`.
-- `state`: `pending`, `active`, `failed` (the last snapshot fetch or build of
-  this entry failed; `error` says why; the serving planner is unchanged and
-  the next registration retries), `unavailable` (static optional graph that
-  missed the startup deadline).
-- `feed_version`: of the snapshot in use or being fetched, `null` before any
-  answer. `registered_at`: first registration, `null` for static graphs.
-  `last_seen`: last successful registration, heartbeat or snapshot fetch
-  (RFC 3339, UTC).
-- `error`: failure reason, or a warning on an `active` entry, such as
-  `"no stop linked to the street network"` (the street network is fixed for
-  the life of the core: a feed outside it is accepted but cannot be used).
+- `source` is `static` for configured graphs or `registered` for dynamic registrations.
+- `state` is `pending`, `active`, `failed` or `unavailable`. If the last snapshot retrieval
+  or build failed, `error` explains why. The active planner remains unchanged and the next
+  registration retries the operation. An optional static graph that missed the startup
+  deadline is unavailable.
+- `feed_version` identifies the snapshot in use or being fetched. It is `null` before the
+  first response. `registered_at` records the first registration and is `null` for static
+  graphs. `last_seen` records the last successful registration, heartbeat or snapshot
+  retrieval (RFC 3339, UTC).
+- `error` gives the reason for a failure or a warning for an `active` entry, such as
+  `"no stop linked to the street network"`. The core accepts a feed outside the street
+  network but cannot route through its stops. The network remains fixed for the lifetime of
+  the core.
 
-**`DELETE /admin/graphs/{feed_id}`.** Removes a registered graph: 202 with a
-`core.admin.register.response` body (`status` `pending`), then a rebuild
-without it. Unknown `feed_id`: 404 `not_found`. Static graph: 409 `conflict`.
-Removing the last graph leaves the core without a planner: `/health` is
-`"loading"` and the other core endpoints answer 503 `not_ready` until a graph
-registers (`graphs_version` still increases).
-Sent by a graph on clean shutdown; a graph that dies without it stays in the
-registry and is left out per plan with a `graph_unavailable` warning (3.3).
+**`DELETE /admin/graphs/{feed_id}`.** The core removes a registered graph, returns 202 with
+a `core.admin.register.response` body (`status` set to `pending`) and rebuilds the planner
+without the graph. An unknown `feed_id` returns 404 `not_found`. Removing a static graph
+returns 409 `conflict`.
+
+Removing the last graph leaves the core without a planner. The `/health` status returns to
+`"loading"` and planner-dependent endpoints return 503 `not_ready` until the core
+incorporates a new graph. The `graphs_version` counter still increases.
+
+Graphs unregister on clean shutdown. A graph that terminates without unregistering remains
+in the registry. The core excludes it from affected searches with a `graph_unavailable`
+warning (3.3).
 
 <!-- example: core.admin.error -->
 ```json
@@ -2250,289 +2359,323 @@ registry and is left out per plan with a `graph_unavailable` warning (3.3).
 }
 ```
 
-**Graph side** (`tm-graph`, all optional; without `TM_REGISTER_URL` the graph
-does not register):
+**Graph configuration.** Registration is optional for `tm-graph`. Without a
+registration URL (`TM_REGISTER_URL` or the corresponding flag), the graph does not register.
 
-| Flag | Env | Default | Meaning |
+| Flag | Environment variable | Default | Meaning |
 | --- | --- | --- | --- |
-| `--register-url URL[,URL..]` | `TM_REGISTER_URL` | unset | Core base URL(s) to register with. |
-| `--advertise-url URL` | `TM_ADVERTISE_URL` | from the bind address | URL sent as `url`. Default `http://HOST:PORT` of the bind address, with `0.0.0.0` / `[::]` replaced by `127.0.0.1`. |
-| `--register-interval-s N` | `TM_REGISTER_INTERVAL_S` | `30` | Heartbeat period (1..=3600). |
-| | `TM_REGISTER_TOKEN` | unset | Bearer token (env only). |
+| `--register-url URL[,URL..]` | `TM_REGISTER_URL` | unset | Base URLs of the cores to register with. |
+| `--advertise-url URL` | `TM_ADVERTISE_URL` | Listen address | Base URL sent as `url`. Defaults to `http://HOST:PORT` from the listen address, substituting `127.0.0.1` for `0.0.0.0` or `[::]`. |
+| `--register-interval-s N` | `TM_REGISTER_INTERVAL_S` | `30` | Heartbeat interval in seconds (1..=3600). |
+| | `TM_REGISTER_TOKEN` | unset | Bearer token, available only through the environment. |
 
-The graph registers only once its feed is loaded, retries network errors and
-5xx with backoff (1, 2, 4 s ... capped at the heartbeat period), logs 4xx as
-errors and retries them at the heartbeat period (it never exits because of
-registration), repeats the `POST` every period, and on SIGINT or SIGTERM
-sends `DELETE /admin/graphs/{feed_id}` to each core that accepted the graph
-unless it has since replied with a 4xx (best effort, 2 s). A timeout or 5xx
-does not cancel an earlier acceptance.
+The graph registers after loading its feed and repeats the `POST` at each heartbeat
+interval. Network errors and 5xx responses trigger exponential backoff (1, 2, 4 s and so on,
+capped at the heartbeat interval). The graph logs 4xx responses as errors and retries at the
+heartbeat interval. Registration failures never stop the graph.
+
+On SIGINT or SIGTERM, the graph attempts `DELETE /admin/graphs/{feed_id}` with a 2 s timeout
+for each core that accepted registration. A subsequent 4xx response revokes that acceptance.
+A timeout or 5xx response preserves it.
 
 ### 3.6 gRPC API
 
-The core serves the package `transitmesh.v1` on the port of its HTTP API. The
-messages and their rules are in [`proto/transitmesh/v1/`](../proto/transitmesh/v1/),
-which is normative for this API:
+The core serves the `transitmesh.v1` package on the same port as its HTTP API. The
+definitions and comments in [`proto/transitmesh/v1/`](../proto/transitmesh/v1/) specify the
+gRPC contract.
 
-- [`planner.proto`](../proto/transitmesh/v1/planner.proto): `PlannerService`.
-  `Plan` and `GetInfo` have the validation and the semantics of `POST /plan`
-  (3.3) and `GET /info` (3.2). `RefreshItinerary` is described below.
-- [`mobility.proto`](../proto/transitmesh/v1/mobility.proto): `MobilityService`,
-  the timetable data of the feeds. The core answers the lists of stops and
-  routes from memory; trips and the timetable of a stop are one or more calls to
-  the graphs (2.8 to 2.10). `ListDepartures` is one call to each graph that has
-  one of the stops (2.14), all in parallel. `SearchStops`, `ListPlacesInBbox` and `GetPlaces`
-  find stations and stops by name, by area and by one of their stops, also from
-  memory.
-- [`sharing.proto`](../proto/transitmesh/v1/sharing.proto): `SharingService`,
-  the shared vehicles of the systems in `TM_SHARING_FILE` (1.2). The core answers
-  from memory, also while its planner is loading.
-- [`realtime.proto`](../proto/transitmesh/v1/realtime.proto): `RealtimeService`,
-  alerts and vehicle positions. The core asks the graphs (2.12, 2.13) when a
-  client asks. It reuses an answer for up to 10 seconds while the graph URL,
-  feed ID and timetable version stay the same.
-- [`common.proto`](../proto/transitmesh/v1/common.proto): shared messages.
+- [`planner.proto`](../proto/transitmesh/v1/planner.proto) defines `PlannerService`. The
+  validation rules and behaviour of `Plan` and `GetInfo` match `POST /plan` (3.3) and
+  `GET /info` (3.2). This section also specifies `RefreshItinerary`.
+- [`mobility.proto`](../proto/transitmesh/v1/mobility.proto) defines `MobilityService` for
+  timetable queries. The core serves stop and route lists from memory. It queries graphs for
+  trips and stop timetables (2.8 to 2.10). For `ListDepartures`, it queries each relevant
+  graph once, in parallel (2.14). The in-memory place index supports `SearchStops` by name,
+  `ListPlacesInBbox` by area and `GetPlaces` by member stop.
+- [`sharing.proto`](../proto/transitmesh/v1/sharing.proto) defines `SharingService` for the
+  systems in `TM_SHARING_FILE` (1.2). The core serves these requests from memory even while
+  the planner loads.
+- [`realtime.proto`](../proto/transitmesh/v1/realtime.proto) defines `RealtimeService` for
+  alerts and vehicle positions. The core queries graphs on demand (2.12, 2.13). It reuses
+  responses for up to 10 seconds while the graph URL, feed ID and timetable version remain
+  unchanged.
+- [`common.proto`](../proto/transitmesh/v1/common.proto) defines shared messages.
 
-What differs from the JSON API: a graph id is always called `feed_id`, leg
-geometry is an encoded polyline (precision 5), and a leg `route` also has its
-`feed_id`, `mode` and `route_type`.
+Unlike the JSON API, gRPC consistently uses `feed_id` for the graph ID. Leg geometry is an
+encoded polyline with precision 5. The leg's `route` also includes `feed_id`, `mode` and
+`route_type`.
 
-List calls walk the graphs by `feed_id` and fill each page across graphs. A
-`page_token` is opaque; it stays valid when the core rebuilds its planner, and
-while the feeds do not change no item is repeated or left out. Only
-`ListRouteTrips` refuses a token with `INVALID_ARGUMENT` when a new version of
-the feed no longer has the last trip of the page on that route: start again from
-the first page. When a graph that the page needs does not answer, the call is
-`UNAVAILABLE`: a page never skips a graph. The same request can be sent again
-later. Only in `RealtimeService` a call for all feeds leaves out the graphs that
-do not answer. An unknown stop, route or trip is `NOT_FOUND`, and so is an unknown
-`feed_id` in `GetStop`, `GetTrip` and `ListRouteTrips`; in every other call it is
-`INVALID_ARGUMENT`. An id that is empty or longer than 1024 bytes is
-`INVALID_ARGUMENT`. Calls that take a list of stops do not fail for an
-unknown feed or stop: a client can have saved it long ago. `ListDepartures` does
-not fail when a graph does not answer either: like `Plan`, it has a `warnings`
-entry for each feed that is missing, and for each feed whose timetable does not
-cover the day of `from`. Such a feed is still asked: the last night goes on into
-the next day. A stop that is repeated in its request has departures only at its
-first place.
+**Pagination.** Lists spanning several feeds normally visit graphs in `feed_id` order and
+fill pages across graphs. Treat `page_token` as opaque. Tokens remain valid across planner
+rebuilds. With unchanged feeds, pagination neither repeats nor omits items. If an updated
+feed no longer lists the previous page's last trip on the requested route, `ListRouteTrips`
+rejects the token with `INVALID_ARGUMENT`. Restart at the first page.
 
-A departure that a feed has as two trips is listed once in `ListDepartures` and
-`GetStop`, by the rules of 2.6.
+If a graph needed to fill a page fails, the call returns `UNAVAILABLE`. Clients may retry
+the same request later. The exception is an all-feed query to `RealtimeService`, which omits
+unresponsive graphs.
 
-**A train is listed once** in `ListDepartures`, also when several feeds have it, or
-one feed has it in several versions. Two departures are one train when all of this
-is true:
+**Identifiers and partial results.**
 
-- both have a `trip_short_name` (so they are trains, and none is an added trip),
-  and it is the same;
-- they leave within 2 minutes of each other by the timetable, whatever their
-  service dates and delays;
-- their stops are at most 1 km apart;
-- one of them ends where the other calls later, also at most 1 km apart. So a
-  feed that ends at a border has the same train, but the parts of a train that
-  splits on the way are both listed, each with its own destination;
-- not just one of them is canceled, unless they are of two feeds and the other one
-  is known only from the timetable. So a feed that cancels a version of a train and
-  runs another has both listed, and so has a train that one feed cancels and
-  another predicts.
+- An unknown stop, route or trip normally returns `NOT_FOUND`. An unknown `feed_id` also
+  returns that status for `GetStop`, `GetTrip` and `ListRouteTrips`. Other feed filters
+  return `INVALID_ARGUMENT` for an unknown feed. Required mobility IDs that are empty or
+  longer than 1024 bytes return `INVALID_ARGUMENT`.
+- Methods accepting lists of stops tolerate unknown feeds and stops so clients can reuse
+  saved references.
+- `ListDepartures` tolerates graph failures. Like `Plan`, it includes `warnings` for
+  unavailable feeds and feeds whose timetables exclude the date of `from`. The core still
+  queries out-of-range feeds because service from the previous night may extend into that
+  day. If a stop occurs more than once in the request, only its first occurrence receives
+  departures.
 
-The one that tells more is listed, at its own stop: first the one that real time
-says something about (`REALTIME_STATE_UPDATED` or `_CANCELED`), then the one with
-more stops ahead, then one with a `headsign`, then the first by `feed_id` and
-`trip_id`. The other is left out, and its route if no departure has it any more;
-its alerts stay. Only the stops and the window of the request are compared, and
-`max_per_line` counts before: a train left out still counts for the line it has in
-its feed.
+**Duplicate departures.** Both `ListDepartures` and `GetStop` apply the duplicate rules in
+2.6 within a feed.
 
-Lists of shared vehicles work in the same way by `system_id`: an unknown one is
-`INVALID_ARGUMENT`, and so is a mode that is not of a shared vehicle. Without a
-`bbox` they cover every place. The data is live, so a vehicle that is rented or
-returned between two pages can be missing from both, but none is repeated.
-Vehicles that are reserved, disabled or in a zone where no ride starts are not
-listed, and vehicles at a station
-are only counted there. When a system does not answer, its last state is served
-for ten minutes (three times the `ttl` of the document, if that is longer); then
-it is listed without vehicles and stations.
+**Duplicate trains.** In `ListDepartures`, the core also compares different trips
+representing the same train, within or across feeds. All of the following conditions must
+hold.
 
-`RefreshItinerary` says how a chosen journey stands now, without a search. The
-client sends the rides that are left, each with the `feed_id`, `trip_id`,
-`service_date`, `from_index` and `to_index` of its leg, and the seconds on foot
-after it. It can send where the journey ends, but never where the traveller is: only
-when they can be at the first stop (`ready_at`), or nothing when they are on board.
-A traveller who is at the stop already keeps sending the time when they got there,
-not the present one: with that a ride without real time would be lost a minute after
-the departure of its timetable, while the bus may just be late. The call exists only
-here: the JSON API has the three calls it had before the gRPC API, and no later one.
+- Both trips have the same `trip_short_name`. This excludes added trips and modes other than
+  trains.
+- Scheduled departures are at most 2 minutes apart, regardless of service dates and delays.
+- The departure stops are at most 1 km apart.
+- One trip terminates within 1 km of a subsequent stop of the other trip. A feed may
+  therefore describe only the section up to a border. Portions of a train that divide en
+  route remain separate when they serve different destinations.
+- Either both departures have the same cancellation status, or they come from different
+  feeds and the other feed has only scheduled data for the non-canceled departure. The core
+  lists both versions if one feed cancels one trip and operates another, or one feed reports
+  a cancellation and another supplies a prediction.
 
-- **Rides.** The answer has one entry per ride, in the order of the request,
-  whatever happens to them. A trip that the feed does not have on that date (2.9),
-  or not with these stops, is `STATE_UNKNOWN`; a feed that does not answer, or
-  that the core does not have now, is `STATE_UNAVAILABLE`. Neither fails the
-  call. A ride has the same predictions and alerts as its leg in a new plan.
-  A vehicle is shown only when its trip and service date both match the ride.
-- **Real time** at one stop is enough for `STATE_LIVE`, while a leg is `updated`
-  only with the first or the last one: some sources predict neither. `departure`
-  and `arrival` are then those of the timetable, as the `realtime_state` of each
-  stop tells.
-- **Without real time** a ride is `STATE_SCHEDULED` and its timetable is taken
-  as true: `STATE_SCHEDULED` says only that nothing else is known. A ride goes
-  from `STATE_LIVE` back to `STATE_SCHEDULED` when the graph gives up what the
-  source said (2.11), at the latest 10 minutes after the last answer with the
-  trip, and its changes are then those of the timetable. The core keeps nothing
-  between two calls, so on board a client should hold on to the last live times.
-- **Another platform.** Where the vehicle calls at another platform than in the
-  timetable, the stop has its `name` and its `code` next to the `stop_id`. The
-  walks stay those of the request, also in `spare_s`.
-- **Behind the vehicle.** The predictions for a stop usually end when the vehicle
-  has left it. Its times are then the last ones predicted. While the vehicle may
-  still be on its way there, they are not earlier than its position (2.11).
-- **Changes.** `spare_s` is the departure of a ride minus the moment when the
-  traveller is at its first stop: `ready_at`, or the arrival of the ride before
-  plus the walk. Below 0 the change is `VERDICT_LOST`. It is `VERDICT_TIGHT` when
-  less is left than the time to change vehicles (5), or when `tight_change` (3.3)
-  would mark it, with the time on vehicles of the rides in the request. A change
-  has no verdict when one of its rides is canceled, skips the stop or is not
-  known.
-- **Arrival.** The last arrival plus the last walk, only while every ride can be
-  taken and no change is lost.
-- **Alternatives.** The rules of 3.3 apply between the two places of the ride.
-  The search starts when the traveller can be at the stop (`ready_at` or the
-  best known arrival of the preceding ride plus the walk), or now if later.
-  It ends two hours after the last ride for which the core looks for
-  alternatives has arrived, or after the traveller can be at its stop if that
-  is later. A canceled or missed ride can have alternatives.
-  There are none if the traveller is already on board, this ride or the
-  preceding one is not known, the preceding ride cannot be taken, or this ride
-  leaves more than 24 hours before or after the traveller can be at its stop.
-  After a lost connection, the next ride's alternatives assume the traveller
-  still caught this ride. Ask again with the ride they actually took.
-  If the next ride is not known or cannot be taken, none of the alternatives
-  has `keeps_connections`.
-- **Catching one.** `walk_before_s` counts from where the ride before ends, but for
-  the first ride from the stop of that ride, where the traveller is at `ready_at`:
-  the core does not know the origin. So one rule holds here and in a plan: the
-  traveller catches a departure that leaves at least `walk_before_s` after they set
-  out. That is at the `arrival` of the ride before; for the first ride when they
-  leave the origin, here at `ready_at`; and now, when that is later. After a ride
-  the list has only those that also leave the time to change vehicles (5), or what is
-  left of it for who is at the stop already. When the arrival of the ride before is
-  over, who is on board of it (`ready_at` is empty) gets off now at the earliest. Else
-  the traveller is on the way to the stop of this ride or waits there: `walk_before_s`
-  is then what is left of that way, and to another stop the walk on from there, or back
-  to where the ride before ends and from there, whichever is shorter.
-- **Destination.** `to` and `to_place` have the rules of 3.3 and are optional, each
-  without the other too. With them the `walk_after_s` of an alternative to the last
-  ride that ends at another stop is the walk from there to the destination, and 0 at a
-  stop of the place. Without them, or when that walk is longer than 5 km, it goes by
-  way of the stop of the ride; also when that is shorter, because the `walk_after_s` of
-  the ride can be with a shared vehicle. The client says how long the walk after the
-  ride itself is, and `arrival` counts with that.
-- **Options.** `avoid_modes` and `walk_speed_mps` have the rules of 3.3 and are for
-  the other departures: none is of these modes, and the walks to another stop
-  take as long as at this speed. `walk_after_s` and the rides stay as they are.
-  A change is tight by what is left without these modes, as in a plan.
-- **Own vehicle.** `own_vehicle` has the rules of 3.3 with one use, the `vehicle_use` of
-  the journey: `park` or `on_board`, else 400, because the whole way has no rides (nor has
-  a way back on foot to a vehicle that is near: there is nothing to refresh). With
-  `on_board` the other departures are rides that take the bicycle, and the ways between
-  two stops and to `to` take as long as with it. With `park` and
-  `parked_at` the `walk_after_s` of the other departures of the last ride is the walk to
-  the vehicle and the way on it to `to`, also from a stop of `to_place`; without
-  `parked_at` the vehicle stays behind and changes nothing. `walk_after_s` of the rides
-  themselves is as the client sends it, also where the way is on a vehicle.
-- **State.** Every ride is from one real-time state (2.11), the current one. The
-  core does not log the rides or the destination.
+The core retains the preferred departure at its own stop. In order of precedence, it prefers
+real-time data (`REALTIME_STATE_UPDATED` or `REALTIME_STATE_CANCELED`), more remaining
+stops, a `headsign` and finally the lowest `feed_id` and `trip_id` in sort order. It drops
+a duplicate's route if no other listed departure uses it, but retains its alerts. The
+comparison covers only the requested stops and time window. Each graph applies
+`max_per_line` before the comparison, so a suppressed departure still counts towards that
+feed's limit.
 
-`SearchStops`, `ListPlacesInBbox` and `GetPlaces` answer with places, not stops.
-Stops become one place when they have the same `parent_station` in one feed, or,
-in any feed:
+**Shared vehicle lists.** Pagination follows `system_id` order. An unknown system or a mode
+other than a shared vehicle mode returns `INVALID_ARGUMENT`. Without a `bbox`, queries cover
+all locations. Rentals and returns between pages can cause omissions but never duplicates.
 
-- the same name, at most 300 m from the main stop of the place;
-- or a name that contains the other, if both are stations: served by rail, or
-  named so (`Stazione`, `F.S.`, `Ferrovia`, `Metro`, `M1`). Two stations can be
-  400 m apart if one of them is served by rail;
-- or two names of an airport (`Aeroporto`, `Airport`, `Flughafen`), at most 500 m
-  apart, whatever else they say: `Aeroporto Marco Polo` and `Venezia Aeroporto`. A
-  `Via Aeroporto`, `Bivio Aeroporto` or `Aeroporto Militare` is no airport;
-- or two names of a bus station (`Autostazione`, `Terminal`, `Movicentro`,
-  `Centro Intermodale`, `Bus Station`), at most 130 m apart, or one such name and
-  one that it contains: `Arezzo Terminal` and `Arezzo`.
+The core excludes reserved or disabled vehicles and vehicles in zones that prohibit pickup.
+It counts docked vehicles only at their station. If a system stops responding, the core
+retains its last snapshot for ten minutes or three times the document's `ttl`, whichever is
+longer. After that, the system remains listed without vehicles or stations.
 
-Names are compared without case, accents, the order of the words, the marks of a
-station and a platform code at the end (`C4`, `"B"`).
+**Refreshing an itinerary.** The gRPC-only `RefreshItinerary` method updates a selected
+itinerary without a new journey search. Send the remaining rides in order, copying each
+leg's `feed_id`, `trip_id`, `service_date`, `from_index` and `to_index`. Include the travel
+time in seconds after each ride.
 
-The place has the name of its main stop. An airport or a bus station has that of
-its railway station, or else the one that most of its stops have, and an English
-one only if there is no other.
+The client may send the destination. It never sends the traveller's current position. Supply
+`ready_at` as the time the traveller can reach the first boarding stop. Omit it if the
+traveller is already on board. Once the traveller reaches the stop, keep sending the actual
+arrival time there. Replacing it with the current time could mark a delayed bus without
+real-time data as missed once its scheduled departure passes.
 
-`locality` is the municipality (*comune*) that holds the main stop, with its name
-in Italian. It is not set abroad, for a stop whose position is in the sea, in a
-municipality that the OSM extract cuts at its edge, and when the core has no
-boundaries (1.2). `SearchStops` finds a place by the words of its name and of its
-town, the latter also in the other language of the place (`Bozen`). A word that is
-only in the town counts less: `rovereto` gives the station of Rovereto and the
-other places with that name, and only then the rest of the town. A whole name with
-the town counts as a whole name, so `duomo milano` gives the `Duomo` of Milan
-first. The whole name of a town gives first a place of that town, although other
-towns have stops with that name: `bologna` gives Bologna Centrale, not the metro
-station Bologna in Rome. That one comes first when `near` is in Rome: places less
-than 10 km from `near` come before those far away, stations too. When the town is
-farther than that, its largest station comes first, not the nearest. With a word
-that is not typed to its end the large stations come first, wherever they are; a
-last word of one or two letters counts as typed to its end.
+**Ride status.** The response contains one entry per ride in request order, including
+failures.
 
-`SearchStops` and `ListPlacesInBbox` also have the `unavailable_feeds` of `GetInfo`
-(`unavailable_graphs` in 3.2): a place that is missing can be in one of them.
+- If the trip has no service on the given date (2.9) or its stop sequence no longer matches
+  the specified calls, the ride is `STATE_UNKNOWN`. If the graph is unavailable or absent
+  from the current planner, the ride is `STATE_UNAVAILABLE`. Neither condition fails the
+  call.
+- Ride updates include predictions and alerts as in a new plan. A vehicle appears only if
+  both its trip and service date match.
+- A prediction at any stop on the ride suffices for `STATE_LIVE`. A planned leg is `updated`
+  only for an update at the boarding or alighting stop. If only intermediate stops have
+  predictions, `departure` and `arrival` remain scheduled. Check each stop's
+  `realtime_state`.
+- When no real-time information is available, the core uses the timetable. The
+  `STATE_SCHEDULED` value does not confirm that the vehicle is on time. A ride may revert
+  from `STATE_LIVE` to `STATE_SCHEDULED` when predictions expire (2.11), at most 10 minutes
+  after the last response containing those predictions. Transfer calculations then use
+  scheduled times for a ride in `STATE_SCHEDULED`. The core retains no itinerary state
+  between calls. A client tracking a traveller on board should retain the last live times.
+- If the platform changes, the stop includes the new platform's `name` and, if available,
+  its `code` alongside its `stop_id`. The core preserves the requested walking times,
+  including in `spare_s`.
+- Predictions often stop after a vehicle passes a stop. The graph retains the last
+  predictions for that stop. If the vehicle is still approaching, its arrival cannot precede
+  the relevant position measurement (2.11).
 
-A place has no id, because its stops can change with the feeds. The first of its
-`stops` is the main one, which gives the position; `GetPlaces` finds the place of
-any of them again, and a plan takes it as an end (`from_place` and `to_place` in
-3.3). `ListPlacesInBbox` does not go by `feed_id`: places served by
-rail or metro come first, then the others, each group by number of routes, the
-highest first, then by main stop. So the first page of a large area has the large
-stations, and not only the bus stations with many lines. A `page_token` holds that
-order, so it stays valid too, but a place that gets another number of routes, or
-its first or last train, between two pages can come twice or be missing.
+**Transfer assessment.** The core subtracts the time the traveller reaches the boarding stop
+from the ride's departure to obtain `spare_s`. For the first ride it uses `ready_at`. For
+subsequent rides it adds the supplied travel time to the preceding ride's arrival.
+
+- A value below 0 yields `VERDICT_LOST`.
+- A non-negative value yields `VERDICT_TIGHT` if it falls below the minimum transfer time
+  (5) or meets the `tight_change` criteria (3.3), using total time on the requested rides.
+- The core omits the verdict if either ride is unknown, canceled or skips a required stop. A
+  skipped boarding stop does not invalidate the first ride if the traveller is already on
+  board.
+- The core returns the destination arrival only when all rides are usable and no connection
+  is lost. It adds the final travel time to the last ride's arrival.
+
+**Alternative departures on refresh.** Section 3.3 governs selection between the ride's
+boarding and alighting places. A canceled or missed ride may have alternatives.
+
+- The traveller must be able to reach the boarding stop. The core uses `ready_at` or the
+  best available arrival of the preceding ride plus the transfer walk. It excludes
+  departures that have already passed.
+- The combined schedule window extends two hours beyond the latest arrival or boarding
+  readiness time among rides considered for alternatives, subject to the 36 h graph window
+  limit (2.6).
+- The core returns no alternatives for a ride already in progress, an unknown ride, a ride
+  following an unknown or unusable ride, or a ride departing more than 24 hours before or
+  after the traveller can reach its boarding stop.
+- After a missed connection, alternatives for the following ride assume the traveller still
+  caught the missed ride. Refresh again with the ride actually taken. If the next ride is
+  unknown or unusable, no alternative preserves the connection (`keeps_connections`).
+
+**Reaching an alternative.** For the first ride, `walk_before_s` starts at the original
+boarding stop at `ready_at` because the core lacks the origin. For later rides, it starts at
+the previous alighting stop. Allow at least `walk_before_s` from the previous `arrival`,
+from `ready_at` for the first ride or from the current time if later.
+
+After a ride the core also reserves the minimum transfer time (5), or the remaining part of
+that time if the traveller has reached the stop. If the traveller is still aboard the
+preceding ride (`ready_at` absent) after its predicted arrival, the earliest possible
+alighting time is now. Otherwise the core assumes the traveller is walking to the boarding
+stop or waiting there. In that case `walk_before_s` covers the remaining walk. For another
+platform, the core compares continuing via the planned boarding stop with backtracking via
+the previous alighting stop and takes the shorter route.
+
+**Destination.** The optional `to` and `to_place` follow 3.3. Clients may supply either
+independently. For a final alternative alighting at another stop, `walk_after_s` covers the
+walk to the destination. It is 0 for a stop in the destination place unless the traveller
+must retrieve a vehicle. If no destination is specified or the walk exceeds 5 km, the core
+routes via the original alighting stop. It also uses that route if faster, since the
+original `walk_after_s` may include shared vehicle travel.
+The reported `arrival` always uses the client's travel time after the original ride.
+
+**Options.** The rules in 3.3 for `avoid_modes` and `walk_speed_mps` apply to alternatives.
+The core excludes the specified modes and uses the requested speed for walks to other stops.
+These options leave the requested rides and their `walk_after_s` values unchanged. The tight
+connection check considers only permitted modes.
+
+**The traveller's own vehicle.** Apply the rules in 3.3 to `own_vehicle` with exactly one
+use matching the itinerary's `vehicle_use`. Only `park` and `on_board` are valid. Other
+combinations return `INVALID_ARGUMENT` (the equivalent of HTTP 400). A journey without a
+transit leg, including a walk to retrieve a nearby vehicle followed by a drive home, has
+no rides to refresh.
+
+- With `on_board`, alternatives must allow bicycles. Travel times between stops and to `to`
+  account for the bicycle.
+- With `park` and `parked_at`, `walk_after_s` for an alternative to the last ride includes
+  the walk to the parked vehicle and the vehicle leg to `to`, even from a stop in
+  `to_place`. Without `parked_at`, the vehicle remains parked and has no effect on the
+  refresh.
+- The core always preserves the supplied `walk_after_s` for the original rides, including
+  any travel by vehicle.
+
+**Snapshot and privacy.** Each ride uses the current real-time snapshot for its trip query
+(2.11). The core logs neither rides nor the destination.
+
+**Place membership.** `SearchStops`, `ListPlacesInBbox` and `GetPlaces` return places. Stops
+sharing a `parent_station` within a feed belong to the same place. Across or within feeds,
+the core also groups stops under the following rules.
+
+- Matching names qualify within 300 m of the main stop.
+- If both stops are stations, one name may contain all the words of the other. Rail service
+  or a station marker (`Stazione`, `F.S.`, `Ferrovia`, `Metro`, `M1`) identifies a station.
+  The distance limit rises to 400 m if either station has rail service.
+- Airport names (`Aeroporto`, `Airport`, `Flughafen`) qualify within 500 m regardless of
+  other words, as in `Aeroporto Marco Polo` and `Venezia Aeroporto`. Names such as
+  `Via Aeroporto`, `Bivio Aeroporto` and `Aeroporto Militare` do not identify airports.
+- Bus station names (`Autostazione`, `Terminal`, `Movicentro`, `Centro Intermodale`,
+  `Bus Station`) qualify within 130 m. The same limit applies if a bus station name contains
+  the other name, as in `Arezzo Terminal` and `Arezzo`.
+
+Name comparisons ignore case, accents, word order, station markers and trailing platform
+codes (`C4`, `"B"`).
+
+A place normally takes its main stop's name. Airports and bus stations use the railway
+station name when available, otherwise the most common name among member stops. An English
+name is a fallback only.
+
+**Locality and search ranking.** The `locality` field gives the Italian name of the
+municipality (*comune*) containing the main stop. The core omits it outside Italy, at sea,
+in municipalities cut by the OSM extract boundary and when municipal boundaries are
+unavailable (1.2).
+
+`SearchStops` matches words in place and municipality names, including localised
+municipality names such as `Bozen`.
+
+- Words found only in the municipality name rank lower. For `rovereto`, the station and
+  other places named Rovereto precede the remaining places in the municipality.
+- A complete place name combined with its municipality counts as an exact match. For
+  example, `duomo milano` ranks Milan's `Duomo` first.
+- An exact municipality name favours places in that municipality. By default, `bologna`
+  ranks Bologna Centrale ahead of the Bologna metro station in Rome. With `near` in Rome the
+  metro station ranks first. For complete query words, places less than 10 km from `near`
+  take precedence over otherwise comparable distant matches, including stations.
+- For a more distant municipality, the largest station outranks the nearest. Incomplete
+  words favour large stations regardless of location. The core treats a final word of one or
+  two letters as complete.
+
+Both `SearchStops` and `ListPlacesInBbox` return the `unavailable_feeds` list from `GetInfo`
+(`unavailable_graphs` in 3.2). A missing place may belong to one of these feeds.
+
+**Place references and pagination.** A place has no permanent ID because feed updates may
+change membership. The first entry in `stops` is the main stop and supplies the coordinates.
+Use `GetPlaces` with any member stop to resolve the place again. A plan may use that stop as
+`from_place` or `to_place` (3.3).
+
+`ListPlacesInBbox` orders places independently of `feed_id`. Rail and metro stations precede
+other places. Within each group, the core sorts by descending route count and then by main
+stop. This places major railway stations on the first page even in areas with large bus
+interchanges. The `page_token` preserves the sort key across rebuilds. A place may appear
+twice or disappear between pages if its route count changes or it gains or loses rail
+service.
+
+**Transport and limits.**
 
 | Client | Protocol |
 | --- | --- |
-| Native | gRPC over HTTP/2 without TLS, with prior knowledge (h2c). Messages can be gzip-compressed. |
-| Browser | gRPC-web over HTTP/1.1 or HTTP/2, from any origin (CORS). |
+| Native | gRPC over cleartext HTTP/2 with prior knowledge (h2c). Messages may use gzip compression. |
+| Browser | gRPC-web over HTTP/1.1 or HTTP/2 from any origin (CORS). |
 
-A request is a gRPC call when its `content-type` starts with
-`application/grpc`. An unknown service or method answers `UNIMPLEMENTED`.
-Server reflection (`grpc.reflection.v1`) is on.
+The core treats requests whose `content-type` begins with `application/grpc` as gRPC calls.
+An unknown service or method returns `UNIMPLEMENTED`. Server reflection
+(`grpc.reflection.v1`) is enabled.
 
-One HTTP/2 connection carries at most 16 requests at a time
-(`SETTINGS_MAX_CONCURRENT_STREAMS`); gRPC clients queue the others, and a client
-that needs more in parallel opens more connections. The core closes a connection
-when for 120 seconds the client accepts no bytes while the core writes, does not
-answer an HTTP/2 PING, or does not complete the headers of its next request over
-HTTP/1.1. An HTTP/2 client that answers PINGs but does not read keeps its
-connection, and at most 16 answers in the memory of the core. Both limits hold
-for the JSON API too.
+Each HTTP/2 connection supports at most 16 concurrent requests
+(`SETTINGS_MAX_CONCURRENT_STREAMS`). Clients queue excess requests or open additional
+connections for greater concurrency.
 
-A request message has at most 64 KiB, counted after decompression. A larger one
-answers `OUT_OF_RANGE`, or `RESOURCE_EXHAUSTED` when it is compressed.
+The core closes a connection if the client accepts no bytes during a write for 120 seconds
+or fails to complete the next HTTP/1.1 request headers within that period. HTTP/2 uses half
+that interval between keepalive PINGs and half to wait for a reply. An HTTP/2 client that
+answers PINGs while leaving responses unread retains its connection. The core
+holds at most 16 responses in memory for that connection. Both limits also apply to the JSON
+API.
 
-A call that is not finished within its `grpc-timeout` is stopped and answers
-`DEADLINE_EXCEEDED`. A `Plan` has 30 seconds at most, whatever the client asks for.
+The request message limit is 64 KiB after decompression. Oversized messages return
+`OUT_OF_RANGE` if uncompressed or `RESOURCE_EXHAUSTED` if compressed.
 
-Errors carry the `message` of the JSON API, and its `code` (1.1) in the
-`tm-error-code` metadata:
+The core stops a call when its `grpc-timeout` expires and returns `DEADLINE_EXCEEDED`. A
+`Plan` call has a maximum duration of 30 seconds even if the client specifies a longer
+deadline.
+
+**Errors.** Application errors carry the JSON API's `message` and report its `code` (1.1) in
+the `tm-error-code` metadata.
 
 | gRPC status | `tm-error-code` |
 | --- | --- |
 | `INVALID_ARGUMENT` | `invalid_request` |
 | `NOT_FOUND` | `not_found` |
 | `FAILED_PRECONDITION` | `outside_coverage`, `date_out_of_range` |
-| `RESOURCE_EXHAUSTED` | `payload_too_large`, `too_many_requests` with the seconds to wait in the `retry-after` metadata |
+| `RESOURCE_EXHAUSTED` | `payload_too_large` or `too_many_requests`. The latter includes the delay in seconds in `retry-after` metadata. |
 | `DEADLINE_EXCEEDED` | `timeout` |
 | `UNAVAILABLE` | `not_ready`, `graph_unavailable` |
 | `INTERNAL` | `internal` |
 
-An error of the gRPC layer itself, such as `UNIMPLEMENTED`, a `grpc-timeout` that is over or a message that is too
-large or cannot be decoded, has no `tm-error-code`.
+Errors from the gRPC layer itself carry no `tm-error-code`. Examples include
+`UNIMPLEMENTED`, an expired `grpc-timeout` and oversized or undecodable messages.
 
 ## 4. How the core uses the graph (non-normative)
 
