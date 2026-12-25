@@ -679,6 +679,7 @@ select {
 
 .own-vehicle__check {
   display: flex;
+  min-height: 24px;
   align-items: flex-start;
   gap: 8px;
   font-size: 0.85rem;
@@ -1577,6 +1578,12 @@ select {
   box-shadow: 0 0 0 2px rgb(0 0 0 / 10%);
 }
 
+.legend__header,
+.legend__toggle,
+.legend__network {
+  min-height: 24px;
+}
+
 .legend__header {
   display: flex;
   align-items: center;
@@ -1611,7 +1618,7 @@ select {
 .legend__list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   max-height: min(42vh, 340px);
   margin: 0;
   padding: 0 4px 0 0;
@@ -2110,6 +2117,7 @@ select {
 
   .legend__header {
     position: sticky;
+    z-index: 1;
     top: 0;
     background: var(--surface);
   }
