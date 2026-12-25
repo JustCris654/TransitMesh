@@ -27,9 +27,8 @@ export const DEFAULT_MODE_COLORS: Record<Mode, string> = {
 
 const HEX_COLOR = /^#[0-9A-F]{6}$/i
 const RAIL_CODE_PREFIX = /^\d+_/
-/** With every channel above this, a line cannot be seen on white and says nothing. Yellow and light blue are colours. */
 const NEAR_WHITE = 200
-const DARK_TEXT = '#1D2433'
+const DARK_TEXT = '#000000'
 const LIGHT_TEXT = '#FFFFFF'
 
 export interface LegColors {
@@ -66,7 +65,7 @@ export function resolveLegColors(leg: Leg): LegColors {
 
 /**
  * Line colour and readable text colour: the route's GTFS colour, else the
- * operator's (known graphs), else the mode's. A white line has that of its mode.
+ * operator's (known graphs), else the mode's.
  */
 export function resolveLineColors({ feedId, mode, route }: Line): LegColors {
   const routeColor = route?.color
@@ -76,9 +75,9 @@ export function resolveLineColors({ feedId, mode, route }: Line): LegColors {
       ? routeColor.toUpperCase()
       : ((mode !== 'rail' && getNetworkColor(feedId)) || DEFAULT_MODE_COLORS[mode])
   const routeTextColor = route?.text_color
-  if (routeTextColor && HEX_COLOR.test(routeTextColor) && routeColor && HEX_COLOR.test(routeColor))
+  if (routeTextColor && HEX_COLOR.test(routeTextColor) && contrast(color, routeTextColor) >= 4.5)
     return { color, textColor: routeTextColor.toUpperCase() }
-  return { color, textColor: getRelativeLuminance(color) > 0.45 ? DARK_TEXT : LIGHT_TEXT }
+  return { color, textColor: contrast(color, LIGHT_TEXT) >= 4.5 ? LIGHT_TEXT : DARK_TEXT }
 }
 
 export function getLegLabel(leg: Leg) {
@@ -191,10 +190,20 @@ function isNearWhite(hex: string) {
   return HEX_COLOR.test(hex) && [1, 3, 5].every((start) => parseInt(hex.slice(start, start + 2), 16) >= NEAR_WHITE)
 }
 
+export function lineCasing(color: string) {
+  return contrast(color, LIGHT_TEXT) >= 3 ? LIGHT_TEXT : '#1D2433'
+}
+
+function contrast(a: string, b: string) {
+  const x = getRelativeLuminance(a)
+  const y = getRelativeLuminance(b)
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+}
+
 function getRelativeLuminance(hex: string) {
   const channels = [1, 3, 5].map((start) => {
     const value = parseInt(hex.slice(start, start + 2), 16) / 255
-    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
   })
   return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
 }

@@ -395,7 +395,7 @@ function addItineraryLayers(map: MapLibreMap) {
     source: LEGS_SOURCE,
     filter: ['==', ['get', 'isWalk'], false],
     layout: { 'line-join': 'round', 'line-cap': 'round' },
-    paint: { 'line-color': '#FFFFFF', 'line-width': 10 },
+    paint: { 'line-color': ['get', 'casing'], 'line-width': 10 },
   })
   map.addLayer({
     id: 'legs-transit',
@@ -414,13 +414,13 @@ function addItineraryLayers(map: MapLibreMap) {
     layout: { 'line-join': 'round', 'line-cap': 'round' },
     paint: { 'line-color': ['get', 'color'], 'line-width': 6, 'line-dasharray': [0, 1.5] },
   })
-  // Rail legs get white "sleepers" so a train reads differently from a bus at a glance.
+  // Rail legs get contrasting "sleepers" so a train reads differently from a bus at a glance.
   map.addLayer({
     id: 'legs-rail-sleepers',
     type: 'line',
     source: LEGS_SOURCE,
     filter: ['==', ['get', 'mode'], 'rail'],
-    paint: { 'line-color': '#FFFFFF', 'line-width': 2.5, 'line-dasharray': [2.4, 2.4] },
+    paint: { 'line-color': ['get', 'casing'], 'line-width': 2.5, 'line-dasharray': [2.4, 2.4] },
   })
   map.addLayer({
     id: STOP_LAYERS[0],

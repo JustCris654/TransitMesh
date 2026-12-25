@@ -3,7 +3,7 @@ import type { MapLibreMap } from 'maplibre-gl'
 import type { Bbox, Itinerary, Mode } from '../api/contract.ts'
 import { boundsOfCoordinates, toLonLat } from './geo.ts'
 import { formatNetworkChange, formatNetworkChangeWalk } from './format.ts'
-import { getLegLabel, getLegOperator, getNetworkChange, isSharedLeg, isTransitLeg, resolveLegColors } from './legs.ts'
+import { getLegLabel, getLegOperator, getNetworkChange, isSharedLeg, isTransitLeg, lineCasing, resolveLegColors } from './legs.ts'
 import { getParkingLabel, isParkingPlace, splitPushed } from './own-vehicle.ts'
 
 export type StopKind = 'board' | 'alight' | 'intermediate'
@@ -11,6 +11,7 @@ export type StopKind = 'board' | 'alight' | 'intermediate'
 export interface LegFeatureProperties {
   mode: Mode
   color: string
+  casing: string
   /** On foot, also beside the own vehicle. */
   isWalk: boolean
   /** Ridden on a shared vehicle. */
@@ -71,18 +72,20 @@ const EMPTY_FEATURES: ItineraryFeatures = {
  */
 export function toItineraryFeatures(itinerary: Itinerary | null): ItineraryFeatures {
   if (!itinerary) return EMPTY_FEATURES
-  const legFeatures = itinerary.legs.flatMap((leg) =>
-    splitPushed(leg).map(({ coordinates, isPushed }): Feature<GeoLineString, LegFeatureProperties> => ({
+  const legFeatures = itinerary.legs.flatMap((leg) => {
+    const { color } = resolveLegColors(leg)
+    return splitPushed(leg).map(({ coordinates, isPushed }): Feature<GeoLineString, LegFeatureProperties> => ({
       type: 'Feature',
       geometry: { type: 'LineString', coordinates },
       properties: {
         mode: leg.mode,
-        color: resolveLegColors(leg).color,
+        color,
+        casing: lineCasing(color),
         isWalk: leg.mode === 'walk' || isPushed,
         isShared: isSharedLeg(leg),
       },
-    })),
-  )
+    }))
+  })
 
   const interchanges = itinerary.legs.flatMap((leg, index): InterchangeMarker[] => {
     const change = getNetworkChange({ legs: itinerary.legs, index })
