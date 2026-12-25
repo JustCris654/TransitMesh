@@ -705,7 +705,7 @@ def smoke_feed(feed, args, data_dir):
     env = dict(os.environ)
     env.update(
         TM_FEED_ID=feed["id"],
-        TM_GTFS_PATH=path,
+        TM_FEED_PATH=path,
         TM_GRAPH_ADDR=f"127.0.0.1:{port}",
         TM_FEED_NAME=feed["feed_name"],
         TM_FEED_LICENCE_NAME=feed["licence_name"],
@@ -1198,7 +1198,7 @@ def compose_settings(catalog):
     return {
         "file": c.get("file", COMPOSE_FILE),
         "data_dir": c.get("data_dir", DEFAULT_DATA_DIR).rstrip("/"),
-        # Web panel subtitle region (VITE_TM_REGION); None keeps the web default.
+        # Web panel subtitle region (VITE_TM_REGION); None names none.
         "region": c.get("region"),
         # Compose project name, so this stack never takes over the default
         # stack's containers; None keeps the directory-based default.
@@ -1287,7 +1287,7 @@ def compose_text(catalog, out_name=None, catalog_path=DEFAULT_CATALOG):
         w("    environment:")
         w(f"      TM_GRAPH_ADDR: {yq(f'0.0.0.0:{port}')}")
         w(f"      TM_FEED_ID: {yq(f['id'])}")
-        w(f"      TM_GTFS_PATH: {yq(f['file'])}")
+        w(f"      TM_FEED_PATH: {yq(f['file'])}")
         w(f"      TM_FEED_NAME: {yq(f['feed_name'])}")
         w(f"      TM_FEED_LICENCE_NAME: {yq(f['licence_name'])}")
         w(f"      TM_FEED_LICENCE_URL: {yq(f['licence_url'])}")

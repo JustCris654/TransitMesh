@@ -32,7 +32,7 @@ fn answers_as_the_gtfs_of_the_same_operator() {
             continue;
         }
         let [netex, gtfs] = [data.join(operator), gtfs].map(|path| {
-            let feed = Feed::load(&path, FeedMeta::actv(operator)).expect("feed loads");
+            let feed = Feed::load(&path, FeedMeta::new(operator)).expect("feed loads");
             eprintln!(
                 "{operator}: {:?}, {} shapes, loaded in {} ms, {:?}",
                 feed.info.counts,

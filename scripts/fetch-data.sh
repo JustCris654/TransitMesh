@@ -6,8 +6,8 @@
 #     catalog says so), via scripts/feeds.py and scripts/clip-gtfs.py;
 #   - the catalog's Geofabrik OSM extract and its polygon (nord-est, or the
 #     whole of Italy for feeds/italy.json);
-#   - data/osm/actv-walk.osm.pbf: walkable ways around the ACTV stops
-#     (single-graph default, TM_SINGLE=1 in scripts/dev.sh);
+#   - data/osm/actv-walk.osm.pbf: walkable ways around the ACTV stops, for the
+#     tests of core/tests/real_extract.rs;
 #   - data/osm/region-walk.osm.pbf: walkable ways for the multi-graph setup,
 #     by default the whole extract (feeds/README.md);
 #   - data/osm/boundaries.osm.pbf: the Italian municipalities of the extract, for

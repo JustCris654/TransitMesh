@@ -64,7 +64,7 @@ TM_REGISTER_TOKEN=a-long-secret \
   --register-url http://127.0.0.1:8080
 ```
 
-Half a second after the graph has read its file, the core plans with it. The [licence and the credit](data-licences.md) go from here to every client. Set them for each feed, or a graph shows the texts of another one.
+Half a second after the graph has read its file, the core plans with it. The [licence and the credit](data-licences.md) go from here to every client. Set them for each feed: without them the core says that the licence is not stated.
 
 ## Ask for a journey
 
@@ -160,4 +160,4 @@ TransitMesh is a prototype.
 - A network that would help only through a long detour is not asked: see [the choice of the networks](internals/search.md#which-networks-are-asked).
 - When the clocks change, trips of the service day before or after can be an hour wrong in a plan.
 - The APIs have no accounts and no limit for each client. A public core needs [a proxy in front](deploy.md#put-it-on-the-internet).
-- The web app is only in Italian, and some of its texts suppose that the networks are Italian too.
+- The web app is only in Italian.

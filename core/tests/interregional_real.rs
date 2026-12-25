@@ -73,7 +73,7 @@ async fn start() -> Arc<Planner> {
     for (id, file) in FEEDS {
         let path = data(&format!("gtfs/{file}"));
         let feed = tokio::task::spawn_blocking(move || {
-            tm_graph::Feed::load(&path, tm_graph::FeedMeta::preset(id)).expect("feed loads")
+            tm_graph::Feed::load(&path, tm_graph::FeedMeta::new(id)).expect("feed loads")
         })
         .await
         .unwrap();

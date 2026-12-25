@@ -17,7 +17,7 @@ pub fn fixture_dir() -> PathBuf {
 }
 
 pub fn load_fixture() -> Feed {
-    Feed::load(&fixture_dir(), FeedMeta::actv("tiny")).expect("fixture loads")
+    Feed::load(&fixture_dir(), FeedMeta::new("tiny")).expect("fixture loads")
 }
 
 /// A copy of the fixture to change; the test removes it.

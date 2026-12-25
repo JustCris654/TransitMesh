@@ -31,7 +31,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8081"
       TM_FEED_ID: "actv-aut"
-      TM_GTFS_PATH: "data/gtfs/actv_aut.zip"
+      TM_FEED_PATH: "data/gtfs/actv_aut.zip"
       TM_FEED_NAME: "ACTV automobilistico (bus + tram)"
       TM_FEED_LICENCE_NAME: "IODL 2.0 / CC BY (Comune di Venezia open data regulation, art. 6)"
       TM_FEED_LICENCE_URL: "https://actv.avmspa.it/sites/default/files/Regolamento%20COdiVE_open_data.pdf"
@@ -51,7 +51,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8082"
       TM_FEED_ID: "mom-treviso"
-      TM_GTFS_PATH: "data/gtfs/mom_treviso.zip"
+      TM_FEED_PATH: "data/gtfs/mom_treviso.zip"
       TM_FEED_NAME: "MOM Mobilità di Marca (Treviso buses)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -70,7 +70,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8083"
       TM_FEED_ID: "trenitalia-veneto"
-      TM_GTFS_PATH: "data/gtfs/trenitalia_veneto.zip"
+      TM_FEED_PATH: "data/gtfs/trenitalia_veneto.zip"
       TM_FEED_NAME: "Trenitalia (rail, clipped to the nord-est extract)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -89,7 +89,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8084"
       TM_FEED_ID: "actv-nav"
-      TM_GTFS_PATH: "data/gtfs/actv_nav.zip"
+      TM_FEED_PATH: "data/gtfs/actv_nav.zip"
       TM_FEED_NAME: "ACTV navigazione (vaporetti)"
       TM_FEED_LICENCE_NAME: "IODL 2.0 / CC BY (Comune di Venezia open data regulation, art. 6)"
       TM_FEED_LICENCE_URL: "https://actv.avmspa.it/sites/default/files/Regolamento%20COdiVE_open_data.pdf"
@@ -109,7 +109,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8085"
       TM_FEED_ID: "tt-urbano"
-      TM_GTFS_PATH: "data/gtfs/tt_urbano.zip"
+      TM_FEED_PATH: "data/gtfs/tt_urbano.zip"
       TM_FEED_NAME: "Trentino trasporti urbano (Trento, Rovereto)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -128,7 +128,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8086"
       TM_FEED_ID: "tt-extra"
-      TM_GTFS_PATH: "data/gtfs/tt_extraurbano.zip"
+      TM_FEED_PATH: "data/gtfs/tt_extraurbano.zip"
       TM_FEED_NAME: "Trentino trasporti extraurbano (bus + Trento-Male railway)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -147,7 +147,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8087"
       TM_FEED_ID: "sta"
-      TM_GTFS_PATH: "data/gtfs/sta.zip"
+      TM_FEED_PATH: "data/gtfs/sta.zip"
       TM_FEED_NAME: "Alto Adige / Suedtirol public transport (STA)"
       TM_FEED_LICENCE_NAME: "CC0 1.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/publicdomain/zero/1.0/"
@@ -166,7 +166,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8088"
       TM_FEED_ID: "tper-bo"
-      TM_GTFS_PATH: "data/gtfs/tper_bologna.zip"
+      TM_FEED_PATH: "data/gtfs/tper_bologna.zip"
       TM_FEED_NAME: "TPER Bologna (bus)"
       TM_FEED_LICENCE_NAME: "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/3.0/it/"
@@ -185,7 +185,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8089"
       TM_FEED_ID: "tper-fe"
-      TM_GTFS_PATH: "data/gtfs/tper_ferrara.zip"
+      TM_FEED_PATH: "data/gtfs/tper_ferrara.zip"
       TM_FEED_NAME: "TPER Ferrara (bus)"
       TM_FEED_LICENCE_NAME: "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/3.0/it/"
@@ -204,7 +204,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8090"
       TM_FEED_ID: "tper-mx"
-      TM_GTFS_PATH: "data/gtfs/tper_mx.zip"
+      TM_FEED_PATH: "data/gtfs/tper_mx.zip"
       TM_FEED_NAME: "Marconi Express (Bologna airport people mover)"
       TM_FEED_LICENCE_NAME: "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/3.0/it/"
@@ -289,6 +289,7 @@ services:
     image: transitmesh-web
     environment:
       TM_CORE_URL: http://core:8080
+      VITE_TM_REGION: "Nord-est"
     depends_on:
       core:
         condition: service_healthy

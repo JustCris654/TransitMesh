@@ -15,7 +15,7 @@ fn netex_dir() -> PathBuf {
 }
 
 fn load(path: PathBuf) -> Feed {
-    Feed::load(&path, FeedMeta::actv("tiny")).expect("dataset loads")
+    Feed::load(&path, FeedMeta::new("tiny")).expect("dataset loads")
 }
 
 async fn ok(app: &Router, uri: &str, body: Option<Value>) -> Value {
@@ -164,13 +164,13 @@ fn reads_archives_in_a_directory() {
         ("<\0?\0x\0m\0l\0", "XML in UTF-16 is not supported"),
     ] {
         std::fs::write(dir.join("lines/T1"), content).unwrap();
-        let error = Feed::load(&dir, FeedMeta::actv("tiny")).err().unwrap().0;
+        let error = Feed::load(&dir, FeedMeta::new("tiny")).err().unwrap().0;
         assert!(error.contains("lines/T1: "), "{error}");
         assert!(error.contains(expected), "{error}");
     }
     // GTFS, although there is XML next to it.
     std::fs::write(dir.join("stops.txt"), "").unwrap();
-    let error = Feed::load(&dir, FeedMeta::actv("tiny")).err().unwrap().0;
+    let error = Feed::load(&dir, FeedMeta::new("tiny")).err().unwrap().0;
     assert!(error.contains("agency.txt"), "{error}");
     std::fs::remove_dir_all(&dir).unwrap();
 

@@ -10,7 +10,7 @@ tm-graph --feed-id longwy --licence-name "Licence Ouverte 2.0" \
   --attribution "TGL, réseau de transport du Grand Longwy" ...
 ```
 
-The core passes them on, in `GET /info` and in `GetInfo`: `feeds` has the licence of each network, `attributions` the lines to show. The web app shows them in the corner of its map, and an app of your own should show them too. A graph without these options sends the texts of another feed, which are wrong for yours.
+The core passes them on, in `GET /info` and in `GetInfo`: `feeds` has the licence of each network, `attributions` the lines to show. The web app shows them in the corner of its map, and an app of your own should show them too. Without these options a graph says that the licence is "not stated", and gives the publisher named in the timetable as the credit.
 
 **The map.** The streets are data of [OpenStreetMap](https://www.openstreetmap.org/copyright), under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). The core puts `© OpenStreetMap contributors` first in `attributions` by itself. The parking places come from the same map.
 

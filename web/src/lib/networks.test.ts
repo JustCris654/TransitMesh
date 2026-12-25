@@ -75,9 +75,10 @@ describe('feed labels', () => {
 
 describe('subtitle', () => {
   it('lists up to three networks and counts more', () => {
-    expect(formatNetworksSubtitle(['ACTV'])).toBe('Venezia · Mestre: bus e tram ACTV')
-    expect(formatNetworksSubtitle(['ACTV', 'MOM', 'Trenitalia'])).toBe('Veneto: ACTV, MOM e Trenitalia')
-    expect(formatNetworksSubtitle(getCoverageEntries(NORTHEAST_FEEDS).map((entry) => entry.operator))).toBe('Nord-est: 7 reti')
+    expect(formatNetworksSubtitle([])).toBe('')
+    expect(formatNetworksSubtitle(['ACTV'])).toBe('ACTV')
+    expect(formatNetworksSubtitle(['ACTV', 'MOM', 'Trenitalia'], 'Veneto')).toBe('Veneto: ACTV, MOM e Trenitalia')
+    expect(formatNetworksSubtitle(getCoverageEntries(NORTHEAST_FEEDS).map((entry) => entry.operator))).toBe('7 reti')
     expect(formatNetworksSubtitle(['A', 'B', 'C', 'D'], 'Italia')).toBe('Italia: 4 reti')
   })
 })
@@ -106,10 +107,9 @@ describe('coverage', () => {
     expect(toCoverageFeatures(entries).features).toEqual([])
   })
 
-  it('frames the whole region only when several graphs have a coverage', () => {
+  it('frames all the networks that have a coverage', () => {
     expect(getRegionBbox(feeds)).toEqual([11.514333, 45.006422, 12.877796, 46.200498])
-    expect(getRegionBbox([feeds[0]])).toBeNull()
-    expect(getRegionBbox([feeds[0], { ...feeds[1], bbox: null }])).toBeNull()
+    expect(getRegionBbox([feeds[0], { ...feeds[1], bbox: null }])).toEqual(feeds[0].bbox)
     expect(getRegionBbox([])).toBeNull()
   })
 })
@@ -117,7 +117,7 @@ describe('coverage', () => {
 describe('credits', () => {
   it('credits every source once with its licence, and OpenStreetMap last', () => {
     const credits = getCredits(NORTHEAST_FEEDS)
-    expect(credits[0]).toEqual({ text: 'ACTV S.p.A. / Comune di Venezia (CC BY)', url: feeds[0].licence.url })
+    expect(credits[0]).toEqual({ text: feeds[0].licence.attribution, url: feeds[0].licence.url })
     expect(credits.map(({ text }) => text)).toContain('Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)')
     expect(new Set(credits.map(({ text }) => text)).size).toBe(credits.length)
     expect(credits[credits.length - 1].text).toBe('© OpenStreetMap contributors')

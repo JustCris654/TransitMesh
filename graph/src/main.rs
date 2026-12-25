@@ -24,7 +24,10 @@ async fn main() -> std::io::Result<()> {
             std::process::exit(2);
         }
     };
-    tracing::info!(addr = %config.addr, feed_path = %config.feed_path.display(), feed_id = %config.feed_id, "starting graph");
+    tracing::info!(addr = %config.addr, feed_path = %config.feed_path.display(), feed_id = %config.meta.feed_id, "starting graph");
+    if config.meta.licence_name.is_none() {
+        tracing::warn!("no licence set, clients are told so: --licence-name, --licence-url, --attribution");
+    }
 
     // Bind first so /health answers "loading" while the feed loads.
     let listener = tokio::net::TcpListener::bind(&config.addr).await?;
@@ -35,7 +38,7 @@ async fn main() -> std::io::Result<()> {
     let period = Duration::from_secs(config.register_interval_s);
     let (ready, loaded) = tokio::sync::oneshot::channel();
     tokio::task::spawn_blocking(
-        move || match Feed::load(&config.feed_path, config.feed_meta()) {
+        move || match Feed::load(&config.feed_path, config.meta) {
             Ok(feed) => {
                 tm_graph::release_freed_memory();
                 let counts = &feed.info.counts;
