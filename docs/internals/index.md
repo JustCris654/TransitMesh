@@ -10,7 +10,7 @@ TransitMesh separates street routing and journey search from timetable storage. 
 
 Operators update their timetables independently, often every few weeks. Street maps may need updating only a few times a year. Each graph holds the data that changes together for one feed, including the calendar, route geometry and real-time updates. Graphs need no knowledge of each other. Stop IDs need only be unique within a feed because the core identifies a stop by its feed and stop ID.
 
-Operators can deploy graphs near their data and share them among cores. Even a small network can run independently. For example, the Longwy graph loaded in milliseconds and used 10 MB in the [guide deployment](../deploy.md) measured in Linux containers with a release build, published on 25 December 2026.
+Operators can deploy graphs near their data and share them among cores. A small urban feed can load in milliseconds. In the [guide deployment](../deploy.md), the Longwy graph used 10 MB after the example request. The figures published on 25 December 2026 used release builds in Linux containers. The host hardware and build revision were not recorded.
 
 If a graph fails during a search or exceeds the 5-second timeout, the core continues with the remaining graphs and reports the failure in `warnings`. If all queried graphs fail, the core returns an error.
 
@@ -22,7 +22,7 @@ A walking path between stops can connect networks whose operators publish no com
 
 The core never reads a timetable file. Its index of stops, routes and transfers stays small relative to the street network even with 44 feeds, and needs no entry per scheduled trip.
 
-Each core must hold the entire street network in memory. In the [Italy measurements](performance.md) published in December 2026, the core used 4.2 GB on macOS for an extract with 67.6 million nodes. The core loads streets once at startup, so a map update requires a restart.
+Each core must hold the entire street network in memory. In the [street network benchmark](../../core/README.md#size-and-speed) published on 23 December 2026, the core used 4.2 GB on macOS for an extract with 67.6 million nodes. The core loads streets once at startup, so a map update requires a restart.
 
 See [Streets and vehicles](streets.md) and [Timetables and real-time updates](graphs.md) for the two data models.
 
@@ -30,13 +30,13 @@ See [Streets and vehicles](streets.md) and [Timetables and real-time updates](gr
 
 RAPTOR searches in rounds. The first round finds stops reachable with one transit leg, the second considers journeys with two legs, and so on. Before each round the core requests patterns serving newly reached stops in the schedule window. A pattern groups trips that serve the same stops without overtaking.
 
-The core sends at most one pattern request per graph per round, in parallel. Each response covers the whole pattern for the requested interval, so the core can reuse it at other stops and in later rounds.
+The core queries graphs in parallel, usually with one pattern request per graph per round. It splits larger stop lists into batches. Each response covers the whole pattern for the requested interval, so the core can reuse it at other stops and in later rounds.
 
 ![The core queries the bus graph in round one, both graphs in round two and the rail graph in round three. A walk connects the village bus to the train into the city. No further transfer improves the arrival time.](../images/rounds.svg)
 
 A search usually needs only a fraction of the available timetables. In the ten-feed [Docker benchmark](../../bench/results/results.md) published on 23 December 2026, median p50 latency across the test pairs was about 5 ms on an Apple M4 Max. These measurements predate the search and timetable optimisations in #75 and #77.
 
-Precomputation takes milliseconds to seconds in the examples below. Graphs build patterns and the core computes walking transfers. Neither service precomputes journeys. Algorithms that precompute shortcuts can answer faster, but minutes or hours of preprocessing may need repeating after each timetable update. TransitMesh also limits queries to networks near the origin and destination and connected networks in a corridor between them. This heuristic can miss journeys that require a long detour.
+Graphs build patterns and the core computes walking transfers. This precomputation took milliseconds to seconds in the [published tests](performance.md). Neither service precomputes journeys. Algorithms that precompute shortcuts can answer faster, but minutes or hours of preprocessing may need repeating after each timetable update. TransitMesh also limits queries to networks near the origin and destination and connected networks in a corridor between them. This heuristic can miss journeys that require a long detour.
 
 [Search algorithm](search.md) describes the rounds. [Journey search in motion](plan-in-motion.md) illustrates them with recorded requests.
 

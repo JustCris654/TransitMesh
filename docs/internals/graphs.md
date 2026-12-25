@@ -16,7 +16,7 @@ RAPTOR scans a pattern once, boarding the earliest feasible trip at each stop. T
 
 The graph first groups trips by route, stop sequence and boarding and alighting restrictions. In order of first departure, it assigns each trip to the first pattern in its group that preserves FIFO, creating a pattern if necessary. For example, 943 groups produced 950 patterns in the [ACTV benchmark](../../graph/README.md#performance-actv-feed_version-e51d7f890eb9) published on 23 December 2026.
 
-The graph stores each pattern's times in contiguous rows, one per trip. Two binary searches locate the rows that overlap a query window. At import time the graph also groups rows whose arrival and departure times match at every stop after a whole-day shift, including a shift of zero. Queries can then check for duplicate departures among these candidates without scanning the entire pattern. The service calendar, train number, bicycle filter and real-time data determine which copies a query can omit.
+The graph stores each pattern's times in contiguous rows, one per trip. Two binary searches locate the rows that overlap a query window. At import time the graph also groups rows whose times at every stop are identical or differ by a constant whole-day offset. Queries can then check for duplicate departures among these candidates without scanning the entire pattern. The service calendar, train number, bicycle filter and real-time data determine which copies a query can omit.
 
 ## Service days and time zones
 
@@ -36,11 +36,11 @@ With `--realtime`, the graph polls its sources every 30 seconds by default. The 
 
 A delay can allow another vehicle to overtake. Keeping updated instances separate preserves FIFO without requiring the search to handle delays explicitly.
 
-Even without a trip update, a recent vehicle position can show that a bus has left a stop or is still approaching it. The graph checks nearby departures before copying a trip instance. It retains a position-only update only if a boarding time changes. The search, departure boards, trip details and itinerary refreshes then use the same corrected times.
+Even without a trip update, a recent vehicle position can show that a bus has left a stop or is still approaching it. The graph checks nearby departures before copying a trip instance. A position alone produces an update only if it changes a boarding time. The vehicle cannot reach the next stop before the measurement time plus the estimated remaining travel time. The search, departure boards, trip details and itinerary refreshes then use the same corrected times.
 
-The graph builds each overlay outside the request path and swaps it in atomically. The core requests the version identified in the first response in subsequent calls to that graph during the search. The graph retains the two latest versions. If the requested version has expired, the graph uses the current version.
+The graph builds each overlay outside the request path and swaps it in atomically. On subsequent calls to the same graph during a search, the core requests the version from the first response. The graph retains the two latest versions. If the requested version has expired, the graph uses the current version.
 
-If a source temporarily omits a trip, the graph can retain its predictions for up to 10 minutes from the last report, provided at least one source remains active. A vehicle last seen waiting at the first stop can continue to appear there until reporting resumes. Cancellations and added trips follow a different rule. If their source falls silent, the graph retains them until the trip ends. A valid response from that source that omits the trip withdraws the cancellation or addition.
+If a source temporarily omits a trip, the graph can retain its predictions for up to 10 minutes from the last report, provided at least one source remains active. Fresh positions can constrain those times without restarting the retention period. During that period, a vehicle last seen waiting at its first stop can continue to delay the predicted departure for at most 20 minutes after the scheduled departure. Cancellations and added trips follow a different rule. If their source falls silent, the graph retains them until the trip ends. A valid response from that source that omits the trip withdraws the cancellation or addition.
 
 ## Unsupported data
 

@@ -18,9 +18,9 @@ In the Docker benchmark published on 23 December 2026, the median p50 latency ac
 
 ## Graph calls per plan
 
-The three-graph test used ACTV in Venice, MOM in Treviso and Trenitalia Veneto over HTTP, with the street network of north-east Italy. Each request specified Wednesday at 08:00 and up to five itineraries. The round count includes all primary searches, including later departures. These results were published on 25 December 2026.
+The release build used the street network of north-east Italy and three graph services in the same process, connected over loopback HTTP. The feeds were ACTV in Venice, MOM in Treviso and Trenitalia Veneto. Each request specified Wednesday at 08:00 and up to five itineraries. The table shows the first request for each pair, published on 23 December 2026. Only the first pair incurred the initial calendar queries. Rounds include searches for later departures.
 
-| Journey | Total | Graph wait | Calls | Rounds | Itineraries using two networks |
+| Journey | Total | Graph wait | Calls | Rounds | Itineraries using at least two networks |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Venice to Padova | 4 ms | 2 ms | 23 | 20 | 3 of 5 |
 | Mestre to Treviso | 3 ms | 2 ms | 19 | 19 | 3 of 5 |
@@ -52,6 +52,6 @@ Requests without a vehicle showed no measurable overhead. The [core README](../.
 
 ## Nationwide deployment
 
-The Italy deployment used 44 feeds and 67.6 million OSM nodes. The core became ready in 5.3 seconds and used 4.25 GB of resident memory on macOS. Rebuilding the planner after a graph update took 1.1 seconds. The 44 graphs used about 2.7 GB in total.
+The core measurements published on 25 December 2026 used 44 feeds and 67.6 million OSM nodes. The core became ready in 5.3 seconds and used 4.25 GB of resident memory on macOS. Rebuilding the planner after a graph update took 1.1 seconds.
 
-The largest feed covered buses in Tuscany. Its 209,000 trips occupied 0.9 GB and loaded in 5 seconds on a machine with 22 threads. The processor model for that test was not recorded. These figures were published on 25 December 2026.
+The graph measurements came from a separate Docker deployment on 2 December 2026. The 44 graphs used about 2.7 GB of resident memory in total. The largest graph served 209,000 bus trips in Tuscany, used 0.9 GB and loaded in 5 seconds on a machine with 22 threads. The processor model for that test was not recorded.
