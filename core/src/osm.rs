@@ -348,7 +348,7 @@ fn mark<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<Kind> 
         }
     }
     match highway {
-        "crossing" if has_signals => Some(Kind::SignalCrossing),
+        "crossing" | "traffic_signals" if has_signals => Some(Kind::SignalCrossing),
         "elevator" => Some(Kind::Elevator),
         _ => None,
     }
