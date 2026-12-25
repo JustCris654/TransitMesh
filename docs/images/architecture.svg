@@ -16,8 +16,8 @@
 <text x="60" y="232" class="q">for all networks</text>
 <rect x="247" y="158" width="183" height="96" rx="8" class="area"/>
 <text x="263" y="185" class="b">Stops</text>
-<text x="263" y="210" class="q">All feeds linked to</text>
-<text x="263" y="232" class="q">the street network</text>
+<text x="263" y="210" class="q">Stops from all feeds</text>
+<text x="263" y="232" class="q">linked to streets</text>
 <rect x="450" y="158" width="183" height="96" rx="8" class="area"/>
 <text x="466" y="185" class="b">Walking transfers</text>
 <text x="466" y="210" class="q">Between stops,</text>
@@ -57,7 +57,7 @@
 <circle cx="574" cy="372" r="5" class="stop"/>
 <circle cx="620" cy="372" r="5" class="stop"/>
 <text x="476" y="406" class="b">Graph</text>
-<text x="476" y="432" class="q">Independent of peers</text>
+<text x="476" y="432" class="q">No calls to peers</text>
 <path d="M536 272L536 342" class="arrow"/>
 <path d="M531.4 334.3L536 342L540.6 334.3" class="arrow"/>
 <path d="M564 346L564 276" class="arrow"/>

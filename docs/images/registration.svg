@@ -13,15 +13,15 @@
 <path d="M730 180L150 180" class="arrow"/>
 <path d="M157.7 175.4L150 180L157.7 184.6" class="arrow"/>
 <text x="440" y="171" class="m" text-anchor="middle">GET /v1/feed</text>
-<text x="440" y="202" class="q" text-anchor="middle">Verify feed ID and version</text>
+<text x="440" y="202" class="q" text-anchor="middle">Checks feed ID and version</text>
 <path d="M730 238L150 238" class="arrow"/>
 <path d="M157.7 233.4L150 238L157.7 242.6" class="arrow"/>
 <text x="440" y="229" class="m" text-anchor="middle">202 pending</text>
-<text x="724" y="264" class="q" text-anchor="end">Batch registrations for 0.5 s</text>
+<text x="724" y="264" class="q" text-anchor="end">Batches registrations for 0.5 s</text>
 <path d="M730 296L150 296" class="arrow"/>
 <path d="M157.7 291.4L150 296L157.7 300.6" class="arrow"/>
 <text x="440" y="287" class="m" text-anchor="middle">GET /v1/stops, /v1/routes</text>
-<text x="724" y="322" class="q" text-anchor="end">Build and activate the new planner</text>
+<text x="724" y="322" class="q" text-anchor="end">Builds and activates the new planner</text>
 <path d="M150 360L730 360" class="arrow"/>
 <path d="M722.3 364.6L730 360L722.3 355.4" class="arrow"/>
 <text x="440" y="351" class="m" text-anchor="middle">POST /admin/graphs</text>
