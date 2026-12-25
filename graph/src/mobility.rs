@@ -258,7 +258,7 @@ fn stop_detail(
         .filter(|&s| feed.stops[s as usize].is_boarding)
         .ok_or_else(|| not_found("stop_id", stop_id))?;
     let active = feed.calendar.active_services(date);
-    let dates = copy_dates(feed, date, NaiveDate::MIN..=NaiveDate::MAX);
+    let runs_on = runs_beside(feed, date, NaiveDate::MIN..=NaiveDate::MAX);
     let mut routes = routes_at(feed, stop);
     let mut departures: Vec<StopDeparture> = Vec::new();
     for &index in &feed.stop_patterns[stop as usize] {
@@ -267,7 +267,7 @@ fn stop_detail(
             let trip = &feed.trips[trip as usize];
             let is_listed = active[trip.service as usize]
                 && overlay.is_none_or(|o| o.run(&trip.trip_id, date).is_none())
-                && !is_copy(feed, overlay, trip, date, &dates, false);
+                && !is_copy(feed, overlay, trip, date, &runs_on, false);
             if is_listed {
                 departures.extend(departures_at(feed, &Ride::of_trip(feed, trip), stop));
             }
@@ -278,7 +278,7 @@ fn stop_detail(
         if run.stops.contains(&stop)
             && !ride
                 .trip
-                .is_some_and(|t| is_copy(feed, overlay, t, date, &dates, false))
+                .is_some_and(|t| is_copy(feed, overlay, t, date, &runs_on, false))
         {
             routes.push(run.route);
             departures.extend(departures_at(feed, &ride, stop));
@@ -442,7 +442,7 @@ fn calls_between<'a>(
     let last = date_of(to, tz)?.succ_opt()?;
 
     for date in first.iter_days().take_while(|&date| date <= last) {
-        let dates = copy_dates(feed, date, first..=last);
+        let runs_on = runs_beside(feed, date, first..=last);
         let start = day_start(date, tz);
         let active = feed.calendar.active_services(date);
         for (&stop, calls) in &mut calls {
@@ -455,7 +455,7 @@ fn calls_between<'a>(
                         let trip = &feed.trips[pattern.trips[row] as usize];
                         let is_listed = active[trip.service as usize]
                             && overlay.is_none_or(|o| o.run(&trip.trip_id, date).is_none())
-                            && !is_copy(feed, overlay, trip, date, &dates, false);
+                            && !is_copy(feed, overlay, trip, date, &runs_on, false);
                         if is_listed {
                             calls.push(Call {
                                 at: start + i64::from(pattern.departures(row)[position]),
@@ -472,7 +472,7 @@ fn calls_between<'a>(
             for (position, stop) in run.stops.iter().enumerate() {
                 let Some(calls) = calls.get_mut(stop) else { continue };
                 let ride = Ride::of_run(feed, run);
-                if ride.trip.is_some_and(|t| is_copy(feed, overlay, t, date, &dates, false)) {
+                if ride.trip.is_some_and(|t| is_copy(feed, overlay, t, date, &runs_on, false)) {
                     continue;
                 }
                 let at = start + i64::from(ride.expected(position).1);
@@ -485,19 +485,20 @@ fn calls_between<'a>(
     Some(calls)
 }
 
-/// Compare service days only when the shift used by the timetable also
-/// puts the two departures at the same instant on a board.
-fn copy_dates(
+/// Whether a service runs on another of the `dates` of a board. Only on those whose shift
+/// in the timetable also puts two departures at the same instant.
+fn runs_beside(
     feed: &Feed,
     date: NaiveDate,
     dates: RangeInclusive<NaiveDate>,
-) -> impl Fn(&NaiveDate) -> bool {
+) -> impl Fn(u32, NaiveDate) -> bool + '_ {
     let tz = feed.tz();
     let start = day_start(date, tz);
-    move |&other| {
-        other == date
+    move |service, other| {
+        let is_beside = other == date
             || dates.contains(&other)
-                && day_start(other, tz) - start == (other - date).num_days() * i64::from(DAY)
+                && day_start(other, tz) - start == (other - date).num_days() * i64::from(DAY);
+        is_beside && feed.calendar.runs_on(service, other)
     }
 }
 
