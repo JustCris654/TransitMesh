@@ -11,7 +11,7 @@ use tm_contract::realtime::RealtimeState;
 use tm_contract::{ErrorCode, Geometry, LatLon, Mode, ServiceTime};
 
 use crate::error::ApiError;
-use crate::geo::line_length_m;
+use crate::geo::{contains, line_length_m};
 use crate::raptor::{Journey, StoredPattern};
 use crate::walk::WalkPath;
 
@@ -79,18 +79,15 @@ pub fn check_feed_date<'a>(
     ))
 }
 
-/// 400 unless `p` is a finite WGS84 coordinate.
+/// 400 unless `p` is a WGS84 coordinate.
 pub fn check_point(p: LatLon, which: &str) -> Result<[f64; 2], ApiError> {
-    let is_valid = p.lat.is_finite()
-        && p.lon.is_finite()
-        && (-90.0..=90.0).contains(&p.lat)
-        && (-180.0..=180.0).contains(&p.lon);
-    if !is_valid {
+    let point = [p.lon, p.lat];
+    if !contains([-180.0, -90.0, 180.0, 90.0], point) {
         return Err(ApiError::invalid_request(format!(
             "{which} must have lat in -90..90 and lon in -180..180"
         )));
     }
-    Ok([p.lon, p.lat])
+    Ok(point)
 }
 
 /// 400 unless the vehicle can be used as it asks for.
@@ -100,23 +97,12 @@ pub fn check_own_vehicle(own: &OwnVehicle) -> Result<(), ApiError> {
     Ok(())
 }
 
-pub fn origin_place(p: LatLon) -> Place {
+/// A place that is no stop.
+pub fn place_at(name: impl Into<String>, [lon, lat]: [f64; 2]) -> Place {
     Place {
-        name: "Origin".into(),
-        lat: p.lat,
-        lon: p.lon,
-        stop_id: None,
-        feed_id: None,
-        station_id: None,
-        parking: None,
-    }
-}
-
-pub fn destination_place(p: LatLon) -> Place {
-    Place {
-        name: "Destination".into(),
-        lat: p.lat,
-        lon: p.lon,
+        name: name.into(),
+        lat,
+        lon,
         stop_id: None,
         feed_id: None,
         station_id: None,
@@ -126,13 +112,9 @@ pub fn destination_place(p: LatLon) -> Place {
 
 pub fn stop_place(stop: &Stop, feed_id: &str) -> Place {
     Place {
-        name: stop.name.clone(),
-        lat: stop.lat,
-        lon: stop.lon,
         stop_id: Some(stop.stop_id.clone()),
         feed_id: Some(feed_id.to_string()),
-        station_id: None,
-        parking: None,
+        ..place_at(stop.name.as_str(), [stop.lon, stop.lat])
     }
 }
 
@@ -142,14 +124,6 @@ pub fn stop_place(stop: &Stop, feed_id: &str) -> Place {
 pub struct ServiceClock {
     pub date: NaiveDate,
     base: DateTime<Utc>,
-}
-
-impl ServiceClock {
-    /// Seconds to add to times on `other`'s clock to put them on this one
-    /// (0 when both clocks are of the same date and timezone).
-    pub fn offset_of(&self, other: &ServiceClock) -> ServiceTime {
-        (other.base - self.base).num_seconds() as ServiceTime
-    }
 }
 
 impl ServiceClock {
@@ -173,6 +147,12 @@ impl ServiceClock {
 
     pub fn service_time(&self, at: &DateTime<Tz>) -> ServiceTime {
         (at.to_utc() - self.base).num_seconds() as ServiceTime
+    }
+
+    /// Seconds to add to times on `other`'s clock to put them on this one
+    /// (0 when both clocks are of the same date and timezone).
+    pub fn offset_of(&self, other: &ServiceClock) -> ServiceTime {
+        (other.base - self.base).num_seconds() as ServiceTime
     }
 
     /// `t` with the offset in `zone`: the place where it happens, whose timezone

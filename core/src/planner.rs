@@ -28,7 +28,7 @@ use crate::bicycles::BicycleStops;
 use crate::config::{GraphSpec, Params};
 use crate::error::ApiError;
 use crate::fleets::{saves_time, Fed, Feeder, Feeders, Fleets, Rental, When};
-use crate::geo::haversine_m;
+use crate::geo::{contains, haversine_m, line_length_m};
 use crate::graph_client::{CallStats, GraphClient, GraphError};
 use crate::graphs::{adjacency, graphs_in_corridor, select_graphs, CalendarCache, RegionalGraph};
 use crate::locality::Localities;
@@ -37,10 +37,9 @@ use crate::osm::read_pbf;
 use crate::own::{self, Own};
 use crate::parking::{ParkingPlaces, Parkings};
 use crate::plan::{
-    check_feed_date, check_own_vehicle, check_point, destination_place, is_worth_its_effort,
-    is_worth_offering, itinerary, leg_route, origin_place, realtime_of, resolve_departure,
-    stop_place, street_leg, transit_leg, DirectWalk, Selection, ServiceClock,
-    MIN_GAIN_PER_CHANGE_S,
+    check_feed_date, check_own_vehicle, check_point, is_worth_its_effort, is_worth_offering,
+    itinerary, leg_route, place_at, realtime_of, resolve_departure, stop_place, street_leg,
+    transit_leg, DirectWalk, Selection, ServiceClock, MIN_GAIN_PER_CHANGE_S,
 };
 use crate::raptor::{
     GoingOn, Journey, JourneyLeg, PatternStore, Ride, RunOnBoard, Search,
@@ -308,12 +307,10 @@ struct Asked {
 }
 
 impl Asked {
-    /// The two ends, as the answer has them.
+    /// The two ends, as the answer has them. No leg starts at the origin when that is a
+    /// vehicle.
     fn ends(&self) -> [Place; 2] {
-        let destination = destination_place(self.request.to);
-        // No leg starts at the origin when it is a vehicle.
-        let origin = self.request.from.map_or_else(|| destination.clone(), origin_place);
-        [origin, destination]
+        [place_at("Origin", self.from), place_at("Destination", self.to)]
     }
 
     /// Whether `journey` is inside the search window.
@@ -826,19 +823,18 @@ impl Planner {
     /// `GET /stops`: loaded stops inside `bbox` (inclusive, linked or not),
     /// optionally of one graph, sorted by `feed_id` then `stop_id`.
     pub fn stops_in_bbox(&self, bbox: Bbox, graph: Option<GraphIdx>) -> plan::StopsResponse {
-        let [min_lon, min_lat, max_lon, max_lat] = bbox;
         let mut stops: Vec<MapStop> = (0..self.stops.stops.len() as StopIdx)
             .filter(|&i| graph.is_none_or(|g| self.stops.graph(i) == g))
-            .map(|i| (i, self.stops.stop(i)))
-            .filter(|(_, s)| {
-                (min_lon..=max_lon).contains(&s.lon) && (min_lat..=max_lat).contains(&s.lat)
-            })
-            .map(|(i, s)| MapStop {
-                stop_id: s.stop_id.clone(),
-                name: s.name.clone(),
-                lat: s.lat,
-                lon: s.lon,
-                feed_id: self.graph_id(self.stops.graph(i)).to_string(),
+            .filter(|&i| contains(bbox, self.stops.point(i)))
+            .map(|i| {
+                let s = self.stops.stop(i);
+                MapStop {
+                    stop_id: s.stop_id.clone(),
+                    name: s.name.clone(),
+                    lat: s.lat,
+                    lon: s.lon,
+                    feed_id: self.graph_id(self.stops.graph(i)).to_string(),
+                }
             })
             .collect();
         stops.sort_by(|a, b| (&a.feed_id, &a.stop_id).cmp(&(&b.feed_id, &b.stop_id)));
@@ -2502,7 +2498,7 @@ impl Planner {
         shortest_path(&self.street, from, to, f64::INFINITY).unwrap_or_else(|| {
             let geometry = vec![[a.lon, a.lat], [b.lon, b.lat]];
             WalkPath {
-                distance_m: crate::geo::line_length_m(&geometry),
+                distance_m: line_length_m(&geometry),
                 geometry,
                 edges: Vec::new(),
             }

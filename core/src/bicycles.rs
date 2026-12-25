@@ -41,8 +41,9 @@ impl BicycleStops {
     ) -> BicycleStops {
         let started = Instant::now();
         let snap = |(stop, &is_open): (_, &bool)| {
-            let point = [stops.stop(stop).lon, stops.stop(stop).lat];
-            is_open.then(|| street.snap_ride(point, Profile::Bicycle, RIDE_SNAP_RADIUS_M))?
+            is_open.then(|| {
+                street.snap_ride(stops.point(stop), Profile::Bicycle, RIDE_SNAP_RADIUS_M)
+            })?
         };
         let riding = Places::new(street, (0..).zip(takes_bicycle).map(snap).collect());
         let paces = Paces::new(Profile::Bicycle, walk_mps);
