@@ -211,14 +211,12 @@ impl StreetGraph {
 
         let mut pieces = split_ways(&refs, &way_ends, &way_access, &way_info, &vertex_of);
         if !no_bicycles.is_empty() {
-            let is_inside = |step: &[u32]| {
-                let [from, to] = [step[0], step[1]].map(|i| degrees(point(i)));
-                let middle = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
-                [from, middle, to].into_iter().any(|p| no_bicycles.contains(p))
+            let touches = |step: &[u32]| {
+                no_bicycles.touches([step[0], step[1]].map(|i| degrees(point(i))))
             };
             let close = |piece: &mut Piece| {
                 let (first, last) = (piece.first.min(piece.last), piece.first.max(piece.last));
-                let is_closed = refs[first as usize..=last as usize].windows(2).any(is_inside);
+                let is_closed = refs[first as usize..=last as usize].windows(2).any(touches);
                 is_closed.then(|| piece.access = piece.access.without_cycling())
             };
             let streets = pieces.par_iter_mut().filter_map(close).count();

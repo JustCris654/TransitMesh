@@ -4,7 +4,7 @@
 use serde::Deserialize;
 use tm_contract::Bbox;
 
-use crate::geo::{contains, extent, ring_contains};
+use crate::geo::{contains, extent, lines_meet, overlap, ring_contains};
 
 /// The areas of `TM_NO_BICYCLES_FILE`.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -80,6 +80,15 @@ impl NoBicycles {
     pub fn contains(&self, point: [f64; 2]) -> bool {
         let holds = |area: &Area| contains(area.bbox, point) && ring_contains(&area.ring, point);
         self.0.iter().any(holds)
+    }
+
+    /// Whether a part of the line between two points is in an area.
+    pub fn touches(&self, line: [[f64; 2]; 2]) -> bool {
+        let bbox = extent(line.into_iter()).expect("it has two points");
+        let mut near = self.0.iter().filter(|area| overlap(area.bbox, bbox));
+        near.any(|Area { ring, .. }| {
+            ring_contains(ring, line[0]) || ring.windows(2).any(|side| lines_meet(line, [side[0], side[1]]))
+        })
     }
 }
 
