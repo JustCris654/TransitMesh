@@ -1,6 +1,6 @@
 # Feed catalogues for the example deployments
 
-The two Compose files in the repository root use open transport data from Italy. The project uses these multi-network deployments for testing. To run TransitMesh with your own timetables, follow the [setup guide](../docs/index.md). You can do so without the Italian catalogues.
+The two Compose files in the repository root use open transport data from Italy. The project uses both deployments for testing. To run TransitMesh with your own timetables, follow the [setup guide](../docs/index.md). You won't need the Italian catalogues.
 
 | File | Contents |
 | --- | --- |
@@ -9,7 +9,7 @@ The two Compose files in the repository root use open transport data from Italy.
 | `sharing.json` | 5 vehicle sharing systems that the core polls in both deployments. |
 | `venice-no-bicycles.geojson` | [Bicycle exclusion areas](../docs/configuration.md#areas-without-bicycles) in Venice's historic centre and on nearby islands. Both catalogues reference this file as `no_bicycles_file` in the `compose` block. |
 
-Each feed catalogue defines the downloads, Compose services, network names, licences and credits. Each graph receives its feed's `licence_name`, `licence_url` and `attribution` and passes them to the core for clients to display.
+Each feed is a timetable dataset served by a separate graph. The feed catalogue defines the downloads, Compose services, network names, licences and credits. Each graph sends its feed's `licence_name`, `licence_url` and `attribution` to the core, the journey planning service that supplies these details to clients.
 
 Include only openly licensed data available without credentials. Use the licence stated by the publisher or the distribution portal. For `mom-treviso`, the catalogue uses the licence recorded in Transitland Atlas. Each catalogue's `skipped` list explains why specific feeds were excluded. The same licence and access rules apply to real-time sources and to systems in `sharing.json`.
 
@@ -30,7 +30,7 @@ The script downloads timetables and street data, clips feeds where configured an
 | `FEEDS=sta,actv-nav` | Limit timetable downloads to these feed IDs. Make sure the ACTV bus feed is already on disk if you exclude it. |
 | `OSM_URL=...` | Download a different street extract. The [openstreetmap.fr mirror](https://download.openstreetmap.fr/extracts/europe/) covers the same regions as Geofabrik. |
 | `SMOKE=0` | Skip the final feed import tests. |
-| `REGION_WALK=cells` | Keep streets near stops to reduce memory use. This requires Osmium and GTFS feeds. The core cannot route from towns outside the retained areas. |
+| `REGION_WALK=cells` | Keep streets near stops to reduce memory use. This requires Osmium and GTFS feeds. Towns between clusters of stops may lose street coverage. |
 
 ## Add or remove a feed
 
@@ -62,7 +62,7 @@ The script also corrects the order of misplaced shape points. In Trenitalia's na
 
 ## Bicycles on board
 
-The planner allows bicycles on board only when the timetable explicitly permits them. Most GTFS feeds omit `bikes_allowed`. To supplement a feed, add rules backed by the operator's published policy.
+The planner allows bicycles on board only when the timetable explicitly permits them. Most GTFS feeds do not specify permission in `bikes_allowed`. To supplement a feed, add rules backed by the operator's published policy. Each rule must link to the policy over HTTPS.
 
 ```json
 "bicycles": [
@@ -78,7 +78,7 @@ When preparing the feed, `scripts/feeds.py` writes the rules to `bikes_allowed` 
 
 Add a rule only if the operator explicitly permits or prohibits unfolded bicycles. A requirement to buy a ticket or make a reservation, or a limit on capacity, still permits carriage. Conditions such as "Only on some vehicles" or "only at some hours" cannot be applied reliably to individual trips in these feeds. This is why the catalogues omit rules for Trenitalia regional trains and Trenord. NeTEx feeds do not accept catalogue rules.
 
-A rule applies to a whole route, and the GTFS field applies to a whole trip. Neither can express a restriction on boarding or alighting at a particular stop. For example, the planner may suggest boarding or alighting with a bicycle at Caroman on Venice ferry line 11, where the operator prohibits it. If a route name changes and a rule no longer matches, the [nightly update](../docs/deploy.md#timetable-updates) reports `no route` followed by the unmatched name.
+A catalogue rule applies to a whole route, and `bikes_allowed` applies to a whole trip. Neither can express a restriction on boarding or alighting at a particular stop. For example, the planner may suggest boarding or alighting with a bicycle at Caroman on Venice ferry line 11, where the operator prohibits it. If a route name changes and a rule no longer matches, the [nightly update](../docs/deploy.md#timetable-updates) reports `no route` followed by the unmatched name.
 
 For clipped feeds and feeds with bicycle rules, `scripts/feeds.py` appends `, con modifiche` to the attribution clients receive. This discloses the modification for licences such as CC BY. Keep the publisher's original text in the catalogue.
 
