@@ -131,9 +131,10 @@ so a value computed from it can be cached by pointer.
 
 One graph serves walking, bicycles, kick scooters, mopeds and cars: it keeps
 every way that one of them may use. The vertices are the OSM nodes where a way
-ends or turns back, or that are used twice; the nodes in between are the shape
-of an edge, stored as varint differences (about 4 bytes per node). Vertices are
-numbered along a Z-order curve, so neighbours are close in memory. Lengths are
+ends or turns back, those used twice and crossings with traffic lights. The
+nodes in between are the shape of an edge, stored as varint differences (about
+4 bytes per node). Vertices are numbered along a Z-order curve, so neighbours
+are close in memory. Lengths are
 whole millimetres: a walk is exactly as long in one direction as in the other.
 Two points on the same edge are joined along it or around through its ends,
 whichever is shorter. Two points closer to each other than one of them is to

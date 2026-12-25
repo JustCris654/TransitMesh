@@ -193,6 +193,13 @@ impl StreetGraph {
                 *count = count.saturating_add(1 + is_end as u8);
             }
         }
+        // A signal on a crossing can be its only trace of a street closed to all.
+        for &(i, kind) in &marks {
+            let count = &mut uses[i as usize];
+            if kind == Kind::SignalCrossing && *count == 1 {
+                *count = 2;
+            }
+        }
         let point = |i: u32| points[i as usize];
         let used = || (0..points.len() as u32).filter(|&i| uses[i as usize] > 0);
         let extent = extent(used().map(|i| degrees(point(i)))).unwrap_or_default();
