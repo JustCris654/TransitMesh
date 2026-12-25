@@ -136,11 +136,15 @@ pub fn is_walkable<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)>) -> bo
         return false;
     }
     match foot {
-        Some("no" | "private" | "use_sidepath" | "discouraged") => return false,
-        Some("yes" | "designated" | "permissive" | "destination" | "customers") => return true,
-        _ => {}
+        Some(
+            "no" | "private" | "use_sidepath" | "discouraged" | "permit" | "forestry"
+            | "agricultural" | "delivery",
+        ) => false,
+        Some("yes" | "designated" | "permissive" | "official" | "destination" | "customers") => {
+            true
+        }
+        _ => !is_motorroad && !matches!(access, Some("no" | "private")),
     }
-    !is_motorroad && !matches!(access, Some("no" | "private"))
 }
 
 /// The attributes of a way with these tags.
@@ -660,6 +664,10 @@ mod tests {
             ("access", "no"),
             ("foot", "yes")
         ]));
+        for restriction in ["permit", "forestry", "agricultural", "delivery"] {
+            assert!(is_walkable([("highway", "track"), ("access", restriction)]));
+            assert!(!is_walkable([("highway", "track"), ("foot", restriction)]));
+        }
         assert!(is_walkable([("highway", "trunk")]));
         assert!(!is_walkable([("name", "Via Piave")]));
         assert!(!is_walkable([("highway", "motorway")]));
