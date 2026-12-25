@@ -104,19 +104,21 @@ export function createApiClient({
   const realtimeClient = createClient(realtime.RealtimeService, transport)
   const sharingClient = createClient(sharing.SharingService, transport)
 
+  /** The mock, after the time that an answer takes. */
+  async function loadMock(signal: AbortSignal | undefined, ms = Math.min(config.mockLatencyMs, 150)) {
+    const mock = await import('./mock/mock-core.ts')
+    await wait({ ms, signal })
+    return mock
+  }
+
   async function fetchInfo({ signal }: { signal?: AbortSignal } = {}) {
-    if (config.isMockEnabled) {
-      const mock = await import('./mock/mock-core.ts')
-      await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
-      return mock.buildMockInfo()
-    }
+    if (config.isMockEnabled) return (await loadMock(signal)).buildMockInfo()
     return toInfoResponse(await call({ request: plannerClient.getInfo({}, { signal }), signal }))
   }
 
   async function fetchPlan({ request, signal }: { request: PlanRequest; signal?: AbortSignal }) {
     if (config.isMockEnabled) {
-      const mock = await import('./mock/mock-core.ts')
-      await wait({ ms: config.mockLatencyMs, signal })
+      const mock = await loadMock(signal, config.mockLatencyMs)
       return mock.buildMockPlan({ request, nowMs: Date.now(), latencyMs: config.mockLatencyMs })
     }
     const message = {
@@ -129,9 +131,9 @@ export function createApiClient({
       maxItineraries: request.max_itineraries,
       searchWindowS: request.search_window_s,
       maxAccessM: request.max_access_m,
-      sharingModes: request.sharing_modes?.map((mode) => SHARING_MODES_ON_WIRE[mode]),
+      sharingModes: request.sharing_modes?.map((mode) => MODES_ON_WIRE[mode]),
       maxTransfers: request.max_transfers,
-      avoidModes: request.avoid_modes?.map((mode) => TRANSIT_MODES_ON_WIRE[mode]),
+      avoidModes: request.avoid_modes?.map((mode) => MODES_ON_WIRE[mode]),
       walkSpeedMps: request.walk_speed_mps,
       legAlternatives: request.leg_alternatives,
       walkSteps: request.walk_steps,
@@ -164,7 +166,7 @@ export function createApiClient({
       toPlace: request.to_place && toStopRef(request.to_place),
       readyAt: request.ready_at ?? undefined,
       alternatives: request.alternatives,
-      avoidModes: request.avoid_modes?.map((mode) => TRANSIT_MODES_ON_WIRE[mode]),
+      avoidModes: request.avoid_modes?.map((mode) => MODES_ON_WIRE[mode]),
       walkSpeedMps: request.walk_speed_mps,
     }
     const { rides } = await call({ request: plannerClient.refreshItinerary(message, { signal }), signal })
@@ -175,11 +177,7 @@ export function createApiClient({
   }
 
   async function fetchStops({ bbox, signal }: { bbox: Bbox; signal?: AbortSignal }) {
-    if (config.isMockEnabled) {
-      const mock = await import('./mock/mock-core.ts')
-      await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
-      return mock.buildMockStops({ bbox })
-    }
+    if (config.isMockEnabled) return (await loadMock(signal)).buildMockStops({ bbox })
     const stops = await fetchPages(signal, async (pageToken) => {
       const message = { bbox: toBoundingBox(bbox), pageSize: PLACES_PAGE_SIZE, pageToken }
       const page = await mobilityClient.listStopsInBbox(message, { signal })
@@ -189,11 +187,7 @@ export function createApiClient({
   }
 
   async function searchStops({ query, near, limit, signal }: { query: string; near: LatLon | null; limit: number; signal?: AbortSignal }) {
-    if (config.isMockEnabled) {
-      const mock = await import('./mock/mock-core.ts')
-      await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
-      return mock.searchMockStops({ query, near, limit })
-    }
+    if (config.isMockEnabled) return (await loadMock(signal)).searchMockStops({ query, near, limit })
     const { places } = await call({ request: mobilityClient.searchStops({ query, near: near ?? undefined, limit }, { signal }), signal })
     return places.map(({ name, position, locality, modes, stops }): StopPlace => {
       const { lat, lon } = required(position, 'position')
@@ -202,11 +196,7 @@ export function createApiClient({
   }
 
   async function fetchStopTimetable({ feedId, stopId, date, signal }: { feedId: string; stopId: string; date: string; signal?: AbortSignal }) {
-    if (config.isMockEnabled) {
-      const mock = await import('./mock/mock-core.ts')
-      await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
-      return mock.buildMockStopTimetable({ feedId, stopId, date, nowMs: Date.now() })
-    }
+    if (config.isMockEnabled) return (await loadMock(signal)).buildMockStopTimetable({ feedId, stopId, date, nowMs: Date.now() })
     const answer = await call({ request: mobilityClient.getStop({ feedId, stopId, date }, { signal }), signal })
     const routes = new Map(answer.routes.map((route) => [route.routeId, toTransitRoute(route)]))
     return {
@@ -224,11 +214,7 @@ export function createApiClient({
   }
 
   async function fetchTrip({ feedId, tripId, date, signal }: { feedId: string; tripId: string; date: string; signal?: AbortSignal }): Promise<TripDetail> {
-    if (config.isMockEnabled) {
-      const mock = await import('./mock/mock-core.ts')
-      await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
-      return mock.buildMockTrip({ feedId, tripId, date, nowMs: Date.now() })
-    }
+    if (config.isMockEnabled) return (await loadMock(signal)).buildMockTrip({ feedId, tripId, date, nowMs: Date.now() })
     const answer = await call({ request: mobilityClient.getTrip({ feedId, tripId, date }, { signal }), signal })
     const trip = required(answer.trip, 'trip')
     return {
@@ -256,11 +242,7 @@ export function createApiClient({
   }
 
   async function fetchSharingArea({ bbox, signal }: { bbox: Bbox; signal?: AbortSignal }) {
-    if (config.isMockEnabled) {
-      const mock = await import('./mock/mock-core.ts')
-      await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
-      return mock.buildMockSharingArea({ bbox })
-    }
+    if (config.isMockEnabled) return (await loadMock(signal)).buildMockSharingArea({ bbox })
     const toMessage = (pageToken: string) => ({ bbox: toBoundingBox(bbox), pageSize: PLACES_PAGE_SIZE, pageToken })
     const [vehicles, stations] = await Promise.all([
       fetchPages(signal, async (pageToken) => {
@@ -289,11 +271,7 @@ export function createApiClient({
   }
 
   async function fetchVehiclePositions({ signal, ...filter }: VehicleFilter & { signal?: AbortSignal }) {
-    if (config.isMockEnabled) {
-      const mock = await import('./mock/mock-core.ts')
-      await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
-      return mock.buildMockVehiclePositions({ filter, nowMs: Date.now() })
-    }
+    if (config.isMockEnabled) return (await loadMock(signal)).buildMockVehiclePositions({ filter, nowMs: Date.now() })
     const wanted = 'bbox' in filter ? { bbox: toBoundingBox(filter.bbox) } : filter
     const vehicles = await fetchPages(signal, async (pageToken) => {
       const page = await realtimeClient.listVehiclePositions({ ...wanted, pageSize: PLACES_PAGE_SIZE, pageToken }, { signal })
@@ -312,11 +290,7 @@ export function createApiClient({
   }
 
   async function fetchSharingSystems({ signal }: { signal?: AbortSignal } = {}) {
-    if (config.isMockEnabled) {
-      const mock = await import('./mock/mock-core.ts')
-      await wait({ ms: Math.min(config.mockLatencyMs, 150), signal })
-      return mock.buildMockSharingSystems({ nowMs: Date.now() })
-    }
+    if (config.isMockEnabled) return (await loadMock(signal)).buildMockSharingSystems({ nowMs: Date.now() })
     const { systems } = await call({ request: sharingClient.listSharingSystems({}, { signal }), signal })
     return systems.map(
       ({ systemId, name, modes, licence, updatedAt }): SharingSystem => ({
@@ -385,18 +359,15 @@ const MODES: Record<number, Mode> = {
   [common.Mode.CAR]: 'car',
 }
 
-const SHARING_MODES_ON_WIRE: Record<SharingMode, common.Mode> = {
-  bicycle: common.Mode.BICYCLE,
-  scooter: common.Mode.SCOOTER,
-  moped: common.Mode.MOPED,
-  car: common.Mode.CAR,
-}
-
-const TRANSIT_MODES_ON_WIRE: Record<TransitMode, common.Mode> = {
+const MODES_ON_WIRE: Record<TransitMode | SharingMode, common.Mode> = {
   bus: common.Mode.BUS,
   tram: common.Mode.TRAM,
   rail: common.Mode.RAIL,
   ferry: common.Mode.FERRY,
+  bicycle: common.Mode.BICYCLE,
+  scooter: common.Mode.SCOOTER,
+  moped: common.Mode.MOPED,
+  car: common.Mode.CAR,
 }
 
 const VEHICLE_USES: Record<number, VehicleUse> = {
@@ -534,7 +505,7 @@ function toStopRef({ feed_id, stop_id }: StopRef) {
 
 function toOwnVehicle({ mode, uses, parked_at, parking_id, max_ride_s }: OwnVehicle) {
   return {
-    mode: SHARING_MODES_ON_WIRE[mode],
+    mode: MODES_ON_WIRE[mode],
     uses: uses.map((use) => VEHICLE_USES_ON_WIRE[use]),
     parkedAt: parked_at,
     parkingId: parking_id,

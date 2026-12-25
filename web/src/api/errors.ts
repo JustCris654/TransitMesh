@@ -21,21 +21,6 @@ export interface ErrorDescription {
   isRetryable: boolean
 }
 
-const ERROR_CODES: readonly string[] = [
-  'invalid_request',
-  'unauthorized',
-  'not_found',
-  'conflict',
-  'payload_too_large',
-  'outside_coverage',
-  'date_out_of_range',
-  'too_many_requests',
-  'not_ready',
-  'graph_unavailable',
-  'timeout',
-  'internal',
-] satisfies ErrorCode[]
-
 const ERROR_TEXTS: Record<ClientErrorCode, { title: string; hint: string | null; isRetryable: boolean }> = {
   invalid_request: {
     title: 'Richiesta non valida.',
@@ -83,7 +68,7 @@ export function isApiError(value: unknown): value is ApiError {
 
 /** Type guard for the `tm-error-code` trailer of a failed call. */
 export function isErrorCode(value: string | null): value is ErrorCode {
-  return value !== null && ERROR_CODES.includes(value)
+  return value !== null && Object.hasOwn(ERROR_TEXTS, value)
 }
 
 /** User-facing Italian text for a failed call. */
