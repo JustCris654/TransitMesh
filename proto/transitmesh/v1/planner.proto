@@ -7,150 +7,177 @@ import "transitmesh/v1/mobility.proto";
 import "transitmesh/v1/realtime.proto";
 import "transitmesh/v1/sharing.proto";
 
-// Journey planning over all loaded feeds.
+// Plans journeys across all loaded feeds and updates selected itineraries.
 //
-// Errors use the gRPC status codes. The `tm-error-code` trailer holds the
-// error code of the TransitMesh contract (for example `outside_coverage`).
+// Application errors include a gRPC status and the TransitMesh error code in the
+// `tm-error-code` trailer, for example `outside_coverage`.
 service PlannerService {
-  // The best journeys between two points. `date_out_of_range` when there is none
-  // because no feed near one of them has a timetable for the date: the message has
-  // the dates of those feeds, when that is so near both only for the point whose
-  // timetable ends first.
+  // Finds itineraries between an origin and a destination. The core returns
+  // `date_out_of_range` if no feed covers the date. If the search finds no itinerary,
+  // the same error applies when an endpoint has nearby feeds but none covers the
+  // date. The message lists the relevant validity periods. If both endpoints qualify,
+  // it reports only the endpoint whose last timetable expires first.
   rpc Plan(PlanRequest) returns (PlanResponse);
-  // How a chosen journey stands now: the times of its rides, whether every
-  // change still works, and what else could be taken. It does not search.
+  // Updates ride times, checks connections and optionally lists alternative
+  // departures for a selected itinerary. The core runs no new journey search.
   //
-  // For a client that follows a journey under way, every 20 to 60 seconds. The
-  // rides hold no position of the traveller, and the server keeps nothing about
-  // them.
+  // Clients tracking a journey in progress can refresh every 20 to 60 seconds. The
+  // request contains no traveller position. The server retains no itinerary state
+  // between calls.
   rpc RefreshItinerary(RefreshItineraryRequest) returns (RefreshItineraryResponse);
-  // Coverage, timezone and feeds of this server.
+  // Returns the server's geographic coverage, planning time zone and loaded feeds.
   rpc GetInfo(GetInfoRequest) returns (GetInfoResponse);
 }
 
+// Journey endpoints, time constraints and travel preferences.
 message PlanRequest {
-  // Required without `on_board`, not used with it.
+  // Origin coordinates. Required unless `on_board` is set, in which case the core
+  // ignores this field.
   LatLon from = 1;
+  // Required destination coordinates, including when a destination place is
+  // specified.
   LatLon to = 2;
-  // RFC 3339 ("2026-11-30T08:15:00+01:00"), or local time in the timezone of
-  // the server without offset ("2026-11-30T08:15:00"). Empty: now.
+  // Requested departure time, or arrival deadline for an arrival search. Supply an
+  // RFC 3339 timestamp ("2026-11-30T08:15:00+01:00") or a local time in the server's
+  // planning time zone ("2026-11-30T08:15:00"). Leave empty to depart now.
   string departure = 3;
-  // 3 to 5, default 3. An upper bound: fewer may come back.
+  // Maximum number of standard itineraries, from 3 to 5, default 3. The core may
+  // return fewer. Shared vehicle options and itineraries using the traveller's own
+  // vehicle are additional.
   optional uint32 max_itineraries = 4;
-  // 1800 to 43200, default 10800. Itineraries leave from `departure` to
-  // `departure` plus this many seconds.
+  // Search window in seconds, from 1800 to 43200, default 10800. For a departure
+  // search the window runs from `departure` to `departure` plus this duration,
+  // inclusive. If no itinerary qualifies and a direct walk is unavailable, the core
+  // may return the next departure beyond the window.
   optional uint32 search_window_s = 5;
-  // 100 to 5000, default 1000. Longest walk to the first stop, and from the
-  // last stop.
+  // Maximum walking distance in metres, from 100 to 5000, default 1000. The limit
+  // applies separately to the walk to the first stop and the walk from the last stop.
   optional uint32 max_access_m = 6;
-  // `departure` is the latest arrival at `to` instead of the earliest
-  // departure from `from`, and must be set. The search window then goes back
-  // from it.
+  // Indicates an arrival search. Set `departure` to the latest arrival at `to`
+  // instead of the earliest departure from `from`. The time is required and the
+  // search window extends backwards from it.
   bool arrive_by = 7;
-  // Shared vehicles the journey may use: MODE_BICYCLE, MODE_SCOOTER,
-  // MODE_MOPED, MODE_CAR. Empty: public transport and walking only.
+  // Permitted shared vehicle modes. Choose from MODE_BICYCLE, MODE_SCOOTER,
+  // MODE_MOPED and MODE_CAR. An empty list excludes shared vehicles.
   repeated Mode sharing_modes = 8;
-  // Most changes of vehicle, 0 for direct journeys only. The limit of the
-  // server (default 10) holds next to it.
+  // Maximum number of transfers. Use 0 for direct itineraries only. The server also
+  // enforces its own limit, which defaults to 10.
   optional uint32 max_transfers = 9;
-  // Public transport not to use: MODE_BUS, MODE_TRAM, MODE_RAIL, MODE_FERRY.
+  // Public transport modes to exclude. Choose from MODE_BUS, MODE_TRAM, MODE_RAIL and
+  // MODE_FERRY.
   repeated Mode avoid_modes = 10;
-  // 0.5 to 2.0 metres per second, default 1.3. Walks take longer or shorter,
-  // how far they may go stays the same.
+  // Walking speed in metres per second, from 0.5 to 2.0, default 1.3. Changing speed
+  // affects walking times only. Distance limits remain fixed. Walks to and from
+  // shared vehicles and walks pushing the traveller's own bicycle use the default
+  // speed.
   optional double walk_speed_mps = 11;
-  // Also list the `alternatives` of every transit leg.
+  // Requests `alternatives` for transit legs.
   bool leg_alternatives = 12;
-  // Also list the `steps` of every walk leg.
+  // Requests navigation `steps` for walking legs and legs on the traveller's own
+  // bicycle or kick scooter.
   bool walk_steps = 13;
-  // Start on this vehicle, where the traveller is at `departure`, instead of a
-  // place. Every itinerary then begins with a leg on it, from the stop before the
-  // next one to where the traveller gets off: at a change, or to walk to `to`. A
-  // train that goes on after the end of this trip, as a trip of another feed or
-  // version with the same `trip_short_name`, is no change: the leg is on that trip.
-  // Not with `arrive_by` or `own_vehicle`. `sharing_modes` has no effect.
+  // Trip instance the traveller is already riding at `departure`. Every itinerary
+  // begins on this vehicle, from the stop preceding the next stop to the stop where
+  // the traveller transfers or walks to `to`. If a matching train continues under
+  // another feed or trip version with the same `trip_short_name`, the leg may use the
+  // continuing trip without a transfer.
+  //
+  // This option is incompatible with `arrive_by` and `own_vehicle`. The core checks
+  // `sharing_modes` for valid values but offers no shared vehicles.
   OnBoard on_board = 14;
-  // `from` or `to` is a place: a station, or the stops that a traveller sees as
-  // one. It is named by any of its stops, best the first one of
-  // `StopPlace.stops`, and has all those that `GetPlaces` gives for it. Each of
-  // them is the end itself: a journey starts or ends there without a walk. The
-  // walks to other stops, the whole way on foot and the shared vehicles count from
-  // the coordinates, best the `position` of the place. With a stop that is not
-  // known, or is not part of any place, only the coordinates count.
-  // `from_place` is not used with `on_board`.
+  // Origin place identified by any member stop, preferably the first in
+  // `StopPlace.stops`. The journey may start at any stop returned by `GetPlaces`
+  // without an access walk. The core ignores `from_place` with `on_board`.
+  //
+  // For `from` and `to`, the place's `position` is the preferred coordinate pair.
+  // Coordinates determine walks to other stops, the direct walk and shared vehicle
+  // access. If the stop is unknown or belongs to no place, only the coordinates apply.
   StopRef from_place = 15;
+  // Destination place identified by a member stop. The journey may end at any stop in
+  // the place without an egress walk.
   StopRef to_place = 16;
-  // A vehicle of the traveller, for itineraries of its own next to those without
-  // it, which stay as they are. No itinerary has an own and a shared vehicle.
+  // The traveller's own vehicle for additional itineraries. Results without it stay
+  // unchanged. No itinerary combines a shared vehicle with the traveller's own
+  // vehicle.
   OwnVehicle own_vehicle = 17;
 }
 
-// A bicycle, a kick scooter or a car of the traveller, and what they may do with
-// it.
+// The traveller's bicycle, kick scooter or car and the permitted uses for this
+// journey.
 //
-// INVALID_ARGUMENT for a use that the vehicle does not have, for no use at all,
-// and for `parked_at` with USE_ON_BOARD.
+// The core returns INVALID_ARGUMENT for an unsupported use, an empty list of uses or
+// a combination of `parked_at` and USE_ON_BOARD.
 message OwnVehicle {
+  // How the traveller uses the vehicle in an itinerary.
   enum Use {
     USE_UNSPECIFIED = 0;
-    // From door to door without public transport: one itinerary. For a bicycle
-    // and a kick scooter.
+    // Travel door to door by bicycle or kick scooter without public transport. The
+    // core returns at most one such itinerary.
     USE_WHOLE_WAY = 1;
-    // It is left at a parking place near a stop, and the journey goes on by public
-    // transport. With `parked_at` the other way round: public transport to a stop
-    // near the vehicle, and with it to `to`. When it is near `from`, one itinerary
-    // has no ride: on foot to it, and with it to `to`. For every vehicle.
+    // Park near a stop and continue by public transport. All vehicle modes support
+    // this use. With `parked_at`, take public transport to a stop near the parked
+    // vehicle and use it to reach `to`. If the vehicle is near `from`, an itinerary
+    // may consist solely of a walk to the vehicle and the vehicle leg to `to`.
     USE_PARK = 2;
-    // It is taken on board of rides that take it, `Leg.bicycles`, and used at both
-    // ends and between two rides. Only for a bicycle: a folded kick scooter is
-    // luggage.
+    // Carry a bicycle on transit rides that permit it (`Leg.bicycles`). The traveller
+    // can cycle at both endpoints and between rides. This use applies only to
+    // bicycles. A folded kick scooter travels as luggage.
     USE_ON_BOARD = 3;
   }
-  // MODE_BICYCLE, MODE_SCOOTER or MODE_CAR.
+  // Vehicle mode, one of MODE_BICYCLE, MODE_SCOOTER or MODE_CAR.
   Mode mode = 1;
-  // At least one. Each gives its own itineraries, `Itinerary.vehicle_use`.
+  // Permitted uses of the vehicle. Specify at least one. Each use yields separate
+  // itineraries identified by `Itinerary.vehicle_use`.
   repeated Use uses = 2;
-  // Where the vehicle stands, for the way back. Not set: the traveller has it with
-  // them at `from`.
+  // Location of the parked vehicle for the return journey. Omit if the traveller has
+  // the vehicle at `from`.
   LatLon parked_at = 3;
-  // The `Parking.parking_id` of that place, if it is known: the answer then says
-  // what the place is. One that the server does not know, or not any more, is no
-  // error. Not without `parked_at`.
+  // Parking reference from `Parking.parking_id` in an earlier itinerary. Requires
+  // `parked_at`. The core returns details for recognised facilities and accepts
+  // unknown or obsolete IDs.
   optional string parking_id = 4;
-  // 300 to 3600. Longest way on the vehicle to a stop, from one or between two, in
-  // seconds. Default: 1200 for a bicycle, 900 for a kick scooter, 1800 for a car,
-  // and 3600 with `parked_at`: from there it goes home, however far that is.
-  // `max_access_m` stays the limit of what is walked, and the whole way has a limit
-  // of the server.
+  // Maximum riding or driving time in seconds to, from or between stops, from 300 to
+  // 3600. This limit excludes pickup and parking time. Defaults are 1200 for
+  // bicycles, 900 for kick scooters, 1800 for cars and 3600 for all modes with
+  // `parked_at`. The `max_access_m` limit still applies to walks. A separate server
+  // limit applies to door-to-door travel.
   optional uint32 max_ride_s = 5;
 }
 
-// A vehicle under way.
+// A trip instance already in progress and the traveller's next opportunity to alight.
 message OnBoard {
   string feed_id = 1;
   string trip_id = 2;
-  // YYYY-MM-DD, as in the leg of the ride.
+  // Service date in YYYY-MM-DD format, copied from the transit leg.
   string service_date = 3;
-  // Position in the stops of the trip of the next stop, or of the one where the
-  // vehicle stands and the traveller can still get off. At least 1.
+  // Zero-based index of the next stop, or the current stop if the vehicle is
+  // stationary and the traveller can still alight. The minimum index is 1.
   uint32 next_index = 4;
 }
 
+// The best journeys between two points. Each result describes one itinerary.
 message PlanResponse {
-  // Ordered by arrival, then transfers. Can be empty. Two that differ only by the
-  // feed of the same trains are one, with the feed that has real time.
+  // Itineraries sorted by arrival time and then transfers, or by latest departure
+  // first and then transfers for an arrival search. The list may be empty. For
+  // duplicate train itineraries, the core prefers fewer transfers and then better
+  // real-time coverage.
   repeated Itinerary itineraries = 1;
+  // Planning time and graph usage for this request.
   PlanTiming timing = 2;
-  // Problems that did not stop the plan, such as a feed that did not answer.
+  // Non-fatal problems such as an unresponsive feed.
   repeated PlanWarning warnings = 3;
 }
 
+// A problem affecting part of a plan.
 message PlanWarning {
+  // Reason a selected graph could not supply all requested data.
   enum Code {
     CODE_UNSPECIFIED = 0;
-    // A graph failed or timed out. The plan was made without it, or with
-    // straight lines as its leg geometry.
+    // A graph call failed or timed out. The core excludes the graph or, if only
+    // segment retrieval failed, retains its legs with straight-line geometry and no
+    // real-time details.
     CODE_GRAPH_UNAVAILABLE = 1;
-    // The departure date is outside the timetable of this graph.
+    // The requested date falls outside this graph's timetable.
     CODE_GRAPH_OUT_OF_RANGE = 2;
   }
   Code code = 1;
@@ -158,135 +185,160 @@ message PlanWarning {
   string message = 3;
 }
 
+// One journey option with its ordered legs and travel totals.
 message Itinerary {
-  // RFC 3339 with the offset at the stop, as every time of an itinerary: a ride
-  // can end in another offset than it starts. The way to the first stop and from
-  // the last one has the offset of that stop.
+  // Departure time of the first leg. Itinerary timestamps use RFC 3339 with the local
+  // UTC offset at each stop. A ride may cross time zones. Access and egress use the
+  // offset of the associated stop.
   string departure = 1;
+  // Arrival time of the final leg.
   string arrival = 2;
+  // Elapsed time in seconds, including waits and transfers.
   uint32 duration_s = 3;
-  // Transit legs minus one, never negative.
+  // Number of transit legs minus one, with a minimum of zero.
   uint32 transfers = 4;
-  // Of the walk legs. The ways with an own vehicle do not count, also where it is
-  // pushed.
+  // Total distance of walking legs in metres. Legs on the traveller's own vehicle are
+  // excluded, including sections where the vehicle is pushed.
   uint32 walk_distance_m = 5;
+  // Consecutive legs in travel order. Gaps between legs represent waiting time.
   repeated Leg legs = 6;
-  // How it uses the `own_vehicle` of the request. USE_UNSPECIFIED: it does not.
+  // Use of the requested `own_vehicle` in this itinerary. USE_UNSPECIFIED means the
+  // itinerary does not use it.
   OwnVehicle.Use vehicle_use = 7;
 }
 
-// For a walk leg and for a ride on a shared or an own vehicle, `feed_id`, `route`,
-// `trip_id` and `headsign` are not set and `intermediate_stops` is empty.
+// One continuous stage of an itinerary. Walking legs and legs by shared vehicle or
+// the traveller's own vehicle omit `feed_id`, `route`, `trip_id` and `headsign` and
+// have an empty `intermediate_stops` list.
 message Leg {
   Mode mode = 1;
+  // Starting location or boarding stop.
   Place from = 2;
+  // Final location or alighting stop.
   Place to = 3;
+  // Time the leg begins, including any vehicle pickup time.
   string departure = 4;
+  // Time the leg ends, including any parking or return time.
   string arrival = 5;
+  // Duration of this leg in seconds.
   uint32 duration_s = 6;
+  // Length of the leg in metres along its geometry.
   uint32 distance_m = 7;
+  // Path of the leg in travel order.
   Polyline geometry = 8;
   optional string feed_id = 9;
   optional string trip_id = 10;
   optional string headsign = 11;
   Route route = 12;
-  // The stops between `from` and `to`, both left out.
+  // Stops strictly between `from` and `to` in trip order.
   repeated StopCall intermediate_stops = 13;
-  // Transit legs: whether `departure` and `arrival` are predicted.
+  // Real-time status of the transit leg at `departure` and `arrival`.
   RealtimeState realtime_state = 14;
-  // Transit legs with real-time data: the times of the timetable.
+  // Scheduled departure for an updated transit leg.
   optional string scheduled_departure = 15;
+  // Scheduled arrival for an updated transit leg.
   optional string scheduled_arrival = 16;
-  // Transit legs: alerts in force for the trip, its route or the two stops.
+  // Active alerts affecting the trip, route or boarding or alighting stop during the
+  // ride.
   repeated Alert alerts = 17;
-  // Set for the ride on a shared vehicle.
+  // Rental details for a shared vehicle leg only.
   RentalVehicle rental = 18;
-  // Transit legs: service date of the trip, YYYY-MM-DD, as `GetTrip` takes it.
-  // After midnight it can be the day before `departure`.
+  // Trip service date in YYYY-MM-DD format for `GetTrip`. After midnight the service
+  // date may precede the calendar date of `departure`.
   optional string service_date = 19;
-  // Transit legs, with `leg_alternatives`: other departures of any line of the feed
-  // between the two stops, or others of the same places (`StopPlace`: a pier, a
-  // platform, the other side of the road), by departure. Up to 3 that fit between the
-  // legs before and after this one, and the next one after this leg's. A departure
-  // is there once, and never when it is the one of this leg, also when the feed has
-  // it as two trips. In an itinerary with USE_ON_BOARD all of them take the bicycle.
+  // Alternative departures for a transit leg requested with `leg_alternatives`. They
+  // may use any route in the same feed between the same two places (`StopPlace`),
+  // including different piers, platforms or sides of a road.
+  //
+  // The core lists up to 3 departures that preserve connections, plus the best later
+  // departure if available. Results are in departure order. Each departure appears
+  // once. The leg's own departure never appears, even if two trip IDs represent it.
+  // With USE_ON_BOARD all alternatives permit bicycles.
   repeated LegAlternative alternatives = 20;
-  // Transit legs after a change: there is little time to spare, and the next
-  // departure arrives more than 30 minutes later.
+  // Indicates a tight connection before this leg. Little time remains after the
+  // transfer walk and missing the connection would delay onward travel by more than
+  // 30 minutes according to the available timetable.
   bool tight_change = 21;
-  // Walk legs, with `walk_steps`: what to do on the way, from MANEUVER_DEPART to
-  // MANEUVER_ARRIVE. Also on an own bicycle or kick scooter, not in a car.
+  // Navigation instructions requested with `walk_steps`, from MANEUVER_DEPART to
+  // MANEUVER_ARRIVE. Available for walking and for the traveller's own bicycle or
+  // kick scooter. Car legs have no steps.
   repeated WalkStep steps = 22;
-  // Transit legs: positions of `from` and `to` in the stops of the trip, from 0,
-  // as in the `stop_times` of `GetTrip`. A trip can call at the same stop twice.
+  // Boarding index of `from` in the trip's `stop_times` from `GetTrip`, starting at
+  // 0. Use the indices to distinguish repeated visits to a stop.
   optional uint32 from_index = 23;
+  // Alighting index of `to` in the same trip sequence.
   optional uint32 to_index = 24;
-  // Transit legs: `geometry` is the line that the vehicle follows. False: it goes
-  // straight from stop to stop, because the feed has no line for the trip.
+  // Indicates whether `geometry` follows the vehicle's route shape. When false on a
+  // transit leg, straight lines connect successive stops because shape data is
+  // unavailable.
   bool geometry_follows_line = 25;
-  // Number of the train, such as "3571". Not set for any other vehicle: the rules
-  // are those of `StopDeparture.trip_short_name`.
+  // Train number, for example "3571", under the rules for
+  // `StopDeparture.trip_short_name`. Absent for other modes.
   optional string trip_short_name = 26;
-  // Set for a way on the traveller's own vehicle: then `rental` is not.
+  // Details of a leg on the traveller's own vehicle. Such legs omit `rental`.
   OwnRide own_vehicle = 27;
-  // Transit legs: the timetable says that the ride takes a bicycle that is not
-  // folded. False: it says no, or nothing, as most do.
+  // Indicates explicit timetable permission to carry an unfolded bicycle on this
+  // transit leg. False covers both a prohibition and missing information.
   bool bicycles = 28;
 }
 
-// A way on the traveller's own vehicle. Its times are without traffic, also those
-// of a car.
+// Details of a leg on the traveller's own vehicle. Travel times exclude traffic,
+// including for cars.
 message OwnRide {
-  // Points of the leg's `geometry`, both included, 0 being the first one.
+  // A section of the leg's `geometry` bounded by inclusive point indices starting at
+  // 0.
   message Stretch {
     uint32 start_index = 1;
     uint32 end_index = 2;
   }
-  // Seconds in the leg before the vehicle moves: to unlock it, to get into the car,
-  // or to get the bicycle off a platform.
+  // Seconds before movement begins, for example to unlock the vehicle, enter a car or
+  // take a bicycle off a platform.
   uint32 take_s = 1;
-  // Seconds in the leg after it has stopped: to park and lock it, or to get the
-  // bicycle to the platform. From the parking place to the stop there is a walk
-  // leg.
+  // Seconds after movement ends, for example to park and lock the vehicle or take a
+  // bicycle onto a platform. A separate walking leg covers the distance from parking
+  // to the stop.
   uint32 leave_s = 2;
-  // Where it is pushed: no riding there, or against a oneway.
+  // Sections where the traveller pushes a bicycle or kick scooter, for example where
+  // riding is prohibited or against the permitted direction on a one-way street.
   repeated Stretch pushed = 3;
 }
 
-// One instruction of a walk, as data: the client writes the sentence.
+// One structured navigation instruction for the client to express in words. Each step
+// continues until the next begins. The core provides steps at decision points and
+// features along the route, skipping ordinary bends and side streets.
 //
-// There is a step where the traveller could take a wrong way, not at every bend
-// or side street. A step lasts until the next one starts.
-//
-// Maneuver and WayKind can get new values. A client that does not know one shows
-// the `name` and goes on along the line.
+// Future versions may extend Maneuver and WayKind. For an unfamiliar value, display
+// the `name` and continue along the geometry.
 message WalkStep {
+  // Action or landmark at the start of a navigation step.
   enum Maneuver {
     MANEUVER_UNSPECIFIED = 0;
-    // The first step of every walk. It has no direction: take the first heading
-    // from the line.
+    // First step of the route. Derive the initial heading from the geometry because
+    // this step has no direction.
     MANEUVER_DEPART = 1;
+    // Turn or fork where the traveller must choose a direction.
     MANEUVER_TURN = 2;
-    // Nothing to do: a street with a name starts here. It can have a direction:
-    // show it, without an alert.
+    // Start of a named street that requires no action. Display any direction without
+    // a turn alert.
     MANEUVER_CONTINUE = 3;
-    // Crosses `crossed_street`. The step goes on along what comes after it.
+    // Crossing of `crossed_street`. The step continues along the path beyond the
+    // crossing.
     MANEUVER_CROSS = 4;
-    // Goes over a roundabout and into the street of the step.
+    // Route through a roundabout to the street specified by this step.
     MANEUVER_ROUNDABOUT = 5;
     MANEUVER_STAIRS = 6;
     MANEUVER_ELEVATOR = 7;
-    // A bridge for pedestrians, with the stairs at its ends. When a street with a
-    // name follows, the next step is where the bridge ends; the same holds for
-    // stairs and underpasses.
+    // Pedestrian bridge including stairs at either end. If a named street follows a
+    // bridge, stairs or an underpass, the next step begins at the exit.
     MANEUVER_BRIDGE = 8;
-    // An underpass, with the stairs at its ends.
+    // Underpass including stairs at either end.
     MANEUVER_UNDERPASS = 9;
-    // The last step of every walk: from the street to the place itself.
+    // Final step from the street to the destination.
     MANEUVER_ARRIVE = 10;
   }
+  // Turn direction or side of the destination.
   enum Direction {
-    // For MANEUVER_DEPART.
+    // No direction applies to MANEUVER_DEPART.
     DIRECTION_UNSPECIFIED = 0;
     DIRECTION_STRAIGHT = 1;
     DIRECTION_SLIGHT_LEFT = 2;
@@ -296,387 +348,454 @@ message WalkStep {
     DIRECTION_RIGHT = 6;
     DIRECTION_SHARP_RIGHT = 7;
   }
+  // Type of street or path followed during the step.
   enum WayKind {
-    // For MANEUVER_ARRIVE, which leaves the streets, and for a MANEUVER_DEPART
-    // that only leads to where the next step starts.
+    // No path type applies to MANEUVER_ARRIVE or to a MANEUVER_DEPART that only
+    // connects the origin to the next step.
     WAY_KIND_UNSPECIFIED = 0;
-    // Open to traffic. The walk may be on its sidewalk.
+    // Street open to traffic. The route may follow its pavement.
     WAY_KIND_STREET = 1;
     WAY_KIND_PEDESTRIAN_STREET = 2;
     WAY_KIND_SQUARE = 3;
-    // Sidewalks and crossings included.
+    // Pedestrian path, including pavements and crossings.
     WAY_KIND_FOOTWAY = 4;
     WAY_KIND_CYCLEWAY = 5;
-    // Unpaved or narrow, in a park or in the country.
+    // Narrow or unpaved path, often in a park or the countryside.
     WAY_KIND_PATH = 6;
     WAY_KIND_STEPS = 7;
   }
+  // Source of the displayed path name.
   enum NameSource {
-    // There is no `name`.
+    // The step has no `name`.
     NAME_SOURCE_UNSPECIFIED = 0;
-    // The way itself has the name: turn into it.
+    // The name belongs to the path itself. Direct the traveller onto it.
     NAME_SOURCE_WAY = 1;
-    // The way has none, and the name is that of the street next to it, as for
-    // most sidewalks: turn along it.
+    // The unnamed path runs alongside the named street, as many pavements do. Direct
+    // the traveller along that street.
     NAME_SOURCE_STREET_ALONGSIDE = 2;
   }
   Maneuver maneuver = 1;
-  // The change of direction where the step starts. For MANEUVER_ARRIVE the side
-  // where the place is, DIRECTION_STRAIGHT when it is ahead or right there.
+  // Turn at the start of the step. For MANEUVER_ARRIVE this indicates the side of the
+  // destination. DIRECTION_STRAIGHT means the destination is ahead or at the current
+  // position.
   Direction direction = 2;
-  // The point of the leg's `geometry` where the step starts, 0 being the first
-  // one. Every point of the polyline counts, also one at the same place as the
-  // one before.
+  // Index of the first point of the step in the leg's `geometry`, starting at 0.
+  // Count every point, including consecutive points with identical coordinates.
   uint32 start_index = 3;
-  // Length of the step. Those of all steps add up to the `distance_m` of the leg.
+  // Step length in metres. Step lengths sum to the leg's `distance_m`.
   uint32 distance_m = 4;
-  // The way that the step takes.
+  // Type of path followed by this step.
   WayKind way = 5;
-  // Name of that way. Not set when it is not known.
+  // Path or adjacent street name, if known.
   optional string name = 6;
+  // Origin of the displayed name.
   NameSource name_source = 7;
-  // MANEUVER_CROSS: name of the street, not set when it is not known.
+  // Name of the street crossed during MANEUVER_CROSS, if known.
   optional string crossed_street = 8;
-  // MANEUVER_CROSS: there are traffic lights.
+  // Indicates traffic lights at a MANEUVER_CROSS crossing.
   bool traffic_lights = 9;
 }
 
-// Another vehicle for a transit leg.
+// An alternative departure for a transit leg.
 message LegAlternative {
-  // Can be another stop of the place than in the leg, as `to`: a client says which.
+  // Boarding stop for the alternative. Both this stop and `to` can differ from the
+  // original leg's stops within the same places. Show the actual stops to the
+  // traveller.
   Place from = 1;
+  // Alighting stop for the alternative.
   Place to = 2;
+  // Best available departure time at the alternative's boarding stop.
   string departure = 3;
+  // Best available arrival time at the alternative's alighting stop.
   string arrival = 4;
   Route route = 5;
   string trip_id = 6;
-  // Service date of the trip, YYYY-MM-DD, as `GetTrip` takes it.
+  // Service date in YYYY-MM-DD format for `GetTrip`.
   optional string service_date = 7;
   optional string headsign = 8;
-  // It fits between the legs before and after this one. False for the next
-  // departure when it comes too late for the rest of the itinerary, and in a
-  // refresh for all when the next ride cannot be taken or is not known.
+  // Indicates whether the alternative fits between the surrounding rides. A later
+  // departure may miss a connection or the arrival deadline. During a refresh, all
+  // alternatives have this flag cleared if the next ride is unknown or unusable.
   bool keeps_connections = 9;
-  // As in the leg.
+  // Train number under the same rules as on the original leg.
   optional string trip_short_name = 10;
-  // Positions of `from` and `to` in the stops of the trip, as in the leg.
+  // Boarding index of `from` in the alternative trip's stop sequence.
   uint32 from_index = 11;
+  // Alighting index of `to` in the alternative trip's stop sequence.
   uint32 to_index = 12;
-  // Seconds from `arrival` to the stop of the next ride, or to the destination:
-  // what `ItineraryRide.walk_after_s` is for who takes this one. From another
-  // stop it is not the walk after the leg.
+  // Travel time in seconds from `arrival` to the next boarding stop or the
+  // destination. Use this value for `ItineraryRide.walk_after_s` if the traveller
+  // takes the alternative. A different alighting stop may change the duration.
   optional uint32 walk_after_s = 13;
-  // As in the leg, also in a refresh: whether `departure` and `arrival` are
-  // predicted, and with real-time data the times of the timetable.
+  // Real-time status of `departure` and `arrival`, with the same meaning in plans and
+  // refreshes.
   RealtimeState realtime_state = 14;
+  // Scheduled departure time for an updated alternative.
   optional string scheduled_departure = 15;
+  // Scheduled arrival time for an updated alternative.
   optional string scheduled_arrival = 16;
-  // Seconds to `from` from where the ride before ends, or from the origin: to
-  // another stop it is not the walk before the leg. A refresh does not know the
-  // origin: for its first ride they count from the stop of that ride, where the
-  // traveller is at `ready_at`.
+  // Travel time in seconds to `from`, measured from the preceding alighting stop or
+  // the origin. A different boarding stop may change the duration. For the first ride
+  // in a refresh the core knows only the original boarding stop, where the traveller
+  // can be at `ready_at`.
   //
-  // One rule says in a plan and in a refresh whether the traveller catches this one:
-  // `departure` is at least so long after they set out. That is at the `arrival` of
-  // the ride before; for the first ride when they leave the origin, in a refresh at
-  // `ready_at`; and now, when that is later. After a ride the list has only those
-  // that leave at least 60 seconds later still, the time to change vehicles, or what
-  // is left of it for who is at the stop already.
+  // To catch the alternative, allow this duration before `departure`. Start at the
+  // previous ride's `arrival`, or for the first ride at departure from the origin in
+  // a plan or at `ready_at` in a refresh. A refresh uses the current time if later.
+  // After a ride, the core also requires the minimum transfer time of 60 seconds or
+  // the remaining part of that interval if the traveller has reached the stop.
   //
-  // A ride whose arrival is over can still be in a refresh, because the vehicle may be
-  // late. Who is on board of it, with an empty `ready_at`, gets off now at the
-  // earliest. Else the traveller is on the way to the stop of the ride after it, or
-  // there: these are then the seconds left to that stop, and to another one those on
-  // from there, or back to where the ride ends and from there, whichever is shorter.
+  // A previous ride may still appear after its expected arrival. With an empty
+  // `ready_at` the traveller is aboard the first ride and can alight no earlier than
+  // now. Otherwise the core assumes the traveller is walking to the planned boarding
+  // stop or waiting there. It uses the remaining walking time. For a different
+  // boarding stop it chooses the shorter route via the planned boarding stop or back
+  // via the previous alighting stop.
   optional uint32 walk_before_s = 17;
 }
 
+// Location at the start or end of an itinerary leg.
 message Place {
-  // Name of the stop, sharing station or parking place, "Origin" and "Destination"
-  // for the ends of the request. Empty where a shared vehicle is taken or left in
-  // the street (`rental` of its leg says what stands there) and for a parking place
-  // without a name.
+  // Name of the stop, sharing station or parking facility, or "Origin" or
+  // "Destination" for request endpoints. Unnamed parking and on-street rental
+  // locations have an empty name. The leg's `rental` identifies the shared vehicle.
   string name = 1;
-  // Of the stop, or as in the request. An end that is a place is where the stop
-  // of the ride there is, with a walk of 0 metres and 0 seconds between the two.
+  // Latitude of the location. When the journey starts or ends at a member stop of a
+  // requested place, both endpoints of the connecting walk use that stop's
+  // coordinates. The walk covers 0 metres in 0 seconds.
   double lat = 2;
+  // Longitude of the location.
   double lon = 3;
-  // Set when the place is a stop.
+  // Feed containing this stop. Absent for other locations.
   optional string feed_id = 4;
+  // Stop identifier within the feed, if this location is a stop.
   optional string stop_id = 5;
-  // Set when the place is a sharing station, together with the `system_id` of
-  // the leg's `rental`.
+  // Sharing station identifier. Pair it with `system_id` from the leg's `rental`.
   optional string station_id = 6;
-  // Set where the own vehicle is left, and where it is taken when the server knows
-  // the place of `OwnVehicle.parking_id`.
+  // Parking details where the traveller parks a vehicle or retrieves it using a
+  // recognised `OwnVehicle.parking_id`.
   Parking parking = 7;
 }
 
-// A place to park, as OpenStreetMap has it: its text in
-// `GetInfoResponse.attributions` covers this too. What is not set is not known,
-// which is not a no.
+// Parking information from OpenStreetMap, covered by the credit in
+// `GetInfoResponse.attributions`. An absent value means the information is unknown. A
+// missing flag does not indicate a prohibition.
 message Parking {
+  // Type of parking available at this location.
   enum Kind {
     KIND_UNSPECIFIED = 0;
+    // Mapped parking for bicycles and kick scooters.
     KIND_BICYCLE_PARKING = 1;
+    // Designated park and ride facility.
     KIND_PARK_AND_RIDE = 2;
-    // A public car park beside a station, not marked as a park and ride. It can have
-    // rules that the map does not have.
+    // Public car park beside a railway station without a park and ride designation.
+    // Additional local rules may apply.
     KIND_CAR_PARK = 3;
-    // No place for bicycles is known at this station: the traveller has to find
-    // something to lock it to. The position is that of the stop.
+    // Station without known bicycle parking. The coordinates identify the stop. The
+    // traveller must find a suitable place to lock the bicycle.
     KIND_NONE_KNOWN = 4;
   }
-  // For `OwnVehicle.parking_id`. It stays the same as long as the map has the
-  // place. Not set for KIND_NONE_KNOWN.
+  // Opaque identifier to reuse in `OwnVehicle.parking_id`. It remains stable while
+  // the facility remains on the map. Absent for KIND_NONE_KNOWN.
   optional string parking_id = 1;
   Kind kind = 2;
+  // Indicates whether the parking facility is covered.
   optional bool covered = 3;
-  // Somebody watches over it.
+  // Indicates whether the parking facility is supervised.
   optional bool supervised = 4;
-  // It has to be paid.
+  // Indicates whether parking requires payment.
   optional bool fee = 5;
-  // Places in all, not those that are free now.
+  // Total number of spaces, including occupied spaces.
   optional uint32 capacity = 6;
-  // In the syntax of OpenStreetMap, such as "Mo-Fr 06:00-22:00".
+  // Opening hours in OpenStreetMap syntax, for example "Mo-Fr 06:00-22:00".
   optional string opening_hours = 7;
 }
 
+// An intermediate call on a transit leg.
 message StopCall {
+  // Stop identifier within the leg's feed.
   string stop_id = 1;
   string name = 2;
   double lat = 3;
   double lon = 4;
   string arrival = 5;
   string departure = 6;
-  // REALTIME_STATE_CANCELED: the vehicle skips this stop.
+  // Status of the call. REALTIME_STATE_CANCELED means the vehicle skips this stop.
   RealtimeState realtime_state = 7;
 }
 
+// Elapsed planning time, graph calls and RAPTOR rounds for one request.
 message PlanTiming {
-  // From request received to response ready.
+  // Elapsed planning time in milliseconds, excluding the initial queue wait.
   uint32 total_ms = 1;
-  // Time waited on graph calls, summed over the calls.
+  // Sum of the elapsed times of all graph calls in milliseconds.
   uint32 graph_ms = 2;
-  // Time waited on graph calls. Less than `graph_ms` when calls ran in
-  // parallel.
+  // Elapsed time in milliseconds spent waiting for graphs. Overlapping requests can
+  // make this smaller than `graph_ms`.
   uint32 graph_wall_ms = 3;
+  // Number of graph calls, excluding cache hits.
   uint32 graph_calls = 4;
-  // RAPTOR rounds scanned, 0 when no transit search ran.
+  // Number of RAPTOR rounds scanned, or 0 if no transit search ran.
   uint32 rounds = 5;
-  // The graphs selected for this plan.
+  // Timing and status for each graph selected for the plan.
   repeated GraphTiming graphs = 6;
 }
 
+// Role, status and request totals for a selected graph.
 message GraphTiming {
-  // Why the graph was selected.
+  // Reason the core selected this graph.
   enum Role {
     ROLE_UNSPECIFIED = 0;
-    // It has a stop within walking distance of the origin or destination.
+    // The graph serves a stop reachable from the origin or destination on foot, by
+    // vehicle or through a selected place.
     ROLE_ENDPOINT = 1;
-    // It has stops between the two and connects to an endpoint graph.
+    // The graph has stops in the search corridor and connects to an endpoint graph.
     ROLE_BRIDGE = 2;
   }
+  // Outcome of querying or checking this graph for the plan.
   enum Status {
     STATUS_UNSPECIFIED = 0;
+    // The core used the graph in the search.
     STATUS_USED = 1;
-    // No trip runs in the search window.
+    // The service calendar check found no active service for the search.
     STATUS_NO_SERVICE = 2;
-    // The departure date is outside its timetable.
+    // The requested date falls outside the feed's validity period.
     STATUS_OUT_OF_RANGE = 3;
-    // A call failed. See `PlanResponse.warnings`.
+    // A graph call failed. See `PlanResponse.warnings` for details.
     STATUS_FAILED = 4;
   }
   string feed_id = 1;
   Role role = 2;
   Status status = 3;
+  // Number of calls to this graph.
   uint32 calls = 4;
+  // Cumulative call time for this graph in milliseconds.
   uint32 ms = 5;
 }
 
+// Remaining transit rides and travel constraints for an itinerary refresh.
 message RefreshItineraryRequest {
-  // The rides that are left, in order: the one under way first, without those
-  // that are over. 1 to 20.
+  // Remaining rides in travel order, from 1 to 20 entries. Start with the ride in
+  // progress, if any, and omit completed rides.
   repeated ItineraryRide rides = 1;
-  // When the traveller can be at the stop where the first ride starts, as
-  // `PlanRequest.departure`. Who is there already sends the time when they got
-  // there, not the present one: with that the ride would be lost as soon as its
-  // timetable is over, and the vehicle may just be late. Empty: on board of the
-  // first ride already.
+  // Time the traveller can reach the first boarding stop, in the format of
+  // `PlanRequest.departure`. If already there, keep sending the time the traveller
+  // reached the stop. Updating that time to the present could mark a delayed vehicle
+  // as missed after its scheduled departure. Leave empty when the traveller is
+  // already aboard the first ride.
   string ready_at = 2;
-  // Also list the `alternatives` of the rides that have not begun. It costs the
-  // server more than the rest: ask for them when they are to be shown.
+  // Requests `alternatives` for rides the traveller has yet to board. These require
+  // additional graph queries, so request them only when displaying them.
   bool alternatives = 3;
-  // As in `PlanRequest`, and best the same as in the plan of the journey: the
-  // other departures are none of these modes, and the walks between the stops of a
-  // place take as long as at this speed. The rides stay as they are.
+  // Modes to exclude from alternative departures, as in `PlanRequest`. Reuse the
+  // original plan's exclusions. The core preserves the requested rides.
   repeated Mode avoid_modes = 4;
+  // Walking speed for transfers to alternative stops. Use the speed from the original
+  // plan.
   optional double walk_speed_mps = 5;
-  // Where the journey ends, as in `PlanRequest`: with them the `walk_after_s` of the
-  // other departures of the last ride goes straight there, and is 0 at a stop of
-  // `to_place`. Without them it goes from another stop by way of that of the ride, and
-  // so it does when that is shorter, maybe with a shared vehicle that stands there.
-  // The `walk_after_s` of the ride itself stays, also in the `arrival`.
+  // Destination coordinates for computing `walk_after_s` on alternatives to the final
+  // ride, as in `PlanRequest`. Without a destination, the core routes from a
+  // different alighting stop via the original stop. It also uses that route if
+  // faster, for example when a shared vehicle is available there. The original ride's
+  // `walk_after_s` still determines the reported `arrival`.
   LatLon to = 6;
+  // Destination place used for final alternatives. Stops within `to_place` require
+  // 0 seconds of walking unless the traveller must retrieve a parked vehicle.
   StopRef to_place = 7;
-  // As in `PlanRequest`, when the journey uses it, with that one use in `uses`:
-  // not USE_WHOLE_WAY, which has no rides. With USE_ON_BOARD the other departures
-  // take the bicycle. With it, and with `parked_at`, the ways to `to` and those to
-  // and from other stops take as long as with the vehicle.
+  // The traveller's own vehicle as specified in `PlanRequest`, with exactly the
+  // itinerary's use in `uses`. USE_WHOLE_WAY has no rides to refresh. With
+  // USE_ON_BOARD all alternatives must permit bicycles. Travel times between stops
+  // and to `to` account for the bicycle. With `parked_at`, the final connection to
+  // the destination includes retrieving the vehicle.
   OwnVehicle own_vehicle = 8;
 }
 
-// A ride of the journey, with the names it has in its `Leg`.
+// One remaining transit leg, identified by the values in its `Leg` message.
 message ItineraryRide {
+  // Feed serving the ride.
   string feed_id = 1;
+  // Trip identifier within that feed.
   string trip_id = 2;
-  // YYYY-MM-DD.
+  // Service date of this trip instance in YYYY-MM-DD format.
   string service_date = 3;
+  // Zero-based boarding index in the trip's stop sequence.
   uint32 from_index = 4;
+  // Zero-based alighting index, strictly greater than the boarding index.
   uint32 to_index = 5;
-  // Seconds after the ride to the stop of the next one, or to the destination, on
-  // foot or with a vehicle. As in the plan, or as the client expects them.
+  // Seconds from alighting to the next boarding stop or the destination, on foot or
+  // by vehicle. Supply the planned duration or the client's current estimate, at most
+  // 86400 seconds.
   uint32 walk_after_s = 6;
-  // `stop_id` of the two stops. When they are set and the trip has other stops
-  // there, it is another version of the trip, and the ride is STATE_UNKNOWN. A
-  // new platform of the same station is not another stop.
+  // Boarding `stop_id` from the original leg. If either supplied stop ID no longer
+  // matches the call at its index, the ride becomes STATE_UNKNOWN. A platform change
+  // within the same parent station still matches.
   optional string from_stop_id = 7;
+  // Alighting stop ID from the original leg, checked like the boarding stop ID.
   optional string to_stop_id = 8;
 }
 
+// Current status of all requested rides and the expected destination arrival.
 message RefreshItineraryResponse {
-  // One for each ride of the request, in the same order.
+  // One update per ride, in request order.
   repeated RideUpdate rides = 1;
-  // At the destination, RFC 3339 with the offset at the last stop. Not set when
-  // the journey does not work any more, or when a ride of it is not known: a ride
-  // that is not STATE_SCHEDULED or STATE_LIVE, a skipped stop at its start or end,
-  // a change that is lost.
+  // Expected destination arrival in RFC 3339 format with the offset at the last stop.
+  // The core omits it if any ride is neither STATE_SCHEDULED nor STATE_LIVE, a
+  // required boarding or alighting stop is skipped, or a connection is lost.
   optional string arrival = 2;
-  // About how old the real-time data of the rides in STATE_LIVE is: the time
-  // since a vehicle of their feed last sent its position, of the feed where that
-  // is longest ago. Not set when no such feed has positions.
+  // Approximate age of real-time data in seconds. For each feed with a ride in
+  // STATE_LIVE, the core takes the newest vehicle position in that feed, then reports
+  // the greatest age across feeds. Absent when none of those feeds reports positions.
   optional uint32 realtime_age_s = 3;
 }
 
+// Updated times, stops and connection status for one requested ride.
 message RideUpdate {
+  // Availability and real-time status of the ride.
   enum State {
     STATE_UNSPECIFIED = 0;
-    // The times are those of the timetable: nothing else is known. A ride goes back
-    // to this from STATE_LIVE when what the source said is given up, at the latest 10
-    // minutes after its last answer with the trip. The vehicle is not on time again:
-    // on board, keep its last live times.
+    // Only scheduled times are available. A ride may revert from STATE_LIVE when
+    // predictions expire, at most 10 minutes after the last update containing the
+    // trip. This does not confirm that the vehicle is on time. If the traveller is
+    // aboard, retain the last live predictions.
     STATE_SCHEDULED = 1;
-    // At least one stop of the ride is predicted or measured. When it is one in
-    // between, `departure` and `arrival` can be those of the timetable.
+    // At least one stop has updated times, an assigned platform or added service.
+    // If only intermediate stops have updates, `departure` and `arrival` may still
+    // be scheduled times.
     STATE_LIVE = 2;
-    // The trip does not run. The times are those of the timetable.
+    // The trip is canceled. The response shows scheduled times.
     STATE_CANCELED = 3;
-    // The feed has no such ride on that day, or not any more. Look for another
-    // journey. Nothing else is set.
+    // The trip or requested stops no longer match the timetable for this service
+    // date. Plan a new journey. All other fields are absent or empty.
     STATE_UNKNOWN = 4;
-    // The feed did not answer. The last times still count. Nothing else is set.
+    // The feed is unavailable or failed to respond. Keep the last known times. All
+    // other fields are absent or empty.
     STATE_UNAVAILABLE = 5;
   }
   State state = 1;
-  // At the two stops of the ride, RFC 3339 with the offset at each of them, as
-  // every time of this message. Best known: predicted, else from the
-  // timetable. The predictions for a stop usually end when the vehicle has left
-  // it: `departure` is then the last one.
+  // Best available departure time at the boarding stop. Timestamps use RFC 3339 with
+  // the local offset at each stop. The core uses predictions when available and
+  // scheduled times otherwise. After the vehicle leaves a stop, `departure` usually
+  // retains its last prediction.
   optional string departure = 2;
+  // Best available arrival time at the alighting stop.
   optional string arrival = 3;
-  // Times of the timetable, in STATE_LIVE. Not set for an added trip.
+  // Scheduled departure for a ride in STATE_LIVE. Absent for added trips.
   optional string scheduled_departure = 4;
+  // Scheduled arrival for a live ride with a timetable.
   optional string scheduled_arrival = 5;
-  // Every stop from the first to the last of the ride, both included. When the
-  // first or the last one is REALTIME_STATE_CANCELED, the vehicle runs but does
-  // not stop there.
+  // All stops from boarding to alighting, inclusive. On a trip still in service,
+  // REALTIME_STATE_CANCELED at either endpoint indicates a skipped stop.
   repeated StopUpdate stops = 6;
-  // In force during the ride, for the trip, its route or the two stops.
+  // Alerts active during the ride that affect the trip, its route or either endpoint.
   repeated Alert alerts = 7;
-  // The vehicle that runs the trip, when the feed says where it is.
+  // Latest vehicle position matching both the trip and its service date, if
+  // available.
   VehiclePosition vehicle = 8;
-  // Whether the traveller gets on in time. Not set when on board already, or
-  // when this ride or the one before cannot be taken or is not known.
+  // Assessment of whether the traveller can board in time. Absent when the traveller
+  // is already aboard or this ride or the preceding ride is unknown or unusable.
   Change change = 9;
-  // Other departures the traveller can still catch between the two places,
-  // as in `Leg.alternatives`. The search ends two hours after the last ride
-  // for which the core looks for alternatives has arrived, or after the
-  // traveller can be at its stop if that is later.
-  // A canceled or missed ride can have alternatives. There are none if the
-  // traveller is already on board, this ride or the preceding one is not known,
-  // the preceding ride cannot be taken, or this ride leaves more than 24 hours
-  // before or after the traveller can be at its stop.
-  // After a lost connection, the next ride's alternatives assume the traveller
-  // still caught this ride. Ask again with the ride they actually took.
+  // Alternative departures still reachable between the same places, as in
+  // `Leg.alternatives`. The schedule window extends two hours beyond the latest
+  // arrival or boarding readiness time among rides considered for alternatives,
+  // subject to the graph's maximum window of 36 hours.
+  //
+  // Canceled or missed rides may have alternatives. The core omits alternatives for a
+  // ride already in progress, an unknown ride, a ride following an unknown or
+  // unusable ride, or a ride departing more than 24 hours before or after the
+  // traveller can reach the boarding stop.
+  //
+  // After a missed connection, alternatives for the next ride assume the traveller
+  // caught the missed ride. Refresh again with the ride actually taken.
   repeated LegAlternative alternatives = 10;
 }
 
+// Updated information for one stop on a requested ride.
 message StopUpdate {
+  // Identifier of the actual stop, including any platform change.
   string stop_id = 1;
+  // Best available arrival time at this stop.
   string arrival = 2;
-  // Not set when it is the same as `arrival`.
+  // Best available departure time, omitted if equal to `arrival`.
   optional string departure = 3;
-  // REALTIME_STATE_CANCELED: the vehicle skips this stop.
+  // Status of this call. REALTIME_STATE_CANCELED indicates a skipped stop or a
+  // canceled trip.
   RealtimeState realtime_state = 4;
-  // Only when `stop_id` is another platform than in the timetable: its name, and
-  // the code shown to passengers there, as in `Stop`, if the feed has one.
+  // Name of the assigned platform when `stop_id` differs from the scheduled platform.
   optional string name = 5;
+  // Passenger-facing code of the reassigned platform, if supplied in `Stop`.
   optional string code = 6;
 }
 
-// From being at the stop to the departure of a ride: after `ready_at` for the
-// first one, after the arrival of the ride before and the walk for the others.
+// Time available before boarding and the resulting connection assessment. For the
+// first ride, time starts at `ready_at`. For later rides, it starts after the
+// preceding arrival and transfer walk.
 message Change {
+  // Assessment of whether the traveller can catch this departure.
   enum Verdict {
     VERDICT_UNSPECIFIED = 0;
+    // The available time meets the transfer requirements and the connection is not
+    // tight.
     VERDICT_SAFE = 1;
-    // Less than the 60 seconds that a plan asks for, or little and the next
-    // departure arrives more than 30 minutes later, as `Leg.tight_change`.
+    // The traveller can still board but has less than the minimum transfer time of
+    // 60 seconds, or little time to spare and a delay of more than 30 minutes if
+    // the connection is missed (see `Leg.tight_change`).
     VERDICT_TIGHT = 2;
-    // The vehicle leaves before the traveller is there.
+    // The vehicle departs before the traveller can reach the boarding stop.
     VERDICT_LOST = 3;
   }
-  // Negative when the traveller is there too late.
+  // Seconds between reaching the boarding stop and departure. A negative value
+  // indicates a missed connection.
   int32 spare_s = 1;
   Verdict verdict = 2;
 }
 
+// Request for current server coverage and capabilities.
 message GetInfoRequest {}
 
+// Street coverage, planning time zone, feed metadata and available vehicle options.
 message GetInfoResponse {
-  // Extent of the street network: the area where `Plan` can succeed.
+  // Extent of the street network used by `Plan`.
   BoundingBox bbox = 1;
-  // IANA name of the timezone used for a `departure` without offset.
+  // IANA time zone used to interpret a `departure` without an offset.
   string timezone = 2;
+  // Active feeds in configuration order, then dynamic feeds in registration order.
   repeated Feed feeds = 3;
-  // Texts that a map of this data must show.
+  // Attribution lines that clients must display on maps that use this data.
   repeated string attributions = 4;
-  // Optional graphs that did not answer at startup.
+  // Optional static graphs still unavailable after the startup deadline.
   repeated string unavailable_feeds = 5;
-  // What `PlanRequest.own_vehicle` can ask for on this server: no other vehicle or
-  // use finds anything. USE_ON_BOARD needs a feed with `Feed.bicycles`.
+  // Vehicle modes and uses available through `PlanRequest.own_vehicle` on this
+  // server. Other combinations yield no matching itinerary. USE_ON_BOARD requires a
+  // feed with `Feed.bicycles` enabled.
   repeated OwnVehicleUses own_vehicles = 6;
 }
 
+// Permitted uses of one vehicle mode on this server.
 message OwnVehicleUses {
   Mode mode = 1;
   repeated OwnVehicle.Use uses = 2;
 }
 
+// A timetable dataset served by one graph in the active planner.
 message Feed {
+  // Identifier of this feed within the planner.
   string feed_id = 1;
   string name = 2;
-  // First and last day of the timetable, "YYYY-MM-DD".
+  // First service date in "YYYY-MM-DD" format, inclusive.
   string valid_from = 3;
+  // Last service date, inclusive, in the same format.
   string valid_to = 4;
   Licence licence = 5;
-  // Extent of the stops linked to the street network. Not set if none is.
+  // Bounding box of stops linked to the street network. Absent if no stops are
+  // linked.
   BoundingBox bbox = 6;
-  // Stops linked to the street network.
+  // Number of stops linked to the street network.
   uint32 stop_count = 7;
+  // Distinct modes served by the feed.
   repeated Mode modes = 8;
-  // Feeds that can be reached from this one on foot between two stops.
+  // Feeds connected to this feed by at least one walking transfer between stops.
   repeated string connected_feeds = 9;
-  // At least one of its trips takes a bicycle, as `Leg.bicycles` has it.
+  // Indicates whether at least one trip permits an unfolded bicycle under the rules
+  // for `Leg.bicycles`.
   bool bicycles = 10;
 }
