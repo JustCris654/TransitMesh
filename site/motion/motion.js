@@ -8,7 +8,7 @@ const JOURNEYS = [
   { id: 'lagoon', label: 'One ferry', from: 'San Marco', to: 'Lido' },
 ]
 const SHORT = {
-  'actv-aut': 'Venice buses', 'mom-treviso': 'Treviso buses', trenitalia: 'Trains', 'actv-nav': 'Venice ferries', 'tt-urbano': 'Trento town',
+  'actv-aut': 'Venice buses', 'mom-treviso': 'Treviso buses', trenitalia: 'Trains', 'actv-nav': 'Venice ferries', 'tt-urbano': 'Trento urban',
   'tt-extra': 'Trentino', sta: 'South Tyrol', 'tper-bo': 'Bologna buses', 'tper-fe': 'Ferrara buses', 'tper-mx': 'Airport shuttle',
 }
 /** Around the core: an arch on a wide page (in halves of its width and in its height),
@@ -98,7 +98,7 @@ function direct(plan, journey) {
   let before = null // the exchange before this one: its lines lead to the stops of this one
   let foundAt = 0
   const ends = [] // when the answers of a step are in
-  say(0, `${journey.from} to ${journey.to}`, `Leaving after ${plan.departure.slice(11)}`)
+  say(0, `${journey.from} to ${journey.to}`, `Earliest departure ${plan.departure.slice(11)}`)
 
   const exchange = (index, step, { quick = false, haste = 1 } = {}) => {
     const answers = []
@@ -151,50 +151,50 @@ function direct(plan, journey) {
   steps.forEach((step, i) => {
     const calls = step.calls ?? []
     const active = calls.filter((c) => c.patterns)
-    const numbers = `${count(calls.length, 'timetable')}, ${count(sum(calls, 'stops'), 'stop')}`
+    const numbers = `${count(calls.length, 'graph')}, ${count(sum(calls, 'stops'), 'stop')}`
     if (step.kind === 'streets') {
       asked[steps.findIndex((s) => s.kind === 'round')].forEach((list, g) => list.forEach(([x, y], n) => script.stops[g].push({ x, y, at: 0.9 + 0.5 * (n / list.length) })))
       at = 1.8
     } else if (step.kind === 'round') {
       const quick = step.k > 2 && sum(calls, 'bytes') < 1e5
-      if (step.k === 1) say(at - 0.1, 'Which lines leave near the start?', numbers)
+      if (step.k === 1) say(at - 0.1, 'Finding patterns near the origin', numbers)
       else if (foundAt || quick) {
-        if (!script.doubt) say(at, foundAt ? 'Is there anything faster?' : 'Any more lines?', numbers)
+        if (!script.doubt) say(at, foundAt ? 'Checking for earlier arrivals' : 'Checking more patterns', numbers)
         script.doubt = true
-      } else if (!quick) say(at, step.k === 2 ? 'And at the stops they reach?' : `And from ${count(sum(calls, 'stops'), 'new stop')}?`, step.k === 2 ? numbers : `${count(calls.length, 'timetable')} at the same time`)
+      } else if (!quick) say(at, step.k === 2 ? 'Checking transfer stops' : `Checking ${count(sum(calls, 'stops'), 'new stop')}`, step.k === 2 ? numbers : `${count(calls.length, 'graph')} in parallel`)
       const { end } = exchange(i, step, { quick, haste: foundAt || step.k > 3 ? 0.75 : 1 })
       const answered = Math.min(...before.answers.map((a) => a.from))
-      if (step.k > 1 && !quick && !foundAt) say(answered + 0.5, `${count(sum(active, 'patterns'), 'line')} come back`, `${size(sum(calls, 'bytes'))} of timetable`)
+      if (step.k > 1 && !quick && !foundAt) say(answered + 0.5, `${count(sum(active, 'patterns'), 'pattern')} received`, `${size(sum(calls, 'bytes'))} of timetable data`)
       at = end + (quick ? -1.1 : -0.1)
       if (step.found && !foundAt) {
         foundAt = end
         script.found = step.found
-        say(end, `${journey.to} is reached, at ${step.found}`, 'The core has a journey. It goes on looking')
+        say(end, `Arrival in ${journey.to} at ${step.found}`, 'The search continues for faster options')
         at = end + 1.5
       }
       if (step === rounds.at(-1)) at = end + 0.2
     } else if (step.kind === 'more') {
-      say(at, 'Not there yet. What runs later today?', `Timetables until ${step.until}`)
+      say(at, 'Extending the schedule window', `Loading trips until ${step.until}`)
       at = exchange(i, step).end + 0.05
-      say(before.answers[0].from + 0.6, `${count(sum(active, 'patterns'), 'line')} come back`, `${size(sum(calls, 'bytes'))} of timetable`)
+      say(before.answers[0].from + 0.6, `${count(sum(active, 'patterns'), 'pattern')} received`, `${size(sum(calls, 'bytes'))} of timetable data`)
     } else if (step.kind === 'again') {
-      say(at, 'The same search, with more hours', numbers)
+      say(at, 'Repeating the search', numbers)
       const { end } = exchange(i, step)
       foundAt = end
       script.found = step.found
-      say(end, `${journey.to} is reached, at ${step.found}`, 'The core has a journey')
+      say(end, `Arrival in ${journey.to} at ${step.found}`, 'The core found an itinerary')
       at = end + 1.6
     } else if (step.kind === 'back') {
-      say(at, 'How late can one leave for that?', 'The search again, backwards, from the arrival')
+      say(at, 'Finding the latest departure', 'Searching backwards from arrival')
       script.back = at + 0.3
       at += 2.6
     } else if (step.kind === 'later') {
-      say(at, 'And who leaves later?', calls.length ? numbers : 'The core has all the lines it needs')
+      say(at, 'Finding later departures', calls.length ? numbers : 'Reusing previously loaded patterns')
       const from = at
       at = calls.length ? exchange(i, step, { quick: true, haste: 0.8 }).end + 0.1 : at + 1.8
       script.later = [from + 0.6, at]
     } else if (step.kind === 'shapes') {
-      say(at, 'The exact way of each ride, please', count(calls.length, 'timetable'))
+      say(at, 'Loading route geometry', count(calls.length, 'graph'))
       at = exchange(i, step, { quick: true, haste: 0.8 }).end
     }
   })
@@ -370,18 +370,18 @@ function drawWords() {
   if (key === told) return
   told = key
   if (g === CORE) {
-    sayLine.textContent = 'The streets and the search'
-    moreLine.textContent = 'The core holds no timetable. It asks.'
+    sayLine.textContent = 'Street routing and journey search'
+    moreLine.textContent = 'The core requests patterns as it searches.'
   } else if (g >= 0) {
     const n = networks[g]
     const calls = show.streams[g].map((s) => s.call)
     sayLine.textContent = n.name
     const whole = layout.narrow ? '' : `${number(n.stops)} stops, ${number(n.trips)} trips. `
-    moreLine.textContent = whole + (!calls.length ? 'It cannot help here, so nobody asks it.' : `Asked about ${count(sum(calls, 'stops'), 'stop')}, it sent ${count(sum(calls, 'patterns'), 'line')}: ${size(sum(calls, 'bytes'))}.`)
+    moreLine.textContent = whole + (!calls.length ? 'No requests to this graph.' : `${count(sum(calls, 'stops'), 'stop')} queried, ${count(sum(calls, 'patterns'), 'pattern')} returned (${size(sum(calls, 'bytes'))}).`)
   } else if (word.text === null) {
     const j = show.journeys[option]
-    sayLine.textContent = `Leave at ${j.dep}, be there at ${j.arr}`
-    moreLine.replaceChildren(layout.narrow ? '' : 'Found:', ...show.journeys.map((o, i) => {
+    sayLine.textContent = `Depart at ${j.dep}, arrive at ${j.arr}`
+    moreLine.replaceChildren(layout.narrow ? '' : 'Itineraries', ...show.journeys.map((o, i) => {
       const button = make('button', { type: 'button', textContent: `${o.dep} to ${o.arr}` })
       button.setAttribute('aria-pressed', i === option)
       button.addEventListener('click', () => { option = i; buildTrip(); told = ''; paint(); moreLine.children[i].focus() })
@@ -887,8 +887,8 @@ function describe() {
   const { plan, journey: { from, to } } = show
   const { dep, arr, rides } = show.journeys[option]
   const list = rides.map((r) => `${r.route} at ${r.dep} from ${tidy(r.frm)}`).join(', ')
-  canvas.setAttribute('aria-label', `The core and ten timetables in a plan from ${from} to ${to}`)
-  find('.motion-alt').textContent = `One core and ten timetables, each in a process of its own. In this recorded plan from ${from} to ${to} the core asks which lines leave near the start, rides them, and asks again about every stop it reaches. It asks ${count(Object.keys(plan.asked).length, 'timetable')} in ${count(plan.calls, 'call')}. The journey it finds leaves at ${dep} and arrives at ${arr}: ${list}. The real plan took ${plan.ms} milliseconds.`
+  canvas.setAttribute('aria-label', `Timetable queries for a journey from ${from} to ${to}`)
+  find('.motion-alt').textContent = `The core plans a journey from ${from} to ${to}. It requests patterns at access stops and then at newly reached stops. It queries ${count(Object.keys(plan.asked).length, 'graph')} in ${count(plan.calls, 'call')}. The selected itinerary departs at ${dep} and arrives at ${arr}. Transit legs: ${list}. The recorded search took ${plan.ms} milliseconds.`
 }
 
 let wanted
@@ -900,7 +900,7 @@ async function open(journey) {
   pinned = held = -1
   show = direct(plan, journey)
   now = 0
-  find('.motion-real').textContent = `In reality ${plan.ms}\u00a0ms`
+  find('.motion-real').textContent = `Search ${plan.ms}\u00a0ms`
   for (const b of find('.motion-journeys').children) b.setAttribute('aria-pressed', b.value === journey.id)
   if (calm.matches) {
     // One picture that says it all: the data of the busiest moment and the journey.
