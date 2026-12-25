@@ -50,7 +50,7 @@ Do not edit the Compose files by hand.
 
 ## What a cut does
 
-`scripts/clip-gtfs.py` keeps the stops inside the area and their stations. A trip that leaves the area and comes back keeps its stops inside, and the gap becomes one hop. Trips with fewer than two stops left are dropped, and so are the lines, services and shapes that nothing uses any more. The rest of the files is copied.
+`scripts/clip-gtfs.py` keeps the stops inside the area and their stations. A trip that leaves the area and comes back keeps its stops inside, and the gap becomes one hop. A missing time is interpolated on the whole trip before the stops outside are dropped. Trips with fewer than two stops left are dropped, and so are the lines, services and shapes that nothing uses any more. The rest of the files is copied.
 
 For trains the script also puts the points of a line in order. In the national NeTEx file of Trenitalia many points between two stations are in the wrong order, so that a line runs back and forth. After the cut 22 of the 74,710 ways between two stations are still wrong. Most ways have no point between the stations at all and are straight on the map.
 

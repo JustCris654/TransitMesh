@@ -56,6 +56,60 @@ def write(out, name, fields, rows):
     out.writestr(name, buf.getvalue())
 
 
+def fill_times(z, calls, kept, boarding):
+    """Interpolate before losing a time or a stop outside the clip. As in the
+    graph, use distance when the whole trip has it, else the order of calls."""
+    def timed(row):
+        return row.get("departure_time") or row.get("arrival_time")
+
+    def seconds(text):
+        h, m, s = map(int, text.split(":"))
+        if not (0 <= h <= 999 and 0 <= m < 60 and 0 <= s < 60):
+            raise ValueError(text)
+        return h * 3600 + m * 60 + s
+
+    whole = {t: list(calls[t]) for t in kept if any(not timed(r) for r in calls[t])}
+    if not whole:
+        return
+
+    def add_outside(row):
+        if row["trip_id"] in whole and row["stop_id"] not in boarding:
+            whole[row["trip_id"]].append(row)
+
+    read(z, "stop_times.txt", add_outside)
+    for trip, rows in whole.items():
+        if len(rows) == len(calls[trip]):
+            continue
+        try:
+            rows.sort(key=lambda r: int(r["stop_sequence"]))
+        except (TypeError, ValueError):
+            continue
+        try:
+            dist = [float(r["shape_dist_traveled"]) for r in rows]
+            if not all(map(math.isfinite, dist)):
+                dist = None
+        except (KeyError, TypeError, ValueError):
+            dist = None
+        anchors = [i for i, r in enumerate(rows) if timed(r)]
+        for a, b in zip(anchors, anchors[1:]):
+            if b == a + 1:
+                continue
+            try:
+                start = seconds(timed(rows[a]))
+                end = seconds(rows[b].get("arrival_time") or timed(rows[b]))
+            except ValueError:
+                continue
+            if end < start:
+                continue
+            for i in range(a + 1, b):
+                share = (i - a) / (b - a)
+                if dist and dist[b] > dist[a]:
+                    share = (dist[i] - dist[a]) / (dist[b] - dist[a])
+                time = start + math.floor((end - start) * min(1, max(0, share)) + 0.5)
+                h, rest = divmod(time, 3600)
+                rows[i]["arrival_time"] = rows[i]["departure_time"] = f"{h:02}:{rest // 60:02}:{rest % 60:02}"
+
+
 def short_name_fix(route):
     """Trenitalia's NeTEx conversion names lines "0083_RV", "0083_REG": keep the
     category after the operator-code prefix so riders see "RV", "REG", "FR"."""
@@ -246,6 +300,8 @@ def main():
         kept_trips = {t for t, rows in calls.items() if len(rows) >= 2}
 
         trip_fields, trips = read(z, "trips.txt", lambda t: t["trip_id"] in kept_trips)
+        if {"arrival_time", "departure_time"}.issubset(st_fields):
+            fill_times(z, calls, kept_trips, boarding)
         routes_used = {t["route_id"] for t in trips}
         services_used = {t["service_id"] for t in trips}
         shapes_used = {t.get("shape_id", "") for t in trips} - {""}
