@@ -22,7 +22,7 @@ The registration only says who the graph is and where. The core fetches the rest
 
 One worker builds planners, so two builds never run at once. It waits half a second after the first message, because a stack that starts brings many graphs together and one build is enough for them all. Then it fetches the stops of the networks that are new or changed, in parallel, keeps those of the others, and also keeps their connections and what they said about their service days.
 
-With the three feeds of Venice, Treviso and the railway of Veneto the core linked 6,738 stops and 27,152 walks in 34 ms (November 2026, on a laptop with an Intel Core Ultra 9 185H). A new network is in use 0.54 s after it has registered, and most of that is the wait.
+With three feeds, the buses of two towns and a regional railway, the core linked 6,738 stops and 27,152 walks in 34 ms (November 2026, on a laptop with an Intel Core Ultra 9 185H). A new network is in use 0.54 s after it has registered, and most of that is the wait.
 
 ## What can happen
 

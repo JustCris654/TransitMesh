@@ -21,12 +21,13 @@ curl -s http://127.0.0.1:8080/plan -H 'content-type: application/json' -d '{
 ["2027-01-12T09:30:34+01:00","2027-01-12T11:10:40+01:00",2,364,["walk","bus","walk","bus","walk","rail","walk"]]
 ```
 
-The body has the fields of [`PlanRequest`](https://justcris654.github.io/TransitMesh/api/plan.html#PlanRequest), with the same names and limits. Only `from` and `to` are required. The answer has those of [`PlanResponse`](https://justcris654.github.io/TransitMesh/api/plan.html#PlanResponse), with four differences:
+The body has the fields of [`PlanRequest`](https://justcris654.github.io/TransitMesh/api/plan.html#PlanRequest), with the same names and limits. `to` is required, and `from` too, unless the plan starts [on board](contracts.md#33-post-plan) of a vehicle. The answer has the fields of [`PlanResponse`](https://justcris654.github.io/TransitMesh/api/plan.html#PlanResponse), with these differences:
 
 - Values of an enum are short and in lower case: `rail`, `whole_way`, `bicycle_parking`.
 - `geometry` is a GeoJSON `LineString`.
 - `timing` and `warnings` call a network `graph_id`.
-- Every field is there. What is not known is `null`.
+- The `route` of a leg has no `feed_id`, `mode` and `route_type`. The first two are in the leg.
+- What is not known is `null`. What does not apply is left out: a leg without other departures has no `alternatives`, a place that is no parking place has no `parking`, and a missing `bicycles` or `tight_change` means `false`. The [contract](contracts.md#33-post-plan) names all these fields.
 
 [Ask for journeys](examples.md) has more requests with their answers.
 
@@ -53,67 +54,18 @@ curl -s 'http://127.0.0.1:8080/stops?bbox=5.7680,49.5135,5.7690,49.5140' | jq -c
 `GET /info`
 
 ```bash
-curl -s http://127.0.0.1:8080/info | jq '{timezone, attributions, own_vehicles, feed: .feeds[1]}'
+curl -s http://127.0.0.1:8080/info |
+  jq '{bbox, timezone, attributions, own_vehicles, longwy: (.feeds[] | select(.feed_id == "longwy"))}'
 ```
 
 ```json
-{
-  "timezone": "Europe/Berlin",
-  "attributions": [
-    "© OpenStreetMap contributors (ODbL)",
-    "Administration des transports publics, Luxembourg",
-    "TGL, réseau de transport du Grand Longwy"
-  ],
-  "own_vehicles": [
-    {
-      "mode": "bicycle",
-      "uses": [
-        "whole_way",
-        "park"
-      ]
-    },
-    {
-      "mode": "scooter",
-      "uses": [
-        "whole_way",
-        "park"
-      ]
-    },
-    {
-      "mode": "car",
-      "uses": [
-        "park"
-      ]
-    }
-  ],
-  "feed": {
-    "feed_id": "longwy",
-    "name": "TGL Longwy",
-    "valid_from": "2026-06-29",
-    "valid_to": "2027-07-03",
-    "licence": {
-      "name": "Licence Ouverte 2.0",
-      "url": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
-      "attribution": "TGL, réseau de transport du Grand Longwy"
-    },
-    "bbox": [
-      5.647135,
-      49.40398,
-      5.9379,
-      49.551195
-    ],
-    "stop_count": 410,
-    "modes": [
-      "bus"
-    ],
-    "connected_feeds": [
-      "luxembourg"
-    ]
-  }
-}
+@@info
 ```
 
-`bbox` is the area of the street map: a journey can only start and end there. `attributions` are the credits to show. `unavailable_graphs` has the networks of the configuration that have not answered since the start.
+- `bbox` is the area of the street map: a journey can only start and end there. Each network in `feeds` has a `bbox` of its own, around its stops.
+- `attributions` are the credits to show.
+- `own_vehicles` is what a plan can do with a vehicle of the traveller. A car is there too when the core has a [file with parking places](more-data.md#the-travellers-own-bicycle-or-car).
+- `unavailable_graphs` has the networks of the configuration that have not answered since the start.
 
 ## Is it ready
 

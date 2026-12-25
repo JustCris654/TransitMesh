@@ -12,7 +12,7 @@ A stop whose walk alone is as long as the walk to the destination is dropped, be
 
 ## Which networks are asked
 
-A plan inside Venice should not wait for the buses of Bologna. The core chooses the networks of each plan from what it has in memory, without a call:
+A plan inside one town should not wait for the buses of another. The core chooses the networks of each plan from what it has in memory, without a call:
 
 1. **Endpoint networks** have a stop near the origin or the destination.
 2. **The corridor** is an ellipse around the two places: a stop `s` is in it when `d(origin, s) + d(s, destination)` is at most 1.5 times the distance between them, plus 2 km.
@@ -95,7 +95,7 @@ A call has 5 seconds. A network that fails is not asked again in this plan, and 
 
 ## The same train twice
 
-Networks overlap. The trains of South Tyrol are in the feed of the province and in the national one, sometimes with other times. TransitMesh merges nothing in advance. It compares when an answer is put together, and takes two departures for one train only when they have the same number, leave at most 2 minutes and 1 km apart and go the same way, because hiding a train is worse than showing it twice. The rules are in the [contract](../contracts.md#36-grpc-api), how they are applied is in the [README of the core](../../core/README.md#one-train-in-several-feeds).
+Networks overlap. A train can be in the feed of its region and in the national one, sometimes with other times. TransitMesh merges nothing in advance. It compares when an answer is put together, and takes two departures for one train only when they have the same number, leave at most 2 minutes and 1 km apart and go the same way, because hiding a train is worse than showing it twice. The rules are in the [contract](../contracts.md#36-grpc-api), how they are applied is in the [README of the core](../../core/README.md#one-train-in-several-feeds).
 
 ## Watching it work
 

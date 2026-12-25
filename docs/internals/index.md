@@ -20,7 +20,7 @@ The price is a call over the network where others read memory. A plan makes some
 
 What joins two networks is the street between their stops. That is why the core has the streets, and why it alone can search across networks. When it builds its picture of the networks it links every stop to the nearest street and finds all walks between stops up to 1 km apart, inside a network and between two. From then on a change from a bus of one operator to a train of another is like any other change.
 
-The core never opens a timetable. It keeps for each stop its name, its place on the map and little more. For the 44 networks of Italy that is small next to the streets, which take most of its memory, and it does not grow with the number of trips.
+The core never opens a timetable. It keeps for each stop its name, its place on the map and little more. Even for 44 networks that is small next to the streets, which take most of its memory, and it does not grow with the number of trips.
 
 The cost is in the streets. They are loaded once, at the start, and one core has to hold them all: 4.2 GB for a country with 67.6 million nodes. To change the map, the core restarts.
 
@@ -32,7 +32,7 @@ The search is RAPTOR, which works in rounds. After the first round it knows ever
 
 ![Three rounds of a search from a village to a city. In the first round the core asks the graph of the buses, in the second both graphs, in the third nobody has anything new and the journey is found](../images/rounds.svg)
 
-So a plan loads the small part of the timetables that it needs, and most networks hear nothing of it. Over ten networks a plan takes about 5 ms in the median of the [benchmark](../../bench/results/results.md). And because nothing is computed in advance, there is nothing to compute again: a graph reads its file and is ready.
+So a plan loads the small part of the timetables that it needs, and most networks hear nothing of it. Over ten networks a plan takes about 5 ms in the median of the [benchmark](../../bench/results/results.md). Only small things are worked out in advance: a graph sorts its trips into lines while it reads the file, and the core finds the walks between the stops. Both take from milliseconds to a few seconds. No journey is computed before somebody asks, so a new timetable is ready almost as soon as it is read.
 
 There are faster algorithms. They prepare shortcuts for minutes or hours, and every change of a timetable makes that work old. A network that would help only through a long detour is another cost: to keep the questions few, the core asks the networks near the two ends and those between them, and not the others.
 
@@ -50,7 +50,7 @@ Everything that a plan needs to know about the networks is in one object, the pl
 
 ![The core answers from planner 1 while it builds planner 2. A request that began before the swap ends on planner 1, later ones use planner 2](../images/generations.svg)
 
-No request ever sees half of a change, and none has to wait for a lock. A plan under way ends on the planner that it began with. The same idea returns in all live data: the state of the shared vehicles and the real time of a graph are pictures too, swapped as a whole.
+No request ever sees half of a change. All the building happens outside the lock that guards the planner in use, which is held only for the moment of the swap, and a request takes it only to pick up the planner. A plan under way ends on the one that it began with. The same idea returns in all live data: the state of the shared vehicles and the real time of a graph are pictures too, swapped as a whole.
 
 It costs the memory of two planners for a moment, and a short delay: a new network is in use about half a second after it has announced itself, most of which is a wait for others that may start at the same time. The streets do not take part, because all planners share them. [Networks at run time](hot-reload.md) goes through the cases.
 
