@@ -1,25 +1,11 @@
 # Tiny NeTEx fixture
 
-Hand-written dataset for `graph/tests/netex.rs`: the service of [`../tiny`](../tiny/README.md) in
-NeTEx, with the same ids. The files differ in style on purpose, as the national profiles do:
+The hand-written dataset for `graph/tests/netex.rs` describes the same services with the same IDs as the [`../tiny` GTFS fixture](../tiny/README.md). The files deliberately use different conventions to exercise features of several national profiles.
 
-- `stops.xml` is a stop registry with its own version numbers: a `StopPlace` with a `Quay` (`STA`,
-  `A`), others that are served themselves, and `F`, which no journey serves.
-- `shared.xml` has what the line files refer to, in frames nested in a `CompositeFrame`: operator,
-  time zone, stop points with their assignments, links and calendar. `WK` is a weekday rule on a
-  period minus one day, `SA` a `UicOperatingPeriod` with `ValidDayBits`, `HOL` two single days,
-  one of them moved by a second version of its assignment, and the holidays of the period, which
-  the file does not name.
-  `D` and `E` are only stop points with a location. Line `R1` is here in an older version.
-- `lines/R1.xml` follows the Nordic profile: default namespace, line and direction on the `Route`,
-  `linksInSequence`, times without a reference to the point. The links of `R1:short` are only
-  found by their two ends. `R1_0900` has no time at B and a pattern without links, because along a
-  shape the missing time would follow the distance. `R1_WITHDRAWN` is cancelled in its version 2.
-- `lines/X9-T1.xml` follows the Italian profile: prefixed names, line in a `RouteView` or
-  `FlexibleLineView`, `OnwardServiceLinkRef` on the points, points and times in the order of their
-  ids ("10" before "2"). `X9` runs on the days of its `DatedServiceJourney`s.
-- What `bikes_allowed` says in the GTFS is in the `facilities` of the journeys, or of their line
-  for `X9` and `T1` (`T1_SA_1000` has its own), some written there and some by reference to a
-  set of `shared.xml`.
-- `X9_CANCELLED` runs on no day, `X9_LOST` has an unknown pattern and the line `FLEX` is on demand:
-  the loader leaves their journeys out, and `X9_BROKEN` and `X9_GARBLED` as in the GTFS.
+- **Stop registry.** `stops.xml` has independent version numbers. Station `STA` is a `StopPlace` with a `Quay` (`A`). Journeys serve some other stop places directly. No journey serves `F`.
+- **Shared objects.** `shared.xml` defines the operator, time zone, stop points and assignments, service links and calendar in frames nested in a `CompositeFrame`. Only the stop points provide coordinates for `D` and `E`. This file also contains an older version of line `R1`.
+- **Calendar.** `WK` specifies weekdays in a period with one date excluded. `SA` uses a `UicOperatingPeriod` with `ValidDayBits` that ends one day after its last bit. The holiday rule for `HOL` identifies no specific holidays in the period. Two explicit dates supply the service days. A second version of an assignment moves one of them.
+- **Nordic profile.** `lines/R1.xml` uses a default namespace, defines the line and direction on the `Route` and includes `linksInSequence` and passing times without point references. The importer can identify the links of `R1:short` only by their endpoints. The time at B is missing for `R1_0900`. Its pattern has no links because a shape would cause the importer to interpolate by distance. Version 2 cancels `R1_WITHDRAWN`.
+- **Italian profile.** `lines/X9-T1.xml` uses namespace prefixes, specifies the line in a `RouteView` or `FlexibleLineView` and sets `OnwardServiceLinkRef` on individual points. Points and times appear in ID order ("10" before "2"). The `DatedServiceJourney` records determine when `X9` operates.
+- **Bicycles.** Journey `facilities` encode the GTFS `bikes_allowed` values. Journeys on `X9` and `T1` inherit line facilities except for `T1_SA_1000`, which declares its own. Some declarations refer to a facility set in `shared.xml`.
+- **Excluded journeys.** `X9_CANCELLED` has no service days, `X9_LOST` refers to an unknown pattern and `FLEX` is an on-demand line. The importer skips these journeys and the same invalid trips as in GTFS, `X9_BROKEN` and `X9_GARBLED`.
