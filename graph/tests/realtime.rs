@@ -414,6 +414,14 @@ async fn a_stop_that_was_passed_keeps_its_time() {
     apply(&state, hm(7, 56), seen(&[(3, hm(8, 9))], Some((2, 0.5))));
     assert_eq!(departures(&app).await[0], hm(7, 54));
 
+    // B left the board early. NO_DATA behind the bus cannot put it back.
+    let (state, app) = start(load_fixture());
+    apply(&state, hm(8, 6), seen(&[(2, hm(8, 7))], None));
+    let mut withdrawn = seen(&[(3, hm(8, 17))], None);
+    withdrawn.trips[0].calls.insert(0, call(2, None));
+    apply(&state, hm(8, 8), withdrawn);
+    assert_eq!(departures(&app).await[1], hm(8, 7));
+
     // The positions fail while the bus is at A, and then it passes B.
     let (state, app) = start(load_fixture());
     let failing = |calls: &[(u32, i32)]| {

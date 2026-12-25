@@ -217,6 +217,27 @@ async fn departures(app: &Router) -> Vec<Value> {
         .collect()
 }
 
+#[tokio::test]
+async fn no_data_withdraws_an_earlier_prediction() {
+    let now = MIDNIGHT + i64::from(hm(8, 2));
+    let state = AppState::ready(load_fixture());
+    let report = |at_b| {
+        let calls = vec![at_b, call(3, 300)];
+        let bus = trip_update(trip("R1_0800", "20261202", Trip::Scheduled), calls);
+        let body = message(now, vec![bus]);
+        let now = chrono::DateTime::from_timestamp(now, 0).unwrap();
+        state.set_realtime(&[Arc::new(gtfs_rt::read(&body, now).unwrap())], now);
+    };
+    report(call(2, 300));
+    report(proto::trip_update::StopTimeUpdate {
+        stop_sequence: Some(2),
+        schedule_relationship: Some(Stop::NoData as i32),
+        ..Default::default()
+    });
+    let (_, trip) = get_json(&app(state), "/v1/trips/R1_0800?date=2026-12-02").await;
+    assert_eq!(trip["stop_times"][1]["realtime_state"], "scheduled");
+}
+
 /// Returns after the server has answered two more requests: the first answer
 /// is in use by then.
 async fn two_polls(server: &Shared) {
