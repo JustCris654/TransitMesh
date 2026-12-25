@@ -4,7 +4,7 @@ At startup the core builds a single street network from an OpenStreetMap (OSM) e
 
 ## Street graph
 
-OSM nodes describe bends as well as junctions. The core retains junctions, way endpoints and other routing features as vertices and stores intermediate points as edge geometry. This preserves the shape of the route while reducing the number of vertices a search must visit. In the north-east Italy benchmark published on 23 December 2026, 15.7 million nodes produced 2.3 million vertices and 3.0 million edges.
+OSM nodes describe bends as well as junctions. The core retains junctions, way endpoints and other routing features as vertices and stores intermediate points as edge geometry. This preserves the shape of the route while reducing the number of vertices a search must visit. The north-east Italy benchmark on an Apple M4 Max used an extract with 15.7 million nodes. The resulting graph contained 2.3 million vertices and 3.0 million edges. These figures were published on 23 December 2026. The build revision was not recorded.
 
 Each edge encodes permissions, directions and speed classes in 10 bits alongside the length in a single 32-bit word. Walking, cycling and driving searches apply different rules to the same data. The core stores street names and features such as stairs, crossings and bridges separately so that only the walking directions code needs to read them.
 
@@ -12,7 +12,7 @@ Each edge encodes permissions, directions and speed classes in 10 bits alongside
 
 The core chooses the algorithm according to how many destinations a search must reach.
 
-- **Access and egress.** A bounded Dijkstra search from each endpoint finds all stops within walking distance.
+- **Access and egress.** Bounded Dijkstra searches from the origin and destination find all stops within walking distance.
 - **Transfers.** When building a planner, the core runs bounded searches from stops to precompute walks to nearby stops, up to 1 km by default.
 - **Point-to-point routes.** A* finds the direct walk and reconstructs the geometry of individual walking legs.
 
@@ -40,7 +40,7 @@ The core reads bicycle stands, park-and-ride facilities and public car parks fro
 
 Where riding is prohibited but pushing is permitted, the search uses walking speed and the itinerary identifies the sections where the traveller must push. A `bicycle:pushing=no` tag can prohibit pushing. A [configured exclusion area](../configuration.md#areas-without-bicycles) excludes both riding and pushing.
 
-The core requires a suitable street within 200 metres of the start and end of vehicle travel. This limits the risk of inferring access across a canal or field.
+The core requires a suitable street within 200 metres of both the pickup and drop-off points for the traveller’s vehicle. This limits the risk of inferring access across a canal or field.
 
 ## Routing limitations
 

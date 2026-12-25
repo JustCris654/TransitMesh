@@ -22,7 +22,7 @@ The graph sends only its identity, version and address. The core verifies the fe
 
 A single worker serialises rebuilds. It waits half a second after the first change so that graphs starting together can share a rebuild. The worker fetches snapshots of new or changed feeds in parallel. For unchanged graphs it reuses snapshots, clients and cached calendar data.
 
-In November 2026 the core linked 6,738 stops and computed 27,152 walking transfers in 34 ms on a laptop with an Intel Core Ultra 9 185H. The test used two urban bus feeds and a regional rail feed. Registration to activation took 0.54 s, mostly the batching delay. The build revision was not recorded.
+On 29 November 2026 a release build on an Intel Core Ultra 9 185H linked 6,738 stops and computed 27,152 walking transfers in 34 ms. MOM Treviso and Trenitalia Veneto registered with a core already serving ACTV. Activation took 0.54 s from registration, mostly the batching delay. The exact build revision was not recorded.
 
 ## Registry updates
 
@@ -36,7 +36,7 @@ In November 2026 the core linked 6,738 stops and computed 27,152 walking transfe
 
 Graphs repeat registration every 30 seconds by default. These heartbeats reconstruct the registry after a core restart, so the core needs no persistent list of registrations.
 
-A missed heartbeat does not remove a graph. The core cannot distinguish a crash from a temporary network failure. Requests that need an unresponsive graph follow the [graph failure rules](search.md#graph-failures) until it recovers. Use `DELETE /admin/graphs/{feed_id}` to remove a registered graph permanently taken out of service.
+A missed heartbeat does not remove a graph. The core cannot distinguish a crash from a temporary network failure. Requests that need an unresponsive graph follow the [graph failure rules](search.md#graph-failures) until it recovers. If you retire a registered graph permanently, remove it with `DELETE /admin/graphs/{feed_id}`.
 
 ## Conflicting feed IDs
 
@@ -48,10 +48,10 @@ Static graphs configured through `TM_GRAPHS` share the registry and rebuild work
 
 - At startup the core waits for every required graph. It waits up to `TM_OPTIONAL_GRAPH_WAIT_S` for optional graphs and excludes missing ones until they respond.
 - The registration API cannot remove a static graph.
-- Static graphs need not register. The core checks each `feed_version` every 10 seconds and queues a reload when the version changes. Until the rebuild completes, a plan can combine new trips with the previous stops and calendar data.
-- Static graphs precede registered graphs in configuration order. The first graph supplies the planning time zone.
+- Static graphs need not register. The core checks each `feed_version` every 10 seconds and queues a reload when the version changes. Until the rebuild completes, a plan can combine new trips with the stops and validity dates of the previous version.
+- The core lists static graphs in configuration order, then registered graphs in order of first registration. The first graph supplies the planning time zone.
 
-`GET /admin/graphs` lists all graphs and their states, including `pending`, `active`, `failed` with a reason, and `unavailable`. A failed reload leaves the serving planner in place.
+`GET /admin/graphs` lists all graphs with their state: `pending`, `active`, `failed` with a reason, or `unavailable`. A failed reload leaves the serving planner in place.
 
 ## Access control
 
