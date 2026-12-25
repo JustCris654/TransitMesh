@@ -1035,6 +1035,8 @@ select {
 }
 
 .chip__label {
+  flex: 0 0 auto;
+  max-width: 10em;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1461,6 +1463,8 @@ select {
 /* Interregional: operators, network changes, coverage legend */
 
 .chip__operator {
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 0.66rem;
   font-weight: 600;
   letter-spacing: 0.02em;
