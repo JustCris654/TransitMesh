@@ -1,23 +1,21 @@
 mod common;
 
 use common::{fixture_graph, grid};
+use tm_core::config::Params;
 use tm_core::mock_graph;
-use tm_core::stops::{LinkParams, LinkedStops};
+use tm_core::stops::LinkedStops;
 use tm_core::walk::shortest_path;
 
-const PARAMS: LinkParams = LinkParams {
-    stop_snap_radius_m: 500.0,
-    max_transfer_m: 500.0,
-    max_cross_transfer_m: 600.0,
-    walk_speed_mps: 1.3,
-};
+fn params() -> Params {
+    Params { max_transfer_m: 500.0, max_cross_transfer_m: 600.0, ..Params::default() }
+}
 
 /// The fixture's line 1 stops and `FAR` (line 2's S4/S5 left out).
 fn linked() -> (tm_core::street::StreetGraph, LinkedStops) {
     let g = fixture_graph();
     let mut fixture_stops = mock_graph::fixture().stops;
     fixture_stops.retain(|s| ["S1", "S2", "S3", "FAR"].contains(&s.stop_id.as_str()));
-    let stops = LinkedStops::link_graphs(&g, vec![fixture_stops], PARAMS);
+    let stops = LinkedStops::link_graphs(&g, vec![fixture_stops], &params());
     (g, stops)
 }
 
@@ -116,7 +114,7 @@ fn stops_closer_to_each_other_than_to_a_street_are_joined_straight() {
     stops.truncate(2);
     (stops[0].lon, stops[0].lat) = (12.24065, 45.4905);
     (stops[1].lon, stops[1].lat) = (12.24075, 45.4905);
-    let stops = LinkedStops::link_graphs(&g, vec![stops], PARAMS);
+    let stops = LinkedStops::link_graphs(&g, vec![stops], &params());
     let [a, b] = [stops.snaps[0].unwrap(), stops.snaps[1].unwrap()];
     assert_ne!(a.edge, b.edge);
     assert!(a.distance_m > 45.0 && b.distance_m > 45.0);
@@ -133,7 +131,7 @@ fn cross_graph_transfers_have_their_own_limit() {
     let g = fixture_graph();
     let [bus, rail, far] = mock_graph::multi_fixture();
     let per_graph = || vec![bus.stops.clone(), rail.stops.clone(), far.stops.clone()];
-    let stops = LinkedStops::link_graphs(&g, per_graph(), PARAMS);
+    let stops = LinkedStops::link_graphs(&g, per_graph(), &params());
     assert_eq!(stops.graph_count(), 3);
     // "1" exists in every graph, at three different places.
     let ones: Vec<u32> = (0..3).map(|gi| stops.idx(gi, "1").unwrap()).collect();
@@ -153,11 +151,8 @@ fn cross_graph_transfers_have_their_own_limit() {
     assert!(walk.distance_m < 50.0, "{walk:?}");
 
     // No cross-graph transfers at all with a 0 m limit; same-graph ones stay.
-    let strict = LinkParams {
-        max_cross_transfer_m: 0.0,
-        ..PARAMS
-    };
-    let stops = LinkedStops::link_graphs(&g, per_graph(), strict);
+    let strict = Params { max_cross_transfer_m: 0.0, ..params() };
+    let stops = LinkedStops::link_graphs(&g, per_graph(), &strict);
     assert!(stops.cross_transfer_counts().is_empty());
     assert!(
         stops.transfers[2].iter().any(|w| w.stop == 3),

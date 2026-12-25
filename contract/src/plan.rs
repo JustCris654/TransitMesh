@@ -148,13 +148,12 @@ pub struct OnBoard {
 impl PlanRequest {
     /// The effective itinerary cap, or an error message for a 400.
     pub fn itinerary_cap(&self) -> Result<u8, String> {
-        match self.max_itineraries {
-            None => Ok(DEFAULT_ITINERARIES),
-            Some(n) if (MIN_ITINERARIES..=MAX_ITINERARIES).contains(&n) => Ok(n),
-            Some(n) => Err(format!(
-                "max_itineraries must be between {MIN_ITINERARIES} and {MAX_ITINERARIES}, got {n}"
-            )),
-        }
+        bounded(
+            "max_itineraries",
+            self.max_itineraries,
+            MIN_ITINERARIES..=MAX_ITINERARIES,
+            DEFAULT_ITINERARIES,
+        )
     }
 
     /// The effective search window in seconds, or an error message for a 400.

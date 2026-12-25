@@ -14,7 +14,7 @@ use std::thread::available_parallelism;
 use std::time::Duration;
 
 use serde::Deserialize;
-use tm_contract::plan::{DEFAULT_ACCESS_M, DEFAULT_SEARCH_WINDOW_S, DEFAULT_WALK_SPEED_MPS};
+use tm_contract::plan::DEFAULT_WALK_SPEED_MPS;
 
 use crate::no_bicycles::NoBicycles;
 use crate::sharing::{self, Polling, SystemSpec};
@@ -282,9 +282,6 @@ fn validate(graphs: Vec<GraphSpec>, registration: bool) -> Result<Vec<GraphSpec>
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Params {
     pub walk_speed_mps: f64,
-    /// Max walk from the origin to a boarding stop (and from the last stop
-    /// to the destination). Default of the per-request `max_access_m`.
-    pub max_access_m: f64,
     /// Max walking transfer between two stops of the same graph.
     pub max_transfer_m: f64,
     /// Max walking transfer between stops of different graphs (station
@@ -300,9 +297,6 @@ pub struct Params {
     pub max_transfers: u32,
     /// Time to change vehicles, on top of the walk between the two stops.
     pub min_transfer_s: u32,
-    /// Default of the per-request `search_window_s`: how long after the
-    /// requested departure a journey may leave.
-    pub search_window_s: u32,
     /// A walk-only itinerary is always offered up to this distance.
     pub walk_itinerary_max_m: f64,
     /// Bridge graph selection: a stop is in the origin-destination corridor
@@ -326,7 +320,6 @@ impl Default for Params {
     fn default() -> Self {
         Params {
             walk_speed_mps: DEFAULT_WALK_SPEED_MPS,
-            max_access_m: DEFAULT_ACCESS_M as f64,
             max_transfer_m: 1000.0,
             max_cross_transfer_m: 1000.0,
             snap_radius_m: 500.0,
@@ -334,7 +327,6 @@ impl Default for Params {
             max_direct_walk_m: 5_000.0,
             max_transfers: 10,
             min_transfer_s: 60,
-            search_window_s: DEFAULT_SEARCH_WINDOW_S,
             walk_itinerary_max_m: 2000.0,
             corridor_detour: 1.5,
             corridor_margin_m: 2000.0,
