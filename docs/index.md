@@ -160,4 +160,4 @@ TransitMesh is a prototype.
 - A network that would help only through a long detour is not asked: see [the choice of the networks](internals/search.md#which-networks-are-asked).
 - When the clocks change, trips of the service day before or after can be an hour wrong in a plan.
 - The APIs have no accounts and no limit for each client. A public core needs [a proxy in front](deploy.md#put-it-on-the-internet).
-- The web app is only in Italian, and some of its texts suppose that the networks are Italian too.
+- The web app is only in Italian.
