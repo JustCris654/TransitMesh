@@ -11,8 +11,8 @@
   <node id="8" version="1" lat="45.4907914" lon="12.2433354"/>
   <node id="9" version="1" lat="45.4886510" lon="12.2438485"/>
   <node id="10" version="1" lat="45.4905396" lon="12.2438485">
-    <tag k="highway" v="crossing"/>
-    <tag k="crossing" v="traffic_signals"/>
+    <tag k="highway" v="traffic_signals"/>
+    <tag k="crossing:signals" v="yes"/>
   </node>
   <node id="11" version="1" lat="45.4913490" lon="12.2438485"/>
   <node id="12" version="1" lat="45.4922483" lon="12.2438485"/>
