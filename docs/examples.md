@@ -1,6 +1,6 @@
 # Journey planning examples
 
-The examples use the Luxembourg and Longwy timetable feeds loaded by the core in the [setup guide](index.md). Define the [`plan` shell function](index.md#request-an-itinerary) before you start. The outputs are actual responses from that setup. Newer timetables may produce different results.
+Follow the [setup guide](index.md) to start the core and the graphs that serve the Luxembourg and Longwy timetables. Define the [`plan` shell function](index.md#request-an-itinerary) before you start. The examples show actual responses from that setup. Newer timetables may produce different results.
 
 The journey starts in Lexy, above Longwy, and ends at Luxembourg's central station.
 
@@ -26,7 +26,7 @@ By default, the search starts now. If the timestamp has no UTC offset, the core 
 
 ## Latest arrival
 
-To arrive by six in the evening, set `departure` to the arrival deadline and enable arrive-by routing. The itinerary with the latest departure appears first.
+To arrive by six in the evening, set `arrive_by` to `true` and `departure` to the arrival deadline. The itinerary with the latest departure appears first.
 
 ```bash
 plan '{
@@ -129,7 +129,7 @@ This sample uses the Luxembourg and Longwy feeds. It was published on 25 Decembe
 
 ## Errors and empty results
 
-Errors include a machine-readable code and a message for the user. For example, Paris lies outside the map used in this guide.
+Errors include a machine-readable code and a human-readable message in English. For example, Paris lies outside the map used in this guide.
 
 ```bash
 curl -s http://127.0.0.1:8080/plan -H 'content-type: application/json' -d '{
@@ -209,4 +209,4 @@ grpcurl -plaintext -d '{
 ["STATE_SCHEDULED","08:50","09:27",1418,"VERDICT_SAFE"]
 ```
 
-The traveller has three minutes to catch the first bus. The core flags this as a tight connection because missing the bus would mean waiting about an hour and a half. `STATE_SCHEDULED` means the ride uses scheduled times. If [real-time data](more-data.md#delays-and-alerts) updates or adds a stop time anywhere along the ride, the core reports `STATE_LIVE`.
+The traveller has three minutes to catch the first bus. The core flags this as a tight connection because missing the bus would mean waiting about an hour and a half for the next departure. `STATE_SCHEDULED` means the ride uses scheduled times. If [real-time data](more-data.md#delays-and-alerts) updates or adds a stop time anywhere along the ride, the core reports `STATE_LIVE`.
