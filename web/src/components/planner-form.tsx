@@ -103,7 +103,8 @@ export function PlannerForm({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    if (canSearch) onSubmit()
+    if (canSearch && !isSearching) onSubmit()
+    else if (isDateWarned) formRef.current?.querySelector<HTMLInputElement>('[type="datetime-local"]')?.focus()
   }
 
   /** The field just used is gone: go on with the other end, or with the search. */
