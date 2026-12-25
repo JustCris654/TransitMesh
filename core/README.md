@@ -217,9 +217,12 @@ of 64 mm.
 
 Speeds are means over a trip in town, lights and crossings included. Bicycles
 and kick scooters are pushed at walking speed wherever one may walk and not
-ride, except on steps and trunk roads. Private roads are closed to all; streets
-for local traffic (`destination`, `customers`) cost a car 10 km/h, so that
-through traffic keeps off them. Where a primary or secondary road has no limit,
+ride, except on steps and trunk roads. For cars a `:forward` or `:backward` restriction
+can close one direction of a road. A bicycle can still ride that way with
+explicit permission for that direction. Private roads are closed to all.
+A street for local traffic (`destination`, `customers`) costs a car 10 km/h
+when the restriction applies in every direction open to cars. Where a primary
+or secondary road has no limit,
 `lit` or a `sidewalk` make it a road in town, else it counts as one with
 70 km/h.
 

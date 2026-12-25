@@ -222,7 +222,18 @@ pub fn way_access<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)> + Clone
     // Elsewhere the sign is rare, and it says nothing against a car stopping.
     t.bars_mopeds &= class == "trunk";
     let car_only = class == "motorway" || t.is_motorroad;
-    let (road, limit) = t.road(class, car_only);
+    let [forward, backward] = t.directional.map(|tags| t.motor_access(tags));
+    let access = match (forward, backward) {
+        (Some(MotorAccess::Closed), other) | (other, Some(MotorAccess::Closed)) => other,
+        (Some(MotorAccess::Local), Some(MotorAccess::Local)) => Some(MotorAccess::Local),
+        // One way it is for local traffic: that counts where nobody drives the other way.
+        _ => match t.oneway {
+            "yes" | "true" | "1" => forward,
+            "-1" | "reverse" => backward,
+            _ => None,
+        },
+    };
+    let (mut road, limit) = t.road(class, car_only, access.unwrap_or(MotorAccess::Open));
     let mut cycling = t.cycling(class, car_only, limit);
     if cycling <= Cycling::Push {
         // Pushing a bicycle is walking, but nobody does it along a trunk road, and on
@@ -238,13 +249,33 @@ pub fn way_access<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)> + Clone
         (Road::CLOSED, Some(own)) => own,
         _ => t.oneway,
     };
-    let is_oneway = match oneway {
+    let mut is_oneway = match oneway {
         "yes" | "true" | "1" => Oneway::Along,
         "-1" | "reverse" => Oneway::Against,
         "" if t.is_roundabout || t.highway == "motorway" => Oneway::Along,
         _ => Oneway::No,
     };
-    let cycles_both_ways = t.cycles_against || t.oneway_bicycle == Some("no");
+    let mut cycles_both_ways = t.cycles_against || t.oneway_bicycle == Some("no");
+    if road != Road::CLOSED {
+        let closed = [forward, backward].map(|a| a == Some(MotorAccess::Closed));
+        match (is_oneway, closed) {
+            (Oneway::Along, [true, _]) | (Oneway::Against, [_, true]) => road = Road::CLOSED,
+            (Oneway::No, [true, false] | [false, true]) => {
+                let [_, _, vehicle, access] = t.directional[usize::from(closed[1])];
+                // A motor restriction alone leaves bicycles free to go both ways.
+                cycles_both_ways |=
+                    is_open_to_bicycles(t.bicycle_directional[usize::from(closed[1])])
+                        || !t.bicycle.is_empty()
+                        || vehicle.is_empty() && (!t.vehicle.is_empty() || access.is_empty());
+                is_oneway = if closed[0] {
+                    Oneway::Against
+                } else {
+                    Oneway::Along
+                };
+            }
+            _ => {}
+        }
+    }
     Access::new(foot, cycling, road, is_oneway, cycles_both_ways)
 }
 
@@ -349,7 +380,9 @@ fn stops_motors<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)>) -> bool 
             | "full-height_turnstile"
             | "stile"
     );
-    !barrier.is_empty() && t.motor_access().map_or(is_narrow, |a| a == MotorAccess::Closed)
+    !barrier.is_empty()
+        && t.motor_access([""; 4])
+            .map_or(is_narrow, |a| a == MotorAccess::Closed)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -368,7 +401,11 @@ struct VehicleTags<'a> {
     vehicle: &'a str,
     motor_vehicle: &'a str,
     motorcar: &'a str,
+    /// Forward and backward overrides, in the order of motor_access.
+    directional: [[&'a str; 4]; 2],
     bicycle: &'a str,
+    /// Forward and backward.
+    bicycle_directional: [&'a str; 2],
     oneway: &'a str,
     oneway_bicycle: Option<&'a str>,
     surface: &'a str,
@@ -387,6 +424,13 @@ struct VehicleTags<'a> {
     has_cycle_lane: bool,
     /// Bicycles have a way against the oneway.
     cycles_against: bool,
+}
+
+fn is_open_to_bicycles(value: &str) -> bool {
+    matches!(
+        value,
+        "yes" | "designated" | "permissive" | "official" | "destination" | "customers"
+    )
 }
 
 const ROUGH_SURFACES: &[&str] = &[
@@ -412,7 +456,17 @@ impl<'a> VehicleTags<'a> {
             "vehicle" => self.vehicle = value,
             "motor_vehicle" => self.motor_vehicle = value,
             "motorcar" => self.motorcar = value,
+            "motorcar:forward" => self.directional[0][0] = value,
+            "motor_vehicle:forward" => self.directional[0][1] = value,
+            "vehicle:forward" => self.directional[0][2] = value,
+            "access:forward" => self.directional[0][3] = value,
+            "motorcar:backward" => self.directional[1][0] = value,
+            "motor_vehicle:backward" => self.directional[1][1] = value,
+            "vehicle:backward" => self.directional[1][2] = value,
+            "access:backward" => self.directional[1][3] = value,
             "bicycle" => self.bicycle = value,
+            "bicycle:forward" => self.bicycle_directional[0] = value,
+            "bicycle:backward" => self.bicycle_directional[1] = value,
             "bicycle:pushing" => self.bars_pushing = value == "no",
             "oneway" => self.oneway = value,
             "oneway:bicycle" => self.oneway_bicycle = Some(value),
@@ -441,7 +495,7 @@ impl<'a> VehicleTags<'a> {
 
     /// Kind of road for motor traffic, with its speed limit, assumed where it is
     /// not tagged. Without motor traffic it is only known from the tag.
-    fn road(&self, class: &str, car_only: bool) -> (Road, Option<u8>) {
+    fn road(&self, class: &str, car_only: bool, access: MotorAccess) -> (Road, Option<u8>) {
         let limit = self.limit();
         // Speed limit where it is not tagged, and what the road itself allows.
         let (default_limit, top_kmh) = match class {
@@ -458,7 +512,6 @@ impl<'a> VehicleTags<'a> {
             "living_street" => (10, 10),
             _ => return (Road::CLOSED, limit),
         };
-        let access = self.motor_access().unwrap_or(MotorAccess::Open);
         if access == MotorAccess::Closed {
             return (Road::CLOSED, limit);
         }
@@ -485,14 +538,20 @@ impl<'a> VehicleTags<'a> {
     }
 
     /// What the most specific access tag says to cars, if there is any.
-    fn motor_access(&self) -> Option<MotorAccess> {
+    fn motor_access(&self, directional: [&str; 4]) -> Option<MotorAccess> {
         let tags = [
             self.motorcar,
             self.motor_vehicle,
             self.vehicle,
             self.access,
         ];
-        Some(match tags.into_iter().find(|v| !v.is_empty())? {
+        // A list of lane values cannot close a whole direction.
+        let mut values = directional
+            .into_iter()
+            .map(|v| if v.contains('|') { "" } else { v })
+            .zip(tags)
+            .flat_map(|(one, both)| [one, both]);
+        Some(match values.find(|v| !v.is_empty())? {
             "yes" | "designated" | "permissive" | "official" | "unknown" => MotorAccess::Open,
             "destination" | "customers" => MotorAccess::Local,
             _ => MotorAccess::Closed,
@@ -517,10 +576,7 @@ impl<'a> VehicleTags<'a> {
 
     /// Riding a bicycle, not above [`Cycling::Push`] where it is not allowed.
     fn cycling(&self, class: &str, car_only: bool, limit: Option<u8>) -> Cycling {
-        let is_invited = matches!(
-            self.bicycle,
-            "yes" | "designated" | "permissive" | "official" | "destination" | "customers"
-        );
+        let is_invited = is_open_to_bicycles(self.bicycle);
         let general = if self.vehicle.is_empty() {
             self.access
         } else {
@@ -908,6 +964,27 @@ mod tests {
             ("highway=service access=private", [SHUT; 4]),
             ("highway=residential access=no bicycle=yes", [[Ride(15); 2], [Ride(15); 2], SHUT, SHUT]),
             ("highway=residential motor_vehicle=permit", [CYCLE, CYCLE, SHUT, SHUT]),
+            (
+                "highway=residential access:backward=no access:forward=yes bicycle=yes oneway:bicycle=no",
+                [CYCLE, [Ride(15), Push], along(24), along(24)],
+            ),
+            (
+                "highway=residential access:backward=no bicycle:backward=yes",
+                [CYCLE, [Ride(15), Push], along(24), along(24)],
+            ),
+            ("highway=tertiary motor_vehicle:backward=destination", [CYCLE, CYCLE, both(35), both(35)]),
+            (
+                "highway=tertiary oneway=yes motor_vehicle:backward=destination",
+                [[Ride(15), Push], [Ride(15), Push], along(35), along(35)],
+            ),
+            (
+                "highway=tertiary oneway=yes motor_vehicle:forward=destination",
+                [[Ride(15), Push], [Ride(15), Push], along(10), along(10)],
+            ),
+            (
+                "highway=residential oneway=yes motor_vehicle:forward=private",
+                [[Ride(15), Push], [Ride(15), Push], SHUT, SHUT],
+            ),
             ("highway=residential vehicle=no motorcar=yes", [PUSH, PUSH, both(24), both(24)]),
             ("highway=residential motor_vehicle=destination", [CYCLE, CYCLE, both(10), both(10)]),
             ("highway=construction", [SHUT; 4]),
