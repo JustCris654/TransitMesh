@@ -92,7 +92,7 @@ plan '{
 }'
 ```
 
-The function prints no itineraries. Luxembourg's buses cross the border, but none stops within the default walking distance of the origin in Lexy.
+The function prints no itineraries. Luxembourg's buses cross the border, but the nearest stop is beyond the default walking distance from the origin in Lexy.
 
 ## Add a network while the core runs
 
@@ -115,7 +115,7 @@ Once the Longwy feed appears in the core's feed list, repeat the previous reques
 09:30 to 11:10: walk 267 m, bus E (longwy) to Home City, walk 15 m, bus 732 (luxembourg) to Rodange, Gare routière, walk 30 m, rail RB (luxembourg) to Luxembourg, Gare Centrale, walk 52 m
 ```
 
-Neither feed references the other. The core uses the street network to find walking transfers between their stops. In the first itinerary, you can walk from the Longwy bus stop at PEM Gare to the train to Luxembourg.
+Neither feed references the other. The core uses the street network to find walking transfers between their stops. In the first itinerary, you get off the bus at PEM Gare in Longwy and walk to the station to catch the train to Luxembourg.
 
 Repeat the registration procedure to add more networks. You can manage them independently.
 
@@ -128,7 +128,7 @@ If a graph crashes, the core keeps its registration and continues planning with 
 
 ## View itineraries on a map
 
-The repository includes an Italian-language web app. It requires Node 22.12 or later and connects to the core on port 8080 by default. From the repository root, run the following commands.
+The repository includes an Italian-language web app. It requires Node 22.12 or later and connects to the core on port 8080 by default. Start the development server from the repository root.
 
 ```bash
 cd web
