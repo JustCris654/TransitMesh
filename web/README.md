@@ -14,8 +14,8 @@ Addresses come from a Pelias geocoder that runs apart, also optional: see
 `npm ci && npm run dev` starts it on http://localhost:5173 and passes the gRPC-web
 calls on to a core on :8080. [Use TransitMesh](../docs/index.md) says how to run one,
 and `scripts/dev.sh` starts everything together ([Deploy](../docs/deploy.md)).
-The UI follows `GetInfo`: with one graph it is the Mestre/Venezia planner, with
-several it opens on the whole region and shows the networks.
+The UI follows `GetInfo`: the map opens on the area of all networks, and the panel
+names them.
 
 Other scripts:
 
@@ -332,7 +332,7 @@ line, e.g. `VITE_TM_MOCK=true npm run dev`):
 | `VITE_TM_CORE_BASE_URL` | empty | Core base URL. Empty = same origin, i.e. the dev proxy below. The core sends CORS headers, so a full URL such as `http://127.0.0.1:8080` also works (e.g. for `vite preview` or a static build). |
 | `VITE_TM_MOCK_LATENCY_MS` | `450` | Simulated latency of mocked calls. |
 | `VITE_TM_TILE_URL` | OSM standard tiles | Raster tile URL template. |
-| `VITE_TM_REGION` | `Nord-est` | Region name in the panel subtitle when there are more than three networks (`docker-compose.italy.yml` sets `Italia`). |
+| `VITE_TM_REGION` | empty | Name of the area before the networks in the panel subtitle, for example `Italia`. |
 | `VITE_TM_GEOCODER_URL` | empty | Pelias geocoder of the addresses, for example `/geocoder`. Empty = the fields find only stops. |
 | `TM_CORE_URL` | `http://127.0.0.1:8080` | Dev-server proxy target for the gRPC-web calls (read by `vite.config.ts`). |
 | `TM_GEOCODER_URL` | unset | Dev-server proxy target for `/geocoder/`. It also sets `VITE_TM_GEOCODER_URL` to `/geocoder`, unless that has a value on the command line. |

@@ -289,6 +289,7 @@ services:
     image: transitmesh-web
     environment:
       TM_CORE_URL: http://core:8080
+      VITE_TM_REGION: "Nord-est"
     depends_on:
       core:
         condition: service_healthy
