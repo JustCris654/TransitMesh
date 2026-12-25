@@ -36,7 +36,7 @@ END
 """
 
 
-def gtfs(path):
+def gtfs(path, missing=False):
     """Four stops on one trip: A (1,1), H in the hole (5,5), B (9,9), and
     T (11,1) outside the polygon but inside the bbox 0,0,12,12."""
     files = {
@@ -59,6 +59,11 @@ def gtfs(path):
         ],
         "calendar_dates.txt": [["service_id", "date", "exception_type"], ["s", "20260101", "1"]],
     }
+    if missing:
+        times = files["stop_times.txt"]
+        times[2][1:3] = ["", ""]
+        for row, dist in zip(times, ["shape_dist_traveled", "0", "1", "4", "5"]):
+            row.append(dist)
     with zipfile.ZipFile(path, "w") as z:
         for name, rows in files.items():
             buf = io.StringIO()
@@ -114,6 +119,16 @@ class ClipTest(unittest.TestCase):
         self.assertEqual(ids, ["A", "H", "B", "T"])
         self.assertIn("4 boarding stops inside", out)
         self.assertEqual(self.run_clip("-1,0,12,12")[1], ids)
+
+    def test_a_missing_time_at_the_edge_uses_the_stop_outside(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = os.path.join(tmp, "in.zip"), os.path.join(tmp, "out.zip")
+            gtfs(src, missing=True)
+            subprocess.run([sys.executable, "-I", CLIP, src, dst, "4,4,10,10"], check=True)
+            with zipfile.ZipFile(dst) as z:
+                _, rows = clip.read(z, "stop_times.txt")
+            self.assertEqual([r["stop_id"] for r in rows], ["H", "B"])
+            self.assertEqual(rows[0]["departure_time"], "08:05:00")
 
     def test_poly_drops_stops_outside_and_in_holes(self):
         for args in (["--poly", "POLYFILE"], ["--poly=POLYFILE"]):
