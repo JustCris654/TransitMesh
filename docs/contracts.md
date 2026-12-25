@@ -2207,7 +2207,9 @@ The graph registers only once its feed is loaded, retries network errors and
 5xx with backoff (1, 2, 4 s ... capped at the heartbeat period), logs 4xx as
 errors and retries them at the heartbeat period (it never exits because of
 registration), repeats the `POST` every period, and on SIGINT or SIGTERM
-sends `DELETE /admin/graphs/{feed_id}` to every core (best effort, 2 s).
+sends `DELETE /admin/graphs/{feed_id}` to each core that accepted the graph
+unless it has since replied with a 4xx (best effort, 2 s). A timeout or 5xx
+does not cancel an earlier acceptance.
 
 ### 3.6 gRPC API
 
