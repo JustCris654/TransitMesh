@@ -85,7 +85,7 @@
               <dayTypes><DayTypeRef ref="WK"/></dayTypes>
               <JourneyPatternRef ref="R1:long"/>
               <LineRef ref="R1"/>
-              <facilities><ServiceFacilitySet><LuggageCarriageFacilityList>noCycles</LuggageCarriageFacilityList></ServiceFacilitySet></facilities>
+              <facilities><ServiceFacilitySet id="onboard-no" version="1"><LuggageCarriageFacilityList>noCycles</LuggageCarriageFacilityList></ServiceFacilitySet></facilities>
               <passingTimes>
                 <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:1"/><DepartureTime>08:05:00</DepartureTime></TimetabledPassingTime>
                 <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:2"/><DepartureTime>08:20:00</DepartureTime></TimetabledPassingTime>
