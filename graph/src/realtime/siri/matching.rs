@@ -103,13 +103,7 @@ impl Matcher {
     /// number or with the published `name`.
     pub fn routes(&self, feed: &Feed, line: &str, name: Option<&str>) -> Vec<u32> {
         let id_of = |route: u32| feed.routes[route as usize].route_id.as_str();
-        let by_id = |id: &str| {
-            let found = feed
-                .routes
-                .binary_search_by(|r| r.route_id.as_str().cmp(id));
-            found.ok().map(|r| r as u32)
-        };
-        if let Some(route) = find(by_id, &self.routes, line) {
+        if let Some(route) = find(|id| feed.route_index(id), &self.routes, line) {
             return vec![route];
         }
         // Another operator has lines with the same numbers.
@@ -169,7 +163,7 @@ impl Matcher {
         calls: &[Call],
         limit: i64,
     ) -> Option<Run> {
-        let (pattern, row) = timetable(feed, trip);
+        let (pattern, row) = feed.timetable(trip);
         let service = feed.trips[trip as usize].service;
         let runs_on = |day: &NaiveDate| feed.calendar.runs_on(service, *day);
         let predicted = || {
@@ -228,7 +222,7 @@ impl Matcher {
             let active = feed.calendar.active_services(day);
             let start = self.day_start(day);
             for &trip in routes.iter().flat_map(|&r| &feed.route_trips[r as usize]) {
-                let (pattern, row) = timetable(feed, trip);
+                let (pattern, row) = feed.timetable(trip);
                 let is_apart = last < start + pattern.first_departure(row) as i64 - SAME_TIME_S
                     || first > start + pattern.last_arrival(row) as i64 + SAME_TIME_S;
                 if !active[feed.trips[trip as usize].service as usize] || is_apart {
@@ -255,7 +249,7 @@ impl Matcher {
     /// Where each call is in the pattern of the run. A stop served twice is
     /// told apart by the planned time.
     pub fn positions(&self, feed: &Feed, run: Run, calls: &[Call]) -> Vec<Option<usize>> {
-        let (pattern, row) = timetable(feed, run.trip);
+        let (pattern, row) = feed.timetable(run.trip);
         let start = self.day_start(run.date);
         let stops = &pattern.stops;
         let mut next = 0;
@@ -280,7 +274,7 @@ impl Matcher {
 
     /// Unix time of the last arrival of the run.
     pub fn end_of(&self, feed: &Feed, run: Run) -> i64 {
-        let (pattern, row) = timetable(feed, run.trip);
+        let (pattern, row) = feed.timetable(run.trip);
         self.day_start(run.date) + pattern.last_arrival(row) as i64
     }
 }
@@ -292,11 +286,6 @@ fn distance(pattern: &PatternRec, row: usize, p: usize, start: i64, call: &Call)
         None => (call.aimed_arrival?, pattern.arrivals(row)),
     };
     Some((start + times[p] as i64 - aimed).abs())
-}
-
-fn timetable(feed: &Feed, trip: u32) -> (&PatternRec, usize) {
-    let trip = &feed.trips[trip as usize];
-    (&feed.patterns[trip.pattern as usize], trip.row as usize)
 }
 
 /// The same stop, or another platform of the same station.

@@ -7,7 +7,7 @@ use chrono::{Days, NaiveDate};
 use tm_contract::{
     graph::{
         CalendarResponse, Pattern, PatternTrip, PatternsByStopsRequest, PatternsByStopsResponse,
-        ServiceDay, Stop, StopsInTimezone, StopsResponse, TripSegment, TripSegmentsRequest,
+        Route, ServiceDay, Stop, StopsInTimezone, StopsResponse, TripSegment, TripSegmentsRequest,
         TripSegmentsResponse, MAX_CALENDAR_DAYS, MAX_SEGMENTS_PER_REQUEST,
         MAX_STOP_IDS_PER_REQUEST, MAX_WINDOW_SECONDS,
     },
@@ -192,11 +192,11 @@ pub fn patterns_by_stops(
                 .partition_point(|&t| i64::from(t) < from)
                 .min(end);
             for row in start..end {
-                let index = pattern.trips[row] as usize;
-                let trip = &feed.trips[index];
+                let index = pattern.trips[row];
+                let trip = &feed.trips[index as usize];
                 if i64::from(pattern.last_arrival(row)) < from
                     || !active[trip.service as usize]
-                    || replaced.is_some_and(|r| r[index])
+                    || replaced.is_some_and(|r| r[index as usize])
                     || (request.bicycles && !trip.bicycles)
                     || is_copy(feed, overlay, trip, *date, &dates, request.bicycles)
                 {
@@ -204,7 +204,7 @@ pub fn patterns_by_stops(
                 }
                 selected.push((
                     pattern.first_departure(row) + shift,
-                    trip.id_rank,
+                    index,
                     row,
                     shift,
                 ));
@@ -213,11 +213,11 @@ pub fn patterns_by_stops(
         if selected.is_empty() {
             continue;
         }
-        selected.sort_unstable_by_key(|&(first_departure, rank, _, _)| (first_departure, rank));
+        selected.sort_unstable_by_key(|&(first_departure, trip, _, _)| (first_departure, trip));
         let trips = selected
             .iter()
-            .map(|&(_, _, row, shift)| {
-                let trip = &feed.trips[pattern.trips[row] as usize];
+            .map(|&(_, trip, row, shift)| {
+                let trip = &feed.trips[trip as usize];
                 PatternTrip {
                     trip_id: trip.trip_id.clone(),
                     service_date: day(shift / DAY),
@@ -286,20 +286,22 @@ pub fn patterns_by_stops(
             trips,
         });
     }
-    route_indices.sort_unstable();
-    route_indices.dedup();
 
     Ok(PatternsByStopsResponse {
         date: request.date,
         feed_version: feed.info.feed_version.clone(),
         patterns,
-        routes: route_indices
-            .into_iter()
-            .map(|r| feed.routes[r as usize].clone())
-            .collect(),
+        routes: sorted_routes(feed, route_indices),
         unknown_stop_ids,
         realtime_version: overlay.map(|o| o.version),
     })
+}
+
+/// The routes with these indices, each once, by `route_id`.
+pub(crate) fn sorted_routes(feed: &Feed, mut routes: Vec<u32>) -> Vec<Route> {
+    routes.sort_unstable();
+    routes.dedup();
+    routes.into_iter().map(|r| feed.routes[r as usize].clone()).collect()
 }
 
 /// Number of leading rows whose departure at a stop position is at or before
@@ -343,8 +345,9 @@ pub(crate) fn is_copy(
         return false;
     }
     let pattern = &feed.patterns[trip.pattern as usize];
+    let index = |row: usize| pattern.trips[row];
     pattern.copies(trip.row as usize).any(|(row, days)| {
-        let other = &feed.trips[pattern.trips[row] as usize];
+        let other = &feed.trips[index(row) as usize];
         let Some(on) = shift_date(date, -days).filter(|on| dates.contains(on)) else {
             return false;
         };
@@ -354,7 +357,7 @@ pub(crate) fn is_copy(
             && feed.train_number(other) == feed.train_number(trip)
             && match live(other, on) {
                 Some(run) => on != date || !run.stop_states.contains(&RealtimeState::Canceled),
-                None => (on, other.id_rank) < (date, trip.id_rank),
+                None => (on, index(row)) < (date, index(trip.row as usize)),
             }
     })
 }
@@ -419,7 +422,7 @@ impl<'a> Ride<'a> {
             stops: &run.stops,
             run: Some(run),
             trip,
-            timetable: trip.map(|t| (&feed.patterns[t.pattern as usize], t.row as usize)),
+            timetable: run.trip.map(|t| feed.timetable(t)),
         }
     }
 

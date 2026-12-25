@@ -197,9 +197,8 @@ fn day_of_run(feed: &Feed, clock: &Clock, target: &AlertTarget) -> Option<Period
     let start = clock.start_of(target.start_date?);
     let trip = target.trip_id.as_ref().and_then(|id| feed.trip_by_id.get(id));
     let days = trip.map_or(0, |&t| {
-        let trip = &feed.trips[t as usize];
-        let pattern = &feed.patterns[trip.pattern as usize];
-        pattern.first_departure(trip.row as usize).div_euclid(DAY)
+        let (pattern, row) = feed.timetable(t);
+        pattern.first_departure(row).div_euclid(DAY)
     });
     let start = start + i64::from(days * DAY);
     Some((Some(start), Some(start + i64::from(DAY) - 1)))
