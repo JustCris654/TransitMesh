@@ -6,10 +6,7 @@ use std::sync::Arc;
 
 use axum::{http::StatusCode, Router};
 use chrono::{DateTime, NaiveDate, Utc};
-use common::{
-    assert_departures_are_those_of_the_stops, assert_pattern_invariants, copy_fixture, get, hm, load_fixture,
-    post,
-};
+use common::*;
 use serde_json::{json, Value};
 use tm_contract::graph::{PatternTrip, PatternsByStopsResponse};
 use tm_contract::Mode;
@@ -19,7 +16,7 @@ use tm_graph::{
         Alert, AlertTarget, CallUpdate, Effect, Prediction, Snapshot, TripChange, TripRef, TripUpdate,
         Vehicle,
     },
-    AppState, Feed, FeedMeta,
+    AppState, Feed,
 };
 
 /// A Wednesday on which `WK` runs, and the unix time of its midnight in Rome.
@@ -195,8 +192,7 @@ fn runs<'a>(response: &'a PatternsByStopsResponse, trip_id: &str) -> Vec<&'a Pat
 
 #[tokio::test]
 async fn patterns_have_the_best_known_times() {
-    let state = AppState::ready(load_fixture());
-    let app = app(state.clone());
+    let (state, app) = start(load_fixture());
     let timetable = patterns(&app, all_day()).await;
     assert_eq!(timetable.realtime_version, None);
     apply(&state, hm(8, 0), busy_day());
@@ -259,8 +255,7 @@ async fn patterns_have_the_best_known_times() {
 
 #[tokio::test]
 async fn a_search_keeps_the_state_it_began_with() {
-    let state = AppState::ready(load_fixture());
-    let app = app(state.clone());
+    let (state, app) = start(load_fixture());
     let late = |minutes| Snapshot {
         trips: vec![update(
             "R1_0800",
@@ -290,8 +285,7 @@ async fn a_search_keeps_the_state_it_began_with() {
 
 #[tokio::test]
 async fn predictions_follow_the_specification() {
-    let state = AppState::ready(load_fixture());
-    let app = app(state.clone());
+    let (state, app) = start(load_fixture());
     let delay = |s| Some(Prediction::Delay(s));
     apply(
         &state,
@@ -377,14 +371,8 @@ fn seen(calls: &[(u32, i32)], place: Option<(u32, f64)>) -> Snapshot {
 }
 
 /// The fixture with one part of `stop_times.txt` replaced.
-fn feed_with(name: &str, old: &str, new: &str) -> Feed {
-    let dir = copy_fixture(name);
-    let times = std::fs::read_to_string(dir.join("stop_times.txt")).unwrap();
-    assert!(times.contains(old));
-    std::fs::write(dir.join("stop_times.txt"), times.replace(old, new)).unwrap();
-    let feed = Feed::load(&dir, FeedMeta::new("tiny"));
-    std::fs::remove_dir_all(&dir).unwrap();
-    feed.unwrap()
+fn feed_with(old: &str, new: &str) -> Feed {
+    load_edited(&[("stop_times.txt", &|text| text.replace(old, new))])
 }
 
 fn start(feed: Feed) -> (AppState, Router) {
@@ -539,7 +527,7 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
     assert_eq!(departures(&app).await, [hm(8, 6), hm(8, 16), hm(8, 26)]);
     // Also when the second stop is just round the corner, and predicted for now.
     let near = ("R1_0800,08:10:00,08:10:00", "R1_0800,08:00:00,08:00:00");
-    let (state, app) = start(feed_with("near", near.0, near.1));
+    let (state, app) = start(feed_with(near.0, near.1));
     apply(&state, hm(8, 3), seen(&[(2, hm(8, 3))], Some((1, 0.0))));
     assert_eq!(departures(&app).await[..2], [hm(8, 4), hm(8, 4) + 15]);
     // An early ferry waits at B for its planned departure, and a late one for a while.
@@ -558,7 +546,7 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
 async fn a_round_ends_where_it_began() {
     let end = "R1_0800,08:20:00,08:20:00,C,3,2500\n";
     let round = format!("{end}R1_0800,08:40:00,08:40:00,A,4,\n");
-    let load = || feed_with("round", end, &round);
+    let load = || feed_with(end, &round);
     let (state, app) = start(load());
     // The position has no number of the stop.
     let at_a = |calls: &[(u32, i32)]| {
@@ -588,7 +576,7 @@ async fn a_round_ends_where_it_began() {
 
     // The bus goes on from C to B. It is late, still before its first visit there, and an
     // old prediction has the second one now.
-    let (state, app) = start(feed_with("twice", end, &format!("{end}R1_0800,08:30:00,08:30:00,B,4,\n")));
+    let (state, app) = start(feed_with(end, &format!("{end}R1_0800,08:30:00,08:30:00,B,4,\n")));
     apply(&state, hm(8, 26), seen(&[(4, hm(8, 28))], Some((2, 0.5))));
     let mut at_b = seen(&[], Some((2, 0.9)));
     at_b.vehicles[0].stop_id = Some("B".into());
@@ -598,7 +586,7 @@ async fn a_round_ends_where_it_began() {
 
     // Before the start some sources name a stop too far ahead.
     let far = "R1_0800,08:20:00,08:20:00";
-    let (state, app) = start(feed_with("ahead", far, "R1_0800,08:12:00,08:12:00"));
+    let (state, app) = start(feed_with(far, "R1_0800,08:12:00,08:12:00"));
     for now in [hm(7, 54), hm(7, 55)] {
         apply(&state, now, seen(&[(1, hm(8, 0))], Some((3, 0.5))));
     }
@@ -611,8 +599,7 @@ async fn a_round_ends_where_it_began() {
 /// `R1_LATE` leaves A at 24:30.
 #[tokio::test]
 async fn a_run_after_midnight_keeps_its_service_date() {
-    let state = AppState::ready(load_fixture());
-    let app = app(state.clone());
+    let (state, app) = start(load_fixture());
     let one = |trips| Snapshot {
         trips: vec![trips],
         ..Snapshot::default()
@@ -665,8 +652,7 @@ async fn a_run_after_midnight_keeps_its_service_date() {
 
 #[tokio::test]
 async fn sources_of_different_versions() {
-    let state = AppState::ready(load_fixture());
-    let app = app(state.clone());
+    let (state, app) = start(load_fixture());
     let delay = Some(Prediction::Delay(300));
     let old_id = TripUpdate {
         trip: TripRef {
@@ -704,8 +690,7 @@ async fn sources_of_different_versions() {
 
 #[tokio::test]
 async fn legs_trips_and_stops_tell_their_state() {
-    let state = AppState::ready(load_fixture());
-    let app = app(state.clone());
+    let (state, app) = start(load_fixture());
     apply(&state, hm(8, 0), busy_day());
 
     let ride = |trip_id, date, to| json!({"trip_id": trip_id, "service_date": date, "from_index": 0, "to_index": to});
@@ -809,8 +794,7 @@ async fn legs_trips_and_stops_tell_their_state() {
 
 #[tokio::test]
 async fn next_departures_have_the_best_known_times() {
-    let state = AppState::ready(load_fixture());
-    let app = app(state.clone());
+    let (state, app) = start(load_fixture());
     apply(&state, hm(8, 0), busy_day());
     assert_departures_are_those_of_the_stops(&app, DATE, MIDNIGHT, &["A", "B", "C", "D"]).await;
 
@@ -859,8 +843,7 @@ async fn next_departures_have_the_best_known_times() {
 /// Sources lose a run for some minutes, with its vehicle on its way all the time.
 #[tokio::test]
 async fn a_run_that_its_source_loses_keeps_its_times_for_a_while() {
-    let state = AppState::ready(load_fixture());
-    let app = app(state.clone());
+    let (state, app) = start(load_fixture());
     let answer = |now: i32, trips: Vec<TripUpdate>| {
         let at = MIDNIGHT + i64::from(now);
         apply(&state, now, Snapshot { at, renewed_at: at, trips, ..Snapshot::default() });
@@ -983,8 +966,7 @@ async fn board(app: &Router, stop_id: &str, from: i32, to: i32) -> Vec<String> {
 
 #[tokio::test]
 async fn a_run_cut_short_does_not_leave_where_it_ends() {
-    let state = AppState::ready(load_fixture());
-    let app = app(state.clone());
+    let (state, app) = start(load_fixture());
     let skip = |stop_sequence| CallUpdate { skipped: true, ..call(stop_sequence, None) };
     let trips = vec![
         update("R1_0800", Some(DATE), vec![call(1, Some(Prediction::Delay(60))), skip(3)]),
@@ -1003,8 +985,7 @@ async fn a_run_cut_short_does_not_leave_where_it_ends() {
 
 #[tokio::test]
 async fn an_added_run_of_the_evening_before_is_still_to_come() {
-    let state = AppState::ready(load_fixture());
-    let app = app(state.clone());
+    let (state, app) = start(load_fixture());
     // No trip of the timetable calls at F.
     let calls = [("F", hm(0, 25)), ("C", hm(0, 40))].map(|(stop, time)| CallUpdate {
         stop_id: Some(stop.into()),
@@ -1026,25 +1007,25 @@ async fn an_added_run_of_the_evening_before_is_still_to_come() {
 async fn a_run_that_two_trips_have_is_listed_once() {
     // After midnight by the timetable of the evening before and by that of the day,
     // and a second bus at 8. Only the one of the day takes a bicycle.
-    let dir = copy_fixture("copies");
-    for (trip_id, start) in [("NIGHT", hm(28, 36)), ("MORNING", hm(4, 36)), ("R1_0800_BIS", hm(8, 0))] {
-        let append = |file: &str, line: String| {
-            let mut text = std::fs::read_to_string(dir.join(file)).unwrap();
-            text.push_str(&line);
-            std::fs::write(dir.join(file), text).unwrap();
-        };
-        let bikes_allowed = u8::from(trip_id == "MORNING");
-        append("trips.txt", format!("R1,WK,{trip_id},Charlie,0,SH1,{bikes_allowed}\n"));
-        for (stop, sequence, after) in [("A", 1, 0), ("B", 2, 600), ("C", 3, 1200)] {
-            let minutes = (start + after) / 60;
-            let time = format!("{:02}:{:02}:00", minutes / 60, minutes % 60);
-            append("stop_times.txt", format!("{trip_id},{time},{time},{stop},{sequence},\n"));
+    let copies = [("NIGHT", hm(28, 36)), ("MORNING", hm(4, 36)), ("R1_0800_BIS", hm(8, 0))];
+    let trips = |mut text: String| {
+        for (trip_id, _) in copies {
+            let bikes_allowed = u8::from(trip_id == "MORNING");
+            text += &format!("R1,WK,{trip_id},Charlie,0,SH1,{bikes_allowed}\n");
         }
-    }
-    let feed = Feed::load(&dir, FeedMeta::new("tiny"));
-    std::fs::remove_dir_all(&dir).unwrap();
-    let state = AppState::ready(feed.unwrap());
-    let app = app(state.clone());
+        text
+    };
+    let times = |mut text: String| {
+        for (trip_id, start) in copies {
+            for (stop, sequence, after) in [("A", 1, 0), ("B", 2, 600), ("C", 3, 1200)] {
+                let minutes = (start + after) / 60;
+                let time = format!("{:02}:{:02}:00", minutes / 60, minutes % 60);
+                text += &format!("{trip_id},{time},{time},{stop},{sequence},\n");
+            }
+        }
+        text
+    };
+    let (state, app) = start(load_edited(&[("trips.txt", &trips), ("stop_times.txt", &times)]));
 
     let night = |days: i32| (hm(4 + 24 * days, 0), hm(5 + 24 * days, 0));
     let from_a = |(from, to)| board(&app, "A", from, to);
@@ -1119,24 +1100,16 @@ async fn departures_have_the_number_of_a_train() {
         ("106", "RE_80 - 25528", json!("25528")),
         ("1", "3571", Value::Null),
     ] {
-        let dir = copy_fixture(&format!("number-{route_type}"));
-        let edit = |file: &str, change: &dyn Fn(String) -> String| {
-            let text = std::fs::read_to_string(dir.join(file)).unwrap();
-            std::fs::write(dir.join(file), change(text)).unwrap();
-        };
-        edit("routes.txt", &|t| t.replace("Charlie,3,", &format!("Charlie,{route_type},")));
-        edit("trips.txt", &|t| {
+        let routes = |t: String| t.replace("Charlie,3,", &format!("Charlie,{route_type},"));
+        let trips = |t: String| {
             let number = |line: &str| match line {
                 _ if line.starts_with("route_id") => "trip_short_name",
                 _ if line.contains(",R1_0800,") => name,
                 _ => "",
             };
             t.lines().map(|line| format!("{line},{}\n", number(line))).collect()
-        });
-        let feed = Feed::load(&dir, FeedMeta::new("tiny"));
-        std::fs::remove_dir_all(&dir).unwrap();
-        let state = AppState::ready(feed.unwrap());
-        let app = app(state.clone());
+        };
+        let (state, app) = start(load_edited(&[("routes.txt", &routes), ("trips.txt", &trips)]));
         apply(&state, hm(8, 0), busy_day());
         assert_departures_are_those_of_the_stops(&app, DATE, MIDNIGHT, &["A", "B"]).await;
 
