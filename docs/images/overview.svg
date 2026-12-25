@@ -2,22 +2,22 @@
 <rect x="10" y="22" width="250" height="76" rx="8" class="box"/>
 <path d="M26 42V78" class="n n1"/>
 <text x="44" y="55" class="b">luxembourg</text>
-<text x="44" y="79" class="q">A graph with a NeTEx file</text>
+<text x="44" y="79" class="q">Graph serving a NeTEx feed</text>
 <rect x="10" y="122" width="250" height="76" rx="8" class="box"/>
 <path d="M26 142V178" class="n n2"/>
 <text x="44" y="155" class="b">longwy</text>
-<text x="44" y="179" class="q">A graph with a GTFS file</text>
+<text x="44" y="179" class="q">Graph serving a GTFS feed</text>
 <rect x="10" y="222" width="250" height="76" rx="8" class="box" stroke-dasharray="6 6" style="fill:none"/>
-<text x="44" y="255" class="b">your next network</text>
-<text x="44" y="279" class="q">joins while the rest runs</text>
+<text x="44" y="255" class="b">New network</text>
+<text x="44" y="279" class="q">Registers without a restart</text>
 <path d="M260 60L318 92" class="arrow"/>
 <path d="M309.0 92.3L318 92L313.5 84.2" class="arrow"/>
 <path d="M260 160L318 160" class="arrow"/>
 <path d="M310.3 164.6L318 160L310.3 155.4" class="arrow"/>
 <path d="M260 260L318 226" class="walk"/>
 <rect x="322" y="22" width="340" height="276" rx="8" class="box"/>
-<text x="342" y="52" class="b">The core</text>
-<text x="342" y="75" class="q">streets, and the search</text>
+<text x="342" y="52" class="b">Core</text>
+<text x="342" y="75" class="q">Street network and journey search</text>
 <path d="M380 96V282" class="street"/>
 <path d="M430 96V282" class="street"/>
 <path d="M490 96V282" class="street"/>
@@ -45,6 +45,6 @@
 <path d="M673.7 137.4L666 142L673.7 146.6" class="arrow"/>
 <path d="M666 174L740 174" class="arrow"/>
 <path d="M732.3 178.6L740 174L732.3 169.4" class="arrow"/>
-<text x="702" y="130" class="q" text-anchor="middle">plan?</text>
-<text x="702" y="196" class="q" text-anchor="middle">journeys</text>
+<text x="702" y="130" class="q" text-anchor="middle">Request</text>
+<text x="702" y="196" class="q" text-anchor="middle">Itineraries</text>
 </svg>

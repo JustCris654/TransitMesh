@@ -6,7 +6,7 @@ example below is checked against the Rust types by
 `contract/tests/doc_examples.rs`, so a change here without a matching type
 change fails `cargo test`.
 
-![Clients talk to the core with gRPC, gRPC-web or JSON. The core talks to each graph over HTTP and asks it which lines stop somewhere](images/architecture.svg)
+![Clients use gRPC, gRPC-web or JSON to reach the core. The core queries each graph over HTTP for patterns serving selected stops.](images/architecture.svg)
 
 - A graph loads one feed and answers questions about its transit data. It has no
   street data and never searches.
