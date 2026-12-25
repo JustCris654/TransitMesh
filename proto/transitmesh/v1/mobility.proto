@@ -5,7 +5,8 @@ package transitmesh.v1;
 import "transitmesh/v1/common.proto";
 import "transitmesh/v1/realtime.proto";
 
-// Provides stops, routes, trips and departures for the loaded feeds.
+// Provides stops, routes, trips and departures for the loaded feeds. The core is the
+// server of this API. It queries one graph, a separate service, per feed.
 //
 // Paginated lists with an optional `feed_id` cover all feeds when you omit it.
 // Use `PlannerService.GetInfo` to list feeds. Pass each response's `next_page_token`
@@ -350,7 +351,8 @@ message Trip {
   // First departure in seconds from the start of the GTFS service day. Values can
   // exceed 86400.
   int32 start_time_s = 8;
-  // Final arrival in seconds on the same service-day clock.
+  // Final arrival in seconds from the start of the GTFS service day. Values can exceed
+  // 86400.
   int32 end_time_s = 9;
 }
 
@@ -393,7 +395,8 @@ message GetTripResponse {
   // Geometry from the first to the last stop. If the feed lacks a shape, straight
   // lines connect successive stops.
   Polyline geometry = 4;
-  // Trip status on the requested `date`. Without a `date` the value is unspecified.
+  // Trip status on the requested `date`, always REALTIME_STATE_UNSPECIFIED without a
+  // `date`.
   RealtimeState realtime_state = 5;
   // Alerts affecting the trip or route during the trip, or currently active alerts
   // for an undated request.
@@ -409,8 +412,8 @@ message StopTime {
   // Scheduled arrival in seconds from the start of the GTFS service day. The value
   // can exceed 86400. Added trips use the predicted time.
   int32 arrival_s = 2;
-  // Scheduled departure on the same service-day clock, or the predicted time for an
-  // added trip.
+  // Scheduled departure in seconds from the start of the GTFS service day. The value
+  // can exceed 86400. Added trips use the predicted time.
   int32 departure_s = 3;
   // Best available arrival time, including predictions, when the request specifies a
   // `date`. Timestamps use RFC 3339 with the UTC offset at this stop. Offsets can
