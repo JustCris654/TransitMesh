@@ -1,22 +1,22 @@
 # TransitMesh
 
-TransitMesh is a public transport journey planner you can run with your own data. It combines an OpenStreetMap street network with any number of GTFS or NeTEx timetables. A single itinerary can take you from a local bus to another operator's train, even when the two feeds share no stop IDs.
+TransitMesh is a public transport journey planner you can run with your own data. It combines an OpenStreetMap street network with any number of GTFS or NeTEx timetables. It can find a walking transfer from a local bus to another operator's train even if the operators use different stop IDs.
 
-![Two graphs register their timetables with the core. The core connects their stops using the street network and returns itineraries to the app.](docs/images/overview.svg)
+![Two graphs register with the core. The core connects their stops using the street network and returns itineraries to the app.](docs/images/overview.svg)
 
 - **Independent networks.** The core manages streets and runs the search. Each graph serves one timetable dataset (feed) in a separate process. Graphs need no knowledge of each other. You can add, update or remove a feed while the others remain available.
 - **Direct import.** Each graph reads the published feed at startup. The core batches registrations for half a second before it rebuilds the planner.
 - **Real-time routing.** The search accounts for delays and cancellations reported through GTFS Realtime and SIRI Lite. Clients can also display alerts and vehicle positions.
-- **Journey options.** Combine public transport with walking directions, shared bicycles, scooters and cars, or the traveller's own bicycle or car. Set an arrival deadline or plan the rest of a journey from on board a vehicle.
+- **Journey options.** Get walking directions, use shared bicycles, scooters or cars, or take your own bicycle or car to the station. You can set an arrival deadline or plan the rest of your journey while on board.
 - **Privacy.** The core retains no per-request journey data. Its logs exclude travellers' locations and destinations.
 
 TransitMesh is a prototype. Review the [limitations](docs/index.md#limitations) before deploying it.
 
 ## Performance
 
-In the [benchmark](bench/results/results.md) published on 23 December 2026, the median of the single-client median response times was 4.9 ms across 34 origin-destination pairs. The test used Docker on an Apple M4 Max with ten feeds from north-east Italy. The build predates the search and timetable optimisations in #75 and #77. The exact build revision was not recorded.
+The [benchmark](bench/results/results.md) published on 23 December 2026 measured single-client response times for 34 origin-destination pairs. The median across the pairs' p50 latencies was 4.9 ms. The test used release builds in Docker on an Apple M4 Max with ten feeds from north-east Italy. The build predates the search and timetable optimisations in #75 and #77. The exact revision was not recorded.
 
-The import estimates published on 25 December 2026 were milliseconds for a town network and about half a second for a small country. The estimates did not identify specific feeds, hardware or a build revision.
+Estimates published on 25 December 2026 put import time at milliseconds for a town network and about half a second for a small country. The estimates did not specify the feeds, hardware or build revision.
 
 ## Try it locally
 
