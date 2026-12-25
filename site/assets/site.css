@@ -319,6 +319,23 @@ main {
   display: none;
 }
 
+dialog {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow-y: auto;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
 /* Text */
 
 h1,
@@ -815,20 +832,17 @@ footer {
     padding-top: 1.75rem;
   }
 
-  /* The index opens over the page. */
+  /* The index opens over the page, in a dialog. */
   .reference .index {
-    position: fixed;
-    inset: 0;
-    z-index: 4;
     display: none;
-    height: 100dvh;
-    max-height: none;
-    padding: 1rem 1rem 6rem;
-    background: var(--paper);
   }
 
-  .reference .index.open {
+  .reference dialog .index {
+    position: static;
     display: block;
+    max-height: none;
+    padding: 1rem 1rem 6rem;
+    overflow: visible;
   }
 
   .index .group ul a {
