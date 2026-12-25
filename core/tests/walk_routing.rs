@@ -113,6 +113,15 @@ fn no_path_between_components_or_beyond_limit() {
 }
 
 #[test]
+fn a_gate_closes_a_shortcut_but_not_a_junction_or_the_only_way_out() {
+    let town = tm_core::planner::load_street_graph(&common::town_path()).unwrap();
+    // Go round gate 106, past a lift gate and the gate of a private driveway.
+    let [a, b] = [45.4945, 45.5010].map(|lat| town.snap([12.5528, lat], 1.0).unwrap());
+    let path = shortest_path(&town, &a, &b, 1200.0).unwrap();
+    assert!(path.geometry.contains(&[12.5548, 45.4990]));
+}
+
+#[test]
 fn bounded_dijkstra_visits_in_order_within_radius() {
     let g = fixture_graph();
     let snap = g.snap(grid(0, 0), 500.0).unwrap();
