@@ -32,7 +32,7 @@ Round *k* finds the earliest arrival at every stop with at most *k* rides:
 2. **Ride.** Every line at a newly reached stop is followed once from its first such stop, always on the earliest trip that can be caught.
 3. **Walk.** From the stops reached by a ride the core adds the walks to other stops, which it computed when it linked them. A change takes 60 seconds on top of its walk.
 
-The search ends when a round reaches nothing new or after 11 rounds (10 changes). What arrives more than 20 minutes after the best arrival so far is not followed any further, so the rounds get smaller again. (Why 20 minutes and not at once is told [below](#from-arrivals-to-departures).)
+The search ends when a round reaches nothing new or after 11 rounds (10 changes). What arrives more than 20 minutes after the best arrival so far is not followed any further, so the rounds get smaller again. (Why not at once is told [below](#from-arrivals-to-departures).)
 
 A line, in the timetable of a graph, is a *pattern*: trips with the same stops, in which none overtakes another. That is why the first trip to leave a stop is always the right one to take. [The graph](graphs.md#patterns) takes care of it.
 
@@ -44,13 +44,15 @@ A line, in the timetable of a graph, is a *pattern*: trips with the same stops, 
 
 ### How many hours to load
 
-A search starts with the timetable of the next 1.5 hours, plus the length of the trip at 30 km/h. If the best arrival is later than that, or there is none, something faster could be missing. An option with fewer changes may arrive later than the best one, so 30 minutes for each of its changes count too. The core then asks for the missing hours, one call per network for all the stops so far, and searches again. A trip of any length gets its real best arrival this way, and short ones do not pay for it.
+A search starts with the timetable of the next 3 hours, plus the length of the trip at 30 km/h. If the best arrival is later than that, or there is none, something faster could be missing. An option with fewer changes may arrive later than the best one, so 30 minutes for each of its changes count too. The core then asks for the missing hours and at least two more, one call per network for all the stops so far, and searches again. A trip of any length gets its real best arrival this way, and short ones do not pay for it.
 
 ## From arrivals to departures
 
 The first search says: leave now, be there at 12:32. It does not say that leaving twenty minutes later is just as good. So for each arrival the same rounds run backward, from the destination at that time, and find the **latest departure**. Two trips that use the same train differ only in how long you wait, and this takes the one without the wait. The backward search looks only at stops that the forward one reached in time, so it needs no line that is not there.
 
-**Later departures** come from the same pair of searches, started 2 minutes after the departure of the fastest option, until there is one option more than was asked for or the search window is over (3 hours by default). The one too many shows whether the last one is [worth its effort](#what-is-offered). To save calls, the first search goes on for 20 minutes past its best arrival: most stops that a later departure needs are then part of its own rounds.
+**Later departures** come from the same pair of searches, started 2 minutes after the departure of the fastest option, until there is one option more than was asked for or the search window is over (3 hours by default). The one too many shows whether the last one is [worth its effort](#what-is-offered). The first search goes on past its best arrival for them: most stops that a later departure needs are then part of its own rounds, and need no more calls.
+
+Between two cities a search reaches most stops of a region, and one for each departure would do so again and again. But the first one has seen every journey that arrives until it stopped. So the core runs one search back from that moment, which tells for each stop the latest time to be there and still arrive. The searches for the departures that follow keep to the stops where they are in time: some hundreds instead of a hundred thousand. When the next departure arrives later than that moment, the core searches in full again.
 
 **Arrive by** swaps the two directions. The rounds that ask the graphs run back from the destination, and the forward ones give the earliest arrival for each departure.
 

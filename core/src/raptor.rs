@@ -51,7 +51,10 @@ pub struct StoredPattern<'a> {
     /// for ids the core does not know.
     pub stops: &'a [StopIdx],
     archived: &'a ArchivedPattern,
-    offset: ServiceTime,
+    trips: usize,
+    /// Position after position the arrivals of all trips, then their departures. The search
+    /// reads little else, and in the answer the times of each trip are somewhere else.
+    times: &'a [ServiceTime],
 }
 
 impl<'a> StoredPattern<'a> {
@@ -95,37 +98,42 @@ impl<'a> StoredPattern<'a> {
 
     #[inline]
     pub fn trip_count(&self) -> usize {
-        self.archived.trips.len()
+        self.trips
+    }
+
+    #[inline]
+    fn arrivals(&self, pos: usize) -> &'a [ServiceTime] {
+        &self.times[2 * pos * self.trips..][..self.trips]
+    }
+
+    #[inline]
+    fn departures(&self, pos: usize) -> &'a [ServiceTime] {
+        &self.times[(2 * pos + 1) * self.trips..][..self.trips]
     }
 
     /// Arrival of `trip` at stop position `pos`.
     #[inline]
     pub fn arrival(&self, trip: usize, pos: usize) -> ServiceTime {
-        self.archived.trips[trip].arrivals[pos].to_native() + self.offset
+        self.arrivals(pos)[trip]
     }
 
     /// Departure of `trip` from stop position `pos`.
     #[inline]
     pub fn departure(&self, trip: usize, pos: usize) -> ServiceTime {
-        self.archived.trips[trip].departures[pos].to_native() + self.offset
+        self.departures(pos)[trip]
     }
 
     /// The first trip that leaves stop position `pos` at `time` or later.
     #[inline]
     pub fn first_trip_from(&self, pos: usize, time: ServiceTime) -> Option<usize> {
-        let time = time - self.offset;
-        let trips = &self.archived.trips;
-        let first = trips.partition_point(|t| t.departures[pos].to_native() < time);
-        (first < self.trip_count()).then_some(first)
+        let first = self.departures(pos).partition_point(|&t| t < time);
+        (first < self.trips).then_some(first)
     }
 
     /// The last trip that reaches stop position `pos` at `time` or earlier.
     #[inline]
     pub fn last_trip_to(&self, pos: usize, time: ServiceTime) -> Option<usize> {
-        let time = time - self.offset;
-        let trips = &self.archived.trips;
-        let after = trips.partition_point(|t| t.arrivals[pos].to_native() <= time);
-        after.checked_sub(1)
+        self.arrivals(pos).partition_point(|&t| t <= time).checked_sub(1)
     }
 }
 
@@ -140,6 +148,9 @@ struct PatternSlot {
     /// Its stops are here in [`PatternStore::pattern_stops`].
     from: u32,
     to: u32,
+    trips: u32,
+    /// Where its times start in the block of its batch in [`PatternStore::times`].
+    times: usize,
     /// The first departure and the last arrival of all its trips.
     first_time: ServiceTime,
     last_time: ServiceTime,
@@ -273,6 +284,8 @@ pub struct PatternStore {
     /// that each of them is.
     pattern_stops: Vec<StopIdx>,
     visits: Vec<Visit>,
+    /// For each answer a block with the [`StoredPattern::times`] of all its patterns.
+    times: Vec<Vec<ServiceTime>>,
     /// Per stop: a visit to it, or [`NONE`]. The others follow from there.
     visit_of: Vec<u32>,
     /// Stops whose patterns have all been fetched (or will never be).
@@ -315,6 +328,7 @@ impl PatternStore {
             patterns: Vec::new(),
             pattern_stops: Vec::new(),
             visits: Vec::new(),
+            times: Vec::new(),
             visit_of: vec![NONE; stop_count],
             fetched: vec![false; stop_count],
             held: vec![Vec::new(); graphs],
@@ -471,6 +485,8 @@ impl PatternStore {
                 .map(|r| r.route_id)
                 .collect();
         }
+        let sizes = response.patterns.iter().map(|p| 2 * p.trips.len() * p.stop_ids.len());
+        self.times.push(Vec::with_capacity(sizes.sum()));
         for (index, pattern) in response.patterns.iter().enumerate() {
             if avoided.contains(pattern.route_id.as_str()) {
                 held.push(pattern.pattern_id.to_string());
@@ -512,6 +528,7 @@ impl PatternStore {
             true => linked.vehicle(),
             false => linked.idx(g, id).unwrap_or(UNKNOWN_STOP),
         });
+        self.times.push(Vec::new());
         self.push(g, 0, pattern, stops);
         self.batches.push(answer);
         self.fetched[linked.vehicle() as usize] = true;
@@ -544,12 +561,25 @@ impl PatternStore {
             });
         }
         let offset = self.offsets[g as usize];
+        let trips = pattern.trips.len();
+        let block = self.times.last_mut().expect("the block of the batch");
+        let times = block.len();
+        block.resize(times + 2 * trips * pattern.stop_ids.len(), 0);
+        for (t, trip) in pattern.trips.iter().enumerate() {
+            let calls = trip.arrivals.iter().zip(trip.departures.iter());
+            for (at, (arrival, departure)) in (times + t..).step_by(2 * trips).zip(calls) {
+                block[at] = arrival.to_native() + offset;
+                block[at + trips] = departure.to_native() + offset;
+            }
+        }
         self.patterns.push(PatternSlot {
             graph: g,
             batch: self.batches.len() as u32,
             index,
             from,
             to: self.visits.len() as u32,
+            trips: trips as u32,
+            times,
             first_time: first.departures[0].to_native() + offset,
             last_time: last.arrivals[last.arrivals.len() - 1].to_native() + offset,
         });
@@ -563,7 +593,8 @@ impl PatternStore {
             graph: slot.graph,
             stops: &self.pattern_stops[slot.from as usize..slot.to as usize],
             archived: &self.batches[slot.batch as usize].patterns[slot.index as usize],
-            offset: self.offsets[slot.graph as usize],
+            trips: slot.trips as usize,
+            times: &self.times[slot.batch as usize][slot.times..][..2 * slot.trips as usize * (slot.to - slot.from) as usize],
         }
     }
 
@@ -968,6 +999,9 @@ pub struct Search<'a> {
     found: Vec<Found>,
     /// First stop to scan per pattern, [`NONE`] outside of a scan.
     scan_from: Vec<u32>,
+    /// Whether [`Search::journey`] is asked of it. It then gets on a trip where that
+    /// takes less walking.
+    pub gives_journeys: bool,
 }
 
 impl<'a> Search<'a> {
@@ -983,15 +1017,6 @@ impl<'a> Search<'a> {
         } else {
             (access, egress)
         };
-        // One more for `LinkedStops::vehicle`.
-        let stop_count = linked.stops.len() + 1;
-        let mut end_of = vec![NONE; stop_count];
-        for (i, w) in end.iter().enumerate() {
-            let best = &mut end_of[w.stop as usize];
-            if *best == NONE || w.duration_s < end[*best as usize].duration_s {
-                *best = i as u32;
-            }
-        }
         Search {
             linked,
             change_s,
@@ -1000,8 +1025,8 @@ impl<'a> Search<'a> {
             start,
             end,
             ends_below_s: u32::MAX,
-            end_of,
-            stops: vec![UNREACHED; stop_count],
+            end_of: Vec::new(),
+            stops: Vec::new(),
             labels: Vec::new(),
             round_labels: 0,
             marked: Vec::new(),
@@ -1011,6 +1036,7 @@ impl<'a> Search<'a> {
             slack: 0,
             found: Vec::new(),
             scan_from: Vec::new(),
+            gives_journeys: false,
         }
     }
 
@@ -1027,6 +1053,9 @@ impl<'a> Search<'a> {
         slack: ServiceTime,
         opposite: Option<&Search>,
     ) {
+        if self.stops.is_empty() {
+            self.make_room();
+        }
         for label in self.labels.drain(..) {
             self.stops[label.stop as usize] = UNREACHED;
         }
@@ -1051,6 +1080,19 @@ impl<'a> Search<'a> {
         }
     }
 
+    fn make_room(&mut self) {
+        // One more for `LinkedStops::vehicle`.
+        let stop_count = self.linked.stops.len() + 1;
+        self.stops = vec![UNREACHED; stop_count];
+        self.end_of = vec![NONE; stop_count];
+        for (i, w) in self.end.iter().enumerate() {
+            let best = &mut self.end_of[w.stop as usize];
+            if *best == NONE || w.duration_s < self.end[*best as usize].duration_s {
+                *best = i as u32;
+            }
+        }
+    }
+
     /// The stops whose patterns the next round scans, none when the search is
     /// over.
     pub fn marked(&self) -> &[StopIdx] {
@@ -1061,6 +1103,16 @@ impl<'a> Search<'a> {
         }
     }
 
+    /// Everything that is there by this time was seen, if anything was found.
+    pub fn seen_until(&self) -> Option<ServiceTime> {
+        (!self.found.is_empty()).then_some(self.limit)
+    }
+
+    /// How much was reached since [`Search::begin`].
+    pub fn label_count(&self) -> usize {
+        self.labels.len()
+    }
+
     /// Rounds scanned since [`Search::begin`].
     pub fn rounds(&self) -> usize {
         self.round
@@ -1069,6 +1121,13 @@ impl<'a> Search<'a> {
     /// What was found, fewest rides first, each earlier than the one before.
     pub fn found(&self) -> &[Found] {
         &self.found
+    }
+
+    /// Runs to its end over the patterns that `store` has.
+    pub fn scan_all(&mut self, store: &PatternStore, opposite: &Search) {
+        while !self.marked().is_empty() {
+            self.scan_round(store, Some(opposite));
+        }
     }
 
     /// Scans every pattern in `store` through a marked stop, then the walks
@@ -1152,7 +1211,7 @@ impl<'a> Search<'a> {
                             let time = time + walk.duration_s as ServiceTime;
                             let best = self.found.last().map_or(NEVER, |f| f.time);
                             if time <= self.limit && time < best {
-                                self.limit = self.limit.min(time + self.slack);
+                                self.limit = self.limit.min(time.saturating_add(self.slack));
                                 self.found.retain(|f| f.rides < round);
                                 self.found.push(Found {
                                     time,
@@ -1174,10 +1233,9 @@ impl<'a> Search<'a> {
                         continue;
                     }
                     if line.trip_before(trip).is_none_or(is_missed) {
-                        // The same trip. The search that gives the journeys
-                        // gets on where that takes less walking.
+                        // The same trip.
                         let label = state.ready_label;
-                        if opposite.is_some()
+                        if self.gives_journeys
                             && self.walk_s(label) < self.walk_s(from)
                             && !line.no_getting_on(i)
                         {
@@ -1305,7 +1363,7 @@ impl<'a> Search<'a> {
                         from,
                         to,
                         duration_s: w.duration_s,
-                        distance_m: w.distance_m,
+                        distance_m: w.distance_m(),
                     }
                 }
             });
@@ -1322,13 +1380,13 @@ impl<'a> Search<'a> {
             JourneyLeg::Egress {
                 from: w.stop,
                 duration_s: w.duration_s,
-                distance_m: w.distance_m,
+                distance_m: w.distance_m(),
             }
         } else {
             JourneyLeg::Access {
                 to: w.stop,
                 duration_s: w.duration_s,
-                distance_m: w.distance_m,
+                distance_m: w.distance_m(),
             }
         }
     }

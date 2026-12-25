@@ -231,7 +231,7 @@ impl Departures<'_> {
 pub fn place(linked: &LinkedStops, places: &StopSearch, stop: StopIdx) -> Vec<StopIdx> {
     let same = places.place_of(stop).map_or(&[][..], |place| &place.stops);
     let is_same = |s: &StopIdx| linked.graph(*s) == linked.graph(stop) && same.contains(s);
-    let near = linked.transfers[stop as usize].iter().map(|w| w.stop);
+    let near = linked.transfers_from(stop).iter().map(|w| w.stop);
     std::iter::once(stop).chain(near.filter(is_same)).collect()
 }
 

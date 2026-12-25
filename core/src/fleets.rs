@@ -340,7 +340,7 @@ impl Feeders {
     pub fn walks(&self, soon: bool) -> Vec<StopWalk> {
         let walk = |(&stop, feeder): (&StopIdx, &Feeder)| StopWalk {
             stop,
-            distance_m: 0.0,
+            distance_mm: 0,
             duration_s: feeder.duration_s(),
         };
         let mut stops: Vec<StopWalk> = self.of(soon).iter().map(walk).collect();
