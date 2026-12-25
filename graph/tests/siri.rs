@@ -329,6 +329,14 @@ fn changes_add_up_until_the_journeys_are_over() {
         .unwrap();
     assert_eq!(server.trips("07:57:00")[0].calls, trips[0].calls);
 
+    // A cache keeps returning an old delivery with an empty timetable.
+    let old = timetable("").replace(
+        "<s:ServiceDelivery>",
+        &format!(
+            "<s:ServiceDelivery><s:ResponseTimestamp>{DAY}T07:48:00+01:00</s:ResponseTimestamp>"
+        ),
+    );
+    assert!(server.sends(&old, "07:54:00").is_err());
     // A failed delivery does not withdraw the last answer.
     let failed = delivery("EstimatedTimetable", "<Status>0</Status>");
     assert!(server.sends(&failed, "07:54:00").is_err());

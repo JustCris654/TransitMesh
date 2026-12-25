@@ -49,7 +49,10 @@ not compressed, so its graph needs about 6 Mbit/s; the largest answer that the g
 accepts, 64 MiB, needs 27 Mbit/s.
 
 An answer that is not SIRI, is cut off or has `Status` set to `false` or `0`
-leaves the state as it was. One answer must be about the operators of the feed: ask a national
+leaves the state as it was. A `ResponseTimestamp` with an offset more than
+5 minutes in the past counts as a failed delivery, even for an empty answer.
+
+One answer must be about the operators of the feed. Ask a national
 endpoint for one data set (`datasetId` at Entur), because vehicle numbers and
 plain line numbers are not unique across operators. The requests have no header
 of their own, so a server that demands a client name or a key in a header cannot

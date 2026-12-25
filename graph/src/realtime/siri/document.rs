@@ -23,13 +23,20 @@ const MAX_DEPTH: usize = 64;
 
 /// Calls `each` with the name and content of every item. Returns `MoreData`: the server has more to
 /// say at once.
-pub fn read(body: &[u8], mut each: impl FnMut(&str, &Value)) -> Result<bool, String> {
+pub fn read(body: &[u8], oldest: i64, mut each: impl FnMut(&str, &Value)) -> Result<bool, String> {
     // Some servers put a byte order mark before the JSON as well.
     let body = body.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(body);
     let mut more_data = false;
     let mut visit = |name: &str, value: &Value| {
         match name {
             "MoreData" => more_data |= is_true(value),
+            "ResponseTimestamp" => {
+                let timestamp =
+                    text_of(value).and_then(|s| chrono::DateTime::parse_from_rfc3339(&s).ok());
+                if timestamp.is_some_and(|t| t.timestamp() < oldest) {
+                    return Err("the SIRI delivery is too old".into());
+                }
+            }
             "Status" => {
                 if matches!(text_of(value).as_deref(), Some("false" | "0")) {
                     return Err("the server answered with Status false".to_string());
@@ -52,7 +59,7 @@ pub fn read(body: &[u8], mut each: impl FnMut(&str, &Value)) -> Result<bool, Str
 type Visit<'a> = dyn FnMut(&str, &Value) -> Result<(), String> + 'a;
 
 fn is_visited(name: &str) -> bool {
-    ITEMS.contains(&name) || matches!(name, "MoreData" | "Status")
+    ITEMS.contains(&name) || matches!(name, "MoreData" | "Status" | "ResponseTimestamp")
 }
 
 fn visit_json(parent: &Value, visit: &mut Visit) -> Result<(), String> {
