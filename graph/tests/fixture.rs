@@ -431,6 +431,21 @@ async fn overnight_trips_shift_between_service_dates() {
     );
 }
 
+#[test]
+fn the_previous_and_next_service_dates_can_have_the_same_departure() {
+    let extra = |s: String| s + "R1,WK,EARLIER,Charlie,0,,\n";
+    let times = |s: String| {
+        s + "EARLIER,56:00:00,56:00:00,A,1\nEARLIER,56:10:00,56:10:00,B,2\n\
+             EARLIER,56:20:00,56:20:00,C,3\n"
+    };
+    let feed = load_edited(&[("trips.txt", &extra), ("stop_times.txt", &times)]);
+    let at = hm(32, 0);
+    let response = patterns_of(&feed, vec!["A".into()], date("2026-12-01"), (at, at));
+    let runs = response.patterns.iter().flat_map(|p| &p.trips);
+    let ids: Vec<_> = runs.map(|t| t.trip_id.as_str()).collect();
+    assert_eq!(ids, ["EARLIER"]);
+}
+
 #[tokio::test]
 async fn one_trip_can_appear_once_per_service_date() {
     // A 36 h window on Tuesday sees R1_0800 of Monday (shifted), Tuesday and Wednesday.

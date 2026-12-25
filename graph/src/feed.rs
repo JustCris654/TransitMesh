@@ -153,11 +153,17 @@ impl PatternRec {
     }
 
     /// The other rows with the times of `row` at every stop, maybe on the clock of a
-    /// service date next to its own, and how many days later they are: 28:36 is also
+    /// different service date, and how many days later they are: 28:36 is also
     /// 04:36 of the next day.
     pub fn copies(&self, row: usize) -> impl Iterator<Item = (usize, i32)> + '_ {
-        DAY_SHIFTS.into_iter().flat_map(move |shift| {
-            let start = self.first_departure(row) + shift;
+        // The first and last service dates in one answer are two days apart.
+        // Look only as far as a departure of this pattern could match.
+        let departure = self.first_departure(row);
+        let first_day = (self.first_departure(0) - departure) / DAY;
+        let last_day = (self.first_departure(self.trips.len() - 1) - departure) / DAY;
+        (first_day..=last_day).flat_map(move |days| {
+            let shift = days * DAY;
+            let start = departure + shift;
             let first = rows_departing_by(self, 0, i64::from(start) - 1);
             let is_same = move |own: &[i32], other: &[i32]| {
                 own.iter().zip(other).all(|(own, other)| own + shift == *other)
@@ -169,7 +175,7 @@ impl PatternRec {
                         && is_same(self.departures(row), self.departures(other))
                         && is_same(self.arrivals(row), self.arrivals(other))
                 })
-                .map(move |other| (other, shift / DAY))
+                .map(move |other| (other, days))
         })
     }
 }
