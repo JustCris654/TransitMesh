@@ -40,7 +40,7 @@ TM_GEOCODER_URL=http://127.0.0.1:4000 npm run dev   # with addresses, see "Addre
    destination, date and time, search window and access walk at once, then
    "Cerca". Only trips with both ends inside the `GetInfo` bbox show; a
    Veneto-only stack or the mock gets Mestre → Treviso instead. Pins can be
-   dragged; a third click starts a new pair. A right click (a long press on
+   dragged; a third click opens the point menu. A right click (a long press on
    touch screens) opens a small menu at that point, "Parti da qui" / "Arriva
    qui", which sets exactly that slot and leaves the other one as it is (on a
    network stop it opens the stop's popup, with the same two buttons). A stop or

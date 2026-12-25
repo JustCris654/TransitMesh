@@ -115,7 +115,7 @@ export function MapView({
   const findVehiclePopup = useTransitVehicles({ mapRef, isStyleReady, isEnabled: isVehiclesVisible, onSeen: onVehiclesSeen })
   const findSharingPopup = useSharing({ mapRef, isStyleReady, isEnabled: isSharingVisible, systems: sharingSystems })
   /** What the listeners of the map, set once, see of the last render. */
-  const callbacks = { onMove, timeZone, onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup, isGuiding, onReady }
+  const callbacks = { hasBothEnds: !!origin && !!destination, onMove, timeZone, onMapClick, onEndpointDrag, onUseStop, onUsePoint, findVehiclePopup, findSharingPopup, isGuiding, onReady }
   const callbacksRef = useRef(callbacks)
   /** The open popup, if any: a network stop's or the right-click menu. */
   const popupRef = useRef<Popup | null>(null)
@@ -192,6 +192,7 @@ export function MapView({
     map.on('touchcancel', () => {
       isTouching = false
     })
+    const showPointMenu = (point: LatLon) => showPopup(createPointMenuPopup({ point, onUse: (options) => callbacksRef.current.onUsePoint(options) }))
     map.on('click', (event: MapMouseEvent) => {
       if (performance.now() < ignoreClicksUntil) {
         ignoreClicksUntil = 0
@@ -205,7 +206,9 @@ export function MapView({
       if (showStopPopup(event)) return
       // A click elsewhere with a popup open only dismisses it.
       if (openPopup) return
-      callbacksRef.current.onMapClick({ lat: event.lngLat.lat, lon: event.lngLat.lng })
+      const point = { lat: event.lngLat.lat, lon: event.lngLat.lng }
+      if (callbacksRef.current.hasBothEnds) showPointMenu(point)
+      else callbacksRef.current.onMapClick(point)
     })
     // Right click, or a long press on touch (MapLibre fires `contextmenu` for both
     // and, since it is listened to, keeps the browser menu closed).
@@ -214,8 +217,7 @@ export function MapView({
       if (isTouching) isLongPress = true
       popupRef.current?.remove()
       if (showStopPopup(event)) return
-      const point = { lat: event.lngLat.lat, lon: event.lngLat.lng }
-      showPopup(createPointMenuPopup({ point, onUse: (options) => callbacksRef.current.onUsePoint(options) }))
+      showPointMenu({ lat: event.lngLat.lat, lon: event.lngLat.lng })
     })
     map.on('movestart', (event) => {
       // Only moves made by the user carry the original DOM event.
