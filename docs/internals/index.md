@@ -58,7 +58,7 @@ It costs the memory of two planners for a moment, and a short delay: a new netwo
 
 Delays do not change the timetable in a graph. The graph keeps the file as it was published and lays over it what the sources say now. A bus that is late disappears from the lines of the timetable, and stands in a line of its own with the times that are expected.
 
-![The bus scheduled for 8:10 is delayed until 8:24. The search uses the updated departure order of 8:20, 8:24 and 8:30.](../images/realtime.svg)
+![Buses are scheduled for 8:10, 8:20 and 8:30. The 8:10 bus is delayed until 8:24. The search uses the updated departure order of 8:20, 8:24 and 8:30.](../images/realtime.svg)
 
 The search needs no special case for this: what it gets are lines and times, as always. When a source falls silent, the layer goes and the timetable is there, untouched. All questions of one plan get the same layer, so half a plan cannot be made with old times.
 

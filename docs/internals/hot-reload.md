@@ -1,4 +1,4 @@
-# Networks at run time
+# Graph registration and hot reload
 
 A graph can join a running core, come back with a new timetable, or leave, and no plan is dropped for it. This page says how. [The guide](../index.md#add-a-network-while-the-core-runs) has the commands, section 3.5 of the [API contract](../contracts.md#35-graph-registration-admingraphs) the calls with all their answers.
 
@@ -16,7 +16,7 @@ The streets are the largest thing in memory and do not depend on the networks. T
 
 ## How a graph joins
 
-![The graph registers its feed ID, URL and version. The core verifies the feed, returns "pending", batches registrations for half a second, fetches stops and routes, then builds and activates the new planner. By default the graph sends a heartbeat every 30 seconds. On shutdown it unregisters from cores that accepted its registration.](../images/registration.svg)
+![The graph registers its feed ID, URL and version. The core verifies the feed, returns "pending", batches registrations for half a second, fetches stops and routes, then builds and activates the new planner. By default the graph sends a heartbeat every 30 seconds. On shutdown it unregisters from cores that accepted its registration and have not since rejected it.](../images/registration.svg)
 
 The registration only says who the graph is and where. The core fetches the rest itself, through the calls that it needs for planning anyway. That keeps the message small and proves that the address works from where the core is.
 
