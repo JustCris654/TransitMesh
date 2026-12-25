@@ -6,7 +6,7 @@ use std::sync::Arc;
 use tm_contract::Bbox;
 
 use crate::access::Profile;
-use crate::geo::union;
+use crate::geo;
 use crate::ride::{Anchor, Motion, Part, Paces, Places, Router, Travel, VertexSet};
 use crate::street::{Snap, StreetGraph};
 
@@ -41,8 +41,7 @@ impl Spots {
 
     /// Box around the spots that are linked to the streets, if any is.
     pub fn extent(&self) -> Option<Bbox> {
-        let points = self.on_foot.snaps().map(|snap| snap.query);
-        points.map(|[lon, lat]| [lon, lat, lon, lat]).reduce(union)
+        geo::extent(self.on_foot.snaps().map(|snap| snap.query))
     }
 }
 

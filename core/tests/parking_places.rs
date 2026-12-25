@@ -13,8 +13,8 @@ use tm_core::mock_graph;
 use tm_core::parking::{ParkingPlaces, Parkings, Spots};
 use tm_core::plan::stop_place;
 use tm_core::planner::load_street_graph;
-use tm_core::stops::{LinkParams, LinkedStops};
-use tm_core::{app, start, Planner, RegisterToken};
+use tm_core::stops::LinkedStops;
+use tm_core::{app, start, Params, Planner, RegisterToken};
 
 fn places() -> ParkingPlaces {
     ParkingPlaces::load(Some(&parking_path()))
@@ -121,13 +121,8 @@ fn linked_with(places: &ParkingPlaces, modes: [Mode; 6], station: &[u32]) -> [Ve
         code: None,
         parent_station: None,
     };
-    let params = LinkParams {
-        stop_snap_radius_m: 500.0,
-        max_transfer_m: 1000.0,
-        max_cross_transfer_m: 1000.0,
-        walk_speed_mps: 1.3,
-    };
-    let stops = LinkedStops::link_graphs(&street, vec![STOPS.map(stop).into()], params);
+    let stops = vec![STOPS.map(stop).into()];
+    let stops = LinkedStops::link_graphs(&street, stops, &Params::default());
     let modes = modes.map(|mode| vec![(mode, 0)]);
     let station_of = |stop| station.contains(&stop).then(|| station[0]);
     let parkings = Parkings::link(&street, &stops, &modes, station_of, places, 1.3);

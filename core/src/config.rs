@@ -14,7 +14,7 @@ use std::thread::available_parallelism;
 use std::time::Duration;
 
 use serde::Deserialize;
-use tm_contract::plan::{DEFAULT_ACCESS_M, DEFAULT_SEARCH_WINDOW_S, DEFAULT_WALK_SPEED_MPS};
+use tm_contract::plan::DEFAULT_WALK_SPEED_MPS;
 
 use crate::no_bicycles::NoBicycles;
 use crate::sharing::{self, Polling, SystemSpec};
@@ -282,9 +282,6 @@ fn validate(graphs: Vec<GraphSpec>, registration: bool) -> Result<Vec<GraphSpec>
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Params {
     pub walk_speed_mps: f64,
-    /// Max walk from the origin to a boarding stop (and from the last stop
-    /// to the destination). Default of the per-request `max_access_m`.
-    pub max_access_m: f64,
     /// Max walking transfer between two stops of the same graph.
     pub max_transfer_m: f64,
     /// Max walking transfer between stops of different graphs (station
@@ -300,9 +297,6 @@ pub struct Params {
     pub max_transfers: u32,
     /// Time to change vehicles, on top of the walk between the two stops.
     pub min_transfer_s: u32,
-    /// Default of the per-request `search_window_s`: how long after the
-    /// requested departure a journey may leave.
-    pub search_window_s: u32,
     /// A walk-only itinerary is always offered up to this distance.
     pub walk_itinerary_max_m: f64,
     /// Bridge graph selection: a stop is in the origin-destination corridor
@@ -326,7 +320,6 @@ impl Default for Params {
     fn default() -> Self {
         Params {
             walk_speed_mps: DEFAULT_WALK_SPEED_MPS,
-            max_access_m: DEFAULT_ACCESS_M as f64,
             max_transfer_m: 1000.0,
             max_cross_transfer_m: 1000.0,
             snap_radius_m: 500.0,
@@ -334,7 +327,6 @@ impl Default for Params {
             max_direct_walk_m: 5_000.0,
             max_transfers: 10,
             min_transfer_s: 60,
-            search_window_s: DEFAULT_SEARCH_WINDOW_S,
             walk_itinerary_max_m: 2000.0,
             corridor_detour: 1.5,
             corridor_margin_m: 2000.0,
@@ -447,23 +439,6 @@ mod tests {
     }
 
     #[test]
-    fn rejects_bad_graph_lists() {
-        for bad in [
-            "",
-            "actv-aut",
-            "a=http://x:1,a=http://y:2",
-            "a b=http://x:1",
-            "a=ftp://x",
-            "=http://x:1",
-            "a?=http://x:1",
-        ] {
-            assert!(config(&[("TM_GRAPHS", bad)], None).is_err(), "{bad:?}");
-        }
-        assert!(config(&[("TM_MAX_TRANSFERS", "many")], None).is_err());
-        assert!(config(&[("TM_CROSS_TRANSFER_M", "-1")], None).is_err());
-    }
-
-    #[test]
     fn register_token() {
         let c = config(&[("TM_REGISTER_TOKEN", "s3cret")], None).unwrap();
         assert_eq!(
@@ -480,40 +455,30 @@ mod tests {
     }
 
     #[test]
-    fn empty_or_all_optional_lists_need_the_token() {
-        let token = ("TM_REGISTER_TOKEN", "t");
-        // Empty TM_GRAPHS.
-        assert!(config(&[("TM_GRAPHS", "")], None).is_err());
-        assert!(config(&[("TM_GRAPHS", " , ")], None).is_err());
-        let c = config(&[("TM_GRAPHS", ""), token], None).unwrap();
-        assert!(c.graphs.is_empty());
-        // Empty file.
-        let empty = r#"{"graphs": []}"#;
-        assert!(config(&[("TM_GRAPHS_FILE", "f")], Some(empty)).is_err());
-        let c = config(&[("TM_GRAPHS_FILE", "f"), token], Some(empty)).unwrap();
-        assert!(c.graphs.is_empty());
-        // All optional.
-        let optional = "a?=http://a:1,b?=http://b:2";
-        assert!(config(&[("TM_GRAPHS", optional)], None).is_err());
-        let c = config(&[("TM_GRAPHS", optional), token], None).unwrap();
-        assert!(c.graphs.iter().all(|g| g.optional) && c.graphs.len() == 2);
-        let file = r#"{"graphs": [{"id": "a", "url": "http://a:1", "optional": true}]}"#;
-        assert!(config(&[("TM_GRAPHS_FILE", "f")], Some(file)).is_err());
-        assert!(config(&[("TM_GRAPHS_FILE", "f"), token], Some(file)).is_ok());
-        // The other rules still apply with the token.
-        for bad in ["a=ftp://x", "a=http://x:1,a=http://y:2", "a b=http://x:1"] {
-            assert!(
-                config(&[("TM_GRAPHS", bad), token], None).is_err(),
-                "{bad:?}"
-            );
+    fn rejects_bad_values() {
+        for bad in ["actv-aut", "a=http://x:1,a=http://y:2", "a b=http://x:1", "a/b=http://x:1", "a=ftp://x", "a=x:1", "=http://x:1"] {
+            for token in ["", "t"] {
+                let vars = [("TM_GRAPHS", bad), ("TM_REGISTER_TOKEN", token)];
+                assert!(config(&vars, None).is_err(), "{vars:?}");
+            }
+        }
+        for (name, value) in [("TM_MAX_TRANSFERS", "many"), ("TM_CROSS_TRANSFER_M", "-1")] {
+            assert!(config(&[(name, value)], None).is_err(), "{name}");
         }
     }
 
     #[test]
-    fn graph_id_and_url_rules() {
-        assert!(is_graph_id("mom-treviso") && is_graph_id("a.b_c-1"));
-        assert!(!is_graph_id("") && !is_graph_id("a b") && !is_graph_id("a/b"));
-        assert!(is_graph_url("http://x:1") && is_graph_url("https://x"));
-        assert!(!is_graph_url("ftp://x") && !is_graph_url("x:1"));
+    fn a_list_without_a_required_graph_needs_the_token() {
+        let optional = r#"{"graphs": [{"id": "a", "url": "https://a", "optional": true}]}"#;
+        for (list, file, count) in [
+            (("TM_GRAPHS", ""), None, 0),
+            (("TM_GRAPHS", "a.b_c-1?=http://a:1,b?=http://b:2"), None, 2),
+            (("TM_GRAPHS_FILE", "f"), Some(r#"{"graphs": []}"#), 0),
+            (("TM_GRAPHS_FILE", "f"), Some(optional), 1),
+        ] {
+            assert!(config(&[list], file).is_err(), "{list:?}");
+            let with_token = config(&[list, ("TM_REGISTER_TOKEN", "t")], file).unwrap();
+            assert_eq!(with_token.graphs.len(), count);
+        }
     }
 }

@@ -12,7 +12,7 @@ use rayon::prelude::*;
 use tm_contract::Bbox;
 
 use crate::access::{Access, Profile, Use};
-use crate::geo::{haversine_m, project_on_segment, round_e7, LocalProjection};
+use crate::geo::{extent, haversine_m, project_on_segment, round_e7, LocalProjection};
 use crate::no_bicycles::NoBicycles;
 use crate::osm::{PointE7, RawOsm, MISSING};
 use crate::sidewalks;
@@ -195,7 +195,7 @@ impl StreetGraph {
         }
         let point = |i: u32| points[i as usize];
         let used = || (0..points.len() as u32).filter(|&i| uses[i as usize] > 0);
-        let extent = extent(used().map(point));
+        let extent = extent(used().map(|i| degrees(point(i)))).unwrap_or_default();
 
         let mut vertices: Vec<(u64, u32)> = used()
             .filter(|&i| uses[i as usize] > 1)
@@ -923,17 +923,6 @@ fn vehicle_networks(first_out: &[u32], out: &[(u32, Street)], profile: Profile) 
         }
     }
     network
-}
-
-fn extent(points: impl Iterator<Item = PointE7>) -> Bbox {
-    let [west, south, east, north] = points
-        .fold(None, |acc: Option<[i32; 4]>, [lon, lat]| {
-            let [w, s, e, n] = acc.unwrap_or([lon, lat, lon, lat]);
-            Some([w.min(lon), s.min(lat), e.max(lon), n.max(lat)])
-        })
-        .unwrap_or_default();
-    let ([west, south], [east, north]) = (degrees([west, south]), degrees([east, north]));
-    [west, south, east, north]
 }
 
 /// Uniform lon/lat grid listing the edges with a segment whose bbox overlaps

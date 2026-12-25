@@ -11,10 +11,12 @@ use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasherDefault, Hasher};
 
 use tm_contract::graph::Stop;
-use tm_contract::StopId;
+use tm_contract::{Bbox, StopId};
 use rayon::prelude::*;
 
 use crate::bicycles::BicycleStops;
+use crate::config::Params;
+use crate::geo::extent;
 use crate::street::{to_mm, Snap, StreetGraph};
 use crate::walk::{
     bounded_dijkstra, same_edge_distance, snap_endpoints, walk_duration_s, OffStreet,
@@ -87,17 +89,6 @@ impl<'a> Changes<'a> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LinkParams {
-    /// Stops farther than this from any walkable edge stay unlinked.
-    pub stop_snap_radius_m: f64,
-    /// Transfers between two stops of the same graph.
-    pub max_transfer_m: f64,
-    /// Transfers between stops of different graphs.
-    pub max_cross_transfer_m: f64,
-    pub walk_speed_mps: f64,
-}
-
 /// Hashes stop ids in a fraction of the time of the default hasher, once per
 /// stop of every pattern of a plan. The ids come from the feeds, so nobody can
 /// choose them to collide.
@@ -145,7 +136,7 @@ impl LinkedStops {
     pub fn link_graphs(
         graph: &StreetGraph,
         per_graph: Vec<Vec<Stop>>,
-        params: LinkParams,
+        params: &Params,
     ) -> LinkedStops {
         let mut stops = Vec::new();
         let mut graph_of = Vec::new();
@@ -237,22 +228,8 @@ impl LinkedStops {
     }
 
     /// Bbox of the linked stops of graph `g` (`None` if none is linked).
-    pub fn coverage_bbox(&self, g: GraphIdx) -> Option<tm_contract::Bbox> {
-        let range = self.ranges.get(g as usize)?.clone();
-        range
-            .filter(|&i| self.snaps[i as usize].is_some())
-            .map(|i| &self.stops[i as usize])
-            .fold(None, |acc: Option<[f64; 4]>, s| {
-                Some(match acc {
-                    None => [s.lon, s.lat, s.lon, s.lat],
-                    Some(b) => [
-                        b[0].min(s.lon),
-                        b[1].min(s.lat),
-                        b[2].max(s.lon),
-                        b[3].max(s.lat),
-                    ],
-                })
-            })
+    pub fn coverage_bbox(&self, g: GraphIdx) -> Option<Bbox> {
+        extent(self.linked_in(g).map(|stop| self.point(stop)))
     }
 
     /// Linked stops of graph `g`.
@@ -270,6 +247,12 @@ impl LinkedStops {
 
     pub fn stop(&self, idx: StopIdx) -> &Stop {
         &self.stops[idx as usize]
+    }
+
+    /// `[lon, lat]` of a stop.
+    pub fn point(&self, idx: StopIdx) -> [f64; 2] {
+        let stop = self.stop(idx);
+        [stop.lon, stop.lat]
     }
 
     pub fn linked_count(&self) -> usize {
