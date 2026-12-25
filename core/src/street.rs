@@ -193,6 +193,13 @@ impl StreetGraph {
                 *count = count.saturating_add(1 + is_end as u8);
             }
         }
+        // A signal on a crossing can be its only trace of a street closed to all.
+        for &(i, kind) in &marks {
+            let count = &mut uses[i as usize];
+            if kind == Kind::SignalCrossing && *count == 1 {
+                *count = 2;
+            }
+        }
         let point = |i: u32| points[i as usize];
         let used = || (0..points.len() as u32).filter(|&i| uses[i as usize] > 0);
         let extent = extent(used().map(|i| degrees(point(i)))).unwrap_or_default();
@@ -525,7 +532,7 @@ impl StreetGraph {
     /// `max_distance_m`, preferring edges of components with at least
     /// [`MIN_MAJOR_COMPONENT_NODES`] nodes.
     pub fn snap(&self, query: [f64; 2], max_distance_m: f64) -> Option<Snap> {
-        self.snap_where(query, max_distance_m, |edge| {
+        self.snap_where(query, max_distance_m, None, |edge| {
             edge.street.access().is_walkable().then(|| {
                 let component = self.component[edge.a as usize];
                 self.component_size[component as usize] >= MIN_MAJOR_COMPONENT_NODES
@@ -541,7 +548,9 @@ impl StreetGraph {
         profile: Profile,
         max_distance_m: f64,
     ) -> Option<Snap> {
-        self.snap_where(query, max_distance_m, |edge| {
+        let areas =
+            (!profile.is_motor() && !self.no_bicycles.is_empty()).then_some(&self.no_bicycles);
+        self.snap_where(query, max_distance_m, areas, |edge| {
             profile.stops_on(edge.street.access()).then(|| {
                 let network = self.vehicle_network(edge.a, profile);
                 network != 0 && network == self.vehicle_network(edge.b, profile)
@@ -554,6 +563,7 @@ impl StreetGraph {
         &self,
         query: [f64; 2],
         max_distance_m: f64,
+        avoid: Option<&NoBicycles>,
         is_major: impl Fn(&Edge) -> Option<bool>,
     ) -> Option<Snap> {
         if !query[0].is_finite() || !query[1].is_finite() {
@@ -575,6 +585,7 @@ impl StreetGraph {
                 let snap = self.closest_on_edge(&proj, query, e);
                 if snap.distance_m <= max_distance_m
                     && best.is_none_or(|b| snap.distance_m < b.distance_m)
+                    && avoid.is_none_or(|areas| !areas.touches([query, snap.point]))
                 {
                     *best = Some(snap);
                 }

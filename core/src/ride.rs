@@ -4,9 +4,11 @@
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
+use std::sync::Arc;
 
 use crate::access::{Access, Profile, Use};
 use crate::geo::{line_length_m, LocalProjection};
+use crate::sharing::Zones;
 use crate::street::{degrees, to_mm, Snap, Street, StreetGraph};
 use crate::walk::{
     between, dedup, off_street_distance, to_end, with_search, OffStreet, PathEdge, Search,
@@ -73,13 +75,26 @@ pub struct VertexSet {
     /// Vertex / 64 of the first word.
     first: u32,
     words: Vec<u64>,
+    /// For no-return sets only. A trip can end between the vertices.
+    return_zones: Option<(Arc<Zones>, String)>,
 }
 
 impl VertexSet {
     pub const EMPTY: VertexSet = VertexSet {
         first: 0,
         words: Vec::new(),
+        return_zones: None,
     };
+
+    pub(crate) fn set_return_zones(&mut self, zones: &Arc<Zones>, type_id: &str) {
+        self.return_zones = Some((zones.clone(), type_id.to_owned()));
+    }
+
+    fn allows_return(&self, point: [f64; 2]) -> bool {
+        self.return_zones
+            .as_ref()
+            .is_none_or(|(zones, id)| zones.rules_at(point, id).end)
+    }
 
     pub fn contains(&self, vertex: u32) -> bool {
         let word = (vertex / 64).wrapping_sub(self.first) as usize;
@@ -100,7 +115,11 @@ impl FromIterator<u32> for VertexSet {
         for v in vertices {
             words[(v / 64 - first) as usize] |= 1 << (v % 64);
         }
-        VertexSet { first, words }
+        VertexSet {
+            first,
+            words,
+            ..VertexSet::EMPTY
+        }
     }
 }
 
@@ -253,6 +272,13 @@ impl Router<'_> {
     /// snapped point to them, or from them when it is `at_end`.
     fn edge_ends(&self, snap: &Snap, on_foot: bool, at_end: bool) -> [(u32, Option<u32>); 2] {
         let edge = self.graph.edge(snap.edge);
+        if at_end
+            && !on_foot
+            && self.travel == Travel::RideThenWalk
+            && !self.no_return.allows_return(snap.query)
+        {
+            return [(edge.a, None), (edge.b, None)];
+        }
         let (from_a, from_b) = (edge.street.access(), edge.street.access().reversed());
         let (at_a, at_b) = if at_end {
             (from_a, from_b)
@@ -265,7 +291,16 @@ impl Router<'_> {
             (edge.a, at_a, snap.along_mm),
             (edge.b, at_b, rest_mm),
         ]
-        .map(|(v, access, mm)| (v, self.time(access, mm, on_foot).map(|ms| off_ms + ms)))
+        .map(|(v, access, mm)| {
+            // At the junction no part of this oneway is travelled. A zero-length
+            // street itself can be a barrier and still needs its access check.
+            let ms = if mm == 0 && edge.street.length_mm() != 0 {
+                Some(0)
+            } else {
+                self.time(access, mm, on_foot)
+            };
+            (v, ms.map(|ms| off_ms + ms))
+        })
     }
 
     /// Time between two places on the same edge, along that edge only: on the
@@ -285,10 +320,18 @@ impl Router<'_> {
         let is_allowed = match self.travel {
             Travel::Walk => true,
             Travel::Ride => is_free(self.no_ride),
-            Travel::RideThenWalk => is_free(self.no_ride) && is_free(self.no_return),
+            Travel::RideThenWalk => {
+                is_free(self.no_ride)
+                    && is_free(self.no_return)
+                    && self.no_return.allows_return(to.query)
+            }
         };
         if !is_allowed {
             return None;
+        }
+        // A vehicle already at its destination need not go out to the street and back.
+        if from.query == to.query {
+            return Some(0);
         }
         let mm = from.along_mm.abs_diff(to.along_mm);
         let ms = self.time(access, mm, self.travel == Travel::Walk)?;
@@ -626,7 +669,9 @@ impl Router<'_> {
                     };
                     let mut points = vec![start.snap.query];
                     let mut edge = None;
-                    if self.straight(&start.snap, &end.snap).is_none() {
+                    if start.snap.query != end.snap.query
+                        && self.straight(&start.snap, &end.snap).is_none()
+                    {
                         points.push(start.snap.point);
                         between(self.graph, &start.snap, &end.snap, &mut points);
                         points.push(end.snap.point);

@@ -203,3 +203,24 @@ fn edges_and_steps_lie_on_the_path() {
         }
     }
 }
+
+#[test]
+fn lights_in_the_middle_of_a_crossing_without_a_junction() {
+    use tm_core::osm::{way_access, RawOsm};
+    use tm_core::way::{Kind, Way};
+    let mut raw = RawOsm {
+        points: [-3000, 0, 1000, 2000, 5000]
+            .map(|x| [122_400_000 + x, 454_900_000])
+            .into(),
+        marks: vec![(2, Kind::SignalCrossing)],
+        ..RawOsm::default()
+    };
+    let foot = way_access([("highway", "footway")]);
+    raw.push_way(foot, Way::new(Kind::Footway, false, false), [0, 1]);
+    raw.push_way(foot, Way::new(Kind::Crossing, false, false), [1, 2, 3]);
+    raw.push_way(foot, Way::new(Kind::Footway, false, false), [3, 4]);
+    let graph = StreetGraph::build(raw);
+    let path = walk(&graph, (-20.0, 0.0), (38.0, 0.0));
+    let steps = walk_steps(&graph, &path);
+    assert!(steps.iter().any(|s| s.traffic_lights));
+}

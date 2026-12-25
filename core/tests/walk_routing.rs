@@ -113,6 +113,15 @@ fn no_path_between_components_or_beyond_limit() {
 }
 
 #[test]
+fn a_gate_closes_a_shortcut_but_not_a_junction_or_the_only_way_out() {
+    let town = tm_core::planner::load_street_graph(&common::town_path()).unwrap();
+    // Go round gate 106, past a lift gate and the gate of a private driveway.
+    let [a, b] = [45.4945, 45.5010].map(|lat| town.snap([12.5528, lat], 1.0).unwrap());
+    let path = shortest_path(&town, &a, &b, 1200.0).unwrap();
+    assert!(path.geometry.contains(&[12.5548, 45.4990]));
+}
+
+#[test]
 fn bounded_dijkstra_visits_in_order_within_radius() {
     let g = fixture_graph();
     let snap = g.snap(grid(0, 0), 500.0).unwrap();
@@ -175,6 +184,15 @@ fn an_area_without_bicycles_closes_only_the_streets_inside() {
     let snapped = |[east, north]: [i32; 2], profile| {
         g.snap_ride(place(east, north), profile, 60.0).is_some()
     };
+    // Just east of the strip, only the street beyond it is within 150 m.
+    let beside = place(16_000, 19_000);
+    assert!(g.snap_ride(beside, Profile::Bicycle, 150.0).is_none());
+    let east = g.snap_ride(beside, Profile::Bicycle, 200.0).unwrap();
+    assert_eq!(east.point, place(40_000, 19_000));
+    // A parking place inside the area cannot borrow a nearby street outside it.
+    let inside = place(10_000, 10_000);
+    assert!(g.snap_ride(inside, Profile::Bicycle, 200.0).is_none());
+    assert!(g.snap_ride(inside, Profile::Car, 200.0).is_some());
     for street in [[20_000, 20_000], [10_000, 15_000]] {
         assert!(!snapped(street, Profile::Bicycle) && !snapped(street, Profile::Scooter));
         assert!(snapped(street, Profile::Car) && g.snap(place(street[0], street[1]), 60.0).is_some());

@@ -96,6 +96,22 @@ impl Access {
         Access(self.0 & !(Self::CLOSED | Self::CLOSED_BACK) | swapped)
     }
 
+    /// A barrier may restrict the way further, never open it.
+    pub(crate) fn through(self, barrier: Access) -> Access {
+        let street = if barrier.is_road() {
+            self
+        } else {
+            self.without_road()
+        };
+        let foot = self.is_walkable() && barrier.is_walkable();
+        let cycling = self.cycling().min(barrier.cycling());
+        Access(street.0 & !7 | (cycling as u16) << 1 | foot as u16)
+    }
+
+    pub(crate) fn allows_bicycle(self) -> bool {
+        Profile::Bicycle.on(self) != Use::No || Profile::Bicycle.on(self.reversed()) != Use::No
+    }
+
     /// The same street, closed to motor traffic.
     pub fn without_road(self) -> Access {
         Access(self.0 & !(15 << 3))

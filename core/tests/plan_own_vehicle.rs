@@ -556,6 +556,32 @@ async fn goes_the_whole_way() {
     assert!(stack.plan(way(200)).await.is_empty());
 }
 
+#[tokio::test]
+async fn a_bicycle_cannot_be_pushed_through_a_closed_area() {
+    // All three streets cross this strip between columns 6 and 7.
+    let stack = stack(|config| {
+        let ring = [
+            [12.28, 45.48],
+            [12.283, 45.48],
+            [12.283, 45.51],
+            [12.28, 45.51],
+            [12.28, 45.48],
+        ];
+        let area = json!({"type": "FeatureCollection", "features": [
+            {"geometry": {"type": "Polygon", "coordinates": [ring]}}
+        ]});
+        config.no_bicycles = tm_core::no_bicycles::NoBicycles::parse(&area.to_string()).unwrap();
+    })
+    .await;
+    let way = request(
+        home(),
+        town(2.0, 8.0),
+        "08:00",
+        own(Mode::Bicycle, &[WholeWay]),
+    );
+    assert!(stack.plan(way).await.is_empty());
+}
+
 /// Who goes to fetch the vehicle comes back to where they are.
 #[tokio::test]
 async fn fetches_the_vehicle() {
@@ -596,6 +622,13 @@ async fn walks_to_a_vehicle_that_is_near() {
         let way = request([12.54, 45.49], [12.5528, lat], "15:20", parked(Mode::Car, &[Park], FAR_STOP));
         assert_eq!(!stack.plan(way).await.is_empty(), is_there);
     }
+
+    // The destination is the vehicle itself, a few metres off the street.
+    let waiting = parked(Mode::Bicycle, &[Park], PARKING);
+    let at_stand = request(town(0.0, 0.0), PARKING, "15:20", waiting);
+    let found = stack.used(at_stand).await;
+    let last = found[0].legs.last().unwrap();
+    assert_eq!((last.distance_m, last.duration_s), (0, 60));
 
     // Once, whatever was asked for.
     for (uses, vehicle_use) in [(&[Park][..], "park"), (&[Park, WholeWay], "whole_way")] {
