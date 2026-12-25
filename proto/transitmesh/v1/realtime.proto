@@ -4,18 +4,20 @@ package transitmesh.v1;
 
 import "transitmesh/v1/common.proto";
 
-// Live state of the feeds that publish real-time data (GTFS Realtime or SIRI).
-// Predicted times are part of `MobilityService` and `PlannerService`; this
-// service has what does not belong to a timetable.
+// Provides service alerts and vehicle positions from GTFS Realtime and SIRI sources.
+// For predicted times use `MobilityService` or `PlannerService`. Queries across all
+// feeds omit graphs that fail to respond.
 service RealtimeService {
-  // Alerts in force now, ordered by `feed_id`, then `alert_id`.
+  // Lists currently active alerts in `feed_id` and then `alert_id` order.
   rpc ListAlerts(ListAlertsRequest) returns (ListAlertsResponse);
-  // Last known positions of the transit vehicles, ordered by `feed_id`, then
-  // `vehicle_id`.
+  // Lists the latest known transit vehicle positions in `feed_id` and then
+  // `vehicle_id` order.
   rpc ListVehiclePositions(ListVehiclePositionsRequest) returns (ListVehiclePositionsResponse);
 }
 
+// A service alert and the entities it affects.
 message Alert {
+  // Effect of the disruption on the affected services.
   enum Effect {
     EFFECT_UNSPECIFIED = 0;
     EFFECT_NO_SERVICE = 1;
@@ -28,78 +30,99 @@ message Alert {
     EFFECT_OTHER = 8;
   }
   string feed_id = 1;
+  // Alert identifier within the feed.
   string alert_id = 2;
-  // In the language of the feed, Italian or English first when it has several.
+  // Alert headline in a language supplied by the feed. For GTFS Realtime, the graph
+  // prefers Italian, then English, then the first available translation.
   string header = 3;
+  // Full alert text in the preferred available language.
   string description = 4;
+  // Link to the operator's information about the alert.
   optional string url = 5;
   Effect effect = 6;
-  // RFC 3339 with the offset of the feed timezone, or of the one of `GetInfo`
-  // for a feed in UTC. Not set: no known limit.
+  // Start of the active period in RFC 3339 format. Times use the feed's UTC offset,
+  // falling back to the time zone from `GetInfo` for feeds in UTC. An absent value
+  // means the start is unknown.
   optional string starts_at = 7;
+  // End of the active period in RFC 3339 format. Absent if the end is unknown.
   optional string ends_at = 8;
-  // What the alert is about: any of these. Empty: the whole feed.
+  // Entities affected by the alert. A match on any target suffices. An empty list
+  // applies to the whole feed.
   repeated AlertTarget targets = 9;
 }
 
-// Everything that is set must match: a route and a stop mean that route at
-// that stop.
+// A set of conditions identifying affected services or stops. All specified fields
+// must match. A route and a stop together restrict the alert to that route at that
+// stop.
 message AlertTarget {
-  // `Route.agency_name`.
+  // Name of the affected operator, as reported in `Route.agency_name`.
   optional string agency_name = 1;
   optional string route_id = 2;
   optional string trip_id = 3;
   optional string stop_id = 4;
 }
 
+// Feed filter and pagination settings for active alerts.
 message ListAlertsRequest {
-  // Only the alerts of this feed. Empty: all feeds.
+  // Feed to query for alerts. Leave empty to include all feeds.
   string feed_id = 1;
-  // At most this many alerts: 1 to 1000. 0 means 100.
+  // Maximum number of alerts per page, from 1 to 1000. Use 0 for the default of 100.
   int32 page_size = 2;
+  // Opaque token from the previous response. Leave empty for the first page.
   string page_token = 3;
 }
 
+// One page of active alerts.
 message ListAlertsResponse {
   repeated Alert alerts = 1;
-  // Empty on the last page.
+  // Token for the next page. An empty value marks the last page.
   string next_page_token = 2;
 }
 
+// Filters and pagination settings for transit vehicle positions.
 message ListVehiclePositionsRequest {
-  // Only the vehicles of this feed. Empty: all feeds.
+  // Feed to query for vehicle positions. Leave empty to include all feeds.
   string feed_id = 1;
-  // Only the vehicles of this route. Needs `feed_id`.
+  // Route to include in the results. A route filter requires `feed_id`.
   string route_id = 2;
-  // Only the vehicles inside this box. Not set: everywhere.
+  // Geographic bounds for vehicle positions. Omit to include all locations.
   BoundingBox bbox = 3;
-  // At most this many vehicles: 1 to 5000. 0 means 100.
+  // Maximum number of vehicles per page, from 1 to 5000. Use 0 for the default of
+  // 100.
   int32 page_size = 4;
+  // Opaque token from the previous response. Leave empty for the first page.
   string page_token = 5;
 }
 
+// One page of transit vehicle positions.
 message ListVehiclePositionsResponse {
   repeated VehiclePosition vehicles = 1;
-  // Empty on the last page.
+  // Token for the next page. An empty value marks the last page.
   string next_page_token = 2;
 }
 
+// Latest position reported for a vehicle in a transit feed.
 message VehiclePosition {
   string feed_id = 1;
+  // Vehicle identifier within the feed.
   string vehicle_id = 2;
-  // Name of the vehicle for passengers, such as its fleet number.
+  // Vehicle label shown to passengers, such as a fleet number.
   optional string label = 3;
   double lat = 4;
   double lon = 5;
-  // Degrees clockwise from north.
+  // Heading in degrees clockwise from north.
   optional float bearing = 6;
+  // Route assigned to the vehicle, if known.
   optional string route_id = 7;
+  // Trip assigned to the vehicle, if known.
   optional string trip_id = 8;
-  // The stop that the source names: the next one or the one where the vehicle
-  // stands, in some sources the last one until it is at the next.
+  // Stop reported by the source. This may be the current or next stop. Some sources
+  // report the previous stop until the vehicle reaches the next one.
   optional string stop_id = 9;
-  // When the position was measured, RFC 3339 with the offset of an `Alert`.
+  // Measurement time in RFC 3339 format using the same offset convention as an
+  // `Alert`.
   string measured_at = 10;
-  // Service date of `trip_id`, YYYY-MM-DD.
+  // Service date of `trip_id` in YYYY-MM-DD format, if the graph can identify the
+  // trip instance.
   optional string service_date = 11;
 }

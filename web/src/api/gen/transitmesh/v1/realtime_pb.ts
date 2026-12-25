@@ -15,6 +15,8 @@ export const file_transitmesh_v1_realtime: GenFile = /*@__PURE__*/
   fileDesc("Ch10cmFuc2l0bWVzaC92MS9yZWFsdGltZS5wcm90bxIOdHJhbnNpdG1lc2gudjEi+gMKBUFsZXJ0Eg8KB2ZlZWRfaWQYASABKAkSEAoIYWxlcnRfaWQYAiABKAkSDgoGaGVhZGVyGAMgASgJEhMKC2Rlc2NyaXB0aW9uGAQgASgJEhAKA3VybBgFIAEoCUgAiAEBEiwKBmVmZmVjdBgGIAEoDjIcLnRyYW5zaXRtZXNoLnYxLkFsZXJ0LkVmZmVjdBIWCglzdGFydHNfYXQYByABKAlIAYgBARIUCgdlbmRzX2F0GAggASgJSAKIAQESLAoHdGFyZ2V0cxgJIAMoCzIbLnRyYW5zaXRtZXNoLnYxLkFsZXJ0VGFyZ2V0IuoBCgZFZmZlY3QSFgoSRUZGRUNUX1VOU1BFQ0lGSUVEEAASFQoRRUZGRUNUX05PX1NFUlZJQ0UQARIaChZFRkZFQ1RfUkVEVUNFRF9TRVJWSUNFEAISHQoZRUZGRUNUX1NJR05JRklDQU5UX0RFTEFZUxADEhEKDUVGRkVDVF9ERVRPVVIQBBIdChlFRkZFQ1RfQURESVRJT05BTF9TRVJWSUNFEAUSGwoXRUZGRUNUX01PRElGSUVEX1NFUlZJQ0UQBhIVChFFRkZFQ1RfU1RPUF9NT1ZFRBAHEhAKDEVGRkVDVF9PVEhFUhAIQgYKBF91cmxCDAoKX3N0YXJ0c19hdEIKCghfZW5kc19hdCKfAQoLQWxlcnRUYXJnZXQSGAoLYWdlbmN5X25hbWUYASABKAlIAIgBARIVCghyb3V0ZV9pZBgCIAEoCUgBiAEBEhQKB3RyaXBfaWQYAyABKAlIAogBARIUCgdzdG9wX2lkGAQgASgJSAOIAQFCDgoMX2FnZW5jeV9uYW1lQgsKCV9yb3V0ZV9pZEIKCghfdHJpcF9pZEIKCghfc3RvcF9pZCJLChFMaXN0QWxlcnRzUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoBRISCgpwYWdlX3Rva2VuGAMgASgJIlQKEkxpc3RBbGVydHNSZXNwb25zZRIlCgZhbGVydHMYASADKAsyFS50cmFuc2l0bWVzaC52MS5BbGVydBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkikgEKG0xpc3RWZWhpY2xlUG9zaXRpb25zUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEhAKCHJvdXRlX2lkGAIgASgJEikKBGJib3gYAyABKAsyGy50cmFuc2l0bWVzaC52MS5Cb3VuZGluZ0JveBIRCglwYWdlX3NpemUYBCABKAUSEgoKcGFnZV90b2tlbhgFIAEoCSJqChxMaXN0VmVoaWNsZVBvc2l0aW9uc1Jlc3BvbnNlEjEKCHZlaGljbGVzGAEgAygLMh8udHJhbnNpdG1lc2gudjEuVmVoaWNsZVBvc2l0aW9uEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSK5AgoPVmVoaWNsZVBvc2l0aW9uEg8KB2ZlZWRfaWQYASABKAkSEgoKdmVoaWNsZV9pZBgCIAEoCRISCgVsYWJlbBgDIAEoCUgAiAEBEgsKA2xhdBgEIAEoARILCgNsb24YBSABKAESFAoHYmVhcmluZxgGIAEoAkgBiAEBEhUKCHJvdXRlX2lkGAcgASgJSAKIAQESFAoHdHJpcF9pZBgIIAEoCUgDiAEBEhQKB3N0b3BfaWQYCSABKAlIBIgBARITCgttZWFzdXJlZF9hdBgKIAEoCRIZCgxzZXJ2aWNlX2RhdGUYCyABKAlIBYgBAUIICgZfbGFiZWxCCgoIX2JlYXJpbmdCCwoJX3JvdXRlX2lkQgoKCF90cmlwX2lkQgoKCF9zdG9wX2lkQg8KDV9zZXJ2aWNlX2RhdGUy2QEKD1JlYWx0aW1lU2VydmljZRJTCgpMaXN0QWxlcnRzEiEudHJhbnNpdG1lc2gudjEuTGlzdEFsZXJ0c1JlcXVlc3QaIi50cmFuc2l0bWVzaC52MS5MaXN0QWxlcnRzUmVzcG9uc2UScQoUTGlzdFZlaGljbGVQb3NpdGlvbnMSKy50cmFuc2l0bWVzaC52MS5MaXN0VmVoaWNsZVBvc2l0aW9uc1JlcXVlc3QaLC50cmFuc2l0bWVzaC52MS5MaXN0VmVoaWNsZVBvc2l0aW9uc1Jlc3BvbnNlYgZwcm90bzM", [file_transitmesh_v1_common]);
 
 /**
+ * A service alert and the entities it affects.
+ *
  * @generated from message transitmesh.v1.Alert
  */
 export type Alert = Message<"transitmesh.v1.Alert"> & {
@@ -24,23 +26,30 @@ export type Alert = Message<"transitmesh.v1.Alert"> & {
   feedId: string;
 
   /**
+   * Alert identifier within the feed.
+   *
    * @generated from field: string alert_id = 2;
    */
   alertId: string;
 
   /**
-   * In the language of the feed, Italian or English first when it has several.
+   * Alert headline in a language supplied by the feed. For GTFS Realtime, the graph
+   * prefers Italian, then English, then the first available translation.
    *
    * @generated from field: string header = 3;
    */
   header: string;
 
   /**
+   * Full alert text in the preferred available language.
+   *
    * @generated from field: string description = 4;
    */
   description: string;
 
   /**
+   * Link to the operator's information about the alert.
+   *
    * @generated from field: optional string url = 5;
    */
   url?: string | undefined;
@@ -51,20 +60,24 @@ export type Alert = Message<"transitmesh.v1.Alert"> & {
   effect: Alert_Effect;
 
   /**
-   * RFC 3339 with the offset of the feed timezone, or of the one of `GetInfo`
-   * for a feed in UTC. Not set: no known limit.
+   * Start of the active period in RFC 3339 format. Times use the feed's UTC offset,
+   * falling back to the time zone from `GetInfo` for feeds in UTC. An absent value
+   * means the start is unknown.
    *
    * @generated from field: optional string starts_at = 7;
    */
   startsAt?: string | undefined;
 
   /**
+   * End of the active period in RFC 3339 format. Absent if the end is unknown.
+   *
    * @generated from field: optional string ends_at = 8;
    */
   endsAt?: string | undefined;
 
   /**
-   * What the alert is about: any of these. Empty: the whole feed.
+   * Entities affected by the alert. A match on any target suffices. An empty list
+   * applies to the whole feed.
    *
    * @generated from field: repeated transitmesh.v1.AlertTarget targets = 9;
    */
@@ -79,6 +92,8 @@ export const AlertSchema: GenMessage<Alert> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_realtime, 0);
 
 /**
+ * Effect of the disruption on the affected services.
+ *
  * @generated from enum transitmesh.v1.Alert.Effect
  */
 export const Alert_Effect = {
@@ -129,6 +144,8 @@ export const Alert_Effect = {
 } as const;
 
 /**
+ * Effect of the disruption on the affected services.
+ *
  * @generated from enum transitmesh.v1.Alert.Effect
  */
 export type Alert_Effect = (typeof Alert_Effect)[keyof typeof Alert_Effect] | UnknownEnum;
@@ -140,14 +157,15 @@ export const Alert_EffectSchema: GenEnum<Alert_Effect> = /*@__PURE__*/
   enumDesc(file_transitmesh_v1_realtime, 0, 0);
 
 /**
- * Everything that is set must match: a route and a stop mean that route at
- * that stop.
+ * A set of conditions identifying affected services or stops. All specified fields
+ * must match. A route and a stop together restrict the alert to that route at that
+ * stop.
  *
  * @generated from message transitmesh.v1.AlertTarget
  */
 export type AlertTarget = Message<"transitmesh.v1.AlertTarget"> & {
   /**
-   * `Route.agency_name`.
+   * Name of the affected operator, as reported in `Route.agency_name`.
    *
    * @generated from field: optional string agency_name = 1;
    */
@@ -177,24 +195,28 @@ export const AlertTargetSchema: GenMessage<AlertTarget> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_realtime, 1);
 
 /**
+ * Feed filter and pagination settings for active alerts.
+ *
  * @generated from message transitmesh.v1.ListAlertsRequest
  */
 export type ListAlertsRequest = Message<"transitmesh.v1.ListAlertsRequest"> & {
   /**
-   * Only the alerts of this feed. Empty: all feeds.
+   * Feed to query for alerts. Leave empty to include all feeds.
    *
    * @generated from field: string feed_id = 1;
    */
   feedId: string;
 
   /**
-   * At most this many alerts: 1 to 1000. 0 means 100.
+   * Maximum number of alerts per page, from 1 to 1000. Use 0 for the default of 100.
    *
    * @generated from field: int32 page_size = 2;
    */
   pageSize: number;
 
   /**
+   * Opaque token from the previous response. Leave empty for the first page.
+   *
    * @generated from field: string page_token = 3;
    */
   pageToken: string;
@@ -208,6 +230,8 @@ export const ListAlertsRequestSchema: GenMessage<ListAlertsRequest> = /*@__PURE_
   messageDesc(file_transitmesh_v1_realtime, 2);
 
 /**
+ * One page of active alerts.
+ *
  * @generated from message transitmesh.v1.ListAlertsResponse
  */
 export type ListAlertsResponse = Message<"transitmesh.v1.ListAlertsResponse"> & {
@@ -217,7 +241,7 @@ export type ListAlertsResponse = Message<"transitmesh.v1.ListAlertsResponse"> & 
   alerts: Alert[];
 
   /**
-   * Empty on the last page.
+   * Token for the next page. An empty value marks the last page.
    *
    * @generated from field: string next_page_token = 2;
    */
@@ -232,38 +256,43 @@ export const ListAlertsResponseSchema: GenMessage<ListAlertsResponse> = /*@__PUR
   messageDesc(file_transitmesh_v1_realtime, 3);
 
 /**
+ * Filters and pagination settings for transit vehicle positions.
+ *
  * @generated from message transitmesh.v1.ListVehiclePositionsRequest
  */
 export type ListVehiclePositionsRequest = Message<"transitmesh.v1.ListVehiclePositionsRequest"> & {
   /**
-   * Only the vehicles of this feed. Empty: all feeds.
+   * Feed to query for vehicle positions. Leave empty to include all feeds.
    *
    * @generated from field: string feed_id = 1;
    */
   feedId: string;
 
   /**
-   * Only the vehicles of this route. Needs `feed_id`.
+   * Route to include in the results. A route filter requires `feed_id`.
    *
    * @generated from field: string route_id = 2;
    */
   routeId: string;
 
   /**
-   * Only the vehicles inside this box. Not set: everywhere.
+   * Geographic bounds for vehicle positions. Omit to include all locations.
    *
    * @generated from field: transitmesh.v1.BoundingBox bbox = 3;
    */
   bbox?: BoundingBox | undefined;
 
   /**
-   * At most this many vehicles: 1 to 5000. 0 means 100.
+   * Maximum number of vehicles per page, from 1 to 5000. Use 0 for the default of
+   * 100.
    *
    * @generated from field: int32 page_size = 4;
    */
   pageSize: number;
 
   /**
+   * Opaque token from the previous response. Leave empty for the first page.
+   *
    * @generated from field: string page_token = 5;
    */
   pageToken: string;
@@ -277,6 +306,8 @@ export const ListVehiclePositionsRequestSchema: GenMessage<ListVehiclePositionsR
   messageDesc(file_transitmesh_v1_realtime, 4);
 
 /**
+ * One page of transit vehicle positions.
+ *
  * @generated from message transitmesh.v1.ListVehiclePositionsResponse
  */
 export type ListVehiclePositionsResponse = Message<"transitmesh.v1.ListVehiclePositionsResponse"> & {
@@ -286,7 +317,7 @@ export type ListVehiclePositionsResponse = Message<"transitmesh.v1.ListVehiclePo
   vehicles: VehiclePosition[];
 
   /**
-   * Empty on the last page.
+   * Token for the next page. An empty value marks the last page.
    *
    * @generated from field: string next_page_token = 2;
    */
@@ -301,6 +332,8 @@ export const ListVehiclePositionsResponseSchema: GenMessage<ListVehiclePositions
   messageDesc(file_transitmesh_v1_realtime, 5);
 
 /**
+ * Latest position reported for a vehicle in a transit feed.
+ *
  * @generated from message transitmesh.v1.VehiclePosition
  */
 export type VehiclePosition = Message<"transitmesh.v1.VehiclePosition"> & {
@@ -310,12 +343,14 @@ export type VehiclePosition = Message<"transitmesh.v1.VehiclePosition"> & {
   feedId: string;
 
   /**
+   * Vehicle identifier within the feed.
+   *
    * @generated from field: string vehicle_id = 2;
    */
   vehicleId: string;
 
   /**
-   * Name of the vehicle for passengers, such as its fleet number.
+   * Vehicle label shown to passengers, such as a fleet number.
    *
    * @generated from field: optional string label = 3;
    */
@@ -332,39 +367,45 @@ export type VehiclePosition = Message<"transitmesh.v1.VehiclePosition"> & {
   lon: number;
 
   /**
-   * Degrees clockwise from north.
+   * Heading in degrees clockwise from north.
    *
    * @generated from field: optional float bearing = 6;
    */
   bearing?: number | undefined;
 
   /**
+   * Route assigned to the vehicle, if known.
+   *
    * @generated from field: optional string route_id = 7;
    */
   routeId?: string | undefined;
 
   /**
+   * Trip assigned to the vehicle, if known.
+   *
    * @generated from field: optional string trip_id = 8;
    */
   tripId?: string | undefined;
 
   /**
-   * The stop that the source names: the next one or the one where the vehicle
-   * stands, in some sources the last one until it is at the next.
+   * Stop reported by the source. This may be the current or next stop. Some sources
+   * report the previous stop until the vehicle reaches the next one.
    *
    * @generated from field: optional string stop_id = 9;
    */
   stopId?: string | undefined;
 
   /**
-   * When the position was measured, RFC 3339 with the offset of an `Alert`.
+   * Measurement time in RFC 3339 format using the same offset convention as an
+   * `Alert`.
    *
    * @generated from field: string measured_at = 10;
    */
   measuredAt: string;
 
   /**
-   * Service date of `trip_id`, YYYY-MM-DD.
+   * Service date of `trip_id` in YYYY-MM-DD format, if the graph can identify the
+   * trip instance.
    *
    * @generated from field: optional string service_date = 11;
    */
@@ -379,15 +420,15 @@ export const VehiclePositionSchema: GenMessage<VehiclePosition> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_realtime, 6);
 
 /**
- * Live state of the feeds that publish real-time data (GTFS Realtime or SIRI).
- * Predicted times are part of `MobilityService` and `PlannerService`; this
- * service has what does not belong to a timetable.
+ * Provides service alerts and vehicle positions from GTFS Realtime and SIRI sources.
+ * For predicted times use `MobilityService` or `PlannerService`. Queries across all
+ * feeds omit graphs that fail to respond.
  *
  * @generated from service transitmesh.v1.RealtimeService
  */
 export const RealtimeService: GenService<{
   /**
-   * Alerts in force now, ordered by `feed_id`, then `alert_id`.
+   * Lists currently active alerts in `feed_id` and then `alert_id` order.
    *
    * @generated from rpc transitmesh.v1.RealtimeService.ListAlerts
    */
@@ -397,8 +438,8 @@ export const RealtimeService: GenService<{
     output: typeof ListAlertsResponseSchema;
   },
   /**
-   * Last known positions of the transit vehicles, ordered by `feed_id`, then
-   * `vehicle_id`.
+   * Lists the latest known transit vehicle positions in `feed_id` and then
+   * `vehicle_id` order.
    *
    * @generated from rpc transitmesh.v1.RealtimeService.ListVehiclePositions
    */
