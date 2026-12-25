@@ -87,7 +87,7 @@ export function StopPopup({ stop, timetable, status, now, onUse }: { stop: MapSt
       <EndpointActions onUse={onUse} />
       {status && <p className="map-popup__muted" role="status">{status}</p>}
       {timetable && (
-        <section className="departures" aria-label="Prossime partenze">
+        <section className="departures" tabIndex={0} aria-label="Prossime partenze">
           <h3>Prossime partenze</h3>
           <AlertList alerts={timetable.alerts} />
           {timetable.departures.length === 0 ? (
