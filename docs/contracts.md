@@ -893,8 +893,8 @@ source, or while no source answers, every endpoint answers from it alone.
   when it does not know the version, or gets none.
 - **Runs left out.** Sources lose a run for some minutes while its vehicle goes
   on, often when it is about to leave. It keeps its times and its states for 10
-  minutes after the last answer that had it, also when its vehicle still sends
-  its position; then its trip has the timetable again. When its vehicle waited
+  minutes after the last answer that had it. Fresh vehicle positions still
+  limit those times but do not renew the predictions. When its vehicle waited
   at its first stop it is still there: up to 20 minutes after the planned
   departure the run leaves in a minute, and the stops after it are as late. A
   new word about it, also a cancellation, counts at once. When it comes back, up
