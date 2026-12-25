@@ -8,8 +8,11 @@ use axum::{
     http::{Request, StatusCode},
     Router,
 };
-use tm_contract::graph::PatternsByStopsResponse;
-use tm_graph::{app, AppState, Feed, FeedMeta};
+use chrono::NaiveDate;
+use tm_contract::graph::{
+    PatternsByStopsRequest, PatternsByStopsResponse, TripSegment, TripSegmentRef, TripSegmentsRequest,
+};
+use tm_graph::{app, query, AppState, Feed, FeedMeta};
 use serde_json::Value;
 use tower::ServiceExt;
 
@@ -87,6 +90,55 @@ pub async fn post(app: &Router, uri: &str, body: Value) -> (StatusCode, Value) {
     post_raw(app, uri, body.to_string()).await
 }
 
+/// What a search gets from these stops between `from` and `to`, checked.
+pub fn patterns_of(
+    feed: &Feed,
+    stop_ids: Vec<String>,
+    date: NaiveDate,
+    (from_time, to_time): (i32, i32),
+) -> PatternsByStopsResponse {
+    let request = PatternsByStopsRequest {
+        stop_ids,
+        date,
+        from_time,
+        to_time,
+        exclude_pattern_ids: Vec::new(),
+        alighting: false,
+        realtime_version: None,
+        bicycles: false,
+    };
+    let response = query::patterns_by_stops(feed, None, &request).unwrap();
+    assert_pattern_invariants(&response);
+    response
+}
+
+/// The first trip of each of the first patterns, from its first to its last stop.
+pub fn whole_rides(feed: &Feed, response: &PatternsByStopsResponse) -> Vec<TripSegment> {
+    let ride = |p: &tm_contract::graph::Pattern| TripSegmentRef {
+        trip_id: p.trips[0].trip_id.clone(),
+        service_date: None,
+        from_index: 0,
+        to_index: p.stop_ids.len() as u32 - 1,
+    };
+    let request = TripSegmentsRequest {
+        segments: response.patterns.iter().take(10).map(ride).collect(),
+        realtime_version: None,
+    };
+    query::trip_segments(feed, None, &request).unwrap().segments
+}
+
+pub fn stops_near(feed: &Feed, (lat, lon): (f64, f64), radius_m: f64) -> Vec<String> {
+    let stops = feed.boarding_stops.iter().map(|&s| &feed.stops[s as usize].stop);
+    stops
+        .filter(|s| {
+            let dx = (s.lon - lon) * lat.to_radians().cos() * 111_320.0;
+            let dy = (s.lat - lat) * 111_320.0;
+            (dx * dx + dy * dy).sqrt() <= radius_m
+        })
+        .map(|s| s.stop_id.clone())
+        .collect()
+}
+
 /// Asserts the error body shape and returns the code.
 pub fn error_code(body: &Value) -> &str {
     let error = &body["error"];
@@ -155,7 +207,7 @@ pub fn assert_pattern_invariants(response: &PatternsByStopsResponse) {
                 a.trip_id
             );
         }
-        let mut seen: Vec<(&str, chrono::NaiveDate)> = pattern
+        let mut seen: Vec<(&str, NaiveDate)> = pattern
             .trips
             .iter()
             .map(|t| (t.trip_id.as_str(), t.service_date))
@@ -180,7 +232,7 @@ pub async fn assert_departures_are_those_of_the_stops(
     midnight: i64,
     stop_ids: &[&str],
 ) {
-    let date: chrono::NaiveDate = date.parse().unwrap();
+    let date: NaiveDate = date.parse().unwrap();
     let mut timetables: Vec<Vec<(i64, Value)>> = Vec::new();
     for stop_id in stop_ids {
         let mut timetable = Vec::new();

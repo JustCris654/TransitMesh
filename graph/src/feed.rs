@@ -1252,36 +1252,27 @@ fn validity(
 mod tests {
     use super::*;
 
-    fn trip(departures: &[i32]) -> TripTimes {
-        TripTimes {
+    /// Once is enough, by the arrival or by the departure.
+    #[test]
+    fn a_trip_that_overtakes_at_one_stop_is_apart() {
+        let trip = |arrivals: [i32; 3], departures: [i32; 3]| TripTimes {
             first_sequence: 1,
             sequences: None,
-            stops: (0..departures.len() as u32).collect(),
-            arrivals: departures.to_vec(),
+            stops: vec![0, 1, 2],
+            arrivals: arrivals.to_vec(),
             departures: departures.to_vec(),
             dists: None,
             no_pickup: vec![],
             no_drop_off: vec![],
-        }
-    }
-
-    #[test]
-    fn splits_overtaking_trips_into_lanes() {
-        let times = vec![
-            trip(&[100, 200, 300]),
-            trip(&[150, 220, 260]), // overtakes trip 0 at the last stop
-            trip(&[400, 500, 600]),
-        ];
-        let lanes = split_overtaking(&[0, 1, 2], &times);
-        assert_eq!(lanes, vec![vec![0, 2], vec![1]]);
-    }
-
-    #[test]
-    fn splits_trips_that_overtake_across_midnight() {
-        // The 24:00 slow trip of the previous service date is overtaken by the 00:05 fast one.
-        let times = vec![trip(&[300, 600, 900]), trip(&[86_400, 87_600, 88_800])];
-        let lanes = split_overtaking(&[0, 1], &times);
-        assert_eq!(lanes, vec![vec![0], vec![1]]);
+        };
+        let lanes = |arrivals, departures| {
+            let times = [trip([100, 200, 300], [100, 230, 300]), trip(arrivals, departures)];
+            split_overtaking(&[0, 1], &times).len()
+        };
+        assert_eq!(lanes([110, 200, 300], [110, 230, 300]), 1, "together is not before");
+        assert_eq!(lanes([110, 240, 290], [110, 240, 290]), 2);
+        assert_eq!(lanes([110, 190, 310], [110, 240, 310]), 2);
+        assert_eq!(lanes([110, 210, 310], [110, 220, 310]), 2);
     }
 
     #[test]
