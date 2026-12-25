@@ -9,6 +9,7 @@ import { MODE_LABELS } from '../lib/legs.ts'
 import { formatOperatorList, getOperatorName } from '../lib/networks.ts'
 import { describeSampleTrip, type SampleTrip } from '../lib/sample-trips.ts'
 import { MAX_ACCESS_OPTIONS, MAX_TRANSFERS_OPTIONS, SEARCH_WINDOW_OPTIONS, WALK_SPEED_OPTIONS, type SearchOptions } from '../lib/search-options.ts'
+import { POINT_MENU_HINT } from './map-layout.ts'
 import { EndpointSearch } from './endpoint-search.tsx'
 import { ModeIcon } from './mode-icon.tsx'
 import { OptionSelect } from './option-select.tsx'
@@ -49,12 +50,6 @@ export interface PlannerFormProps {
   onOptionsChange: (changed: Partial<SearchOptions>) => void
   onSubmit: () => void
 }
-
-/** How to open the map's «Parti da qui» / «Arriva qui» menu: touch screens have no right click. */
-const POINT_MENU_HINT =
-  typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches
-    ? 'tieni premuto sulla mappa'
-    : 'tasto destro sulla mappa'
 
 const SEARCH_LABEL = geocoder ? 'cerca una fermata o un indirizzo' : 'cerca una fermata'
 const SEARCH_HINT = geocoder ? 'Fermata, indirizzo o punto sulla mappa' : 'Cerca una fermata o clicca la mappa'
