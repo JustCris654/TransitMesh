@@ -6,7 +6,7 @@ import "transitmesh/v1/common.proto";
 
 // Provides service alerts and vehicle positions from GTFS Realtime and SIRI sources.
 // For predicted times use `MobilityService` or `PlannerService`. Queries across all
-// feeds omit graphs that fail to respond.
+// feeds omit feeds that fail to respond.
 service RealtimeService {
   // Lists currently active alerts in `feed_id` and then `alert_id` order.
   rpc ListAlerts(ListAlertsRequest) returns (ListAlertsResponse);
@@ -32,10 +32,10 @@ message Alert {
   string feed_id = 1;
   // Alert identifier within the feed.
   string alert_id = 2;
-  // Alert headline in a language supplied by the feed. For GTFS Realtime, the graph
-  // prefers Italian, then English, then the first available translation.
+  // Alert headline in a language supplied by the feed. If there are several, Italian
+  // takes precedence, then English, then the first one.
   string header = 3;
-  // Full alert text in the preferred available language.
+  // Full alert text, in the language chosen by the rule for `header`.
   string description = 4;
   // Link to the operator's information about the alert.
   optional string url = 5;

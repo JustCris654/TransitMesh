@@ -928,7 +928,8 @@ export type Trip = Message<"transitmesh.v1.Trip"> & {
   startTimeS: number;
 
   /**
-   * Final arrival in seconds on the same service-day clock.
+   * Final arrival in seconds from the start of the GTFS service day. Values can exceed
+   * 86400.
    *
    * @generated from field: int32 end_time_s = 9;
    */
@@ -1076,7 +1077,8 @@ export type GetTripResponse = Message<"transitmesh.v1.GetTripResponse"> & {
   geometry?: Polyline | undefined;
 
   /**
-   * Trip status on the requested `date`. Without a `date` the value is unspecified.
+   * Trip status on the requested `date`, always REALTIME_STATE_UNSPECIFIED without a
+   * `date`.
    *
    * @generated from field: transitmesh.v1.RealtimeState realtime_state = 5;
    */
@@ -1127,8 +1129,8 @@ export type StopTime = Message<"transitmesh.v1.StopTime"> & {
   arrivalS: number;
 
   /**
-   * Scheduled departure on the same service-day clock, or the predicted time for an
-   * added trip.
+   * Scheduled departure in seconds from the start of the GTFS service day. The value
+   * can exceed 86400. Added trips use the predicted time.
    *
    * @generated from field: int32 departure_s = 3;
    */
@@ -1267,7 +1269,8 @@ export const ListRouteTripsResponseSchema: GenMessage<ListRouteTripsResponse> = 
   messageDesc(file_transitmesh_v1_mobility, 28);
 
 /**
- * Provides stops, routes, trips and departures for the loaded feeds.
+ * Provides stops, routes, trips and departures for the loaded feeds. The core is the
+ * server of this API. It queries one graph, a separate service, per feed.
  *
  * Paginated lists with an optional `feed_id` cover all feeds when you omit it.
  * Use `PlannerService.GetInfo` to list feeds. Pass each response's `next_page_token`

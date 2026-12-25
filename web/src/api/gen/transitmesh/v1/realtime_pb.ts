@@ -33,15 +33,15 @@ export type Alert = Message<"transitmesh.v1.Alert"> & {
   alertId: string;
 
   /**
-   * Alert headline in a language supplied by the feed. For GTFS Realtime, the graph
-   * prefers Italian, then English, then the first available translation.
+   * Alert headline in a language supplied by the feed. If there are several, Italian
+   * takes precedence, then English, then the first one.
    *
    * @generated from field: string header = 3;
    */
   header: string;
 
   /**
-   * Full alert text in the preferred available language.
+   * Full alert text, in the language chosen by the rule for `header`.
    *
    * @generated from field: string description = 4;
    */
@@ -422,7 +422,7 @@ export const VehiclePositionSchema: GenMessage<VehiclePosition> = /*@__PURE__*/
 /**
  * Provides service alerts and vehicle positions from GTFS Realtime and SIRI sources.
  * For predicted times use `MobilityService` or `PlannerService`. Queries across all
- * feeds omit graphs that fail to respond.
+ * feeds omit feeds that fail to respond.
  *
  * @generated from service transitmesh.v1.RealtimeService
  */

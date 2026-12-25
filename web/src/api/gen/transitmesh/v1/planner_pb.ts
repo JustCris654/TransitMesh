@@ -44,8 +44,8 @@ export type PlanRequest = Message<"transitmesh.v1.PlanRequest"> & {
 
   /**
    * Requested departure time, or arrival deadline for an arrival search. Supply an
-   * RFC 3339 timestamp ("2026-11-30T08:15:00+01:00") or a local time in the server's
-   * planning time zone ("2026-11-30T08:15:00"). Leave empty to depart now.
+   * RFC 3339 timestamp ("2026-11-30T08:15:00+01:00") or a local time in the planning
+   * time zone from `GetInfo` ("2026-11-30T08:15:00"). Leave empty to depart now.
    *
    * @generated from field: string departure = 3;
    */
@@ -79,9 +79,9 @@ export type PlanRequest = Message<"transitmesh.v1.PlanRequest"> & {
   maxAccessM?: number | undefined;
 
   /**
-   * Indicates an arrival search. Set `departure` to the latest arrival at `to`
-   * instead of the earliest departure from `from`. The time is required and the
-   * search window extends backwards from it.
+   * Interprets `departure` as the latest arrival at `to` instead of the earliest
+   * departure from `from`. The time is then required and the search window extends
+   * backwards from it.
    *
    * @generated from field: bool arrive_by = 7;
    */
@@ -96,7 +96,7 @@ export type PlanRequest = Message<"transitmesh.v1.PlanRequest"> & {
   sharingModes: Mode[];
 
   /**
-   * Maximum number of transfers. Use 0 for direct itineraries only. The server also
+   * Maximum number of transfers. Use 0 for direct itineraries only. The core also
    * enforces its own limit, which defaults to 10.
    *
    * @generated from field: optional uint32 max_transfers = 9;
@@ -234,8 +234,8 @@ export type OwnVehicle = Message<"transitmesh.v1.OwnVehicle"> & {
    * Maximum riding or driving time in seconds to, from or between stops, from 300 to
    * 3600. This limit excludes pickup and parking time. Defaults are 1200 for
    * bicycles, 900 for kick scooters, 1800 for cars and 3600 for all modes with
-   * `parked_at`. The `max_access_m` limit still applies to walks. A separate server
-   * limit applies to door-to-door travel.
+   * `parked_at`. The `max_access_m` limit still applies to walks. The core has a
+   * separate limit for door-to-door travel.
    *
    * @generated from field: optional uint32 max_ride_s = 5;
    */
@@ -341,7 +341,7 @@ export const OnBoardSchema: GenMessage<OnBoard> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 2);
 
 /**
- * The best journeys between two points. Each result describes one itinerary.
+ * Itineraries for the requested journey, with timing details and warnings.
  *
  * @generated from message transitmesh.v1.PlanResponse
  */
@@ -626,8 +626,8 @@ export type Leg = Message<"transitmesh.v1.Leg"> & {
   scheduledArrival?: string | undefined;
 
   /**
-   * Active alerts affecting the trip, route or boarding or alighting stop during the
-   * ride.
+   * Alerts active during the ride that affect the trip, its route, or the boarding or
+   * alighting stop.
    *
    * @generated from field: repeated transitmesh.v1.Alert alerts = 17;
    */
@@ -689,7 +689,7 @@ export type Leg = Message<"transitmesh.v1.Leg"> & {
   fromIndex?: number | undefined;
 
   /**
-   * Alighting index of `to` in the same trip sequence.
+   * Alighting index of `to` in the trip's `stop_times` from `GetTrip`, starting at 0.
    *
    * @generated from field: optional uint32 to_index = 24;
    */
@@ -855,7 +855,7 @@ export type WalkStep = Message<"transitmesh.v1.WalkStep"> & {
   name?: string | undefined;
 
   /**
-   * Origin of the displayed name.
+   * Source of the displayed name.
    *
    * @generated from field: transitmesh.v1.WalkStep.NameSource name_source = 7;
    */
@@ -1211,8 +1211,9 @@ export type LegAlternative = Message<"transitmesh.v1.LegAlternative"> & {
 
   /**
    * Indicates whether the alternative fits between the surrounding rides. A later
-   * departure may miss a connection or the arrival deadline. During a refresh, all
-   * alternatives have this flag cleared if the next ride is unknown or unusable.
+   * departure may miss a connection or the arrival deadline. During a refresh, the
+   * value is false for all alternatives if the next ride is unusable (see
+   * `RideUpdate.change`).
    *
    * @generated from field: bool keeps_connections = 9;
    */
@@ -1241,8 +1242,9 @@ export type LegAlternative = Message<"transitmesh.v1.LegAlternative"> & {
 
   /**
    * Travel time in seconds from `arrival` to the next boarding stop or the
-   * destination. Use this value for `ItineraryRide.walk_after_s` if the traveller
-   * takes the alternative. A different alighting stop may change the duration.
+   * destination, excluding the minimum transfer time. Use this value for
+   * `ItineraryRide.walk_after_s` if the traveller takes the alternative. A different
+   * alighting stop may change the duration.
    *
    * @generated from field: optional uint32 walk_after_s = 13;
    */
@@ -1276,11 +1278,12 @@ export type LegAlternative = Message<"transitmesh.v1.LegAlternative"> & {
    * in a refresh the core knows only the original boarding stop, where the traveller
    * can be at `ready_at`.
    *
-   * To catch the alternative, allow this duration before `departure`. Start at the
-   * previous ride's `arrival`, or for the first ride at departure from the origin in
-   * a plan or at `ready_at` in a refresh. A refresh uses the current time if later.
-   * After a ride, the core also requires the minimum transfer time of 60 seconds or
-   * the remaining part of that interval if the traveller has reached the stop.
+   * The traveller catches the alternative if `departure` is at least this duration
+   * after they set out. They set out at the previous ride's `arrival`. For the first
+   * ride they set out from the origin in a plan and at `ready_at` in a refresh. In a
+   * refresh, the current time applies if it is later. After a ride, the core lists only
+   * alternatives that also leave the minimum transfer time of 60 seconds, or the
+   * remaining part of that interval if the traveller has reached the stop.
    *
    * A previous ride may still appear after its expected arrival. With an empty
    * `ready_at` the traveller is aboard the first ride and can alight no earlier than
@@ -1459,8 +1462,8 @@ export const Parking_Kind = {
   PARK_AND_RIDE: 2,
 
   /**
-   * Public car park beside a railway station without a park and ride designation.
-   * Additional local rules may apply.
+   * Public car park beside a rail or metro station without a park and ride
+   * designation. Additional local rules may apply.
    *
    * @generated from enum value: KIND_CAR_PARK = 3;
    */
@@ -1776,8 +1779,8 @@ export type RefreshItineraryRequest = Message<"transitmesh.v1.RefreshItineraryRe
   avoidModes: Mode[];
 
   /**
-   * Walking speed for transfers to alternative stops. Use the speed from the original
-   * plan.
+   * Walking speed in metres per second for transfers to alternative stops, from 0.5 to
+   * 2.0, default 1.3, as in `PlanRequest`. Use the speed from the original plan.
    *
    * @generated from field: optional double walk_speed_mps = 5;
    */
@@ -1803,8 +1806,9 @@ export type RefreshItineraryRequest = Message<"transitmesh.v1.RefreshItineraryRe
   toPlace?: StopRef | undefined;
 
   /**
-   * The traveller's own vehicle as specified in `PlanRequest`, with exactly the
-   * itinerary's use in `uses`. USE_WHOLE_WAY has no rides to refresh. With
+   * The traveller's own vehicle as specified in `PlanRequest`, with the itinerary's
+   * `vehicle_use` as the only entry in `uses`. The core returns INVALID_ARGUMENT for
+   * several uses and for USE_WHOLE_WAY, which has no rides to refresh. With
    * USE_ON_BOARD all alternatives must permit bicycles. Travel times between stops
    * and to `to` account for the bicycle. With `parked_at`, the final connection to
    * the destination includes retrieving the vehicle.
@@ -1881,7 +1885,7 @@ export type ItineraryRide = Message<"transitmesh.v1.ItineraryRide"> & {
   fromStopId?: string | undefined;
 
   /**
-   * Alighting stop ID from the original leg, checked like the boarding stop ID.
+   * Alighting `stop_id` from the original leg. The core checks it like `from_stop_id`.
    *
    * @generated from field: optional string to_stop_id = 8;
    */
@@ -1910,8 +1914,8 @@ export type RefreshItineraryResponse = Message<"transitmesh.v1.RefreshItineraryR
 
   /**
    * Expected destination arrival in RFC 3339 format with the offset at the last stop.
-   * The core omits it if any ride is neither STATE_SCHEDULED nor STATE_LIVE, a
-   * required boarding or alighting stop is skipped, or a connection is lost.
+   * The core omits it if any ride is unusable (see `RideUpdate.change`) or a connection
+   * is lost.
    *
    * @generated from field: optional string arrival = 2;
    */
@@ -1978,14 +1982,16 @@ export type RideUpdate = Message<"transitmesh.v1.RideUpdate"> & {
 
   /**
    * All stops from boarding to alighting, inclusive. On a trip still in service,
-   * REALTIME_STATE_CANCELED at either endpoint indicates a skipped stop.
+   * REALTIME_STATE_CANCELED at the first or last entry means that the vehicle skips the
+   * boarding or alighting stop.
    *
    * @generated from field: repeated transitmesh.v1.StopUpdate stops = 6;
    */
   stops: StopUpdate[];
 
   /**
-   * Alerts active during the ride that affect the trip, its route or either endpoint.
+   * Alerts active during the ride that affect the trip, its route, or the boarding or
+   * alighting stop.
    *
    * @generated from field: repeated transitmesh.v1.Alert alerts = 7;
    */
@@ -2000,8 +2006,12 @@ export type RideUpdate = Message<"transitmesh.v1.RideUpdate"> & {
   vehicle?: VehiclePosition | undefined;
 
   /**
-   * Assessment of whether the traveller can board in time. Absent when the traveller
-   * is already aboard or this ride or the preceding ride is unknown or unusable.
+   * Assessment of whether the traveller can board in time. Absent when the traveller is
+   * already aboard this ride, or when this ride or the preceding ride is unusable.
+   *
+   * A ride is unusable if it is neither STATE_SCHEDULED nor STATE_LIVE, or if the
+   * vehicle skips the boarding or alighting stop. A skipped boarding stop does not
+   * matter if the traveller is already aboard.
    *
    * @generated from field: transitmesh.v1.Change change = 9;
    */
@@ -2014,9 +2024,9 @@ export type RideUpdate = Message<"transitmesh.v1.RideUpdate"> & {
    * subject to the graph's maximum window of 36 hours.
    *
    * Canceled or missed rides may have alternatives. The core omits alternatives for a
-   * ride already in progress, an unknown ride, a ride following an unknown or
-   * unusable ride, or a ride departing more than 24 hours before or after the
-   * traveller can reach the boarding stop.
+   * ride already in progress, a ride in STATE_UNKNOWN or STATE_UNAVAILABLE, a ride
+   * following an unusable ride, or a ride departing more than 24 hours before or after
+   * the traveller can reach the boarding stop.
    *
    * After a missed connection, alternatives for the next ride assume the traveller
    * caught the missed ride. Refresh again with the ride actually taken.
@@ -2236,7 +2246,7 @@ export const Change_VerdictSchema: GenEnum<Change_Verdict> = /*@__PURE__*/
   enumDesc(file_transitmesh_v1_planner, 20, 0);
 
 /**
- * Request for current server coverage and capabilities.
+ * Request for the current coverage and capabilities of the core.
  *
  * @generated from message transitmesh.v1.GetInfoRequest
  */
@@ -2257,7 +2267,7 @@ export const GetInfoRequestSchema: GenMessage<GetInfoRequest> = /*@__PURE__*/
  */
 export type GetInfoResponse = Message<"transitmesh.v1.GetInfoResponse"> & {
   /**
-   * Extent of the street network used by `Plan`.
+   * Extent of the street network, the area in which `Plan` can find itineraries.
    *
    * @generated from field: transitmesh.v1.BoundingBox bbox = 1;
    */
@@ -2293,7 +2303,7 @@ export type GetInfoResponse = Message<"transitmesh.v1.GetInfoResponse"> & {
 
   /**
    * Vehicle modes and uses available through `PlanRequest.own_vehicle` on this
-   * server. Other combinations yield no matching itinerary. USE_ON_BOARD requires a
+   * core. Other combinations yield no matching itinerary. USE_ON_BOARD requires a
    * feed with `Feed.bicycles` enabled.
    *
    * @generated from field: repeated transitmesh.v1.OwnVehicleUses own_vehicles = 6;
@@ -2309,7 +2319,7 @@ export const GetInfoResponseSchema: GenMessage<GetInfoResponse> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 22);
 
 /**
- * Permitted uses of one vehicle mode on this server.
+ * Permitted uses of one vehicle mode on this core.
  *
  * @generated from message transitmesh.v1.OwnVehicleUses
  */
@@ -2358,7 +2368,7 @@ export type Feed = Message<"transitmesh.v1.Feed"> & {
   validFrom: string;
 
   /**
-   * Last service date, inclusive, in the same format.
+   * Last service date in "YYYY-MM-DD" format, inclusive.
    *
    * @generated from field: string valid_to = 4;
    */
@@ -2415,7 +2425,8 @@ export const FeedSchema: GenMessage<Feed> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 24);
 
 /**
- * Plans journeys across all loaded feeds and updates selected itineraries.
+ * Plans journeys across all loaded feeds and updates selected itineraries. The core is
+ * the server of this API. It queries one graph, a separate service, per feed.
  *
  * Application errors include a gRPC status and the TransitMesh error code in the
  * `tm-error-code` trailer, for example `outside_coverage`.
@@ -2426,9 +2437,9 @@ export const PlannerService: GenService<{
   /**
    * Finds itineraries between an origin and a destination. The core returns
    * `date_out_of_range` if no feed covers the date. If the search finds no itinerary,
-   * the same error applies when an endpoint has nearby feeds but none covers the
-   * date. The message lists the relevant validity periods. If both endpoints qualify,
-   * it reports only the endpoint whose last timetable expires first.
+   * the same error applies when the origin or the destination has nearby feeds but none
+   * covers the date. The message lists the validity periods of those feeds. If both
+   * qualify, it reports only the one whose last timetable expires first.
    *
    * @generated from rpc transitmesh.v1.PlannerService.Plan
    */
@@ -2442,7 +2453,7 @@ export const PlannerService: GenService<{
    * departures for a selected itinerary. The core runs no new journey search.
    *
    * Clients tracking a journey in progress can refresh every 20 to 60 seconds. The
-   * request contains no traveller position. The server retains no itinerary state
+   * request contains no traveller position. The core retains no itinerary state
    * between calls.
    *
    * @generated from rpc transitmesh.v1.PlannerService.RefreshItinerary
@@ -2453,7 +2464,7 @@ export const PlannerService: GenService<{
     output: typeof RefreshItineraryResponseSchema;
   },
   /**
-   * Returns the server's geographic coverage, planning time zone and loaded feeds.
+   * Returns the core's geographic coverage, planning time zone and loaded feeds.
    *
    * @generated from rpc transitmesh.v1.PlannerService.GetInfo
    */
