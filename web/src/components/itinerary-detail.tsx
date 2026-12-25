@@ -257,13 +257,17 @@ function describeTightChange(leg: Leg) {
   const next = getNextDeparture(leg)
   if (!next) return 'Cambio stretto: se lo perdi, non risultano altre corse tra queste fermate.'
   const stop = describeOtherStop({ leg, other: next })
-  return `Cambio stretto: se lo perdi, la prossima corsa utile parte alle ${formatClockFrom({ from: leg.departure, time: next.departure })}${stop ? ` ${stop}` : ''}.`
+  const when = formatClockFrom({ from: leg.departure, time: next.departure })
+  const at = `alle ${when}${stop ? ` ${stop}` : ''}.`
+  return next.keeps_connections
+    ? `Cambio stretto: se lo perdi, la prossima corsa utile parte ${at}`
+    : `Cambio stretto: se lo perdi, la prossima corsa parte ${at} Cerca di nuovo il resto del viaggio.`
 }
 
-/** Of the later departures, the one that arrives first. */
+/** Prefer a ride that keeps the connections. Otherwise give the next departure. */
 function getNextDeparture({ departure, alternatives }: Leg): LegAlternative | undefined {
   const later = alternatives.filter((other) => Date.parse(other.departure) > Date.parse(departure))
-  return later.sort((a, b) => Date.parse(a.arrival) - Date.parse(b.arrival))[0]
+  return later.filter((ride) => ride.keeps_connections).sort((a, b) => Date.parse(a.arrival) - Date.parse(b.arrival))[0] ?? later[0]
 }
 
 /** `08:41`, or `08:41 (+1)` on the day after `from` and `23:41 (−1)` on the one before. */

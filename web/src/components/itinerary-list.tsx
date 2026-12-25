@@ -28,6 +28,7 @@ export function ItineraryList({
             <button type="button" className="itinerary-card" aria-current={itinerary === selectedItinerary || undefined} onClick={() => onOpen(key)}>
               <ItinerarySummary itinerary={itinerary} referenceDate={referenceDate} />
               <LegChips legs={itinerary.legs} />
+              {itinerary.legs.some((leg) => leg.tight_change) && <span className="alert-count">Cambio stretto</span>}
               <AlertCount count={collectAlerts(itinerary.legs).length} />
             </button>
           </li>
