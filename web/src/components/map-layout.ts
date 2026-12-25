@@ -27,3 +27,9 @@ export function getFitPadding(): PaddingOptions {
     right: Math.min(desktop ? 64 : 32, Math.floor(width / 5)),
   }
 }
+
+/** How to open the map's «Parti da qui» / «Arriva qui» menu: touch screens have no right click. */
+export const POINT_MENU_HINT =
+  typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches
+    ? 'tieni premuto sulla mappa'
+    : 'tasto destro sulla mappa'
