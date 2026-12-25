@@ -1,4 +1,4 @@
-import { Component } from 'react'
+import { Component, type ReactNode } from 'react'
 import type { Itinerary, OwnVehicle, PlanWarning, Timing } from '../api/contract.ts'
 import { describeError } from '../api/errors.ts'
 import type { MoreState, PlanState } from '../hooks/use-plan.ts'
@@ -27,6 +27,7 @@ export interface ResultsPanelProps {
   /** Select an itinerary and show its steps. */
   onOpen: (key: string) => void
   onBack: () => void
+  guidanceError: ReactNode
   /** Start the guidance of an itinerary. */
   onStart: (itinerary: Itinerary) => void
   /** Look for the way back to the own vehicle, where an itinerary leaves it. */
@@ -47,6 +48,7 @@ export function ResultsPanel({
   isMock,
   onOpen,
   onBack,
+  guidanceError,
   onStart,
   onGoBack,
   onMore,
@@ -104,6 +106,7 @@ export function ResultsPanel({
           destination={destination}
           referenceDate={referenceDate}
           onBack={onBack}
+          guidanceError={guidanceError}
           onStart={onStart}
           onGoBack={onGoBack}
         />
