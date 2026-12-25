@@ -9,7 +9,7 @@ import { GuidanceBoundary } from './components/guidance/boundary.tsx'
 import { fitItinerary } from './components/map-layout.ts'
 import { MapView } from './components/map-view.tsx'
 import { PlannerForm } from './components/planner-form.tsx'
-import { ResultsPanel } from './components/results-panel.tsx'
+import { ResultsPanel, SearchStatus } from './components/results-panel.tsx'
 import { useAddressNames } from './hooks/use-address-names.ts'
 import { useGuidedJourney } from './hooks/use-guided-journey.ts'
 import { useInfo } from './hooks/use-info.ts'
@@ -388,7 +388,8 @@ export function App() {
               onOptionsChange={handleOptionsChange}
               onSubmit={handleSubmit}
             />
-            <section ref={resultsRef} className="results" aria-live="polite">
+            <section ref={resultsRef} className="results">
+              <SearchStatus planState={planState} referenceDate={searchDate} />
               {isPrevious && (
                 <div className="results__empty" role="status">
                   Risultati della ricerca precedente.

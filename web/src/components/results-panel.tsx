@@ -36,6 +36,21 @@ export interface ResultsPanelProps {
   onMore: (direction: Direction) => void
 }
 
+/** Only the outcome changes in the live region, never the full list and server timings. */
+export function SearchStatus({ planState, referenceDate }: Pick<ResultsPanelProps, 'planState' | 'referenceDate'>) {
+  let message = ''
+  if (planState.status === 'loading') message = 'Cerco gli itinerari…'
+  if (planState.status === 'success') {
+    const { itineraries, warnings } = planState.response
+    const count = itineraries.length
+    if (planState.more) message = describeMore(planState.more, planState.request.search_window_s)
+    else if (!count) message = 'Nessun itinerario trovato.'
+    else message = `${count === 1 ? '1 itinerario' : `${count} itinerari`}${referenceDate ? `, ${formatWeekdayDate(referenceDate)}` : ''}.`
+    if (warnings.length) message += ' Alcune reti non sono disponibili.'
+  }
+  return <span className="visually-hidden" role="status">{message}</span>
+}
+
 /** Idle hint, loading, error, empty, result list or the steps of the selected itinerary. */
 export function ResultsPanel({
   planState,
@@ -58,7 +73,7 @@ export function ResultsPanel({
 
   if (planState.status === 'loading')
     return (
-      <div className="results__loading" role="status" aria-live="polite">
+      <div className="results__loading">
         <span className="results__loading-label">
           <span className="spinner" aria-hidden="true" />
           Cerco gli itinerari…
@@ -117,7 +132,7 @@ export function ResultsPanel({
   if (itineraries.length === 0)
     return (
       <>
-        <div className="results__empty" role="status">
+        <div className="results__empty">
           <strong>Nessun itinerario trovato.</strong>
           <span>
             {describeEmptyResultsHint({
@@ -198,14 +213,14 @@ class MoreItineraries extends Component<MoreProps> {
             {isLoading && more.direction === direction ? 'Cerco…' : label}
           </button>
         ))}
-        <span role="status">{more && describeMore(more, windowS)}</span>
+        <span>{more && !isLoading && describeMore(more, windowS)}</span>
       </div>
     )
   }
 }
 
 function describeMore(more: MoreState, windowS?: number) {
-  if (more.status === 'loading') return null
+  if (more.status === 'loading') return 'Cerco altri itinerari…'
   if (more.status === 'error') return 'Ricerca non riuscita, riprova.'
   const place = more.direction === 'earlier' ? 'prima' : 'dopo'
   if (more.added === 0 && windowS === MAX_SEARCH_WINDOW_OPTION_S) return `Niente altro ${place}.`
@@ -217,7 +232,7 @@ function describeMore(more: MoreState, windowS?: number) {
 function Warnings({ warnings }: { warnings: PlanWarning[] }) {
   if (warnings.length === 0) return null
   return (
-    <ul className="results__warnings" role="status">
+    <ul className="results__warnings">
       {warnings.map((warning, index) => (
         <li key={`${index}-${warning.code}-${warning.graph_id ?? ''}`} title={warning.message}>
           {describeWarning(warning)}
