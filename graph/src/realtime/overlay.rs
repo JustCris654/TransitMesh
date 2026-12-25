@@ -87,8 +87,8 @@ pub struct Run {
     seen: Option<(String, Place)>,
     /// Unix time of the last answer of a source that had it.
     said_at: i64,
-    /// That source, as an index of the snapshots.
-    source: usize,
+    /// That source, or none for a run known only from a position.
+    source: Option<usize>,
     pub route: u32,
     pub direction_id: Option<u8>,
     pub headsign: Option<String>,
@@ -192,7 +192,11 @@ impl Overlay {
         for (source, update) in others.into_iter().chain(known) {
             match read_run(feed, &clock, update, &places, before, &mut mistaken) {
                 Some(run) => {
-                    let run = Run { said_at: snapshots[source].at, source, ..run };
+                    let run = Run {
+                        said_at: snapshots[source].at,
+                        source: Some(source),
+                        ..run
+                    };
                     found.insert((run.date, run.trip_id.clone()), run);
                     matched += 1;
                 }
@@ -210,6 +214,7 @@ impl Overlay {
         };
         let mut left_out = Vec::new();
         for run in before.iter().flat_map(|b| b.runs.iter().chain(&b.left_out)) {
+            let Some(source) = run.source else { continue };
             let key = (run.date, run.trip_id.clone());
             let is_mistaken = run.trip.is_some_and(|t| mistaken.contains(&(t, run.date)));
             if is_mistaken || found.contains_key(&key) {
@@ -220,12 +225,20 @@ impl Overlay {
             let is_kept = if is_updated {
                 is_answered && now.timestamp() - run.said_at <= KEEP_S
             } else {
-                snapshots.get(run.source).is_some_and(is_silent) && now.timestamp() <= end
+                snapshots.get(source).is_some_and(is_silent) && now.timestamp() <= end
             };
             if is_kept {
                 let mut run = run.clone();
-                let seen = run.trip.and_then(|t| places.get(&(t, run.date)));
-                if let Some(&(vehicle_id, place)) = seen {
+                let seen = run.trip.filter(|_| is_updated).and_then(|t| {
+                    let &(id, place) = places.get(&(t, run.date))?;
+                    let (pattern, row) = feed.timetable(t);
+                    let at = (now.timestamp() - clock.start_of(run.date)) as ServiceTime;
+                    (!next_round(&run, pattern.departures(row), place.next_stop, at))
+                        .then_some((id, place))
+                });
+                if let Some((vehicle_id, place)) = seen {
+                    apply_calls(feed, &clock, &mut run, &[], Some(place), None);
+                    run.reached = run.reached.max(place.next_stop);
                     run.seen = Some((vehicle_id.to_string(), place));
                 }
                 wait_at_first_stop(feed, &clock, &mut run);
@@ -233,6 +246,29 @@ impl Overlay {
             } else if is_updated && now.timestamp() - end <= max_age {
                 // It can still come back, without the stops passed meanwhile.
                 left_out.push(run.clone());
+            }
+        }
+        // A position alone can show that a departure is over or still to come.
+        // It neither brings a canceled run back nor renews an old prediction.
+        for &(trip, date) in places.keys() {
+            let id = &feed.trips[trip as usize].trip_id;
+            let key = (date, id.clone());
+            if found.contains_key(&key) || mistaken.contains(&(trip, date)) {
+                continue;
+            }
+            let update = TripUpdate {
+                trip: TripRef {
+                    trip_id: Some(id.clone()),
+                    start_date: Some(date),
+                    is_date_exact: true,
+                    ..TripRef::default()
+                },
+                change: TripChange::Updated,
+                calls: Vec::new(),
+            };
+            let previous = before.filter(|o| o.run(id, date).is_some_and(|r| r.source.is_none()));
+            if let Some(run) = read_run(feed, &clock, &update, &places, previous, &mut mistaken) {
+                found.insert(key, run);
             }
         }
         let runs: Vec<Run> = found.into_values().collect();
@@ -443,11 +479,7 @@ fn read_run(
                 }
             }
             let next = place.map_or(to_come, |p| p.next_stop);
-            // Named too far ahead before the start, it comes back in time.
-            let is_again = |b: &&Run| {
-                b.reached > next + 1 && now - planned[next].max(b.departures[next]) > AGAIN_S
-            };
-            if let Some(before) = before.filter(is_again) {
+            if let Some(before) = before.filter(|b| next_round(b, planned, next, now)) {
                 return Some(before.clone());
             }
             // Without earlier times the end of a round can be taken for its start, and the
@@ -580,7 +612,7 @@ fn timetable_run(feed: &Feed, index: u32, date: NaiveDate) -> Run {
         reached: 0,
         seen: None,
         said_at: 0,
-        source: 0,
+        source: None,
         route: trip.route,
         direction_id: trip.direction_id,
         headsign: trip.headsign.clone(),
@@ -596,6 +628,11 @@ fn timetable_run(feed: &Feed, index: u32, date: NaiveDate) -> Run {
 fn cancel(run: &mut Run) {
     run.state = RealtimeState::Canceled;
     run.stop_states.fill(RealtimeState::Canceled);
+}
+
+/// A vehicle that has gone back to a stop long past is on its next round.
+fn next_round(run: &Run, planned: &[ServiceTime], next: usize, now: ServiceTime) -> bool {
+    run.reached > next + 1 && now - planned[next].max(run.departures[next]) > AGAIN_S
 }
 
 /// A run that its source has lost while it waits at its first stop: it leaves in a minute.
@@ -895,7 +932,18 @@ fn apply_calls(
                         delay = Some(time - scheduled[n]);
                     }
                 }
-                Some(p) => time = time.max(p.seen_at),
+                Some(p) => {
+                    time = time.max(p.seen_at);
+                    // Without stop predictions the next arrival also tells
+                    // how late the vehicle is at the stops after it.
+                    let ahead = p.next_stop + usize::from(p.leaves_at.is_some());
+                    if calls.is_empty() && i == ahead && n == 0 {
+                        if let Some(at) = p.comes_at.filter(|&at| at > time) {
+                            time = at;
+                            delay = Some(at - scheduled[n]);
+                        }
+                    }
+                }
                 None => {}
             }
             times.push(time);
@@ -1046,7 +1094,7 @@ fn added_run(feed: &Feed, clock: &Clock, update: &TripUpdate) -> Option<Run> {
         reached: 0,
         seen: None,
         said_at: 0,
-        source: 0,
+        source: None,
         route,
         direction_id: update
             .trip

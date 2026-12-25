@@ -502,6 +502,43 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
     (aside.vehicles[0].lat, aside.vehicles[0].lon) = (45.4895, 12.244);
     apply(&state, hm(8, 17), aside);
     assert!(departures(&app).await[1] > hm(8, 17));
+    // A position without a trip update also tells that the bus has left A.
+    for known in [true, false] {
+        let (state, app) = start(load_fixture());
+        let at = MIDNIGHT + i64::from(hm(7, 57));
+        if known {
+            apply(
+                &state,
+                hm(7, 57),
+                Snapshot {
+                    at,
+                    ..seen(&[(1, hm(8, 1))], None)
+                },
+            );
+        }
+        let position = Snapshot {
+            at: at + 60,
+            trips: vec![],
+            ..seen(&[], Some((2, 0.5)))
+        };
+        apply(&state, hm(7, 58), position);
+        assert!(
+            board(&app, "A", hm(7, 59), hm(8, 2)).await.is_empty(),
+            "{known}"
+        );
+    }
+
+    // Halfway to B and late, the bus still needs the ride from B to C.
+    let (state, app) = start(load_fixture());
+    let position = Snapshot {
+        trips: vec![],
+        ..seen(&[], Some((2, 0.5)))
+    };
+    apply(&state, hm(8, 27), position);
+    let times = departures(&app).await;
+    assert!(times[1] > hm(8, 27));
+    assert!(times[2] - times[1] >= 600 - 15, "{times:?}");
+
     // Another bus of the run stands at A.
     let (state, app) = start(load_fixture());
     let mut both = seen(&[(2, hm(8, 12))], Some((1, 0.0)));
@@ -873,6 +910,24 @@ async fn a_run_that_its_source_loses_keeps_its_times_for_a_while() {
     answer(hm(8, 56), vec![late]);
     apply(&state, hm(8, 57), Snapshot::default());
     assert_eq!(from_a().await, ["R1_0900 scheduled"]);
+
+    // The source loses the run after the vehicle reached C. It returns to A
+    // for the next round under the same trip ID.
+    let (state, app) = start(load_fixture());
+    for (minute, stop, way) in [(12, 2, 1.0), (18, 3, 2.0)] {
+        let at = MIDNIGHT + i64::from(hm(8, minute));
+        let report = seen(&[(3, hm(8, 21))], Some((stop, way)));
+        apply(&state, hm(8, minute), Snapshot { at, ..report });
+    }
+    let last = departures(&app).await;
+    let at = MIDNIGHT + i64::from(hm(8, 22));
+    let back = Snapshot {
+        at,
+        trips: vec![],
+        ..seen(&[], Some((1, 0.0)))
+    };
+    apply(&state, hm(8, 22), back);
+    assert_eq!(departures(&app).await, last);
 
     // Lost while it waits at its first stop, the bus is still there: until the source has
     // given it up.
