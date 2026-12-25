@@ -2221,8 +2221,8 @@ which is normative for this API:
   from memory, also while its planner is loading.
 - [`realtime.proto`](../proto/transitmesh/v1/realtime.proto): `RealtimeService`,
   alerts and vehicle positions. The core asks the graphs (2.12, 2.13) when a
-  client asks, and uses an answer for 10 seconds, so data can be that much older
-  than in the graph.
+  client asks. It reuses an answer for up to 10 seconds while the graph URL,
+  feed ID and timetable version stay the same.
 - [`common.proto`](../proto/transitmesh/v1/common.proto): shared messages.
 
 What differs from the JSON API: a graph id is always called `feed_id`, leg
