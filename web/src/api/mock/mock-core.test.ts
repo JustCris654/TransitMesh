@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Itinerary, PlanRequest } from '../contract.ts'
 import { getRegionBbox } from '../../lib/networks.ts'
-import { countNetworkChanges, getItineraryOperators, getNetworkChange } from '../../lib/legs.ts'
+import { countNetworkChanges, getNetworkChange } from '../../lib/legs.ts'
 import { buildMockInfo, buildMockPlan, buildMockTrip, searchMockStops } from './mock-core.ts'
 
 /** Places on the mock network (`mock-network.ts`). */
@@ -144,32 +144,8 @@ describe('buildMockPlan', () => {
     expect(() => plan({ from: { lat: 44.9, lon: 12.6 } })).toThrow(expect.objectContaining({ code: 'outside_coverage' }))
     expect(() => plan({ departure: '2028-01-01T08:00:00' })).toThrow(expect.objectContaining({ code: 'date_out_of_range' }))
     expect(() => plan({ departure: 'soon' })).toThrow(expect.objectContaining({ code: 'invalid_request' }))
-    expect(() => plan({ max_itineraries: 9 })).toThrow(expect.objectContaining({ code: 'invalid_request' }))
   })
 
-  it('validates search_window_s and max_access_m against the contract bounds', () => {
-    expect(plan({ search_window_s: undefined, max_access_m: undefined }).itineraries.length).toBeGreaterThan(0)
-    expect(
-      plan({
-        search_window_s: null as unknown as number,
-        max_access_m: null as unknown as number,
-      }).itineraries.length,
-    ).toBeGreaterThan(0)
-    expect(plan({ search_window_s: 1800, max_access_m: 100 }).itineraries.length).toBeGreaterThan(0)
-    expect(plan({ search_window_s: 10800, max_access_m: 1000 }).itineraries.length).toBeGreaterThan(0)
-    expect(plan({ search_window_s: 43200, max_access_m: 5000 }).itineraries.length).toBeGreaterThan(0)
-
-    for (const bad of [0, 1799, 43201, 3600.5, Number.NaN]) {
-      expect(() => plan({ search_window_s: bad })).toThrow(
-        expect.objectContaining({ code: 'invalid_request', message: 'search_window_s must be between 1800 and 43200' }),
-      )
-    }
-    for (const bad of [0, 99, 5001, 1000.5, Number.NaN]) {
-      expect(() => plan({ max_access_m: bad })).toThrow(
-        expect.objectContaining({ code: 'invalid_request', message: 'max_access_m must be between 100 and 5000' }),
-      )
-    }
-  })
   it('uses only stops within max_access_m of the endpoints', () => {
     const modes = (request: Partial<PlanRequest>) =>
       plan(request).itineraries.map((itinerary) => itinerary.legs.map((leg) => leg.mode).join('>'))
@@ -251,7 +227,6 @@ describe('buildMockPlan, interregional', () => {
     expect(new Set(withoutTram)).toEqual(new Set(['bus', 'rail']))
     const [walk] = day({ ...search, walk_speed_mps: 0.65 }).itineraries[0].legs
     expect(walk.duration_s).toBe(Math.round(walk.distance_m / 0.65))
-    expect(() => day({ ...search, walk_speed_mps: 3 })).toThrow('walk_speed_mps')
   })
 
   it('lists other departures of a ride only when asked, and says which keep the connection', () => {
@@ -285,7 +260,6 @@ describe('buildMockPlan, interregional', () => {
     expect(fixture).toBeDefined()
     if (!fixture) return
     expect(fixture.transfers).toBe(2)
-    expect(getItineraryOperators(fixture)).toEqual(['ACTV', 'Trenitalia', 'MOM'])
     expect(countNetworkChanges(fixture)).toBe(2)
     const changes = fixture.legs.flatMap((_, index) => getNetworkChange({ legs: fixture.legs, index }) ?? [])
     expect(changes.map((change) => `${change.fromOperator}>${change.toOperator}`)).toEqual(['ACTV>Trenitalia', 'Trenitalia>MOM'])

@@ -5,15 +5,14 @@ import type { LatLon, OwnVehicleMode, Parking, Place } from '../contract.ts'
 
 const NOTHING_KNOWN = { parking_id: null, covered: null, supervised: null, fee: null, capacity: null, opening_hours: null }
 
-const toParkingPlace = ([name, lat, lon]: [string, number, number], parking: Partial<Parking> & Pick<Parking, 'kind'>): Place => ({
-  name,
-  lat,
-  lon,
-  stop_id: null,
-  feed_id: null,
-  station_id: null,
-  parking: { ...NOTHING_KNOWN, ...parking },
-})
+/** A place with what is `known` of it. */
+export function toPlace(name: string, { lat, lon }: LatLon, known: Partial<Place> = {}): Place {
+  return { name, lat, lon, stop_id: known.stop_id ?? null, feed_id: known.feed_id ?? null, station_id: known.station_id ?? null, parking: known.parking ?? null }
+}
+
+function toParkingPlace([name, lat, lon]: [string, number, number], parking: Partial<Parking> & Pick<Parking, 'kind'>) {
+  return toPlace(name, { lat, lon }, { parking: { ...NOTHING_KNOWN, ...parking } })
+}
 
 /** Padova and Treviso have none for bicycles. */
 const PARKING_PLACES: Place[] = [
@@ -34,5 +33,5 @@ export function findParkingPlace({ mode, station }: { mode: OwnVehicleMode; stat
 /** Where the vehicle waits, with what is known of that place. */
 export function toParkedPlace({ at, parkingId }: { at: LatLon; parkingId: string | undefined }): Place {
   const known = PARKING_PLACES.find(({ parking }) => parking?.parking_id === parkingId)
-  return { name: known?.name ?? '', lat: at.lat, lon: at.lon, stop_id: null, feed_id: null, station_id: null, parking: known?.parking ?? null }
+  return toPlace(known?.name ?? '', at, { parking: known?.parking })
 }
