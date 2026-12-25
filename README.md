@@ -1,21 +1,24 @@
 # TransitMesh
 
-TransitMesh is a journey planner for public transport that you run over your own data. Give it a street map from OpenStreetMap and any number of timetables, in GTFS or NeTEx, and it finds journeys across all of them, also from a bus of one operator to a train of another.
+TransitMesh is a public transport journey planner you can run with your own data. It combines an OpenStreetMap street network with any number of GTFS or NeTEx timetables. It can find a walking transfer from a local bus to another operator's train even if the operators use different stop IDs.
 
-![Two graphs, each with one timetable, register with a core that holds the streets. An app asks the core for journeys](docs/images/overview.svg)
+![Two graphs register with the core. The core connects their stops using the street network and returns itineraries to the app.](docs/images/overview.svg)
 
-- **Each network in a process of its own.** The core has the streets and the search, a graph has one timetable, and none of them knows the others. Networks can join, change and leave while the rest goes on.
-- **Nothing to prepare.** Point a graph at the file as it was published. A town loads in milliseconds, a small country in half a second, and the core plans with it half a second later.
-- **Real time in the search.** Delays and cancellations from GTFS Realtime and SIRI Lite, with alerts and vehicle positions.
-- **More than timetables.** Shared bicycles, scooters and cars, the traveller's own bicycle or car up to the station, directions for walks, arrive-by, and plans that start on board.
-- **Fast.** With ten networks loaded a plan takes 4.9 ms in the median of the [benchmark](bench/results/results.md), on an Apple M4 Max.
-- **No traces.** The core keeps nothing about a request, and its logs do not say where anybody is or goes.
+- **Independent networks.** The core manages streets and runs the search. Each graph serves one timetable dataset (feed) in a separate process. Graphs need no knowledge of each other. You can add, update or remove a feed while the others remain available.
+- **Direct import.** Each graph reads the published feed at startup, without a preparation step. A town network loads in milliseconds and a small country in about [half a second](graph/README.md#netex). The core batches registrations for half a second before it rebuilds the planner.
+- **Real-time routing.** The search accounts for delays and cancellations reported through GTFS Realtime and SIRI Lite. Clients can also display alerts and vehicle positions.
+- **Journey options.** Get walking directions, use shared bicycles, scooters or cars, or take your own bicycle or car to the station. You can set an arrival deadline or plan the rest of your journey while on board.
+- **Privacy.** The core retains no per-request journey data. Its logs exclude travellers' locations and destinations.
 
-It is a prototype, with [limits that you should know](docs/index.md#what-it-does-not-do).
+TransitMesh is a prototype. Review the [limitations](docs/index.md#limitations) before deploying it.
 
-## Try it
+## Performance
 
-With [Rust](https://rustup.rs) 1.83 or later. The repository has a tiny street grid and a program that plays a timetable, so this needs no data:
+In the [benchmark](bench/results/results.md) published on 23 December 2026, the median p50 latency across 34 origin-destination pairs was 4.9 ms, with ten feeds from north-east Italy on an Apple M4 Max. The search and timetable optimisations in #75 and #77 came later and are not included.
+
+## Try it locally
+
+Install [Rust](https://rustup.rs) 1.83 or later. The repository includes a small street grid and a mock graph with a test timetable, so you can try the planner without downloading any transport data.
 
 ```bash
 git clone https://github.com/JustCris654/TransitMesh.git
@@ -25,23 +28,24 @@ target/release/tm-mock-graph                                                  # 
 TM_OSM_PATH=core/tests/fixtures/grid.osm.pbf target/release/tm-core           # in a second terminal
 ```
 
-Then open <http://127.0.0.1:8080/>, which has a form for every method of the API. [The guide](docs/index.md) goes on with real data: two networks that meet at a border, and a journey that crosses it.
+Open <http://127.0.0.1:8080/> to try each gRPC method in a browser. The [guide](docs/index.md) shows how to load two real networks and plan a cross-border journey.
 
-![The web app with a journey from Lexy in France to Luxembourg, by bus and train](docs/images/web-app.jpg)
+![The web app shows a bus and train itinerary from Lexy in France to Luxembourg.](docs/images/web-app.jpg)
 
-<sup>The web app over the data of the guide. Map © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Timetables: Administration des transports publics, Luxembourg (CC0); TGL, réseau de transport du Grand Longwy (Licence Ouverte 2.0).</sup>
+<sup>The web app uses the guide's data. Map © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Timetables: Administration des transports publics, Luxembourg (CC0); TGL, réseau de transport du Grand Longwy (Licence Ouverte 2.0).</sup>
 
 ## Documentation
 
-It is on the [documentation site](https://justcris654.github.io/TransitMesh/), and here:
+Read the [documentation site](https://justcris654.github.io/TransitMesh/) or browse the source files here.
 
-- [Guide](docs/index.md): from nothing to a core with your own networks. Then [requests with their answers](docs/examples.md), [live data and vehicles](docs/more-data.md), [deployment](docs/deploy.md) and [configuration](docs/configuration.md).
-- [API](docs/api.md): the gRPC and the JSON API, for apps.
-- [Architecture](docs/internals/index.md): how it works inside, and why.
-- [`AGENTS.md`](AGENTS.md): how to build, test and change it.
+- [Set up the planner](docs/index.md), [try the API examples](docs/examples.md) and [add real-time data and vehicles](docs/more-data.md).
+- [Deploy TransitMesh](docs/deploy.md) and check the [configuration reference](docs/configuration.md).
+- [Build a client](docs/api.md) with the gRPC or JSON API.
+- [Explore the architecture](docs/internals/index.md) and design decisions.
+- [`AGENTS.md`](AGENTS.md) explains how to build, test and modify the project.
 
-The Compose files at the root are [an example with many networks](docs/deploy.md#an-example-with-many-networks), over open data of Italy.
+The Compose files in the repository root provide [two larger deployments](docs/deploy.md#italian-example-deployments) using open data from Italy.
 
 ## Licence
 
-The source code is released under the [GNU General Public License v3.0](LICENSE). Copyright 2026 Cristian Scapin. The licence covers the code only. Maps and timetables have [licences of their own](docs/data-licences.md).
+The source code is released under the [GNU General Public License v3.0](LICENSE). Copyright 2026 Cristian Scapin. The licence covers the code only. Maps and timetables have [separate licences](docs/data-licences.md).

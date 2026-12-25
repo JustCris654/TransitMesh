@@ -1,12 +1,12 @@
-# Ask for journeys
+# Journey planning examples
 
-The requests of this page went to the core of [the guide](index.md), with the networks of Luxembourg and Longwy, and the answers are the ones that came back. They use the shell function `plan` [from there](index.md#ask-for-a-journey). With later timetables the trips will differ.
+Follow the [setup guide](index.md) to start the core and the graphs that serve the Luxembourg and Longwy timetables. Define the [`plan` shell function](index.md#request-an-itinerary) before you start. The examples show actual responses from that setup. Newer timetables may produce different results.
 
-The plans go from the village of Lexy, above Longwy, to the station of Luxembourg.
+The journey starts in Lexy, above Longwy, and ends at Luxembourg's central station.
 
-## Leave after a time
+## Earliest departure
 
-`departure` is the earliest time to leave. Each journey then leaves as late as it can for its arrival:
+Set `departure` to the earliest time you can leave. For each arrival time, the planner finds the latest possible departure.
 
 ```bash
 plan '{
@@ -22,11 +22,11 @@ plan '{
 09:30 to 11:10: walk 267 m, bus E (longwy) to Home City, walk 15 m, bus 732 (luxembourg) to Rodange, Gare routière, walk 30 m, rail RB (luxembourg) to Luxembourg, Gare Centrale, walk 52 m
 ```
 
-Without `departure` the plan starts now. A time without an offset is taken in the time zone that `GET /info` names. When nothing leaves in the next hours, the answer has the next journey within a day.
+By default, the search starts now. If the timestamp has no UTC offset, the core interprets it in the time zone listed by `GET /info`. If the planner finds no itinerary in the search window and no direct walk is available, the core looks for the next departures up to a day after the requested time.
 
-## Arrive by a time
+## Latest arrival
 
-To be there by six in the evening. The latest departure comes first:
+To arrive by six in the evening, set `arrive_by` to `true` and `departure` to the arrival deadline. The itinerary with the latest departure appears first.
 
 ```bash
 plan '{
@@ -43,9 +43,9 @@ plan '{
 15:40 to 17:10: walk 264 m, bus E (longwy) to Place du 11 Novembre 1918, walk 22 m, bus 732 (luxembourg) to Rodange, Gare routière, walk 30 m, rail RB (luxembourg) to Luxembourg, Gare Centrale, walk 52 m
 ```
 
-## Fewer changes, other modes, longer walks
+## Transfers, modes and walking limits
 
-One change at most:
+Limit the journey to one transfer.
 
 ```bash
 plan '{
@@ -60,11 +60,15 @@ plan '{
 08:02 to 09:27: walk 267 m, bus E (longwy) to PEM Gare, walk 106 m, rail RE (luxembourg) to Luxembourg, Gare Centrale, walk 52 m
 ```
 
-Three more fields change what is allowed. `"avoid_modes": ["rail"]` leaves out the trains, `"max_access_m": 2000` allows a walk of two kilometres at both ends instead of one, and `"walk_speed_mps": 1.6` is a brisk pace.
+You can adjust other search options independently.
 
-## Directions for a walk
+- `"avoid_modes": ["rail"]` excludes rail services.
+- `"max_access_m": 2000` increases the walking limit from one kilometre to two. The limit applies separately to the walk to the first stop and the walk from the last stop.
+- `"walk_speed_mps": 1.6` sets a brisk walking pace.
 
-With `walk_steps` every walk has its instructions, as data: an app writes the sentences in the language of its users. The way to the first bus:
+## Walking directions
+
+Enable `walk_steps` to get structured instructions for each walk. Your app can use the manoeuvre, direction, street name and distance to generate directions in the traveller's language. This example shows the walk to the first bus.
 
 ```bash
 curl -s http://127.0.0.1:8080/plan -H 'content-type: application/json' -d '{
@@ -82,9 +86,9 @@ curl -s http://127.0.0.1:8080/plan -H 'content-type: application/json' -d '{
 ["arrive","straight",null,1]
 ```
 
-## Other departures of the same ride
+## Alternative departures
 
-With `leg_alternatives` every ride lists other departures between its two stops, and says whether the rest of the journey still works with them. The next bus is at 09:34, too late for this train:
+Enable `leg_alternatives` to list alternative departures for each transit leg. Alternatives can use any route in the same feed, including services from other stops at the same boarding or alighting station. Each alternative indicates whether the traveller can still make the connections in the itinerary. Here the next bus leaves at 09:34, too late to catch the train.
 
 ```bash
 curl -s http://127.0.0.1:8080/plan -H 'content-type: application/json' -d '{
@@ -101,9 +105,9 @@ curl -s http://127.0.0.1:8080/plan -H 'content-type: application/json' -d '{
 ["09:34","E",false]
 ```
 
-## What an answer costs
+## Request timing and graph calls
 
-Every plan says how long it took and which graphs it asked:
+Each planning response reports the elapsed time and the graphs the core queried.
 
 ```bash
 curl -s http://127.0.0.1:8080/plan -H 'content-type: application/json' -d '{
@@ -113,7 +117,9 @@ curl -s http://127.0.0.1:8080/plan -H 'content-type: application/json' -d '{
 }' | jq -c '.timing | [.total_ms, .graph_calls], (.graphs[] | [.graph_id, .status, .calls])'
 ```
 
-Milliseconds and calls in all, then for each graph:
+The first row shows the total elapsed time in milliseconds and the number of graph calls. Each subsequent row gives the graph ID, status and call count.
+
+This sample uses the Luxembourg and Longwy feeds. It was published on 25 December 2026, before the search and import optimisations. The hardware and build revision were not recorded.
 
 ```json
 [6,17]
@@ -121,9 +127,9 @@ Milliseconds and calls in all, then for each graph:
 ["longwy","used",7]
 ```
 
-## When there is no answer
+## Errors and empty results
 
-An error has a code for programs and a message for people. Paris is not on this map:
+Errors include a machine-readable code and a human-readable message in English. For example, Paris lies outside the map used in this guide.
 
 ```bash
 curl -s http://127.0.0.1:8080/plan -H 'content-type: application/json' -d '{
@@ -136,13 +142,13 @@ curl -s http://127.0.0.1:8080/plan -H 'content-type: application/json' -d '{
 {"error":{"code":"outside_coverage","message":"origin is more than 500 m from the street network"}}
 ```
 
-A journey that cannot be found is no error: `itineraries` is then empty. If no timetable near one of the two ends covers the date, the error is `date_out_of_range`. [All codes](contracts.md#11-errors).
+A successful search can return an empty `itineraries` list. The core returns `date_out_of_range` if the date falls outside every feed's validity period. If the search finds no itinerary, the core also checks the origin and destination separately. It returns the same error if an endpoint has nearby feeds but none covers the date. See the [full list of error codes](contracts.md#11-errors).
 
 ## Stops and departures
 
-Everything beyond plans is in the gRPC API. These examples use [`grpcurl`](https://github.com/fullstorydev/grpcurl), which reads the methods from the core itself. A browser calls the same methods with gRPC-web, on the same port.
+Use the gRPC API for stop search and departure boards. The examples use [`grpcurl`](https://github.com/fullstorydev/grpcurl), which discovers methods through server reflection. Browsers can call the same methods over gRPC-web on the same port.
 
-A place by its name. Both networks stop here, each with a name and ids of its own, and the core has put the stops together:
+Search for a place by name. A **place** groups stops that represent the same station or stop, even across feeds. Here the two networks use different names and IDs for the same bus station.
 
 ```bash
 grpcurl -plaintext -d '{"query": "longwy bas", "limit": 1}' \
@@ -158,7 +164,7 @@ grpcurl -plaintext -d '{"query": "longwy bas", "limit": 1}' \
 ["longwy","99215R","Longwy-Bas espace bus"]
 ```
 
-The next departures of two of these stops. The text is what the operator writes on the vehicle, and that of Longwy is sometimes a code:
+Request the next departures from two of these stops. The headsign is the destination text supplied by the operator. Longwy sometimes supplies a code.
 
 ```bash
 grpcurl -plaintext -d '{
@@ -181,9 +187,9 @@ grpcurl -plaintext -d '{
 ["08:31","Rodange, Gare routière"]
 ```
 
-## How a chosen journey stands now
+## Refresh an itinerary
 
-An app that follows a journey sends its rides, as the plan named them. It gets back the present times and what is to spare at each change. Nothing is searched, and the core keeps nothing about the traveller:
+To track a journey, send the rides from the selected itinerary. A **ride** identifies a transit leg by feed, trip, service date and boarding and alighting indices. Include the time the traveller can reach the first stop and the walking time after each ride. The core returns updated times and the time available to board each vehicle. It runs no new journey search and stores no traveller data.
 
 ```bash
 grpcurl -plaintext -d '{
@@ -203,4 +209,4 @@ grpcurl -plaintext -d '{
 ["STATE_SCHEDULED","08:50","09:27",1418,"VERDICT_SAFE"]
 ```
 
-The first change is tight, with three minutes to spare, because the next bus would come an hour and a half later. `STATE_SCHEDULED` says that only the timetable is known. With [real time](more-data.md#delays-and-alerts) it is `STATE_LIVE`.
+The traveller has three minutes to catch the first bus. The core flags this as a tight connection because missing the bus would mean waiting about an hour and a half for the next departure. `STATE_SCHEDULED` means the ride uses scheduled times. If [real-time data](more-data.md#delays-and-alerts) updates or adds a stop time anywhere along the ride, the core reports `STATE_LIVE`.

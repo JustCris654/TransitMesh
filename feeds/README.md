@@ -1,40 +1,48 @@
-# Feeds of the example stacks
+# Feed catalogues for the example deployments
 
-These catalogs belong to the two Compose files at the root of the repository, which run TransitMesh over open data of Italy: an example with many networks, and what the project is tested with. TransitMesh does not need them. [The guide](../docs/index.md) shows how to run it over timetables of your own.
+The two Compose files in the repository root use open transport data from Italy. The project uses both deployments for testing. To run TransitMesh with your own timetables, follow the [setup guide](../docs/index.md). You won't need the Italian catalogues.
 
-| File | What is in it |
+| File | Contents |
 | --- | --- |
-| `catalog.json` | 10 networks of north-east Italy, for `docker-compose.yml`. Data in `data/` |
-| `italy.json` | 44 networks of the whole country, for `docker-compose.italy.yml`. Data in `data/italy/` |
-| `sharing.json` | 5 systems of shared vehicles, which the core reads live in both stacks |
-| `venice-no-bicycles.geojson` | The old town of Venice and the islands around it, where [nobody may take a bicycle](../docs/configuration.md#areas-without-bicycles). Both catalogs name it as `no_bicycles_file` in their `compose` block |
+| `catalog.json` | 10 networks in north-east Italy for `docker-compose.yml`. Downloads go in `data/`. |
+| `italy.json` | 44 networks across Italy for `docker-compose.italy.yml`. Downloads go in `data/italy/`. |
+| `sharing.json` | 5 vehicle sharing systems that the core polls in both deployments. |
+| `venice-no-bicycles.geojson` | [Bicycle exclusion areas](../docs/configuration.md#areas-without-bicycles) in Venice's historic centre and on nearby islands. Both catalogues reference this file as `no_bicycles_file` in the `compose` block. |
 
-Everything else follows from a catalog: what is downloaded, the Compose file, the names, the licences and the credits. `licence_name`, `licence_url` and `attribution` of each feed go to its graph, and from there to every client.
+Each feed is a timetable dataset served by a separate graph. The feed catalogue defines the downloads, Compose services, network names, licences and credits. Each graph sends its feed's `licence_name`, `licence_url` and `attribution` to the core, the journey planning service that supplies these details to clients.
 
-Only data with an open licence and without credentials is in a catalog. The licence is stated by the publisher or by the portal that publishes the data; for `mom-treviso` it is the one recorded in Transitland Atlas. The `skipped` list of each catalog has the feeds that were looked at and left out, with the reason. The same rules hold for the real-time sources, and for the systems of `sharing.json`.
+Include only openly licensed data available without credentials. Use the licence stated by the publisher or the distribution portal. For `mom-treviso`, the catalogue uses the licence recorded in Transitland Atlas. Each catalogue's `skipped` list explains why specific feeds were excluded. The same licence and access rules apply to real-time sources and to systems in `sharing.json`.
 
-## Get the data
+## Download and prepare the data
+
+Run the download script from the repository root.
 
 ```bash
 scripts/fetch-data.sh
 ```
 
-It downloads every timetable, cuts those that go beyond the area, marks in some of them the lines that [take bicycles](#bicycles-on-board), downloads the streets, loads each feed once in `tm-graph` if there is a release build, and writes what it did to `data/fetch-report.txt`. Files that are there already are kept.
+The script downloads timetables and street data, clips feeds where configured and applies [bicycle carriage rules](#bicycles-on-board). If a release build of `tm-graph` is available, the script tests each selected feed by loading it once. It writes a report to `data/fetch-report.txt` in the default deployment. The script reuses existing downloads where possible and regenerates prepared files when their inputs or settings change.
 
-| Setting | What it does |
+| Setting | Effect |
 | --- | --- |
-| `CATALOG=feeds/italy.json` | The other catalog, or one of your own. It needs the feed `actv-aut`, whose stops give the area of a small street map. |
-| `FORCE=1` | Download and prepare everything again, the streets too. |
-| `FEEDS=sta,actv-nav` | Only these timetables. |
-| `OSM_URL=...` | The streets from another place. The [mirror of openstreetmap.fr](https://download.openstreetmap.fr/extracts/europe/) has the same areas as Geofabrik. |
-| `SMOKE=0` | Do not load the feeds at the end. |
-| `REGION_WALK=cells` | Keep only the streets around the stops. The core then needs less memory, but towns between two groups of stops are missing, and a journey cannot start there. |
+| `CATALOG=feeds/italy.json` | Select the national catalogue, or supply your own path. The script needs the `actv-aut` feed to calculate the bounds of a small test map. |
+| `FORCE=1` | Download and prepare the data again, including the street map. |
+| `FEEDS=sta,actv-nav` | Limit timetable downloads to these feed IDs. Make sure the ACTV bus feed is already on disk if you exclude it. |
+| `OSM_URL=...` | Download a different street extract. The [openstreetmap.fr mirror](https://download.openstreetmap.fr/extracts/europe/) covers the same regions as Geofabrik. |
+| `SMOKE=0` | Skip the final feed import tests. |
+| `REGION_WALK=cells` | Keep streets near stops to reduce memory use. This requires Osmium and GTFS feeds. Towns between clusters of stops may lose street coverage. |
 
 ## Add or remove a feed
 
-1. Edit the catalog. Each feed has an `id`, a `feed_name`, an `operator`, a `service` name and a `port` for Compose, the `url` and the `file` it is saved as, and the texts of its licence: `licence_name`, `licence_url`, `attribution`. Copy a neighbour. `"usage": "open"` is required, and `request_headers` are refused.
-2. Optional: `"clip": {"source_file": "data/gtfs/x_full.zip", "to": "extract"}` cuts a national timetable to the area, `"format": "netex"` says that the feed is NeTEx, which is used as published, `"optional": true` lets the stack start without the feed, `bicycles` says which lines [take bicycles](#bicycles-on-board), and `realtime` lists open real-time sources in the form that [`--realtime`](../docs/configuration.md#real-time) takes.
-3. Write the Compose file again and check everything:
+1. Edit the catalogue. For a new feed, copy a similar entry. Set the `id`, `feed_name` and `operator`, the Compose `service` and `port`, the download `url` and destination `file`, and the licence fields `licence_name`, `licence_url` and `attribution`. Every feed requires `"usage": "open"`. The script rejects `request_headers`.
+2. Choose any optional settings that apply.
+   - `"clip": {"source_file": "data/gtfs/x_full.zip", "to": "extract"}` limits a GTFS feed to the map extract.
+   - `"format": "netex"` selects NeTEx. The graph reads these feeds as published, without clipping or bicycle rules.
+   - `"optional": true` lets the stack start without this feed. Keep at least one required feed.
+   - `bicycles` lists [route-specific bicycle rules](#bicycles-on-board).
+   - `realtime` lists public sources in [`--realtime` format](../docs/configuration.md#real-time).
+3. Update `EXPECTED_COUNTS` in `scripts/tests/test_feeds.py` to reflect the new feed count.
+4. Regenerate the Compose files and run the tests.
 
    ```bash
    python3 scripts/feeds.py compose                              # docker-compose.yml
@@ -42,21 +50,19 @@ It downloads every timetable, cuts those that go beyond the area, marks in some 
    python3 -m unittest discover -s scripts/tests
    ```
 
-   A catalog of your own needs a `compose` block that names its file, as in `feeds/italy.json`. Without one the command writes `docker-compose.yml`.
+For a custom catalogue, set the output file in a `compose` block as in `feeds/italy.json`. Otherwise the generator writes `docker-compose.yml`. Never edit generated Compose files by hand.
 
-4. Change the number of feeds in `EXPECTED_COUNTS` of `scripts/tests/test_feeds.py`.
+## GTFS clipping
 
-Do not edit the Compose files by hand.
+`scripts/clip-gtfs.py` retains trips with at least two calls inside the selected area. It keeps the boarding stops those trips serve and their parent stations. If a trip leaves and re-enters the area, the last stop before the gap connects directly to the first stop after it. Before discarding stops outside the area, the script interpolates missing times between timed stops using the full trip.
 
-## What a cut does
+The script removes unused routes, services and shapes. It trims shape points to a padded bounding box and strips numeric operator prefixes from matching route short names. It copies the remaining files unchanged.
 
-`scripts/clip-gtfs.py` keeps the stops inside the area and their stations. A trip that leaves the area and comes back keeps its stops inside, and the gap becomes one hop. A missing time is interpolated on the whole trip before the stops outside are dropped. Trips with fewer than two stops left are dropped, and so are the lines, services and shapes that nothing uses any more. The rest of the files is copied.
-
-For trains the script also puts the points of a line in order. In the national NeTEx file of Trenitalia many points between two stations are in the wrong order, so that a line runs back and forth. After the cut 22 of the 74,710 ways between two stations are still wrong. Most ways have no point between the stations at all and are straight on the map.
+The script also corrects the order of misplaced shape points. In Trenitalia's national NeTEx source, some station points appear too early in the sequence. The converted GTFS shapes can therefore double back between stations. In the check published on 24 December 2026 with commit `33a8e616`, 22 of 74,710 interstation segments were still excessively long after clipping. The exact feed edition and hardware were not recorded. Most segments have no intermediate shape points and appear as straight lines on the map.
 
 ## Bicycles on board
 
-A journey with a bicycle on board uses only the trips of which the timetable says that they take one, in `bikes_allowed` of GTFS, and most timetables say nothing. A feed in a catalog can therefore have rules, each with the page of the operator that it comes from:
+The planner allows bicycles on board only when the timetable explicitly permits them. Most GTFS feeds do not specify permission in `bikes_allowed`. To supplement a feed, add rules backed by the operator's published policy. Each rule must link to the policy over HTTPS.
 
 ```json
 "bicycles": [
@@ -68,29 +74,33 @@ A journey with a bicycle on board uses only the trips of which the timetable say
 ]
 ```
 
-When `scripts/feeds.py` prepares the feed, it writes them into `bikes_allowed` of `trips.txt`, also where the publisher says something else. `routes` are short names or ids of lines. If two rules disagree about one line, preparation fails and the file in use stays in place. Everything else in the feed stays as it is, and the file as published is kept too: `x_published.zip` next to `x.zip`, or the `source_file` of a cut.
+When preparing the feed, `scripts/feeds.py` writes the rules to `bikes_allowed` in `trips.txt`, overriding any conflicting publisher values. The `routes` list accepts route short names and IDs. If two rules assign different permissions to the same route, even through different identifiers, preparation fails and the current file stays in place. The rules leave the rest of the feed unchanged. The script retains the original download as `x_published.zip` beside `x.zip`, or as the `source_file` for a clipped feed.
 
-There is a rule only where the page clearly says yes or no for a bicycle that is not folded. A ticket, a reservation or few places are still a yes. "Only on some vehicles" or "only at some hours" is no rule, because the timetable does not tell these trips apart: this is why the regional trains of Trenitalia and Trenord have none. A NeTEx feed takes no rules.
+Add a rule only if the operator explicitly permits or prohibits unfolded bicycles. A requirement to buy a ticket or make a reservation, or a limit on capacity, still permits carriage. Conditions such as "Only on some vehicles" or "only at some hours" cannot be applied reliably to individual trips in these feeds. This is why the catalogues omit rules for Trenitalia regional trains and Trenord. NeTEx feeds do not accept catalogue rules.
 
-A rule is for a whole line, as `bikes_allowed` is for a whole trip. The timetable cannot say that a bicycle may not get on or off at one stop, so a journey can do it where the operator forbids it: at Caroman, on line 11 of the ferries of Venice. When the publisher gives a line another name its rule is lost; the nightly [renewal](../docs/deploy.md#keep-the-timetables-fresh) then prints `no route` with the name.
+A catalogue rule applies to a whole route, and `bikes_allowed` applies to a whole trip. Neither can express a restriction on boarding or alighting at a particular stop. For example, the planner may suggest boarding or alighting with a bicycle at Caroman on Venice ferry line 11, where the operator prohibits it. If a route name changes and a rule no longer matches, the [nightly update](../docs/deploy.md#timetable-updates) reports `no route` followed by the unmatched name.
 
-The credit of a feed with rules, as of one that is cut, ends with `, con modifiche` for the clients: licences such as CC BY ask to say that the data was changed. `scripts/feeds.py` adds it; the catalogs keep the text of the publisher.
+For clipped feeds and feeds with bicycle rules, `scripts/feeds.py` appends `, con modifiche` to the attribution clients receive. This discloses the modification for licences such as CC BY. Keep the publisher's original text in the catalogue.
 
-## Renew every night
+## Nightly updates
 
-`python3 scripts/feeds.py renew` works as [Deploy](../docs/deploy.md#keep-the-timetables-fresh) describes it. For these stacks, from cron:
+Use `python3 scripts/feeds.py renew` as described in the [deployment guide](../docs/deploy.md#timetable-updates). For the north-east stack, add the following entry to cron.
 
 ```
 15 3 * * * cd /srv/transitmesh && python3 scripts/feeds.py renew --restart 'docker compose restart {service}'
 ```
 
-For the whole of Italy put `--catalog feeds/italy.json` before `renew` and `-f docker-compose.italy.yml` after `docker compose`. When the catalog says something else about how to prepare a feed, `renew` prepares the edition in use again. It does the timetables only: after an update of the repository run `scripts/fetch-data.sh` once, which also makes `osm/parking.osm.pbf` and `osm/boundaries.osm.pbf` out of the streets. Without the first no car is offered, and no parking place for bicycles is known.
+For the national stack, insert `--catalog feeds/italy.json` before `renew` and `-f docker-compose.italy.yml` after `docker compose`. When preparation settings change, `renew` reprocesses the current feed. It updates timetables only.
 
-`scripts/dev.sh` runs the north-east stack without Docker, with a release build and the web app in development mode. It needs bash 4 or later, which macOS does not have by itself (`brew install bash`). `FEEDS=actv-aut,trenitalia-veneto scripts/dev.sh` starts only some of the networks.
+After updating the repository, run `scripts/fetch-data.sh` once to prepare the map extracts too. The script produces `osm/parking.osm.pbf` and `osm/boundaries.osm.pbf`. Without the parking extract, the planner cannot suggest car parks or identify bicycle parking facilities.
 
-## Things to know
+## Local development
 
-- **Timetables end.** Some publishers post a new file every few weeks, such as the ferries of Venice and the buses of Tuscany. A date outside a timetable is reported as such. A command for every night [keeps them fresh](../docs/deploy.md#keep-the-timetables-fresh).
-- **Some addresses change.** Those of TPER name a version, which the script reads from the page of the publisher. Those of the Swiss feed and of the operators around Milan name a file or a year, and need a new `url` in the catalog when the publisher posts the next one.
-- **Gaps on the map are gaps in the open data.** Large parts of Abruzzo, Molise, Umbria and Basilicata publish nothing open, and there only trains and coaches are found. Padova and Vicenza have no open feed of their town buses.
-- **Walks to a stop** are up to 1 km unless a request says more, so a place farther than that from every stop has no journey.
+`scripts/dev.sh` runs the north-east stack without Docker. It builds the Rust services in release mode and starts the web development server. Use Bash 4 or later. On macOS, install a newer version with `brew install bash`. To start a subset of networks, run `FEEDS=actv-aut,trenitalia-veneto scripts/dev.sh`.
+
+## Coverage and maintenance
+
+- **Validity dates.** Some publishers, including the Venice ferry and Tuscany bus operators, issue timetables every few weeks. The core reports dates outside feed validity. [Schedule nightly updates](../docs/deploy.md#timetable-updates) to keep feeds current.
+- **Download URLs.** The script resolves versioned TPER URLs from the publisher's page. For the Swiss feed and operators around Milan, update the `url` in the catalogue when the publisher changes the file name or timetable year.
+- **Local service gaps.** In much of Abruzzo, Molise, Umbria and Basilicata, the catalogues cover only trains and coaches because open local feeds were unavailable. They also lack open city bus feeds for Padova and Vicenza.
+- **Walking distance.** By default the planner allows up to 1 km on foot to the first stop and another kilometre from the last stop. If all stops are farther away, increase the walking limit or enable another access mode.

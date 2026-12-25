@@ -1,4 +1,4 @@
-# SIRI real time
+# SIRI support
 
 `tm-graph` reads three SIRI 2.0 / 2.1 services: Estimated Timetable (ET),
 Vehicle Monitoring (VM) and Situation Exchange (SX). The code is in

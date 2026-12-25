@@ -23,12 +23,12 @@ const SECTIONS = [
     id: 'guide',
     name: 'Guide',
     pages: [
-      ['docs/index.md', 'Start here'],
-      ['docs/examples.md', 'Ask for journeys'],
-      ['docs/more-data.md', 'Live data and vehicles'],
-      ['docs/deploy.md', 'Deploy'],
+      ['docs/index.md', 'Getting started'],
+      ['docs/examples.md', 'Journey planning examples'],
+      ['docs/more-data.md', 'Real-time data and vehicles'],
+      ['docs/deploy.md', 'Deployment'],
       ['docs/configuration.md', 'Configuration'],
-      ['docs/data-licences.md', 'Licences of the data'],
+      ['docs/data-licences.md', 'Data licences'],
     ],
   },
   {
@@ -41,21 +41,21 @@ const SECTIONS = [
   },
   {
     id: 'internals',
-    name: 'How it works',
+    name: 'Internals',
     pages: [
       ['docs/internals/index.md', 'Architecture'],
-      ['docs/internals/plan-in-motion.md', 'A plan in motion'],
-      ['docs/internals/search.md', 'The search'],
-      ['docs/internals/graphs.md', 'The timetables'],
+      ['docs/internals/plan-in-motion.md', 'Journey search in motion'],
+      ['docs/internals/search.md', 'Search algorithm'],
+      ['docs/internals/graphs.md', 'Timetable import'],
       ['docs/internals/streets.md', 'Streets and vehicles'],
-      ['docs/internals/hot-reload.md', 'Networks at run time'],
-      ['docs/internals/performance.md', 'Speed and size'],
-      ['docs/internals/siri.md', 'SIRI real time'],
+      ['docs/internals/hot-reload.md', 'Graph registration and hot reload'],
+      ['docs/internals/performance.md', 'Performance and memory'],
+      ['docs/internals/siri.md', 'SIRI support'],
       ['docs/contracts.md', 'Contract', [
         ['contracts.html', 'Conventions', [1]],
         ['contracts/graph.html', 'Graph API', [2]],
         ['contracts/core.html', 'Core API', [3]],
-        ['contracts/use.html', 'Use and defaults', [4, 5, 6]],
+        ['contracts/use.html', 'Graph queries, defaults and scope', [4, 5, 6]],
       ]],
     ],
   },
@@ -63,7 +63,7 @@ const SECTIONS = [
 
 /** Addresses of pages that are no more, and where their readers go now. */
 const MOVED = {
-  'feeds.html': 'deploy.html#an-example-with-many-networks',
+  'feeds.html': 'deploy.html#italian-example-deployments',
   'internals/decisions.html': 'internals/index.html',
 }
 
@@ -287,7 +287,7 @@ function apiIndex(page) {
 function bigIndex(groups, hint = 'Filter') {
   const list = groups.map(({ head, items, more = [] }) => `<div class="group">${head}<ul>${[...items, ...more].join('')}</ul></div>`).join('')
   return `<button class="index-button" type="button" aria-haspopup="dialog">Index</button>
-<nav class="index big" aria-label="Index"><input type="search" placeholder="${hint}" aria-label="${hint}" autocomplete="off" spellcheck="false">${list}<p class="empty" hidden>Nothing has this name.</p></nav>`
+<nav class="index big" aria-label="Index"><input type="search" placeholder="${hint}" aria-label="${hint}" autocomplete="off" spellcheck="false">${list}<p class="empty" hidden>No matching entries.</p></nav>`
 }
 
 function layout(page, { html, headings }) {
@@ -308,8 +308,8 @@ function layout(page, { html, headings }) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${isHome ? 'TransitMesh: plan journeys across networks' : `${title} | TransitMesh`}</title>
-<meta name="description" content="A journey planner for public transport over any number of GTFS and NeTEx timetables">
+<title>${isHome ? 'Plan public transport journeys across networks | TransitMesh' : `${title} | TransitMesh`}</title>
+<meta name="description" content="Run TransitMesh with OpenStreetMap and your own GTFS or NeTEx feeds to plan public transport journeys across networks.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="${to('assets/icon.svg')}" type="image/svg+xml">
 <link rel="preload" href="${to('assets/next-latin.woff2')}" as="font" type="font/woff2" crossorigin>
@@ -317,7 +317,7 @@ function layout(page, { html, headings }) {
 <script type="module" src="${to('assets/site.js')}"></script>
 </head>
 <body${kind && ` class="${kind}"`}>
-<a class="skip" href="#content">Skip to the text</a>
+<a class="skip" href="#content">Skip to main content</a>
 <header>
 <div class="bar">
 <a class="name" href="${to('index.html')}"><img src="${to('assets/icon.svg')}" alt="" width="24" height="24">TransitMesh</a>
@@ -331,8 +331,8 @@ ${reference ? '' : `<nav class="menu" aria-label="${page.section.name}"><details
 <article>
 ${html}
 </article>
-<nav class="steps" aria-label="Next pages">${step(siblings[at - 1], 'prev', 'Before')}${step(siblings[at + 1], 'next', 'Next')}</nav>
-<footer><a href="${GITHUB}/${page.html ? 'tree' : 'blob'}/main/${page.source}">${page.html ? 'The proto files' : 'This page'} on GitHub</a><span>TransitMesh is free software under the GPL-3.0.</span></footer>
+<nav class="steps" aria-label="Page navigation">${step(siblings[at - 1], 'prev', 'Previous')}${step(siblings[at + 1], 'next', 'Next')}</nav>
+<footer><a href="${GITHUB}/${page.html ? 'tree' : 'blob'}/main/${page.source}">${page.html ? 'Protocol buffer definitions' : 'This page'} on GitHub</a><span>TransitMesh is free software under the GPL-3.0.</span></footer>
 </main>
 ${index(page, headings)}
 </div>
@@ -349,7 +349,7 @@ for (const page of pages) {
 }
 for (const [out, target] of Object.entries(MOVED)) {
   const to = relative(out, target)
-  writeFileSync(join(dist, out), `<!doctype html><html lang="en"><meta charset="utf-8"><title>Moved</title><meta http-equiv="refresh" content="0; url=${to}"><p>This page is now <a href="${to}">here</a>.</p></html>\n`)
+  writeFileSync(join(dist, out), `<!doctype html><html lang="en"><meta charset="utf-8"><title>Page moved | TransitMesh</title><meta http-equiv="refresh" content="0; url=${to}"><p><a href="${to}">Go to the new location</a>.</p></html>\n`)
 }
 cpSync(join(repo, 'docs/images'), join(dist, 'images'), { recursive: true })
 cpSync(join(here, 'assets'), join(dist, 'assets'), { recursive: true })

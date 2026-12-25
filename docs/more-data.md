@@ -1,10 +1,10 @@
-# Live data and vehicles
+# Real-time data and vehicles
 
-A map and timetables are enough to plan. The core and the graphs can read more, and each source on this page is optional. The examples go on from [the guide](index.md), with Luxembourg and Longwy.
+You can plan journeys with just a street map and timetables. This page shows how to add optional data sources to the Luxembourg and Longwy networks in the [setup guide](index.md).
 
 ## Delays and alerts
 
-A graph reads the real-time data of its own network. Each source is one more option, `--realtime KIND=URL`. Longwy publishes two without a key. Stop its graph and start it again with them:
+Configure each graph to read real-time updates for its own feed. Add one `--realtime KIND=URL` option per source. Longwy publishes trip updates and vehicle positions without requiring an API key. Stop the Longwy graph and restart it with both sources.
 
 ```bash
 TM_REGISTER_TOKEN=a-long-secret \
@@ -17,13 +17,13 @@ TM_REGISTER_TOKEN=a-long-secret \
   --realtime gtfs-rt=https://proxy.transport.data.gouv.fr/resource/tgl-longwy-gtfs-rt-vehicle-position
 ```
 
-Every 30 seconds the graph asks them, and lays what they say over its timetable. Plans then use the predicted times, and leave out trips that are cancelled. A plan for next week does not change, and at night a source has nothing to say.
+By default, the graph polls each source every 30 seconds and overlays updates on the timetable. The planner uses predicted times and excludes canceled trips. Even without a trip update, the graph can use a recent vehicle position to correct a departure time at a boarding stop. Updates apply to specific service dates, so a delay today won't affect the same trip next week. Overnight, a source may return no updates.
 
-`KIND` is `gtfs-rt` for any GTFS Realtime message, or `siri-et`, `siri-vm` and `siri-sx` for [SIRI Lite](internals/siri.md). A source has to use the ids of the timetable that the graph has loaded. One that asks for a key cannot be read.
+Set `KIND` to `gtfs-rt` for GTFS Realtime messages. For [SIRI Lite](internals/siri.md), use `siri-et`, `siri-vm` or `siri-sx`. Choose sources whose identifiers match the loaded timetable. Use public endpoints that require no custom authentication headers.
 
 ## Shared bicycles, scooters and cars
 
-The core reads systems of shared vehicles in the [GBFS](https://gbfs.org) format, with or without stations. Name them in a file, here `data/border/sharing.json`:
+The core reads [GBFS](https://gbfs.org) data for station-based and free-floating vehicle sharing systems. List the systems in a JSON file. For this example, save the following as `data/border/sharing.json`.
 
 ```json
 {
@@ -40,9 +40,9 @@ The core reads systems of shared vehicles in the [GBFS](https://gbfs.org) format
 }
 ```
 
-`url` is the file where the system lists all its others. The core must reach it without a key and without being sent to another address.
+Set `url` to the GBFS discovery document, which lists the system's feeds. The core must be able to fetch the document directly, without authentication or redirects.
 
-Give the file to the core with `TM_SHARING_FILE=data/border/sharing.json` and restart it. A plan uses the vehicles when the request asks for them:
+Restart the core with `TM_SHARING_FILE=data/border/sharing.json`. Specify the vehicle types to consider in each request. This example includes shared bicycles.
 
 ```bash
 plan '{
@@ -60,26 +60,28 @@ plan '{
 11:22 to 13:10: walk 296 m, bus E (longwy) to Home City, walk 15 m, bus 732 (luxembourg) to Rodange, Gare routière, walk 30 m, rail RB (luxembourg) to Luxembourg, Gare Centrale, walk 52 m
 ```
 
-The core knows where vehicles stand now, not where they will be. For another day the answer supposes that they stay there. `sharing_modes` takes `bicycle`, `scooter`, `moped` and `car`.
+For shared rides starting within 30 minutes of the current time, the core uses the latest reports of vehicle and dock availability. For later rides, the core considers only station pickups. It uses the modes each station offers, regardless of current stock. It cannot predict availability. `sharing_modes` accepts `bicycle`, `scooter`, `moped` and `car`.
 
 ## The traveller's own bicycle or car
 
-A traveller can also use a vehicle of their own. The core needs to know where one may leave it, and the map has that. Take the parking places out of it:
+To include parking in a journey, extract bicycle parking facilities and car parks from the same OpenStreetMap data you used for the street network.
 
 ```bash
 osmium tags-filter data/border/streets.osm.pbf nwr/amenity=bicycle_parking,parking -o data/border/parking-raw.osm.pbf
 osmium add-locations-to-ways data/border/parking-raw.osm.pbf -f pbf,add_metadata=false -o data/border/parking.osm.pbf
 ```
 
-Restart the core with `TM_PARKING_PATH=data/border/parking.osm.pbf`. Without this file no car can be used, and a bicycle or a kick scooter can only be left at stations, where the answer says that no place for it is known.
+Restart the core with `TM_PARKING_PATH=data/border/parking.osm.pbf`. Without a parking extract, the planner cannot suggest a car park. For bicycles and kick scooters, it can still suggest parking at rail, metro and ferry stops, with an explicit indication that no facility is known.
 
-`own_vehicle` in a request says which vehicle, `bicycle`, `scooter` or `car`, and what it may be used for:
+In `own_vehicle`, specify the mode (`bicycle`, `scooter` or `car`) and the permitted uses.
 
-- `whole_way`: from door to door. For a bicycle or a kick scooter.
-- `park`: to a stop, leave it there, and go on by public transport. For every vehicle.
-- `on_board`: take it along on the trains and buses that allow it. For a bicycle.
+- `whole_way` covers the entire journey by bicycle or kick scooter.
+- `park` combines a bicycle, kick scooter or car with public transport. The traveller parks near a stop and walks to board.
+- `on_board` lets the traveller take a bicycle on transit services that explicitly permit it.
 
-By bicycle to the train, half an hour earlier in Luxembourg than with the bus. The journeys without the vehicle stay in the list:
+### Cycle to the station
+
+In this example, cycling to the train gets you to Luxembourg half an hour earlier than taking the bus to the station. The response still includes the itineraries available without a bicycle.
 
 ```bash
 plan '{
@@ -99,7 +101,7 @@ plan '{
 09:30 to 11:10: walk 267 m, bus E (longwy) to Home City, walk 15 m, bus 732 (luxembourg) to Rodange, Gare routière, walk 30 m, rail RB (luxembourg) to Luxembourg, Gare Centrale, walk 52 m
 ```
 
-The end of the first leg says where to leave the bicycle:
+Inspect the destination of the first leg to find the bicycle parking facility.
 
 ```bash
 curl -s http://127.0.0.1:8080/plan -H 'content-type: application/json' -d '{
@@ -129,7 +131,9 @@ curl -s http://127.0.0.1:8080/plan -H 'content-type: application/json' -d '{
 }
 ```
 
-In the evening the bicycle is still there. Send its position and `parking_id` with the request, and the way home ends with it:
+### Collect a parked vehicle
+
+For the return journey, send the coordinates and `parking_id` of the facility where you parked. The planner can then route you back to the bicycle for the ride home.
 
 ```bash
 plan '{
@@ -153,9 +157,11 @@ plan '{
 07:33 to 08:37: walk 52 m, rail RE (luxembourg) to Longwy, Gare, walk 120 m, bus E (longwy) to Abbé D'ollières, walk 264 m
 ```
 
-The last two are the first journeys of the next morning without the bicycle: no bus goes up to Lexy in the evening.
+The last two itineraries are the first departures the following morning without the bicycle. No evening bus in these feeds serves Lexy on the return journey.
 
-By car to a station with a car park:
+### Drive to the station
+
+Use the car option to find a station with a suitable car park.
 
 ```bash
 plan '{
@@ -175,20 +181,20 @@ plan '{
 09:30 to 11:10: walk 267 m, bus E (longwy) to Home City, walk 15 m, bus 732 (luxembourg) to Rodange, Gare routière, walk 30 m, rail RB (luxembourg) to Luxembourg, Gare Centrale, walk 52 m
 ```
 
-### A bicycle on board
+### Take a bicycle on board
 
-`on_board` uses only trips of which the timetable says that they take a bicycle: `bikes_allowed` in GTFS, the facilities of a journey in NeTEx. Most timetables say nothing, these two as well, and then no trip takes one. `own_vehicles` in `GET /info` lists what a core can do with the data that it has.
+Include `on_board` in the list of bicycle uses to find itineraries where every transit leg explicitly permits bicycles. The graph reads `bikes_allowed` in GTFS and, in NeTEx, the bicycle facilities of a service journey or, if it states none, of its line. Neither example feed specifies permission, so the planner offers no bicycle carriage on these networks. Check `own_vehicles` in `GET /info` for the modes and uses available with the loaded data.
 
-If the operator says on its pages which lines take bicycles, you can write that into your copy of a GTFS file: `bikes_allowed` is a column of `trips.txt`. A changed file needs [a word in its credit](data-licences.md).
+If the operator publishes a route's bicycle policy, you can apply it to your copy of a GTFS feed by setting the `bikes_allowed` column in `trips.txt`. [Disclose the modification in the attribution](data-licences.md).
 
-### What to know
+### Routing limits and assumptions
 
-- The times are without traffic and without hills. In the morning around a large town a car looks faster than it is.
-- `max_ride_s` is the longest way on the vehicle to a stop: 20 minutes for a bicycle, 15 for a kick scooter and 30 for a car. With `parked_at` it is 60 minutes for all of them, because there is only one way home. The request can say otherwise, from 5 to 60 minutes. The whole way may take 90 minutes by bicycle and 45 by kick scooter.
-- Parking places are as good as the map is. Nobody knows how many are free, and a car park beside a station can have rules that the map does not have.
-- A yes to a bicycle on board can have conditions, such as a ticket or a reservation, that the timetable does not tell.
-- A bicycle is pushed where the map says that riding is forbidden. If a place does not even allow that, and the map does not know, [draw the area](configuration.md#areas-without-bicycles).
+- Driving times exclude traffic delays and may be optimistic during the morning peak. Cycling times ignore gradients.
+- `max_ride_s` limits travel time on the vehicle to, from or between stops, excluding pickup and parking time. The defaults are 20 minutes for a bicycle, 15 for a kick scooter and 30 for a car. With `parked_at`, the default is 60 minutes for all three. You can set a limit from 5 to 60 minutes, expressed in seconds. Cycling between transit legs is also capped at 15 minutes. Direct journeys can take up to 90 minutes by bicycle and 45 by kick scooter.
+- The core checks mapped access and maximum stay restrictions when selecting parking. OpenStreetMap may omit local restrictions, and the planner has no live occupancy data.
+- Operators may require a bicycle ticket or reservation even if the timetable omits these conditions.
+- Where cycling is prohibited, the planner assumes you can push the bicycle if pedestrian access and local rules allow it. If pushing is also prohibited and the restriction is missing from the map, [define an exclusion area](configuration.md#areas-without-bicycles).
 
 ## Addresses
 
-The core knows stops and coordinates, not addresses. An app that lets people type one needs a geocoder. The web app works with [Pelias](https://pelias.io): see [its README](../web/README.md#addresses-and-places).
+The core accepts stops and coordinates. To search by street address, connect your app to a geocoder. The web app supports [Pelias](https://pelias.io). See [Addresses and places](../web/README.md#addresses-and-places) for setup instructions.

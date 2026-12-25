@@ -1,4 +1,4 @@
-# A plan in motion
+# Journey search in motion
 
 The core knows the streets and the stops, and the timetables are somewhere else. Watch it ask for what it needs, round after round, until it has the journey.
 
@@ -10,4 +10,4 @@ The core knows the streets and the stops, and the timetables are somewhere else.
 
 <!-- /interactive -->
 
-These are three real plans over ten networks of the [example stack](../deploy.md#an-example-with-many-networks), recorded on 24 December 2026 and slowed down: the real ones took a few milliseconds. [The search](search.md) explains the rounds.
+These are three real plans over ten networks of the [example stack](../deploy.md#italian-example-deployments), recorded on 24 December 2026 and slowed down: the real ones took a few milliseconds. [The search](search.md) explains the rounds.
