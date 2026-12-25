@@ -265,7 +265,16 @@ impl Router<'_> {
             (edge.a, at_a, snap.along_mm),
             (edge.b, at_b, rest_mm),
         ]
-        .map(|(v, access, mm)| (v, self.time(access, mm, on_foot).map(|ms| off_ms + ms)))
+        .map(|(v, access, mm)| {
+            // At the junction no part of this oneway is travelled. A zero-length
+            // street itself can be a barrier and still needs its access check.
+            let ms = if mm == 0 && edge.street.length_mm() != 0 {
+                Some(0)
+            } else {
+                self.time(access, mm, on_foot)
+            };
+            (v, ms.map(|ms| off_ms + ms))
+        })
     }
 
     /// Time between two places on the same edge, along that edge only: on the
