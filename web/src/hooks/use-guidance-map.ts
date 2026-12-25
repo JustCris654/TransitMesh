@@ -8,7 +8,7 @@ import { isAboard, type GuidanceState } from '../guidance/state.ts'
 import { getBoardM } from '../guidance/track.ts'
 import { getMark, getTurnPoint, type Mark } from '../guidance/view.ts'
 import { toLonLat } from '../lib/geo.ts'
-import { isTransitLeg, resolveLegColors } from '../lib/legs.ts'
+import { isTransitLeg, lineCasing, resolveLegColors } from '../lib/legs.ts'
 
 /**
  * The map during guidance: the way with the part already covered, the stops of
@@ -148,7 +148,7 @@ function getMeasuredAlong(s: GuidanceState) {
 
 function toWay(s: GuidanceState): FeatureCollection {
   const { legs } = s.itinerary
-  const add = (coordinates: [number, number][], properties: { kind: 'covered' | 'walk' | 'ride'; color: string }): Feature[] =>
+  const add = (coordinates: [number, number][], properties: { kind: 'covered' | 'walk' | 'ride'; color: string; casing?: string }): Feature[] =>
     coordinates.length < 2 ? [] : [{ type: 'Feature', geometry: { type: 'LineString', coordinates }, properties }]
   const features = legs.flatMap((leg, index) => {
     const { path, stops, board, alight } = s.tracks[index]
@@ -160,7 +160,7 @@ function toWay(s: GuidanceState): FeatureCollection {
     const coveredM = index < s.legIndex || s.phase === 'done' ? endM : !isCurrent ? startM : isAboard(s) ? getMeasuredAlong(s) : s.phase === 'walk' && !isRide ? (s.alongM ?? 0) : startM
     return [
       ...add(slicePath({ path, fromM: startM, toM: Math.min(coveredM, endM) }), { kind: 'covered', color: COVERED_COLOR }),
-      ...add(slicePath({ path, fromM: Math.max(startM, coveredM), toM: endM }), { kind, color }),
+      ...add(slicePath({ path, fromM: Math.max(startM, coveredM), toM: endM }), { kind, color, casing: lineCasing(color) }),
     ]
   })
   return { type: 'FeatureCollection', features }
@@ -202,7 +202,7 @@ function addLayers(map: MapLibreMap) {
   const round = { 'line-join': 'round', 'line-cap': 'round' } as const
   map.addLayer({ id: 'guide-covered', type: 'line', source: WAY_SOURCE, filter: isKind('covered'), layout: round, paint: { 'line-color': COVERED_COLOR, 'line-width': 5, 'line-opacity': 0.75 } })
   map.addLayer({ id: 'guide-walk', type: 'line', source: WAY_SOURCE, filter: isKind('walk'), layout: { 'line-join': 'round' }, paint: { 'line-color': ME_COLOR, 'line-width': 6, 'line-dasharray': [1.2, 0.8] } })
-  map.addLayer({ id: 'guide-ride-casing', type: 'line', source: WAY_SOURCE, filter: isKind('ride'), layout: round, paint: { 'line-color': '#FFFFFF', 'line-width': 10 } })
+  map.addLayer({ id: 'guide-ride-casing', type: 'line', source: WAY_SOURCE, filter: isKind('ride'), layout: round, paint: { 'line-color': ['get', 'casing'], 'line-width': 10 } })
   map.addLayer({ id: 'guide-ride', type: 'line', source: WAY_SOURCE, filter: isKind('ride'), layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': 6 } })
   map.addLayer({ id: 'guide-stop', type: 'circle', source: STOPS_SOURCE, filter: ['!', ['get', 'isTarget']], paint: { 'circle-radius': 4, 'circle-color': '#FFFFFF', 'circle-stroke-width': 2, 'circle-stroke-color': ['get', 'color'] } })
   map.addLayer({ id: 'guide-target', type: 'circle', source: STOPS_SOURCE, filter: ['get', 'isTarget'], paint: { 'circle-radius': 8, 'circle-color': '#FFFFFF', 'circle-stroke-width': 4, 'circle-stroke-color': ['get', 'color'] } })

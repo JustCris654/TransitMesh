@@ -12,6 +12,7 @@ export interface LayerSwitch {
 }
 
 export interface CoverageLegendProps {
+  compact?: boolean
   coverage: CoverageEntry[]
   /** Optional graphs that did not answer when the core started. */
   unavailableGraphs: string[]
@@ -34,6 +35,7 @@ export interface CoverageLegendProps {
  * live layers.
  */
 export function CoverageLegend({
+  compact = false,
   coverage,
   unavailableGraphs,
   isVisible,
@@ -46,13 +48,18 @@ export function CoverageLegend({
   onToggleStopFeed,
 }: CoverageLegendProps) {
   // On a phone the open list would cover a good part of the map.
-  const [isListOpen, setIsListOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 768)
+  const [isListOpen, setIsListOpen] = useState(() => !compact && (typeof window === 'undefined' || window.innerWidth >= 1024))
+  const [wasCompact, setWasCompact] = useState(compact)
+  if (compact !== wasCompact) {
+    setWasCompact(compact)
+    if (compact) setIsListOpen(false)
+  }
   const listId = useId()
   const networkCount = coverage.length + unavailableGraphs.length
   if (networkCount === 0) return null
   const closeUps = [...(isStopsVisible ? ['le fermate'] : []), ...liveLayers.flatMap((layer) => (layer.isVisible && layer.closeUpName ? [layer.closeUpName] : []))]
   return (
-    <section className="legend" aria-label="Reti di trasporto">
+    <section className={compact && !isListOpen ? 'legend legend--compact' : 'legend'} aria-label="Reti di trasporto">
       <button
         type="button"
         className="legend__header"
@@ -65,47 +72,49 @@ export function CoverageLegend({
           {isListOpen ? '▴' : '▾'}
         </span>
       </button>
-      <label className="legend__toggle">
-        <input type="checkbox" checked={isVisible} onChange={(event) => onToggle(event.target.checked)} />
-        <span>Aree delle reti</span>
-      </label>
-      <label className="legend__toggle">
-        <input type="checkbox" checked={isStopsVisible} onChange={(event) => onToggleStops(event.target.checked)} />
-        <span>Fermate</span>
-      </label>
-      {liveLayers.map((layer) => (
-        <label key={layer.label} className="legend__toggle">
-          <input type="checkbox" checked={layer.isVisible} onChange={(event) => layer.onToggle(event.target.checked)} />
-          <span>{layer.label}</span>
+      <div className="legend__body">
+        <label className="legend__toggle">
+          <input type="checkbox" checked={isVisible} onChange={(event) => onToggle(event.target.checked)} />
+          <span>Aree delle reti</span>
         </label>
-      ))}
-      {!isStopsZoom && closeUps.length > 0 && <p className="legend__hint">Avvicina la mappa per vedere {closeUps.join(' e ')}</p>}
-      <ul id={listId} className="legend__list" hidden={!isListOpen}>
-        {coverage.map((entry) => (
-          <li key={entry.feedId} title={`${entry.name}: ${entry.stopCount} fermate`}>
-            <label className="legend__network">
-              <input
-                type="checkbox"
-                checked={visibleStopFeeds.includes(entry.feedId)}
-                disabled={!isStopsVisible}
-                aria-label={`Fermate ${entry.operator}`}
-                onChange={(event) => onToggleStopFeed({ feedId: entry.feedId, isVisible: event.target.checked })}
-              />
-              <span className="legend__swatch" style={{ borderColor: entry.color, background: `${entry.color}14` }} aria-hidden="true" />
-              <span className="legend__name">{entry.operator}</span>
-              {/* A core newer than this page can have a mode without a label here. */}
-              <span className="legend__modes">{entry.modes.map((mode) => MODE_LABELS[mode]?.toLowerCase()).join(', ')}</span>
-            </label>
-          </li>
+        <label className="legend__toggle">
+          <input type="checkbox" checked={isStopsVisible} onChange={(event) => onToggleStops(event.target.checked)} />
+          <span>Fermate</span>
+        </label>
+        {liveLayers.map((layer) => (
+          <label key={layer.label} className="legend__toggle">
+            <input type="checkbox" checked={layer.isVisible} onChange={(event) => layer.onToggle(event.target.checked)} />
+            <span>{layer.label}</span>
+          </label>
         ))}
-        {unavailableGraphs.map((graphId) => (
-          <li key={graphId} className="legend__unavailable">
-            <span className="legend__swatch" aria-hidden="true" />
-            <span className="legend__name">{getOperatorName({ feedId: graphId }) ?? graphId}</span>
-            <span className="legend__modes">non disponibile</span>
-          </li>
-        ))}
-      </ul>
+        {!isStopsZoom && closeUps.length > 0 && <p className="legend__hint">Avvicina la mappa per vedere {closeUps.join(' e ')}</p>}
+        <ul id={listId} className="legend__list" hidden={!isListOpen}>
+          {coverage.map((entry) => (
+            <li key={entry.feedId} title={`${entry.name}: ${entry.stopCount} fermate`}>
+              <label className="legend__network">
+                <input
+                  type="checkbox"
+                  checked={visibleStopFeeds.includes(entry.feedId)}
+                  disabled={!isStopsVisible}
+                  aria-label={`Fermate ${entry.operator}`}
+                  onChange={(event) => onToggleStopFeed({ feedId: entry.feedId, isVisible: event.target.checked })}
+                />
+                <span className="legend__swatch" style={{ borderColor: entry.color, background: `${entry.color}14` }} aria-hidden="true" />
+                <span className="legend__name">{entry.operator}</span>
+                {/* A core newer than this page can have a mode without a label here. */}
+                <span className="legend__modes">{entry.modes.map((mode) => MODE_LABELS[mode]?.toLowerCase()).join(', ')}</span>
+              </label>
+            </li>
+          ))}
+          {unavailableGraphs.map((graphId) => (
+            <li key={graphId} className="legend__unavailable">
+              <span className="legend__swatch" aria-hidden="true" />
+              <span className="legend__name">{getOperatorName({ feedId: graphId }) ?? graphId}</span>
+              <span className="legend__modes">non disponibile</span>
+            </li>
+          ))}
+        </ul>
+      </div>
     </section>
   )
 }

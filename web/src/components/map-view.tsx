@@ -9,7 +9,6 @@ import {
   type GeoJSONSource,
   type MapMouseEvent,
   type MapOptions,
-  type PaddingOptions,
 } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
@@ -17,9 +16,10 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { Bbox, Itinerary, LatLon, MapStop, Mode, SharingSystem } from '../api/contract.ts'
 import type { Endpoint, EndpointRole } from '../lib/endpoints.ts'
 import { MODE_PATHS } from '../lib/mode-paths.ts'
-import { getItineraryBbox, toItineraryFeatures } from '../lib/map-features.ts'
+import { toItineraryFeatures } from '../lib/map-features.ts'
 import { toCoverageFeatures, type CoverageEntry } from '../lib/networks.ts'
 import { addSharingLayers, addTransitVehicleLayers, useSharing, useTransitVehicles } from './live-layers.tsx'
+import { fitItinerary, getFitPadding, POINT_MENU_HINT } from './map-layout.ts'
 import { addMapImages } from './map-images.ts'
 import { createPointMenuPopup } from './map-point-menu.tsx'
 import { addNetworkStopsLayer, findNetworkStop, useNetworkStops } from './network-stops-layer.ts'
@@ -136,7 +136,7 @@ export function MapView({
       // Always in sight, as the owner of the tiles wants. The credits of the timetables are in the panel.
       attributionControl: { compact: false },
       maxZoom: 19,
-      locale: { 'Popup.Close': 'Chiudi' },
+      locale: { 'Map.Title': 'Mappa', 'NavigationControl.ZoomIn': 'Avvicina', 'NavigationControl.ZoomOut': 'Allontana', 'Popup.Close': 'Chiudi' },
     })
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right')
     map.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-right')
@@ -156,9 +156,23 @@ export function MapView({
     const showPopup = (popup: Popup) => {
       popupRef.current = popup.addTo(map)
       // Runs at once, and again when more content makes the popup grow.
-      const observer = new ResizeObserver(() => placePopup({ map, popup }))
+      const legend = document.querySelector('.legend')
+      const checkOverlap = () => {
+        const board = popup.getElement()
+        const bounds = legend?.getBoundingClientRect()
+        if (!bounds || !board.querySelector('.departures')) return
+        const rect = board.getBoundingClientRect()
+        legend?.classList.toggle('is-covered', rect.left < bounds.right && rect.right > bounds.left && rect.top < bounds.bottom && rect.bottom > bounds.top)
+      }
+      const observer = new ResizeObserver(() => {
+        placePopup({ map, popup })
+        checkOverlap()
+      })
       observer.observe(popup.getElement())
+      map.on('move', checkOverlap)
       popup.on('close', () => {
+        map.off('move', checkOverlap)
+        legend?.classList.remove('is-covered')
         observer.disconnect()
         if (popupRef.current === popup) popupRef.current = null
       })
@@ -295,18 +309,16 @@ export function MapView({
       ...features.parkings.map(({ point, label, isKnown }) => ({ point, element: createBadgeElement({ className: 'parking-marker', text: isKnown ? 'P' : '?', label }) })),
       ...features.rentals.map(({ point, mode, label }) => ({ point, element: createRentalElement({ mode, label }) })),
     ].map(({ point, element }) => new Marker({ element, anchor: 'center' }).setLngLat(point).addTo(map))
-    // Fit the whole itinerary, from the first to the last point of every leg.
-    const bbox = itinerary ? getItineraryBbox(itinerary) : null
-    if (bbox) {
+    if (itinerary) {
       hasMovedRef.current = true
-      map.fitBounds(bbox, { padding: getFitPadding(), maxZoom: 17, duration: 700 })
+      fitItinerary(map, itinerary)
     }
     return () => {
       for (const marker of markers) marker.remove()
     }
   }, [itinerary, isStyleReady])
 
-  return <div ref={containerRef} className="map" role="application" aria-label="Mappa: clicca per scegliere partenza e arrivo, tasto destro per scegliere quale dei due" />
+  return <div ref={containerRef} className="map" role="application" aria-label={`Mappa: scegli partenza e arrivo. Per scegliere quale dei due, ${POINT_MENU_HINT}.`} />
 }
 
 function useEndpointMarker({
@@ -383,7 +395,7 @@ function addItineraryLayers(map: MapLibreMap) {
     source: LEGS_SOURCE,
     filter: ['==', ['get', 'isWalk'], false],
     layout: { 'line-join': 'round', 'line-cap': 'round' },
-    paint: { 'line-color': '#FFFFFF', 'line-width': 10 },
+    paint: { 'line-color': ['get', 'casing'], 'line-width': 10 },
   })
   map.addLayer({
     id: 'legs-transit',
@@ -402,13 +414,13 @@ function addItineraryLayers(map: MapLibreMap) {
     layout: { 'line-join': 'round', 'line-cap': 'round' },
     paint: { 'line-color': ['get', 'color'], 'line-width': 6, 'line-dasharray': [0, 1.5] },
   })
-  // Rail legs get white "sleepers" so a train reads differently from a bus at a glance.
+  // Rail legs get contrasting "sleepers" so a train reads differently from a bus at a glance.
   map.addLayer({
     id: 'legs-rail-sleepers',
     type: 'line',
     source: LEGS_SOURCE,
     filter: ['==', ['get', 'mode'], 'rail'],
-    paint: { 'line-color': '#FFFFFF', 'line-width': 2.5, 'line-dasharray': [2.4, 2.4] },
+    paint: { 'line-color': ['get', 'casing'], 'line-width': 2.5, 'line-dasharray': [2.4, 2.4] },
   })
   map.addLayer({
     id: STOP_LAYERS[0],
@@ -483,12 +495,6 @@ function isMarkerEvent(event: MapMouseEvent) {
   return target instanceof Element && target.closest('.maplibregl-marker') !== null
 }
 
-/** Keeps fitted content clear of the side panel (desktop) or bottom sheet (mobile). */
-function getFitPadding(): PaddingOptions {
-  if (window.innerWidth >= 768) return { top: 64, right: 64, bottom: 64, left: 448 }
-  return { top: 48, right: 32, bottom: Math.round(window.innerHeight * 0.55), left: 32 }
-}
-
 /** Opens a popup on the side where it fits best, and moves the map when it still does not fit. */
 function placePopup({ map, popup }: { map: MapLibreMap; popup: Popup }) {
   const free = getFreeArea()
@@ -504,12 +510,15 @@ function placePopup({ map, popup }: { map: MapLibreMap; popup: Popup }) {
   if (shift[0] !== 0 || shift[1] !== 0) map.panBy(shift, { duration: 250 })
 }
 
-/** The part of the map that neither the panel nor the legend covers. */
 function getFreeArea() {
-  const legend = document.querySelector('.legend')?.getBoundingClientRect()
-  if (window.innerWidth >= 768) return { top: 8, right: legend ? window.innerWidth - legend.left + 8 : 60, bottom: 8, left: 416 }
-  // An open list of networks leaves no room below: it may cover a popup.
-  return { top: Math.min(136, legend ? legend.bottom + 6 : 8), right: 8, bottom: Math.round(window.innerHeight * 0.55), left: 8 }
+  const panel = document.querySelector('.panel')?.getBoundingClientRect()
+  if (window.innerWidth >= 768) {
+    const left = (panel?.right ?? 400) + 16
+    const legend = document.querySelector('.legend')?.getBoundingClientRect()
+    if (legend && legend.left - left < 340) return { top: legend.bottom + 8, right: 8, bottom: 8, left }
+    return { top: 8, right: legend ? window.innerWidth - legend.left + 8 : 48, bottom: 8, left }
+  }
+  return { top: 8, right: 8, bottom: Math.ceil(window.innerHeight - (panel?.top ?? 0)) + 8, left: 8 }
 }
 
 const COVERAGE_SOURCE = 'coverage'

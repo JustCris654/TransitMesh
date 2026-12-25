@@ -6,6 +6,7 @@ import { geocoder } from './api/geocoder.ts'
 import { CoverageLegend } from './components/coverage-legend.tsx'
 import { Credits } from './components/credits.tsx'
 import { GuidanceBoundary } from './components/guidance/boundary.tsx'
+import { fitItinerary } from './components/map-layout.ts'
 import { MapView } from './components/map-view.tsx'
 import { PlannerForm } from './components/planner-form.tsx'
 import { ResultsPanel } from './components/results-panel.tsx'
@@ -222,6 +223,7 @@ export function App() {
   }
 
   function handleOpenItinerary(key: string) {
+    if (map && selectedItinerary && key === selectedKey) fitItinerary(map, selectedItinerary)
     setSelectedKey(key)
     setIsDetailOpen(true)
   }
@@ -302,6 +304,7 @@ export function App() {
       ) : (
         <>
           <CoverageLegend
+            compact={!!(endpoints.origin || endpoints.destination)}
             coverage={coverage}
             unavailableGraphs={unavailableGraphs}
             isVisible={isCoverageVisible}
