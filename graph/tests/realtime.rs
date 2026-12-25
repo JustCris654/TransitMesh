@@ -907,8 +907,21 @@ async fn a_run_that_its_source_loses_keeps_its_times_for_a_while() {
     answer(hm(8, 55), vec![]);
     assert_eq!(from_a().await, ["R1_0900 scheduled"]);
     // No source answers any more.
-    answer(hm(8, 56), vec![late]);
-    apply(&state, hm(8, 57), Snapshot::default());
+    answer(hm(8, 56), vec![late.clone()]);
+    // A cached empty message is no sign of life either.
+    let at = MIDNIGHT + i64::from(hm(9, 2));
+    apply(
+        &state,
+        hm(9, 2),
+        Snapshot {
+            at,
+            renewed_at: at - 360,
+            ..Snapshot::default()
+        },
+    );
+    assert_eq!(from_a().await, ["R1_0900 scheduled"]);
+    answer(hm(9, 3), vec![late]);
+    apply(&state, hm(9, 4), Snapshot::default());
     assert_eq!(from_a().await, ["R1_0900 scheduled"]);
 
     // The source loses the run after the vehicle reached C. It returns to A
