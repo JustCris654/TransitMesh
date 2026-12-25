@@ -16,7 +16,7 @@ use hyper::Uri;
 use serde_json::Value;
 
 pub use self::mapping::Index;
-use super::{Snapshot, TripUpdate, Vehicle};
+use super::{Snapshot, TripUpdate, Vehicle, MAX_AGE};
 use crate::feed::Feed;
 
 /// The query parameter by which a server knows its client.
@@ -95,7 +95,8 @@ impl Siri {
     ) -> Result<bool, String> {
         let mut read = State::default();
         let (mut items, mut unknown) = (0, 0);
-        let more_data = document::read(body, |name, item| {
+        let oldest = now - MAX_AGE.as_secs() as i64;
+        let more_data = document::read(body, oldest, |name, item| {
             let is_known = match name {
                 "EstimatedVehicleJourney" => {
                     put(&mut read.trips, index.journey(feed, item, now), now)
