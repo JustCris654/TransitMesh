@@ -5,280 +5,310 @@ package transitmesh.v1;
 import "transitmesh/v1/common.proto";
 import "transitmesh/v1/realtime.proto";
 
-// Timetable data of the loaded feeds: stops, routes and trips.
+// Provides stops, routes, trips and departures for the loaded feeds.
 //
-// Every list call works on the whole mesh, or on one feed when `feed_id` is
-// set (`PlannerService.GetInfo` lists the feeds). Lists are paginated: send the
-// `next_page_token` of a response as the `page_token` of the next request, with
-// the other fields unchanged, until it comes back empty.
+// Paginated lists with an optional `feed_id` cover all feeds when you omit it.
+// Use `PlannerService.GetInfo` to list feeds. Pass each response's `next_page_token`
+// as the next request's `page_token`, keeping other fields unchanged. Stop when the
+// returned token is empty.
 //
-// Errors use the gRPC status codes. The `tm-error-code` trailer holds the
-// error code of the TransitMesh contract (for example `not_found`). A `feed_id`
-// that the core does not have is NOT_FOUND in `GetStop`, `GetTrip` and
-// `ListRouteTrips`, as an unknown stop, trip or route is, and INVALID_ARGUMENT where
-// it only filters a list.
+// Application errors include a gRPC status and a TransitMesh error code such as
+// `not_found` in the `tm-error-code` trailer. An unknown `feed_id` returns NOT_FOUND
+// in `GetStop`, `GetTrip` and `ListRouteTrips`, as does an unknown stop, trip or
+// route in those calls. An unknown feed filter returns INVALID_ARGUMENT. Methods
+// that accept lists of stops tolerate unknown feeds and stops.
 service MobilityService {
-  // All stops, ordered by `feed_id`, then `stop_id`.
+  // Lists boarding stops in `feed_id` and then `stop_id` order.
   rpc ListStops(ListStopsRequest) returns (ListStopsResponse);
-  // The stops inside a bounding box, ordered by `feed_id`, then `stop_id`.
+  // Lists stops within a bounding box in `feed_id` and then `stop_id` order.
   rpc ListStopsInBbox(ListStopsInBboxRequest) returns (ListStopsInBboxResponse);
-  // The stations and stops whose name matches a text, the best ones first. For
-  // a text field that suggests places while the traveller types.
+  // Searches for places by stop, station or municipality name and ranks the best
+  // matches first. Use this method for suggestions as the traveller types.
   rpc SearchStops(SearchStopsRequest) returns (SearchStopsResponse);
-  // The places inside a bounding box, those served by rail first, then those
-  // with more routes: the first page is what a map shows of a large area.
+  // Lists places in a bounding box, prioritising rail and metro stations and then
+  // route count. The first page highlights major stations across a large area.
   rpc ListPlacesInBbox(ListPlacesInBboxRequest) returns (ListPlacesInBboxResponse);
-  // The place that each of the given stops belongs to. To keep a place, save
-  // one of its stops and ask for the place again.
+  // Resolves each supplied stop to its current place. To save a place, store a member
+  // stop and resolve it again when needed.
   rpc GetPlaces(GetPlacesRequest) returns (GetPlacesResponse);
-  // One stop, with the routes that serve it and its departures on one day.
+  // Returns a stop, its routes and its departures on one service date.
   rpc GetStop(GetStopRequest) returns (GetStopResponse);
-  // The next departures of a group of stops, from any feed: of all the stops of
-  // a place, or of all the places near the traveller. A train that several feeds
-  // have, or that a feed has in several versions, is listed once.
+  // Lists departures from a group of stops across feeds. Request all stops in a place
+  // or several nearby places. The core consolidates duplicate train departures within
+  // and across feeds.
   rpc ListDepartures(ListDeparturesRequest) returns (ListDeparturesResponse);
-  // All routes, ordered by `feed_id`, then `route_id`.
+  // Lists routes in `feed_id` and then `route_id` order.
   rpc ListRoutes(ListRoutesRequest) returns (ListRoutesResponse);
-  // All trips, ordered by `feed_id`, then `trip_id`.
+  // Lists trips in `feed_id` and then `trip_id` order.
   rpc ListTrips(ListTripsRequest) returns (ListTripsResponse);
-  // One trip, with its route, its stop times and its geometry.
+  // Returns a trip, its route, stop times and geometry.
   rpc GetTrip(GetTripRequest) returns (GetTripResponse);
-  // The trips of one route, ordered by start time, then `trip_id`.
+  // Lists trips on one route in order of start time and then `trip_id`.
   rpc ListRouteTrips(ListRouteTripsRequest) returns (ListRouteTripsResponse);
 }
 
+// Feed filter and pagination settings for boarding stops.
 message ListStopsRequest {
-  // Only the stops of this feed. Empty: all feeds.
+  // Feed to query for stops. Leave empty to include all feeds.
   string feed_id = 1;
-  // At most this many stops: 1 to 5000. 0 means 100.
+  // Maximum number of stops per page, from 1 to 5000. Use 0 for the default of 100.
   int32 page_size = 2;
+  // Opaque token from the previous response. Leave empty for the first page.
   string page_token = 3;
 }
 
+// One page of boarding stops.
 message ListStopsResponse {
   repeated Stop stops = 1;
-  // Empty on the last page.
+  // Token for the next page. An empty value marks the last page.
   string next_page_token = 2;
 }
 
+// Geographic and feed filters for a page of stops.
 message ListStopsInBboxRequest {
+  // Required bounding box for stop coordinates, including its boundary.
   BoundingBox bbox = 1;
-  // Only the stops of this feed. Empty: all feeds.
+  // Feed to query for stops. Leave empty to include all feeds.
   string feed_id = 2;
-  // At most this many stops: 1 to 5000. 0 means 100.
+  // Maximum number of stops per page, from 1 to 5000. Use 0 for the default of 100.
   int32 page_size = 3;
+  // Opaque token from the previous response. Leave empty for the first page.
   string page_token = 4;
 }
 
+// One page of stops within the requested bounds.
 message ListStopsInBboxResponse {
   repeated Stop stops = 1;
-  // Empty on the last page.
+  // Token for the next page. An empty value marks the last page.
   string next_page_token = 2;
 }
 
+// Search terms and optional location for ranking place suggestions.
 message SearchStopsRequest {
-  // At most 200 characters. Every word must be the start of a word of the name
-  // or of the town (`StopPlace.locality`), in any order: "mestre ven" finds
-  // "Venezia Mestre", "rialto venezia" the stop "Rialto" in Venice. The town is
-  // also found by its name in the other language of the place, such as "Bozen".
-  // Case and accents do not matter, and common abbreviations are understood:
-  // "S. Lucia" is "Santa Lucia", "Staz. F.S." is a station. Without any letter
-  // or digit nothing is found.
+  // Search text of at most 200 characters. Each word must match the beginning of a
+  // word in the place name or municipality (`StopPlace.locality`), in any order. For
+  // example, "mestre ven" matches "Venezia Mestre" and "rialto venezia" matches
+  // "Rialto" in Venice. Local variants of municipality names such as "Bozen" also
+  // match.
+  //
+  // Matching ignores case and accents and recognises common abbreviations. "S. Lucia"
+  // matches "Santa Lucia" and "Staz. F.S." identifies a station. A query without
+  // letters or digits returns no results.
   string query = 1;
-  // Where the traveller is, or the map shows. Places less than 10 km away come
-  // before the others, stations too, when every word of the query is a whole
-  // word: "ospedale" gives the hospital of the city. And of places alike, the
-  // nearest one comes first.
+  // Reference point for ranking, such as the traveller's location or map centre. For
+  // complete query words, places less than 10 km away take priority over distant
+  // matches, including stations. For example, "ospedale" favours the local hospital.
+  // Proximity also breaks ties between similar places.
   optional LatLon near = 2;
-  // At most this many places: 1 to 50. 0 means 10.
+  // Maximum number of places to return, from 1 to 50. Use 0 for the default of 10.
   int32 limit = 3;
 }
 
+// Ranked place suggestions and any gaps in feed coverage.
 message SearchStopsResponse {
-  // For the whole name of a town, one place of the town comes first, together
-  // with the stations and the other places of that name that are in the town, or
-  // near it or `near`: "aosta" gives a stop of Aosta before a station "Aosta" in
-  // another city, but not for somebody in that city.
+  // Places ranked by relevance to the query. An exact municipality name promotes a
+  // place in that municipality, together with matching stations and places in or near
+  // the municipality or close to `near`. A search for "aosta" normally ranks a stop
+  // in Aosta above a station named "Aosta" in another city. A traveller in that city
+  // may see the local station first.
   //
-  // Then come the places with the fewest words of the query that are only in
-  // the town (none, when the query is their whole name with the town), then
-  // those where every word of the query is a whole word (a last word of one or
-  // two letters is half typed, and always counts as one), then those with the
-  // words in their own name, or in the one that another railway gives them, and
-  // not only in that of a bus stop merged into them, then those near `near`,
-  // then those served by rail, then those whose whole name is the query (without
-  // the town first, then with it), then those with more routes.
+  // The core favours fewer words matching only the municipality. An exact place name
+  // combined with its municipality incurs no penalty. Complete words rank above
+  // prefixes. A final word of one or two letters counts as complete.
+  //
+  // Matches in the place's own name or an alternative rail name outrank those found
+  // only in a grouped bus stop's name. Subsequent criteria favour proximity to
+  // `near`, rail service, exact names (first without the municipality, then with it)
+  // and more routes.
   repeated StopPlace places = 1;
-  // Those of `GetInfoResponse`: their places are not here.
+  // Optional feeds missing from the results, as listed in `GetInfoResponse`.
   repeated string unavailable_feeds = 2;
 }
 
-// A station, or a group of stops that a traveller sees as one: the platforms,
-// the two sides of a road, the same station in several feeds.
+// A station or group of stops that travellers recognise as one place. A place can
+// include several platforms, stops on opposite sides of a road or records for the
+// same station in different feeds.
 message StopPlace {
+  // Display name for the place.
   string name = 1;
-  // Of its main stop, the first of `stops`.
+  // Coordinates of the main stop, the first entry in `stops`.
   LatLon position = 2;
-  // The modes that serve it, each once.
+  // Distinct modes serving this place.
   repeated Mode modes = 3;
-  // All its stops, the main one first. Stops that no trip uses, and those
-  // outside the street map of the core, are left out: no journey can start or
-  // end there.
+  // Member stops in the place, with the main stop first. The core excludes stops
+  // without trips and stops outside its street network because journeys cannot start
+  // or end there.
   //
-  // A place has no id. The main stop can change when a feed or the set of feeds
-  // changes, and so can the stops of a place: `GetPlaces` gives the place that
-  // a stop belongs to now.
+  // A place has no permanent ID. Both its main stop and its membership can change
+  // when feeds change. Use `GetPlaces` to find the current place for a saved stop.
   repeated Stop stops = 4;
-  // How many routes serve it, each counted once per feed.
+  // Number of routes serving the place, counting each route once per feed.
   uint32 route_count = 5;
-  // The municipality (comune) of `position`, with its name in Italian: many
-  // places have the same name in different towns. Not set when it is not known:
-  // abroad, and when the core has no boundaries.
+  // Italian name of the municipality (comune) containing `position`. Use it to
+  // distinguish places with the same name. The core omits it when unknown, including
+  // outside Italy or when boundary data is unavailable.
   optional string locality = 6;
 }
 
-// A stop of any feed.
+// A stop identified by its feed and its ID within that feed.
 message StopRef {
   string feed_id = 1;
   string stop_id = 2;
 }
 
+// Geographic bounds and pagination settings for places.
 message ListPlacesInBboxRequest {
-  // The places whose `position` is inside.
+  // Required bounding box containing each returned place's `position`.
   BoundingBox bbox = 1;
-  // At most this many places: 1 to 1000. 0 means 100.
+  // Maximum number of places per page, from 1 to 1000. Use 0 for the default of 100.
   int32 page_size = 2;
+  // Opaque token from the previous response. Leave empty for the first page.
   string page_token = 3;
 }
 
+// One page of places within the requested bounds.
 message ListPlacesInBboxResponse {
-  // Those with `MODE_RAIL` (rail and metro) come first, then the others. Within
-  // each group ordered by `route_count`, the highest first, then by `feed_id`
-  // and `stop_id` of the main stop. When the feeds change between two pages, a
-  // place can come twice or be missing.
+  // Places served by `MODE_RAIL` (rail and metro) precede other places. Within each
+  // group, the core sorts by descending `route_count`, then by the main stop's
+  // `feed_id` and `stop_id`. A feed update between pages may cause a place to appear
+  // twice or be omitted.
   repeated StopPlace places = 1;
-  // Empty on the last page.
+  // Token for the next page. An empty value marks the last page.
   string next_page_token = 2;
-  // Those of `GetInfoResponse`: their places are on no page.
+  // Optional feeds absent from every page, as listed in `GetInfoResponse`.
   repeated string unavailable_feeds = 3;
 }
 
+// Stop references to resolve to places.
 message GetPlacesRequest {
-  // 1 to 200.
+  // List of 1 to 200 stops, which may span feeds.
   repeated StopRef stops = 1;
 }
 
+// Current place membership for the requested stops.
 message GetPlacesResponse {
-  // One for each stop of the request, in its order. Without `stops` when the
-  // stop is unknown, or is not part of any place.
+  // One place per requested stop, in request order. An entry has no `stops` if the
+  // reference is unknown or belongs to no place.
   repeated StopPlace places = 1;
 }
 
+// Stop and service date for a single-stop departure board.
 message GetStopRequest {
   string feed_id = 1;
   string stop_id = 2;
-  // Service day of the departures, "YYYY-MM-DD". Empty: today in the timezone
-  // of the feed.
+  // Service date for departures in "YYYY-MM-DD" format. Leave empty for today in the
+  // feed's time zone.
   string date = 3;
 }
 
+// One stop, with the routes that serve it and departures for the selected service date.
 message GetStopResponse {
   Stop stop = 1;
-  // The routes with at least one trip at this stop, on any day, ordered by
+  // Routes with at least one trip serving this stop on any date, sorted by
   // `route_id`.
   repeated Route routes = 2;
-  // The service day of `departures`, "YYYY-MM-DD".
+  // Service date of `departures` in "YYYY-MM-DD" format.
   string date = 3;
-  // The trips of that service day that take passengers at this stop, in time
-  // order. Canceled ones are included, with their timetable times. Of two trips of
-  // a line with the same times at every stop one is listed, on the first of their
-  // service days: 04:36 can be on the day before, as 28:36.
+  // Departures allowing boarding here on the selected service date, in time order.
+  // Canceled trips appear at their scheduled times. Duplicate trips with identical
+  // stop times normally appear on the earlier service date, so 04:36 may appear as
+  // 28:36 on the previous day. Real-time updates can determine which duplicate
+  // appears. Distinct departure instants across a daylight saving time transition
+  // remain separate.
   repeated StopDeparture departures = 4;
-  // Alerts in force for this stop.
+  // Alerts affecting the stop during the selected service day.
   repeated Alert alerts = 5;
 }
 
+// A trip's arrival and departure at a boarding stop.
 message StopDeparture {
   string trip_id = 1;
   string route_id = 2;
-  // Where the trip goes: the text of the feed, or the name of the last stop when
-  // the feed has none.
+  // Destination text from the feed, falling back to the final stop name.
   optional string headsign = 3;
-  // Best known time: predicted when there is real-time data, else from the
-  // timetable. RFC 3339 with the offset at the stop, as every time of this
-  // message.
+  // Best available arrival time, predicted when available and scheduled otherwise.
+  // All timestamps in this message use RFC 3339 with the local UTC offset at the
+  // stop.
   string arrival = 4;
+  // Best available departure time at the stop.
   string departure = 5;
-  // Times of the timetable. Not set for an added trip.
+  // Scheduled arrival time at the stop. Absent for an added trip.
   optional string scheduled_arrival = 6;
+  // Scheduled departure time at the stop. Absent for an added trip.
   optional string scheduled_departure = 7;
+  // Real-time status of this call at the stop.
   RealtimeState realtime_state = 8;
-  // Service day of the trip, "YYYY-MM-DD", which `GetTrip` takes as `date`. A
-  // trip after midnight can belong to the day before.
+  // Service date in "YYYY-MM-DD" format. Pass this value as `date` to `GetTrip`. A
+  // departure after midnight may belong to the previous service day.
   optional string service_date = 9;
-  // Number of the train, as on the board of a station: "3571". Not set for an
-  // added trip, nor for any other vehicle, metro included: there it is a code of
-  // the operator.
+  // Train number displayed to passengers, for example "3571". Added trips and other
+  // modes, including metro, omit this field because their short names may be internal
+  // operator codes.
   optional string trip_short_name = 10;
 }
 
+// Stops and time window for a departure board spanning service dates.
 message ListDeparturesRequest {
-  // 1 to 200. A stop that is repeated has its departures only at its first place in
-  // the answer, and is empty at the others.
+  // List of 1 to 200 stops. Only the first occurrence of a repeated stop receives
+  // departures. Later entries have empty lists.
   repeated StopRef stops = 1;
-  // Start of the window: RFC 3339, or a local time without offset, as in
-  // `PlanRequest.departure`. Empty: now.
+  // Inclusive start of the window in RFC 3339 format or local time without an offset,
+  // as in `PlanRequest.departure`. Leave empty for the current time.
   string from = 2;
-  // Length of the window in seconds, 1 to 86400. Default 7200. A departure at
-  // its very end is not in it: the next window can start there.
+  // Window duration in seconds, from 1 to 86400, default 7200. The end is exclusive,
+  // so the next window can start at that instant.
   optional uint32 window_s = 3;
-  // Only the first departures of the window for each stop, route and headsign,
-  // at least 1. Canceled ones do not count: they are listed until the limit is
-  // reached. A train that is listed from another feed counts all the same. Not
-  // set: no limit.
+  // Maximum number of departures per stop, route and headsign, at least 1 if
+  // specified. Omit for no limit. The core includes cancellations until the limit is
+  // reached but excludes them from the count. A train displayed under another feed
+  // still counts towards its original route's limit.
   optional uint32 max_per_line = 4;
 }
 
+// Departures, routes, alerts and coverage warnings for the selected window.
 message ListDeparturesResponse {
-  // One for each stop of the request, in its order.
+  // One departure list per requested stop, in request order.
   repeated StopDepartures stops = 1;
-  // The routes of these departures, each once, ordered by `feed_id`, then
+  // Distinct routes for the listed departures, sorted by `feed_id` and then
   // `route_id`.
   repeated Route routes = 2;
-  // Alerts in force during the window for these stops and routes, each once, and
-  // for the routes of a train that is listed from another feed.
+  // Distinct alerts active during the window for these stops and routes. Alerts for a
+  // duplicate train's route remain even if the core displays the train under another
+  // feed.
   repeated Alert alerts = 3;
-  // The feeds that did not answer, whose stops have no departures here, and
-  // those without a timetable for the day of `from`.
+  // Feeds that failed to respond or whose timetables exclude the date of `from`.
+  // Unavailable feeds contribute no departures.
   repeated DeparturesWarning warnings = 4;
 }
 
+// Departure board for one requested stop.
 message StopDepartures {
   StopRef stop = 1;
-  // The trips that take passengers at this stop, of any service day, by best
-  // known time of departure: a late trip is listed until it leaves. Canceled
-  // ones are included, with their timetable times. Empty for an unknown stop. Two
-  // trips of a line with the same times at every stop are one departure: listed is
-  // the one with real-time data, or the one of the first service day.
+  // Departures across service dates, sorted by the best available departure time.
+  // Delayed trips remain visible until departure. Canceled trips appear at their
+  // scheduled times. Unknown stops have empty lists. For duplicate departures with
+  // identical stop times, the core prefers real-time data and then the earlier
+  // service date.
   //
-  // A train is at one of the stops of the request only: trains with the same
-  // `trip_short_name` that leave stops at most 1 km apart within 2 minutes, by the
-  // timetable, are one when one of them ends where the other calls too. Listed is
-  // the one that real time says something about, then the one with more stops
-  // ahead, then one with a `headsign`, then the first by `feed_id` and `trip_id`.
-  // A canceled one takes only the place of trains of other feeds that have no
-  // real-time data.
+  // The core compares distinct trips with the same `trip_short_name`, departure stops
+  // at most 1 km apart and scheduled departures at most 2 minutes apart. One train
+  // must terminate at a subsequent station of the other. The core prefers real-time
+  // updates, then more remaining stops, then a `headsign` and finally the lowest
+  // `feed_id` and `trip_id` in sort order. A canceled departure can replace a
+  // non-canceled one only in another feed with scheduled data alone.
   repeated StopDeparture departures = 2;
 }
 
+// A feed-specific problem affecting the departure board.
 message DeparturesWarning {
+  // Reason a feed may have incomplete departures.
   enum Code {
     CODE_UNSPECIFIED = 0;
-    // The feed is not loaded, or its graph failed or timed out.
+    // The core has not loaded this feed, or its graph failed or timed out.
     CODE_GRAPH_UNAVAILABLE = 1;
-    // The day of `from` is outside the timetable of this feed, as in
-    // `PlanWarning`. Its stops have only what is left of the last night, or
-    // what the window reaches of the first day.
+    // The date of `from` falls outside this feed's timetable, as in `PlanWarning`.
+    // The window may still include overnight service from the previous day or
+    // departures on the first covered day.
     CODE_GRAPH_OUT_OF_RANGE = 2;
   }
   Code code = 1;
@@ -286,112 +316,138 @@ message DeparturesWarning {
   string message = 3;
 }
 
+// Feed filter and pagination settings for routes.
 message ListRoutesRequest {
-  // Only the routes of this feed. Empty: all feeds.
+  // Feed to query for routes. Leave empty to include all feeds.
   string feed_id = 1;
-  // At most this many routes: 1 to 1000. 0 means 100.
+  // Maximum number of routes per page, from 1 to 1000. Use 0 for the default of 100.
   int32 page_size = 2;
+  // Opaque token from the previous response. Leave empty for the first page.
   string page_token = 3;
 }
 
+// One page of public transport routes.
 message ListRoutesResponse {
   repeated Route routes = 1;
-  // Empty on the last page.
+  // Token for the next page. An empty value marks the last page.
   string next_page_token = 2;
 }
 
+// A trip's route, service calendar and times at its first and last stops.
 message Trip {
   string feed_id = 1;
   string trip_id = 2;
   string route_id = 3;
-  // As in `StopDeparture`.
+  // Destination text with the same fallback as `StopDeparture`.
   optional string headsign = 4;
-  // Number of the train, as `StopDeparture.trip_short_name`.
+  // Passenger-facing train number, as in `StopDeparture.trip_short_name`.
   optional string short_name = 5;
-  // GTFS `direction_id`, 0 or 1.
+  // GTFS `direction_id` for the trip, either 0 or 1.
   optional uint32 direction_id = 6;
-  // GTFS `service_id`: the calendar of the trip.
+  // GTFS `service_id` identifying the trip's service calendar. Empty for an added
+  // trip.
   string service_id = 7;
-  // Departure from the first stop, in seconds from the start of the service
-  // day (GTFS time). Can exceed 86400.
+  // First departure in seconds from the start of the GTFS service day. Values can
+  // exceed 86400.
   int32 start_time_s = 8;
-  // Arrival at the last stop, on the same clock.
+  // Final arrival in seconds on the same service-day clock.
   int32 end_time_s = 9;
 }
 
+// Feed and date filters for a page of trips.
 message ListTripsRequest {
-  // Only the trips of this feed. Empty: all feeds.
+  // Feed to query for trips. Leave empty to include all feeds.
   string feed_id = 1;
-  // Only the trips that run on this service day, "YYYY-MM-DD". Empty: all.
+  // Service date in "YYYY-MM-DD" format. Leave empty to include trips from all
+  // service dates.
   string date = 2;
-  // At most this many trips: 1 to 1000. 0 means 100.
+  // Maximum number of trips per page, from 1 to 1000. Use 0 for the default of 100.
   int32 page_size = 3;
+  // Opaque token from the previous response. Leave empty for the first page.
   string page_token = 4;
 }
 
+// One page of trips matching the requested filters.
 message ListTripsResponse {
   repeated Trip trips = 1;
-  // Empty on the last page.
+  // Token for the next page. An empty value marks the last page.
   string next_page_token = 2;
 }
 
+// Trip identifier and optional service date for a detailed timetable.
 message GetTripRequest {
   string feed_id = 1;
   string trip_id = 2;
-  // Service day, "YYYY-MM-DD". When set, `stop_times` carry absolute times, and
-  // the call answers NOT_FOUND if the trip does not run on that day.
+  // Service date in "YYYY-MM-DD" format. Specify a date to receive absolute
+  // timestamps in `stop_times`. The call returns NOT_FOUND if the trip has no service
+  // that day. Canceled instances remain available.
   string date = 3;
 }
 
+// Trip details with stop times, geometry and any applicable updates.
 message GetTripResponse {
   Trip trip = 1;
   Route route = 2;
+  // All calls in trip order, including skipped stops.
   repeated StopTime stop_times = 3;
-  // From the first to the last stop. Straight lines between the stops when the
-  // feed has no shape for the trip.
+  // Geometry from the first to the last stop. If the feed lacks a shape, straight
+  // lines connect successive stops.
   Polyline geometry = 4;
-  // State of the trip on the requested `date`. Not set without a `date`.
+  // Trip status on the requested `date`. Without a `date` the value is unspecified.
   RealtimeState realtime_state = 5;
-  // Alerts in force for this trip or its route.
+  // Alerts affecting the trip or route during the trip, or currently active alerts
+  // for an undated request.
   repeated Alert alerts = 6;
-  // As in `Leg.bicycles`.
+  // Indicates explicit permission to carry an unfolded bicycle, as in `Leg.bicycles`.
   bool bicycles = 7;
 }
 
+// Arrival and departure information for one call in a trip's stop sequence.
 message StopTime {
+  // Stop served, including any platform reassignment.
   Stop stop = 1;
-  // Timetable, in seconds from the start of the service day (GTFS time). Can
-  // exceed 86400.
+  // Scheduled arrival in seconds from the start of the GTFS service day. The value
+  // can exceed 86400. Added trips use the predicted time.
   int32 arrival_s = 2;
+  // Scheduled departure on the same service-day clock, or the predicted time for an
+  // added trip.
   int32 departure_s = 3;
-  // Best known time, predicted when there is real-time data. RFC 3339 with the
-  // offset at this stop: a trip can cross timezones. Set when the request has a
-  // `date`.
+  // Best available arrival time, including predictions, when the request specifies a
+  // `date`. Timestamps use RFC 3339 with the UTC offset at this stop. Offsets can
+  // differ along a trip.
   optional string arrival = 4;
+  // Best available departure time for a dated request.
   optional string departure = 5;
-  // State of this stop on the requested `date`.
+  // Status of this stop on the requested `date`.
   RealtimeState realtime_state = 6;
-  // Times of the timetable, written as `arrival` and `departure` and set like
-  // them. Not set for an added trip.
+  // Scheduled arrival in the same format as `arrival`. Absent for added trips and
+  // undated requests.
   optional string scheduled_arrival = 7;
+  // Scheduled departure in the same format as `departure`. Absent for added trips and
+  // undated requests.
   optional string scheduled_departure = 8;
 }
 
+// Route, service date and direction filters for a page of trips.
 message ListRouteTripsRequest {
   string feed_id = 1;
   string route_id = 2;
-  // Only the trips that run on this service day, "YYYY-MM-DD". Empty: all.
+  // Service date in "YYYY-MM-DD" format. Leave empty to include trips from all
+  // service dates.
   string date = 3;
-  // Only this GTFS `direction_id`, 0 or 1.
+  // GTFS `direction_id` to include, either 0 or 1. Omit to include all trips,
+  // including those without a direction.
   optional uint32 direction_id = 4;
-  // At most this many trips: 1 to 1000. 0 means 100.
+  // Maximum number of trips per page, from 1 to 1000. Use 0 for the default of 100.
   int32 page_size = 5;
+  // Opaque token from the previous response. Leave empty for the first page.
   string page_token = 6;
 }
 
+// One page of trips on the requested route.
 message ListRouteTripsResponse {
   Route route = 1;
   repeated Trip trips = 2;
-  // Empty on the last page.
+  // Token for the next page. An empty value marks the last page.
   string next_page_token = 3;
 }
