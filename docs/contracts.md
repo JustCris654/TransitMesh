@@ -1275,13 +1275,18 @@ In the evening, with the bicycle at the station where it was left:
 because no timetable covers the date (`date_out_of_range`).
 
 - `itineraries`: at most `max_itineraries`, departing at or after the
-  requested time, sorted by `arrival` then `transfers`. The core returns the
+  requested time, sorted by `arrival` then `transfers`. The core starts from the
   Pareto set over (arrival, transfers) of the journeys from the requested
   departure, each with the latest departure that still makes its arrival, and
-  may fill remaining slots with later departures. No transit itinerary
+  may fill remaining slots with later departures. The rules that follow leave some
+  of them out. No transit itinerary
   is dominated by another one (departure no earlier, arrival no later, no more
   transfers), and one with more transfers than another saves at least 2
-  minutes for each of them (later departure plus earlier arrival). One with
+  minutes for each of them (later departure plus earlier arrival). Next to one
+  with no more transfers it asks for at most 2 seconds more effort for every
+  second that it saves. The effort is its duration plus its time on foot, so
+  walking counts twice, save that between a parked vehicle and a stop; what its
+  rides take longer does not count. One with
   fewer transfers than the fastest arrives at most 30 minutes later for each
   it spares. When nothing leaves in the search window and the direct walk is
   longer than 5 km, the itineraries are the next departures, up to 24 hours
@@ -1366,8 +1371,8 @@ because no timetable covers the date (`date_out_of_range`).
   one already, it is that much late from there on. The traveller is right
   about the trip: one that is said not to run has the times of its timetable, and
   can be left at every stop, because its restrictions (2.6) are not known then.
-  There are no later departures and no direct walk, so the answer is the Pareto
-  set over arrival and transfers.
+  There are no later departures and no direct walk: the answer is the Pareto set
+  over arrival and transfers, less what the rules above leave out.
 - A train can go on after the end of the trip of `on_board`, as a trip of another
   feed or another version of it. Who gets off later than that has a first leg on
   that trip and no change: nobody leaves the train. Its `from` and `from_index` are
@@ -2516,6 +2521,7 @@ graph.
 | Time to change vehicles | 60 s, plus the walk when the next one leaves from another stop |
 | Max transfers | 10 (11 RAPTOR rounds), `TM_MAX_TRANSFERS`, fewer per request: `max_transfers` |
 | Time an itinerary saves for each transfer it has more than another | 2 min |
+| Effort it may ask for more than one with no more transfers | 2 s for every second that it saves |
 | Optional graph wait at startup | 30 s |
 | Graph selection corridor | `d(o,s) + d(s,d) <= 1.5 d(o,d) + 2 km` |
 | Search window | 3 h after departure, per request: `search_window_s` (30 min to 12 h) |

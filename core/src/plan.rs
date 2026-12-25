@@ -359,21 +359,58 @@ pub struct Selection {
 /// another one: changes are a nuisance and a risk.
 pub const MIN_GAIN_PER_CHANGE_S: ServiceTime = 120;
 
+/// Most effort, in seconds, that an option may ask for more than another one for every
+/// second that it saves.
+const MAX_EFFORT_PER_GAIN: ServiceTime = 2;
+
+/// What `journey` saves next to `other`, by a later departure and an earlier arrival.
+fn time_saved(journey: &Journey, other: &Journey) -> ServiceTime {
+    (journey.departure - other.departure).max(0) + (other.arrival - journey.arrival).max(0)
+}
+
 /// Whether `journey` is worth offering next to `others` and the direct walk
 /// (`docs/contracts.md` 3.3). Next to an option with no more changes it has to
-/// save time, by a later departure and an earlier arrival, and enough of it to
-/// pay for the changes it has more. A journey that walks at least as far as the
-/// direct walk is never worth it.
-pub fn is_worth_offering(journey: &Journey, others: &[Journey], walk: Option<DirectWalk>) -> bool {
+/// save time, and enough of it to pay for the changes it has more. A journey
+/// that walks at least as far as the direct walk is never worth it.
+pub fn is_worth_offering<'a>(
+    journey: &Journey,
+    others: impl IntoIterator<Item = &'a Journey>,
+    walk: Option<DirectWalk>,
+) -> bool {
     walk.is_none_or(|w| journey.walk_distance_m() < w.distance_m)
-        && others.iter().all(|other| {
+        && others.into_iter().all(|other| {
             let Some(changes) = journey.rides().checked_sub(other.rides()) else {
                 return true;
             };
-            let saved = (journey.departure - other.departure).max(0)
-                + (other.arrival - journey.arrival).max(0);
+            let saved = time_saved(journey, other);
             saved > 0 && saved >= changes as ServiceTime * MIN_GAIN_PER_CHANGE_S
         })
+}
+
+/// What a journey asks of the traveller, in seconds.
+#[derive(Debug, Clone, Copy)]
+pub struct Effort {
+    pub duration_s: ServiceTime,
+    /// In vehicles of public transport.
+    pub ride_s: ServiceTime,
+    pub walk_s: ServiceTime,
+}
+
+/// Whether the time that `journey` saves next to `other` is worth its effort. The effort is
+/// the time that it takes more, with walking counted twice. A longer ride is none: a slow
+/// train can be the cheaper one. Next to an option with more changes it is always worth it.
+pub fn is_worth_its_effort(
+    journey: &Journey,
+    other: &Journey,
+    effort: impl Fn(&Journey) -> Effort,
+) -> bool {
+    if other.rides() > journey.rides() {
+        return true;
+    }
+    let [a, b] = [journey, other].map(effort);
+    let longer_ride = (a.ride_s - b.ride_s).max(0);
+    let more = a.duration_s - b.duration_s - longer_ride + a.walk_s - b.walk_s;
+    more <= MAX_EFFORT_PER_GAIN * time_saved(journey, other)
 }
 
 /// Derives the itinerary summary fields from its (non-empty, contiguous) legs.
@@ -399,6 +436,7 @@ pub fn itinerary(legs: Vec<Leg>) -> Option<Itinerary> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::raptor::JourneyLeg;
 
     fn now() -> DateTime<Utc> {
         "2026-11-30T05:15:00.250Z".parse().unwrap()
@@ -491,5 +529,30 @@ mod tests {
             "from"
         )
         .is_err());
+    }
+
+    /// A bus for one minute and 39 minutes on foot, next to the direct bus that leaves 43
+    /// minutes later and arrives 20 minutes later.
+    #[test]
+    fn an_earlier_arrival_has_to_be_worth_its_effort() {
+        let journey = |departure: ServiceTime, arrival: ServiceTime, rides| Journey {
+            departure: departure * 60,
+            arrival: arrival * 60,
+            legs: vec![JourneyLeg::Ride { pattern: 0, trip: 0, board_pos: 0, alight_pos: 1 }; rides],
+        };
+        let is_worth_it = |a: &Journey, a_ride_min, b: &Journey, b_ride_min| {
+            is_worth_its_effort(a, b, |j| {
+                let duration_s = j.arrival - j.departure;
+                let ride_s = 60 * if j == a { a_ride_min } else { b_ride_min };
+                Effort { duration_s, ride_s, walk_s: duration_s - ride_s }
+            })
+        };
+        let (short, direct) = (journey(575, 622, 1), journey(618, 642, 1));
+        assert!(!is_worth_it(&short, 1, &direct, 10));
+        assert!(is_worth_it(&direct, 10, &short, 1));
+        // Nobody has to change for the easier way.
+        assert!(is_worth_it(&short, 1, &journey(618, 642, 2), 10));
+        // A slow train that leaves two hours before the fast one.
+        assert!(is_worth_it(&journey(530, 770, 1), 230, &journey(650, 780, 1), 120));
     }
 }

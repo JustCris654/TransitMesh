@@ -37,9 +37,10 @@ use crate::osm::read_pbf;
 use crate::own::{self, Own};
 use crate::parking::{ParkingPlaces, Parkings};
 use crate::plan::{
-    check_feed_date, check_own_vehicle, check_point, destination_place, is_worth_offering,
-    itinerary, leg_route, origin_place, realtime_of, resolve_departure, stop_place, street_leg,
-    transit_leg, DirectWalk, Selection, ServiceClock, MIN_GAIN_PER_CHANGE_S,
+    check_feed_date, check_own_vehicle, check_point, destination_place, is_worth_its_effort,
+    is_worth_offering, itinerary, leg_route, origin_place, realtime_of, resolve_departure,
+    stop_place, street_leg, transit_leg, DirectWalk, Selection, ServiceClock,
+    MIN_GAIN_PER_CHANGE_S,
 };
 use crate::raptor::{
     GoingOn, Journey, JourneyLeg, PatternStore, Ride, RunOnBoard, Search,
@@ -76,6 +77,9 @@ const NEXT_STOPS_S: ServiceTime = 1200;
 /// How late the vehicle of a traveller on board can be for its patterns to be
 /// asked for.
 const MAX_LATE_S: ServiceTime = 6 * 3600;
+
+/// Most searches of a plan for every itinerary asked for.
+const MAX_SEARCHES: usize = 8;
 
 /// Vehicles are looked for this long after the requested departure.
 const LAST_BOARDING_S: ServiceTime = 86_400;
@@ -319,6 +323,20 @@ impl Asked {
             true => journey.arrival >= self.requested - self.window_s,
         }
     }
+}
+
+/// A journey to offer, unless a later one is much easier.
+struct Held {
+    /// Where the search that found it started.
+    from: ServiceTime,
+    journey: Journey,
+}
+
+/// A search to repeat. A search finds the first arrival only. When that is not worth its
+/// effort, it may have hidden a later one with shorter walks at the ends.
+struct Hidden {
+    from: ServiceTime,
+    ends_below_s: u32,
 }
 
 /// Outcome of the transit search.
@@ -1554,69 +1572,95 @@ impl Planner {
         }
         let walks = self.transit_worth_searching(p);
         let mut searching = self.searches(request, p, &p.access, &p.egress);
-        let mut journeys: Vec<Journey> = Vec::new();
-        let mut include_walk = direct.is_some();
-        let (mut departure, mut slots, mut is_first) = (start, cap, true);
-        let mut searches = 0;
-        // One more when a train is the last one: the next one can be a better copy of it.
-        let mut spare = 0;
-        while walks
-            && departure <= window_end
-            && journeys.len() < slots + spare
-            && searches < 4 * cap
-        {
-            (searches, spare) = (searches + 1, 0);
-            // A trip shorter than the step to the next departure ends before it.
-            store.from_time = departure.min(store.to_time());
-            let mut options = self
-                .options(
-                    &mut searching,
-                    &mut store,
-                    times,
-                    departure,
-                    max_rides,
-                    &mut rounds,
-                    pg,
-                    stats,
-                )
-                .await?;
-            let Some(mut next) = options.last().map(|j| ends(j).0) else {
-                break;
+        // The walk is offered when it is short or gets there first.
+        let includes_walk = |held: &[Held]| {
+            let first = held.iter().map(|h| ends(&h.journey).1).min();
+            direct.is_some_and(|w| {
+                w.distance_m <= self.params.walk_itinerary_max_m
+                    || first.is_none_or(|t| start + w.duration_s as ServiceTime <= t)
+            })
+        };
+        // One of two copies of a train goes when the timetable of both is known.
+        let slots = |store: &PatternStore, held: &[Held]| {
+            let is_copy = |&i: &usize| {
+                held[..i].iter().any(|h| is_same_train(store, &h.journey, &held[i].journey))
             };
+            cap + (0..held.len()).filter(is_copy).count() - includes_walk(held) as usize
+        };
+        let mut held: Vec<Held> = Vec::new();
+        let mut hidden: Vec<Hidden> = Vec::new();
+        let (mut departure, mut searches, mut is_beyond) = (start, 0, false);
+        while walks && searches < MAX_SEARCHES * cap {
+            let is_first = searches == 0;
+            let next = hidden.pop();
+            let is_later = next.is_none();
+            // One more than there is room for: next to it the last one may not be worth its
+            // effort, or be the worse copy of a train.
+            let passed = held.iter().filter(|h| ends(&h.journey).0 < departure).count();
+            if is_later && (departure > window_end || passed > slots(&store, &held)) {
+                break;
+            }
+            let Hidden { from, ends_below_s } =
+                next.unwrap_or(Hidden { from: departure, ends_below_s: u32::MAX });
+            searches += 1;
+            for search in &mut searching {
+                search.ends_below_s = ends_below_s;
+            }
+            // A trip shorter than the step to the next departure ends before it.
+            store.from_time = from.min(store.to_time());
+            let mut options = self
+                .options(&mut searching, &mut store, times, from, max_rides, &mut rounds, pg, stats)
+                .await?;
+            if is_later {
+                let Some(fastest) = options.last() else {
+                    break;
+                };
+                departure = ends(fastest).0 + MIN_HEADWAY_S;
+            }
             // Without anything to offer in the window, the next departure is
             // the answer.
             let in_window = |j: &Journey| ends(j).0 <= window_end;
-            if !is_first || direct.is_some() || options.iter().any(in_window) {
+            if is_first {
+                is_beyond = direct.is_none() && !options.iter().any(in_window);
+            }
+            if !is_beyond {
                 options.retain(in_window);
             }
             for journey in options {
-                if is_worth_offering(&journey, &journeys, direct) {
-                    next = ends(&journey).0;
-                    // One of the two may go when the timetable of both is known.
-                    let numbers = train_numbers(&store, &journey);
-                    spare = numbers.iter().any(Option::is_some) as usize;
-                    if journeys.iter().any(|j| train_numbers(&store, j) == numbers) {
-                        slots += spare;
+                let is_worth_it = |j: &Journey, other: &Journey| {
+                    is_worth_its_effort(j, other, |j| j.effort(&store))
+                };
+                if !is_worth_offering(&journey, held.iter().map(|h| &h.journey), direct) {
+                    continue;
+                }
+                let ends_below_s = journey.longest_end_s();
+                if !held.iter().all(|h| is_worth_it(&journey, &h.journey)) {
+                    hidden.push(Hidden { from, ends_below_s });
+                    continue;
+                }
+                // It can be so much easier that one from before is not worth it any more.
+                held.retain(|h| {
+                    let stays = is_same_train(&store, &h.journey, &journey)
+                        || is_worth_offering(&h.journey, [&journey], None)
+                            && is_worth_it(&h.journey, &journey);
+                    if !stays {
+                        let ends_below_s = h.journey.longest_end_s();
+                        hidden.push(Hidden { from: h.from, ends_below_s });
                     }
-                    journeys.push(journey);
-                }
-            }
-            departure = next + MIN_HEADWAY_S;
-            if is_first {
-                is_first = false;
-                let first = journeys.iter().map(|j| ends(j).1).min();
-                include_walk = direct.is_some_and(|w| {
-                    w.distance_m <= self.params.walk_itinerary_max_m
-                        || first.is_none_or(|t| start + w.duration_s as ServiceTime <= t)
+                    stays
                 });
-                slots -= include_walk as usize;
-                if journeys.len() > slots {
-                    // The fewest changes and the earliest arrivals.
-                    journeys.drain(1..=journeys.len() - slots);
-                }
+                held.push(Held { from, journey });
+            }
+            let slots = slots(&store, &held);
+            if is_first && held.len() > slots {
+                // The fewest changes and the earliest arrivals.
+                held.drain(1..=held.len() - slots);
             }
         }
-        journeys.truncate(slots);
+        held.sort_by_key(|h| h.from);
+        held.truncate(slots(&store, &held));
+        let include_walk = includes_walk(&held);
+        let journeys: Vec<Journey> = held.into_iter().map(|h| h.journey).collect();
         // The next departure is an answer only when nothing else is one.
         let is_answered = direct.is_some() || !journeys.is_empty() || !p.rentals.is_empty();
         fed.retain(|(j, _)| !is_answered || ends(j).0 <= window_end);
@@ -1940,8 +1984,8 @@ impl Planner {
         };
         let mut fed: Vec<Fed> = Vec::new();
         for (journey, feeders) in options {
-            let others: Vec<Journey> = fed.iter().map(|f| f.journey.clone()).collect();
-            if saves_time(&journey, walked, walk) && is_worth_offering(&journey, &others, None) {
+            let others = fed.iter().map(|f| &f.journey);
+            if saves_time(&journey, walked, walk) && is_worth_offering(&journey, others, None) {
                 fed.extend(self.with_vehicle(journey, feeders, fleets, p));
             }
         }
@@ -2464,6 +2508,12 @@ impl Planner {
             }
         })
     }
+}
+
+/// Whether both journeys are on the same trains by their numbers, perhaps of two feeds.
+fn is_same_train(store: &PatternStore, a: &Journey, b: &Journey) -> bool {
+    let numbers = train_numbers(store, a);
+    numbers.iter().any(Option::is_some) && numbers == train_numbers(store, b)
 }
 
 /// The number of the train of each ride, `None` for another vehicle. Once for a
