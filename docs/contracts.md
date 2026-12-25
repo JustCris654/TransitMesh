@@ -888,8 +888,9 @@ the rules under **Age** below say which changes still hold.
   has of the way, kept between a minute and the time that the straight way takes
   at 17 m/s; to its first stop it needs the latter, but only while it comes
   nearer: sources also have vehicles on a run that stand or drive elsewhere. It
-  then stands at the stop for 15 seconds at least. A ferry also waits for its
-  planned departure. Before its planned departure a run has left its first stop
+  then stands at the stop for 15 seconds at least. A ferry leaves at most a
+  minute before its planned departure, whatever the source predicts. Before its
+  planned departure a run has left its first stop
   only when the position names a later one. Until then it leaves there at the
   planned time at the earliest, whatever the source predicts, and the stops that
   the source has before the timetable are as much later, up to the timetable.

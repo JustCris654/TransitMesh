@@ -68,6 +68,10 @@ const KEEP_S: i64 = 600;
 /// again when it leaves. This long after the plan the source has given the run up.
 const GIVEN_UP_S: ServiceTime = 1200;
 
+/// A ferry leaves so long before its planned departure at most, whatever its source predicts.
+/// They wait at the pier, but often leave within the last minute.
+const EARLY_FERRY_S: ServiceTime = 60;
+
 /// A ferry this far from its timetable is on another run than its source says.
 const FERRY_OFFSET_S: ServiceTime = 1800;
 
@@ -909,12 +913,7 @@ fn apply_calls(
         };
         let mut kept = None;
         if let Some(before) = before.filter(|_| i < first) {
-            let mut departure = before.departures[i];
-            if is_ferry && next_stop.is_some_and(|next| i >= next) {
-                // It waits for its planned departure.
-                departure = departure.max(scheduled[1]);
-            }
-            kept = Some([before.arrivals[i], departure]);
+            kept = Some([before.arrivals[i], before.departures[i]]);
             // Also when the last prediction was that it is on time.
             let was_live = before.stop_states[i] == RealtimeState::Updated;
             if was_live && run.stop_states[i] == RealtimeState::Scheduled {
@@ -971,6 +970,14 @@ fn apply_calls(
                 *time = (*time).max(earliest);
             }
         };
+        // A ferry waits also when a fresh prediction has it leave earlier.
+        if is_ferry {
+            for i in p.next_stop..count - 1 {
+                if run.stop_states[i] != RealtimeState::Canceled {
+                    limit(2 * i + 1, run.departures[i] - EARLY_FERRY_S);
+                }
+            }
+        }
         if let Some(leaves_at) = p.leaves_at {
             limit(2 * p.next_stop + 1, leaves_at);
         }

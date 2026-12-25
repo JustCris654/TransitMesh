@@ -584,7 +584,8 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
     ferries.routes.iter_mut().for_each(|r| r.mode = Mode::Ferry);
     let (state, app) = start(ferries);
     apply(&state, hm(8, 4), seen(&[(2, hm(8, 5)), (3, hm(8, 21))], Some((1, 0.5))));
-    for (now, departure) in [(hm(8, 6), hm(8, 10)), (hm(8, 13), hm(8, 14))] {
+    assert_eq!(departures(&app).await[1], hm(8, 9), "a minute early at most");
+    for (now, departure) in [(hm(8, 6), hm(8, 9)), (hm(8, 13), hm(8, 14))] {
         apply(&state, now, seen(&[(3, hm(8, 21))], Some((2, 1.0))));
         assert_eq!(departures(&app).await[1], departure);
     }
