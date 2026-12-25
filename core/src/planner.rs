@@ -1579,8 +1579,6 @@ impl Planner {
             searches += 1;
             searching.there.ends_below_s = ends_below_s;
             searching.back.ends_below_s = ends_below_s;
-            // A trip shorter than the step to the next departure ends before it.
-            store.from_time = from.min(store.to_time());
             let mut options = self
                 .options(&mut searching, &mut store, times, from, max_rides, &mut rounds, pg, stats)
                 .await?;
