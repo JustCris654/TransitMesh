@@ -167,6 +167,24 @@ fn every_profile_takes_its_streets() {
 }
 
 #[test]
+fn a_car_at_a_junction_can_take_either_oneway() {
+    let g = town(&[
+        "highway=residential oneway=yes: 0,0 200,0",
+        "highway=residential oneway=yes: 0,0 0,200",
+    ]);
+    let start = at(0, 0);
+    for end in [at(200, 0), at(0, 200)] {
+        let stations = Spots::new(&g, Profile::Car, &[end]);
+        let cars = fleet(&g, Profile::Car, &[start], Returns::At(stations));
+        let parts = describe(&g, &cars, start, end);
+        assert_eq!(
+            parts,
+            [(Motion::Ride, haversine_m(start, end).round() as i32)]
+        );
+    }
+}
+
+#[test]
 fn zones_and_stations_say_where_a_ride_ends() {
     use Motion::*;
     let g = small_town();
@@ -371,9 +389,16 @@ impl Exhaustive<'_> {
         }
         let off = snap.distance_m / WALK_MPS;
         let rest = edge.street.length_mm() - snap.along_mm;
+        let until = |access, mm| {
+            if mm == 0 {
+                off
+            } else {
+                off + self.seconds(access, mm, riding)
+            }
+        };
         [
-            (edge.a, off + self.seconds(at_a, snap.along_mm, riding)),
-            (edge.b, off + self.seconds(at_b, rest, riding)),
+            (edge.a, until(at_a, snap.along_mm)),
+            (edge.b, until(at_b, rest)),
         ]
     }
 
