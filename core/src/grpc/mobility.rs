@@ -14,7 +14,7 @@ use tm_contract::mobility::{
     TripsQuery, MAX_STOPS_PER_DEPARTURES,
 };
 use tm_contract::realtime::{Alert, RealtimeState};
-use tm_contract::{check_bbox, Bbox, ErrorCode, LatLon};
+use tm_contract::{check_bbox, Bbox, ErrorCode};
 use tm_proto::v1;
 use tm_proto::v1::departures_warning::Code;
 use tm_proto::v1::mobility_service_server::MobilityService;
@@ -96,7 +96,7 @@ impl MobilityService for Mobility {
         if r.query.chars().count() > 200 {
             return Err(ApiError::invalid_request("query has more than 200 characters").into());
         }
-        let near = r.near.map(|p| LatLon { lat: p.lat, lon: p.lon });
+        let near = r.near.map(convert::lat_lon);
         let near = near.map(|p| check_point(p, "near")).transpose()?;
         let planner = self.0.planner()?;
         let places = planner.search.search(&r.query, near, limit).into_iter();
@@ -151,7 +151,7 @@ impl MobilityService for Mobility {
         check_stop_refs(&r.stops)?;
         let planner = self.0.planner()?;
         let place = |s: &v1::StopRef| {
-            let stop = planner.stops.idx(planner.graph_idx(&s.feed_id)?, &s.stop_id)?;
+            let stop = planner.stops.idx(planner.graph(&s.feed_id)?.idx, &s.stop_id)?;
             Some(stop_place(&planner, planner.search.place_of(stop)?))
         };
         Ok(Response::new(v1::GetPlacesResponse {
@@ -538,12 +538,9 @@ pub(super) fn parse_date(raw: &str) -> Result<Option<NaiveDate>, ApiError> {
 }
 
 fn graph<'a>(planner: &'a Planner, feed_id: &str) -> Result<&'a RegionalGraph, ApiError> {
-    planner
-        .graph_idx(feed_id)
-        .map(|g| &planner.graphs[g as usize])
-        .ok_or_else(|| {
-            ApiError::new(ErrorCode::NotFound, format!("unknown feed_id {feed_id:?}"))
-        })
+    planner.graph(feed_id).ok_or_else(|| {
+        ApiError::new(ErrorCode::NotFound, format!("unknown feed_id {feed_id:?}"))
+    })
 }
 
 /// The graphs a page can take items from, by `feed_id`: all of them, or the

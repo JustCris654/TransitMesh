@@ -4,7 +4,6 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
-use std::str::FromStr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -140,26 +139,32 @@ pub(crate) struct Prepared {
 }
 
 impl Prepared {
-    /// The same for a journey by public transport between other stops, without
-    /// shared vehicles.
-    fn between(
-        &self,
+    /// For journeys by public transport between these stops, and nothing else.
+    fn new(
+        origin: Option<Snap>,
+        destination: Snap,
+        places: EndPlaces,
         [access, egress]: [Vec<StopWalk>; 2],
-        max_bicycle_s: Option<u32>,
     ) -> Prepared {
         Prepared {
-            origin: self.origin,
+            origin,
             on_board: None,
-            destination: self.destination,
-            places: self.places.clone(),
+            destination,
+            places,
             access,
             egress,
             walk: None,
             sharing: None,
             rentals: Vec::new(),
             feeders: Default::default(),
-            max_bicycle_s,
+            max_bicycle_s: None,
         }
+    }
+
+    /// The same ends with other stops.
+    fn between(&self, stops: [Vec<StopWalk>; 2], max_bicycle_s: Option<u32>) -> Prepared {
+        let same_ends = Prepared::new(self.origin, self.destination, self.places.clone(), stops);
+        Prepared { max_bicycle_s, ..same_ends }
     }
 
     /// The stops at each end that can be walked to or that a vehicle feeds: one
@@ -502,22 +507,11 @@ impl GraphSnapshot {
         })
     }
 
-    /// For each stop, whether a route with a trip that takes a bicycle calls there.
-    fn takes_bicycle_by_stop(&self) -> impl Iterator<Item = bool> + '_ {
-        let takes_it = |&r: &u32| self.routes.get(r as usize).is_some_and(|route| route.bicycles);
-        let routes = (0..self.stops.len()).map(|i| self.stop_routes.get(i));
-        routes.map(move |positions| positions.into_iter().flatten().any(takes_it))
-    }
-
-    /// What [`Planner::build`] needs from one snapshot (a known timezone),
-    /// checked as soon as it is fetched so that a bad graph fails alone.
-    pub fn validate(&self) -> Result<(), String> {
-        Tz::from_str(&self.feed.timezone).map(|_| ()).map_err(|e| {
-            format!(
-                "feed {} timezone {:?}: {e}",
-                self.feed.feed_id, self.feed.timezone
-            )
-        })
+    /// The timezone of the feed. Whoever fetches a snapshot makes sure that it is a
+    /// known one, so that a bad graph fails alone.
+    pub fn timezone(&self) -> Result<Tz, String> {
+        let FeedInfo { feed_id, timezone, .. } = &self.feed;
+        timezone.parse().map_err(|e| format!("feed {feed_id} timezone {timezone:?}: {e}"))
     }
 }
 
@@ -650,7 +644,7 @@ pub async fn fetch_static_graphs(
                 if out.iter().flatten().any(|o| o.feed.feed_id == s.feed.feed_id) {
                     return Err(format!("two graphs report feed_id {:?}", s.feed.feed_id));
                 }
-                s.validate()?;
+                s.timezone()?;
             }
             None => {
                 tracing::error!(graph = %spec.display_id(), url = %spec.url, wait_s = params.optional_graph_wait.as_secs_f64(), "optional graph did not answer; planning without it");
@@ -689,11 +683,7 @@ impl Planner {
                 calendar,
             } = input;
             let feed = snapshot.feed.clone();
-            if regional.iter().any(|g| g.id == feed.feed_id) {
-                return Err(format!("two graphs report feed_id {:?}", feed.feed_id));
-            }
-            let tz = Tz::from_str(&feed.timezone)
-                .map_err(|e| format!("feed {} timezone {:?}: {e}", feed.feed_id, feed.timezone))?;
+            let tz = snapshot.timezone()?;
             let mesh = regional.first().map_or(tz, |first| first.tz);
             let zone = zone_of_place(&[Some(tz)], mesh);
             let first = stop_zones.len();
@@ -707,8 +697,11 @@ impl Planner {
                 }
             }
             per_graph_stops.push(snapshot.stops.clone());
-            routes_of.extend(snapshot.modes_by_stop());
-            takes_bicycle.extend(snapshot.takes_bicycle_by_stop());
+            for routes in snapshot.modes_by_stop() {
+                let takes_it = |(_, r): &(Mode, u32)| snapshot.routes[*r as usize].bicycles;
+                takes_bicycle.push(routes.iter().any(takes_it));
+                routes_of.push(routes);
+            }
             regional.push(RegionalGraph {
                 idx: i as GraphIdx,
                 id: feed.feed_id.clone(),
@@ -796,9 +789,9 @@ impl Planner {
         &self.graphs[g as usize].id
     }
 
-    /// Index of the graph with this id.
-    pub fn graph_idx(&self, id: &str) -> Option<GraphIdx> {
-        self.graphs.iter().find(|g| g.id == id).map(|g| g.idx)
+    /// The graph with this id.
+    pub fn graph(&self, id: &str) -> Option<&RegionalGraph> {
+        self.graphs.iter().find(|g| g.id == id)
     }
 
     /// The timezone of the place where a stop is.
@@ -1032,7 +1025,12 @@ impl Planner {
         }
         let found = || transit.iter().chain(own_found.iter().map(|(.., found)| found));
         let rounds: usize = found().map(|t| t.rounds).sum();
-        let is_multi_graph = |t: &TransitResult, j: &Journey| j.graphs(&t.store).len() > 1;
+        let is_multi_graph = |t: &TransitResult, j: &Journey| {
+            let rides = j.legs.iter().filter_map(|leg| t.store.ride(leg));
+            let mut graphs = rides.map(|ride| t.store.pattern(ride.pattern).graph);
+            let first = graphs.next();
+            graphs.any(|g| Some(g) != first)
+        };
         let multi_graph: usize =
             found().map(|t| t.journeys().filter(|j| is_multi_graph(t, j)).count()).sum();
 
@@ -1174,8 +1172,8 @@ impl Planner {
     /// The stops of the place that `named` belongs to. None when the feed has no
     /// such stop, or not any more.
     pub(crate) fn stops_of_place(&self, named: &plan::StopRef) -> Vec<StopIdx> {
-        let graph = self.graph_idx(&named.feed_id);
-        let stop = graph.and_then(|graph| self.stops.idx(graph, &named.stop_id));
+        let graph = self.graph(&named.feed_id);
+        let stop = graph.and_then(|graph| self.stops.idx(graph.idx, &named.stop_id));
         let place = stop.and_then(|stop| self.search.place_of(stop));
         place.map_or(Vec::new(), |place| place.stops.to_vec())
     }
@@ -1203,11 +1201,10 @@ impl Planner {
         asked: &plan::OnBoard,
         stats: &mut CallStats,
     ) -> Result<OnBoard, ApiError> {
-        let graph = self.graph_idx(&asked.feed_id).ok_or_else(|| {
+        let graph = self.graph(&asked.feed_id).ok_or_else(|| {
             ApiError::invalid_request(format!("unknown feed_id {:?}", asked.feed_id))
         })?;
-        let client = &self.graphs[graph as usize].client;
-        let detail = client.trip_detail(&asked.trip_id, Some(asked.service_date), stats).await;
+        let detail = graph.client.trip_detail(&asked.trip_id, Some(asked.service_date), stats).await;
         let detail = detail.map_err(|e| match e.answer {
             Some(a) if a.code == ErrorCode::NotFound => ApiError::new(a.code, a.message),
             _ => e.into(),
@@ -1217,7 +1214,7 @@ impl Planner {
             let message = format!("next_index must be between 1 and {last}, got {next}");
             return Err(ApiError::invalid_request(message));
         }
-        Ok(OnBoard { graph, date: asked.service_date, next, detail })
+        Ok(OnBoard { graph: graph.idx, date: asked.service_date, next, detail })
     }
 
     /// As [`Self::prepare`] for a plan from on board: the vehicle takes the place
@@ -1233,19 +1230,8 @@ impl Planner {
         let destination = self.snap_request_point(to, "destination")?;
         let egress = self.stops_near(&destination, &places[1], max_access_m, walk_mps);
         let access = vec![StopWalk::none(self.stops.vehicle())];
-        Ok(Prepared {
-            origin: None,
-            on_board: Some(on_board),
-            destination,
-            places,
-            access,
-            egress,
-            walk: None,
-            sharing: None,
-            rentals: Vec::new(),
-            feeders: Default::default(),
-            max_bicycle_s: None,
-        })
+        let prepared = Prepared::new(None, destination, places, [access, egress]);
+        Ok(Prepared { on_board: Some(on_board), ..prepared })
     }
 
     /// Snaps the request points, finds access/egress stops within
@@ -1304,19 +1290,8 @@ impl Planner {
                 (rentals, feeders)
             }
         };
-        Ok(Prepared {
-            origin: Some(origin),
-            on_board: None,
-            destination,
-            places,
-            access,
-            egress,
-            walk,
-            sharing,
-            rentals,
-            feeders,
-            max_bicycle_s: None,
-        })
+        let prepared = Prepared::new(Some(origin), destination, places, [access, egress]);
+        Ok(Prepared { walk, sharing, rentals, feeders, ..prepared })
     }
 
     /// No transit journey can beat walking when its shortest possible walk
@@ -2301,58 +2276,40 @@ impl Planner {
         alternatives: &Alternatives,
         others: &[Vec<Other>],
     ) -> Option<Vec<Leg>> {
-        let lists_steps = request.walk_steps;
         let mut legs: Vec<Leg> = Vec::with_capacity(journey.legs.len());
         let mut time = journey.departure;
         // A walk has at each end the timezone of the stop there, and at the origin
         // and the destination that of its other end.
-        let walk_times = |time, duration_s, [from, to]: [StopIdx; 2]| {
-            let arrival = time + duration_s as ServiceTime;
-            [clock.at(time, self.zone(from)), clock.at(arrival, self.zone(to))]
+        let walk = |times: [ServiceTime; 2], [from, to]: [(&Snap, Place); 2], at: [StopIdx; 2]| {
+            let times = [0, 1].map(|end| clock.at(times[end], self.zone(at[end])));
+            let path = self.walk_path(from.0, to.0, &from.1, &to.1);
+            self.walk_leg(request.walk_steps, from.1, to.1, path, times)
         };
+        let at_stop = |stop| Some((self.stops.snaps[stop as usize].as_ref()?, self.stop_place(stop)));
         for (i, leg) in journey.legs.iter().enumerate() {
-            if let Some((mut instead, (duration_s, _))) = way_legs.remove(&i).zip(leg.way()) {
-                legs.append(&mut instead);
+            let start = time;
+            if let Some((duration_s, _)) = leg.way() {
                 time += duration_s as ServiceTime;
-                continue;
+                if let Some(mut instead) = way_legs.remove(&i) {
+                    legs.append(&mut instead);
+                    continue;
+                }
             }
+            let times = [start, time];
             let built = match *leg {
                 JourneyLeg::Access { to, .. } if to == self.stops.vehicle() => continue,
-                JourneyLeg::Access { to, duration_s, .. } => {
-                    let snap = self.stops.snaps[to as usize].as_ref()?;
+                JourneyLeg::Access { to, .. } => {
                     let origin = (prepared.origin.as_ref()?, origin);
-                    let (start, from) = self.end_at(to, &prepared.places[0], origin)?;
-                    let path = self.walk_path(start, snap, &from, &self.stop_place(to));
-                    let times = walk_times(time, duration_s, [to, to]);
-                    time += duration_s as ServiceTime;
-                    self.walk_leg(lists_steps, from, self.stop_place(to), path, times)
+                    let from = self.end_at(to, &prepared.places[0], origin)?;
+                    walk(times, [from, at_stop(to)?], [to, to])
                 }
-                JourneyLeg::Transfer {
-                    from,
-                    to,
-                    duration_s,
-                    ..
-                } => {
-                    let (a, b) = (
-                        self.stops.snaps[from as usize].as_ref()?,
-                        self.stops.snaps[to as usize].as_ref()?,
-                    );
-                    let (pa, pb) = (self.stop_place(from), self.stop_place(to));
-                    let path = self.walk_path(a, b, &pa, &pb);
-                    let times = walk_times(time, duration_s, [from, to]);
-                    time += duration_s as ServiceTime;
-                    self.walk_leg(lists_steps, pa, pb, path, times)
+                JourneyLeg::Transfer { from, to, .. } => {
+                    walk(times, [at_stop(from)?, at_stop(to)?], [from, to])
                 }
-                JourneyLeg::Egress {
-                    from, duration_s, ..
-                } => {
-                    let snap = self.stops.snaps[from as usize].as_ref()?;
+                JourneyLeg::Egress { from, .. } => {
                     let destination = (&prepared.destination, destination);
-                    let (end, to) = self.end_at(from, &prepared.places[1], destination)?;
-                    let place = self.stop_place(from);
-                    let path = self.walk_path(snap, end, &place, &to);
-                    let times = walk_times(time, duration_s, [from, from]);
-                    self.walk_leg(lists_steps, place, to, path, times)
+                    let to = self.end_at(from, &prepared.places[1], destination)?;
+                    walk(times, [at_stop(from)?, to], [from, from])
                 }
                 JourneyLeg::Ride {
                     pattern,
