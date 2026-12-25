@@ -232,7 +232,7 @@ The following comparison measures `/plan` without `sharing_modes`, with bicycles
 
 Individual requests could take more than twice as long. The largest increase was from 0.4 to 5.2 ms where only a vehicle could reach a station, so the baseline skipped transit search entirely. An immediate departure within Milan took 3.1 to 8.5 ms depending on vehicle use.
 
-#### The traveller's own vehicle
+#### Vehicle search measurements
 
 These measurements were published on 24 December 2026. A local client sent `/plan` requests for 300 random journeys, first serially and then eight at a time. The regional test used the ten catalogue feeds around Venezia, Trento, Bolzano and Bologna. The national test used all 44 feeds around Milano, Roma, Venezia, Bolzano, Genova and Cagliari. The load average ranged from 10 to 16. Values are p50 / p95 in milliseconds.
 
