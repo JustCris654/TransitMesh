@@ -1,4 +1,4 @@
-# The search
+# Search algorithm
 
 What the core does between a request and its answer. The code is in `core/src/planner.rs` (the order of things), `graphs.rs` (the choice of the networks), `raptor.rs` (the search) and `plan.rs` (the rules for the answer).
 

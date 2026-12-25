@@ -1,4 +1,4 @@
-# Speed and size
+# Performance and memory
 
 Most of these numbers have a program behind them that you can run again. All were taken on one machine with the client on it, an Apple M4 Max unless another one is named, so they compare parts of TransitMesh with each other. They say little about a server under real traffic.
 
