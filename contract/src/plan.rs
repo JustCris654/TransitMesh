@@ -73,8 +73,8 @@ pub struct PlanRequest {
     /// The traveller's own vehicle. Not with `on_board`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_vehicle: Option<OwnVehicle>,
-    /// Most changes of vehicle, 0 for direct journeys only. The limit of the
-    /// core (default 5) holds next to it.
+    /// Maximum number of transfers, 0 for direct itineraries only. The core
+    /// also applies its own limit (default 10).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_transfers: Option<u32>,
     /// Public transport not to use: `bus`, `tram`, `rail`, `ferry`.
