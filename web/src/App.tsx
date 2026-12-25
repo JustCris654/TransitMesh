@@ -276,6 +276,18 @@ export function App() {
 
   return (
     <div className="app">
+      {!guided && (
+        <a
+          className="button button--primary skip-search"
+          href="#planner"
+          onClick={(event) => {
+            event.preventDefault()
+            document.querySelector<HTMLElement>('.endpoint__input, #planner [type="submit"]:enabled, #planner [type="datetime-local"]')?.focus()
+          }}
+        >
+          Vai alla ricerca
+        </a>
+      )}
       <MapView
         origin={guided ? null : endpoints.origin}
         destination={guided ? null : endpoints.destination}

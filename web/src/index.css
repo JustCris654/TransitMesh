@@ -102,6 +102,17 @@ select {
   font-size: 0.8rem;
 }
 
+.skip-search {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 4;
+}
+
+.skip-search:not(:focus) {
+  transform: translateY(calc(-100% - 12px));
+}
+
 /* Panel */
 
 .panel {
