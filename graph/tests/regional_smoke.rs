@@ -8,9 +8,8 @@ mod common;
 
 use std::path::PathBuf;
 
-use common::assert_pattern_invariants;
-use tm_contract::graph::{PatternsByStopsRequest, TripSegmentRef, TripSegmentsRequest};
-use tm_contract::Mode;
+use common::*;
+use tm_contract::{graph::PatternsByStopsResponse, Mode};
 use tm_graph::{query, Feed, FeedMeta};
 
 fn data(name: &str) -> Option<PathBuf> {
@@ -23,33 +22,8 @@ fn data(name: &str) -> Option<PathBuf> {
 /// Tuesday inside every feed's validity.
 const DATE: &str = "2026-12-01";
 
-fn stops_near(feed: &Feed, (lat, lon): (f64, f64), radius_m: f64) -> Vec<String> {
-    feed.boarding_stops
-        .iter()
-        .map(|&s| &feed.stops[s as usize].stop)
-        .filter(|s| {
-            let dx = (s.lon - lon) * lat.to_radians().cos() * 111_320.0;
-            let dy = (s.lat - lat) * 111_320.0;
-            (dx * dx + dy * dy).sqrt() <= radius_m
-        })
-        .map(|s| s.stop_id.clone())
-        .collect()
-}
-
-fn morning(feed: &Feed, stop_ids: Vec<String>) -> tm_contract::graph::PatternsByStopsResponse {
-    let request = PatternsByStopsRequest {
-        stop_ids,
-        date: DATE.parse().unwrap(),
-        from_time: 7 * 3600,
-        to_time: 10 * 3600,
-        exclude_pattern_ids: Vec::new(),
-        alighting: false,
-        realtime_version: None,
-        bicycles: false,
-    };
-    let response = query::patterns_by_stops(feed, None, &request).unwrap();
-    assert_pattern_invariants(&response);
-    response
+fn morning(feed: &Feed, stop_ids: Vec<String>) -> PatternsByStopsResponse {
+    patterns_of(feed, stop_ids, DATE.parse().unwrap(), (hm(7, 0), hm(10, 0)))
 }
 
 #[test]
@@ -132,16 +106,7 @@ fn trenitalia_veneto_rail() {
         .iter()
         .any(|p| p.stop_ids.iter().any(|s| padova.contains(s))));
     // Geometry: segments come back (shapes were cut to the bbox).
-    let p = &response.patterns[0];
-    let segments = TripSegmentsRequest {
-        segments: vec![TripSegmentRef {
-            trip_id: p.trips[0].trip_id.clone(),
-            service_date: None,
-            from_index: 0,
-            to_index: p.stop_ids.len() as u32 - 1,
-        }],
-        realtime_version: None,
-    };
-    let geometry = query::trip_segments(&feed, None, &segments).unwrap();
-    assert_eq!(geometry.segments[0].stop_ids, p.stop_ids);
+    for (segment, pattern) in whole_rides(&feed, &response).iter().zip(&response.patterns) {
+        assert_eq!(segment.stop_ids, pattern.stop_ids);
+    }
 }
