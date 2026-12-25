@@ -16,7 +16,7 @@ export interface SearchScope {
 
 type Find = (options: SearchScope & { text: string; signal: AbortSignal }) => Promise<FoundPlace[]>
 
-const MIN_LETTERS = 2
+export const MIN_LETTERS = 2
 /** Wait for a pause in the typing. */
 const SETTLE_MS = 180
 /** With a section of its own, a source shows the first ones and the others on request. */
