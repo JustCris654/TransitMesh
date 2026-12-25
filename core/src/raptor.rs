@@ -29,6 +29,7 @@ use tm_contract::graph::{
 use tm_contract::wire::{decode, ValidatedArchive};
 use tm_contract::{Mode, ServiceTime};
 
+use crate::plan::Effort;
 use crate::same_train::{shared_calls, TrainCall};
 use crate::stops::{Changes, GraphIdx, LinkedStops, StopIdx, StopWalk};
 
@@ -768,6 +769,32 @@ impl Journey {
         self.legs.iter().filter_map(JourneyLeg::way).map(|(_, distance_m)| distance_m).sum()
     }
 
+    /// Seconds of the longer one of its walks from the origin and to the destination.
+    pub fn longest_end_s(&self) -> u32 {
+        let ends = [self.legs.first(), self.legs.last()];
+        let ways = ends.into_iter().flatten().filter_map(JourneyLeg::way);
+        ways.map(|(duration_s, _)| duration_s).max().unwrap_or(0)
+    }
+
+    /// What it asks of the traveller. A way without a metre to walk is on a vehicle.
+    pub fn effort(&self, store: &PatternStore) -> Effort {
+        let ride_s = |leg: &JourneyLeg| {
+            let JourneyLeg::Ride { pattern, trip, board_pos, alight_pos } = *leg else {
+                return 0;
+            };
+            let p = store.pattern(pattern);
+            let trip = trip as usize;
+            p.arrival(trip, alight_pos as usize) - p.departure(trip, board_pos as usize)
+        };
+        let ways = self.legs.iter().filter_map(JourneyLeg::way);
+        let walks = ways.filter(|&(_, distance_m)| distance_m > 0.0);
+        Effort {
+            duration_s: self.arrival - self.departure,
+            ride_s: self.legs.iter().map(ride_s).sum(),
+            walk_s: walks.map(|(duration_s, _)| duration_s as ServiceTime).sum(),
+        }
+    }
+
     /// Graphs ridden, in order of first use.
     pub fn graphs(&self, store: &PatternStore) -> Vec<GraphIdx> {
         let mut out = Vec::new();
@@ -935,6 +962,8 @@ pub struct Search<'a> {
     start: &'a [StopWalk],
     /// Walks between stops and the point where it ends.
     end: &'a [StopWalk],
+    /// Only walks at the two ends that are shorter than this are taken.
+    pub ends_below_s: u32,
     /// Per stop: index of its fastest walk in `end`, or [`NONE`].
     end_of: Vec<u32>,
     stops: Vec<StopState>,
@@ -985,6 +1014,7 @@ impl<'a> Search<'a> {
             backward,
             start,
             end,
+            ends_below_s: u32::MAX,
             end_of,
             stops: vec![UNREACHED; stop_count],
             labels: Vec::new(),
@@ -1021,6 +1051,9 @@ impl<'a> Search<'a> {
         (self.round, self.max_rides) = (0, max_rides);
         (self.limit, self.slack) = (latest.min(NEVER), slack);
         for (i, w) in self.start.iter().enumerate() {
+            if w.duration_s >= self.ends_below_s {
+                continue;
+            }
             let ready = time + w.duration_s as ServiceTime;
             if self.is_useful(w.stop, ready, opposite) {
                 self.labels.push(Label {
@@ -1129,7 +1162,8 @@ impl<'a> Search<'a> {
                                 off: i as u32,
                             },
                         });
-                        if let Some(walk) = self.end.get(self.end_of[s as usize] as usize) {
+                        let walk = self.end.get(self.end_of[s as usize] as usize);
+                        if let Some(walk) = walk.filter(|w| w.duration_s < self.ends_below_s) {
                             let time = time + walk.duration_s as ServiceTime;
                             let best = self.found.last().map_or(NEVER, |f| f.time);
                             if time <= self.limit && time < best {
