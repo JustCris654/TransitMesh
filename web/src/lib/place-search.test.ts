@@ -25,13 +25,16 @@ function describeList(searches: PlaceSearches, { query = 'duomo', expanded = [] 
 it('gives every source its own section, and takes one without results out', () => {
   expect(describeList({ stops: found(7), addresses: found(3) })).toEqual(['stops: 5+', 'addresses: 3'])
   expect(describeList({ stops: found(7), addresses: found(10) }, { expanded: ['addresses'] })).toEqual(['stops: 5+', 'addresses: 10'])
-  expect(describeList({ stops: found(2), addresses: found(3) }, { query: 'via duomo' })).toEqual(['addresses: 3', 'stops: 2'])
+  expect(describeList({ stops: found(2, 'via duomo'), addresses: found(3, 'via duomo') }, { query: 'via duomo' })).toEqual(['addresses: 3', 'stops: 2'])
   expect(describeList({ stops: found(0), addresses: found(3) })).toEqual(['addresses: 3'])
   expect(describeList({ stops: found(0), addresses: found(0) })).toEqual(['Nessuna fermata e nessun indirizzo con questo nome'])
   expect(describeList({ stops: idle, addresses: idle })).toEqual([])
 })
 
 it('keeps the answer of a source when the other one fails or is late', () => {
+  const waiting = toSections({ query: 'trento', searches: { stops: found(2), addresses: idle }, expanded: [] })
+  expect(waiting.sections[0]).toMatchObject({ stale: true, rows: { length: 2 } })
+  expect(describeList({ stops: found(2, 'trento'), addresses: found(1) })).toEqual(['stops: Cerco…', 'addresses: 1'])
   expect(describeList({ stops: found(2), addresses: failed })).toEqual(['stops: 2', 'addresses: Indirizzi non disponibili'])
   expect(describeList({ stops: failed, addresses: found(2) })).toEqual(['stops: Fermate non disponibili', 'addresses: 2'])
   expect(describeList({ stops: found(0), addresses: failed })).toEqual(['stops: Nessuna fermata con questo nome', 'addresses: Indirizzi non disponibili'])
@@ -39,7 +42,7 @@ it('keeps the answer of a source when the other one fails or is late', () => {
 })
 
 it('says nothing of addresses without a geocoder', () => {
-  expect(toSections({ query: 'via duomo', searches: { stops: found(8), addresses: null }, expanded: [] })).toMatchObject({ sections: [{ title: null, note: null, rows: { length: 8 } }], message: null })
+  expect(toSections({ query: 'via duomo', searches: { stops: found(8, 'via duomo'), addresses: null }, expanded: [] })).toMatchObject({ sections: [{ title: null, note: null, rows: { length: 8 } }], message: null })
   expect(describeList({ stops: found(0), addresses: null })).toEqual(['stops: 0', 'Nessuna fermata con questo nome'])
 })
 
