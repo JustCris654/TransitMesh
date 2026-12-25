@@ -122,13 +122,8 @@ def data_path(data_dir, catalog_path):
     return os.path.join(REPO, catalog_path)
 
 
-USAGES = ("open",)
 # No "," (separates the sources in TM_REALTIME) and no "user:password@".
 REALTIME_SOURCE = re.compile(r"(gtfs-rt|siri-et|siri-vm|siri-sx)=https?://[^\s,@]+")
-
-
-def usage(feed):
-    return feed.get("usage")
 
 
 def credit(feed):
@@ -143,9 +138,8 @@ def is_netex(feed):
 
 def check_feed(feed):
     """Catalog sanity checks, for licensing above all; raises SystemExit."""
-    u = usage(feed)
-    if u not in USAGES:
-        raise SystemExit(f"{feed['id']}: usage must be 'open', got {u!r}")
+    if feed.get("usage") != "open":
+        raise SystemExit(f"{feed['id']}: usage must be 'open', got {feed.get('usage')!r}")
     if "request_headers" in feed:
         raise SystemExit(f"{feed['id']}: request_headers are not allowed")
     if feed.get("format", "gtfs") not in ("gtfs", "netex"):
@@ -561,8 +555,6 @@ def process_feed(feed, args, state, poly):
     outputs = state.setdefault("outputs", {})
     raw = data_path(data_dir, raw_file(feed))
     final = data_path(data_dir, feed["file"])
-    lines = []
-
     try:
         url, note = resolve_url(feed)
     except FeedError as e:
@@ -584,9 +576,9 @@ def process_feed(feed, args, state, poly):
     prepared = prepare_feed(feed, data_dir, outputs, poly, args.force or download_note == "downloaded")
 
     s = {} if is_netex(feed) else summary(final)
-    lines += [
+    lines = [
         f"[{feed['id']}]",
-        f"usage: {usage(feed)}",
+        "usage: open",
         f"operator: {feed.get('operator', 'not stated')}",
         f"feed_name: {feed['feed_name']}",
         f"service: {feed['service']} port {feed['port']}{' (optional)' if feed.get('optional') else ''}",
