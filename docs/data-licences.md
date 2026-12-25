@@ -20,4 +20,4 @@ The core passes them on, in `GET /info` and in `GetInfo`: `feeds` has the licenc
 
 A licence for the timetable does not cover its real-time source by itself: look at the terms of both. And no licence at all means that you need to ask.
 
-The [example with many networks](deploy.md#an-example-with-many-networks) takes the licences and credits of its feeds from the catalogs in [`feeds/`](../feeds/README.md).
+The [example with many networks](deploy.md#italian-example-deployments) takes the licences and credits of its feeds from the catalogs in [`feeds/`](../feeds/README.md).
