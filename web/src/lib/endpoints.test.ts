@@ -53,7 +53,7 @@ describe('nameEndpoint', () => {
 })
 
 describe('assignNextEndpoint', () => {
-  it('fills origin, then destination, then starts a new pair', () => {
+  it('fills the two empty slots without overwriting a complete pair', () => {
     const a = toStopEndpoint(stop)
     const b = toMapEndpoint({ lat: 45.44, lon: 12.32 })
     expect(getNextRole({ origin: null, destination: null })).toBe('origin')
@@ -63,6 +63,6 @@ describe('assignNextEndpoint', () => {
     const second = assignNextEndpoint({ pair: first, endpoint: b })
     expect(second).toEqual({ origin: a, destination: b })
     expect(getNextRole(second)).toBe('origin')
-    expect(assignNextEndpoint({ pair: second, endpoint: b })).toEqual({ origin: b, destination: null })
+    expect(assignNextEndpoint({ pair: second, endpoint: b })).toEqual(second)
   })
 })

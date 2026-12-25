@@ -64,7 +64,7 @@ export const WALK_SPEED_OPTIONS: readonly SearchOption[] = [
 /** In the order of the form. */
 export const TRANSIT_MODES: readonly TransitMode[] = ['bus', 'tram', 'rail', 'ferry']
 
-const MAX_SEARCH_WINDOW_OPTION_S = Math.max(...SEARCH_WINDOW_OPTIONS.map((option) => option.value))
+export const MAX_SEARCH_WINDOW_OPTION_S = Math.max(...SEARCH_WINDOW_OPTIONS.map((option) => option.value))
 const MAX_ACCESS_OPTION_M = Math.max(...MAX_ACCESS_OPTIONS.map((option) => option.value))
 
 /**

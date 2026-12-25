@@ -40,6 +40,7 @@ export interface Section {
   /** `null` without a geocoder: the list has only stops. */
   title: string | null
   rows: Row[]
+  stale: boolean
   /** What a section without rows says. */
   note: string | null
 }
@@ -65,14 +66,20 @@ export function toSections({ query, searches, expanded }: { query: string; searc
   sections: Section[]
   message: string | null
 } {
-  const { stops, addresses } = searches
-  if (addresses === null) return { sections: [{ source: 'stops', title: null, rows: toRows('stops', stops, true), note: null }], message: describeStops(stops) }
-  if (stops.status === 'idle' && addresses.status === 'idle') return { sections: [], message: null }
+  const current = (result: PlaceSearch) => result.status !== 'idle' && result.query === query.trim() ? result : IDLE
+  const stops = current(searches.stops)
+  const addresses = searches.addresses && current(searches.addresses)
+  if (addresses === null) {
+    const rows = toRows('stops', searches.stops, true)
+    return { sections: [{ source: 'stops', title: null, rows, stale: stops !== searches.stops, note: null }], message: describeStops(stops) }
+  }
+  if (searches.stops.status === 'idle' && searches.addresses?.status === 'idle') return { sections: [], message: null }
   if (isEmpty(stops) && isEmpty(addresses)) return { sections: [], message: 'Nessuna fermata e nessun indirizzo con questo nome' }
   const sections = getSources(query, searches).map((source) => {
-    const search = searches[source] ?? IDLE
+    const search = source === 'stops' ? stops : addresses
     const other = source === 'stops' ? addresses : stops
-    return { source, title: TITLES[source], rows: toRows(source, search, expanded.includes(source)), note: describe({ source, search, other }) }
+    const previous = searches[source] ?? IDLE
+    return { source, title: TITLES[source], rows: toRows(source, previous, expanded.includes(source)), stale: previous !== search, note: describe({ source, search, other }) }
   })
   return { sections: sections.filter(({ rows, note }) => rows.length > 0 || note !== null), message: null }
 }

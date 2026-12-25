@@ -1,3 +1,4 @@
+import { Component } from 'react'
 import type { Itinerary, OwnVehicle, PlanWarning, Timing } from '../api/contract.ts'
 import { describeError } from '../api/errors.ts'
 import type { MoreState, PlanState } from '../hooks/use-plan.ts'
@@ -7,7 +8,7 @@ import type { Direction } from '../lib/more-itineraries.ts'
 import { describeWarning } from '../lib/networks.ts'
 import { MAX_RIDE_MAX_S, type ParkedVehicle } from '../lib/own-vehicle-choice.ts'
 import { OWN_VEHICLE_WORDS } from '../lib/own-vehicle.ts'
-import { describeEmptyResultsHint } from '../lib/search-options.ts'
+import { describeEmptyResultsHint, MAX_SEARCH_WINDOW_OPTION_S } from '../lib/search-options.ts'
 import { ItineraryDetail } from './itinerary-detail.tsx'
 import { ItineraryList } from './itinerary-list.tsx'
 
@@ -21,11 +22,11 @@ export interface ResultsPanelProps {
   destination: Endpoint | null
   /** Service date (`YYYY-MM-DD`) the current search started from. */
   referenceDate: string | null
+  arrivalLimitMs: number | null
   isMock: boolean
   /** Select an itinerary and show its steps. */
   onOpen: (key: string) => void
   onBack: () => void
-  onRetry: () => void
   /** Start the guidance of an itinerary. */
   onStart: (itinerary: Itinerary) => void
   /** Look for the way back to the own vehicle, where an itinerary leaves it. */
@@ -42,10 +43,10 @@ export function ResultsPanel({
   origin,
   destination,
   referenceDate,
+  arrivalLimitMs,
   isMock,
   onOpen,
   onBack,
-  onRetry,
   onStart,
   onGoBack,
   onMore,
@@ -73,7 +74,7 @@ export function ResultsPanel({
         <strong>{title}</strong>
         {hint && <span>{hint}</span>}
         {isRetryable && (
-          <button type="button" className="button button--ghost" onClick={onRetry}>
+          <button type="submit" form="planner" className="button button--ghost">
             Riprova
           </button>
         )}
@@ -137,8 +138,8 @@ export function ResultsPanel({
         {dateLabel && <span className="results__date"> · {dateLabel}</span>}
       </h2>
       {ownVehicle && itineraries.every(({ vehicle_use }) => vehicle_use === null) && <p className="results__hint">{describeMissingOwn(ownVehicle)}</p>}
-      <ItineraryList itineraries={itineraries} selectedItinerary={selectedItinerary} referenceDate={referenceDate} onOpen={onOpen} />
-      <MoreItineraries more={planState.more} onMore={onMore} />
+      <ItineraryList itineraries={itineraries} selectedItinerary={selectedItinerary} referenceDate={referenceDate} arrivalLimitMs={arrivalLimitMs} onOpen={onOpen} />
+      <MoreItineraries more={planState.more} windowS={planState.request.search_window_s} onMore={onMore} />
       {notes}
     </>
   )
@@ -155,32 +156,56 @@ const MORE_BUTTONS: [Direction, string, string][] = [
   ['later', '↓ Dopo', 'Cerca itinerari dopo questi'],
 ]
 
-function MoreItineraries({ more, onMore }: { more: MoreState | null; onMore: (direction: Direction) => void }) {
-  const isLoading = more?.status === 'loading'
-  return (
-    <div className="results__more">
-      {MORE_BUTTONS.map(([direction, label, description]) => (
-        // `aria-disabled` keeps the focus on the button while it searches.
-        <button
-          key={direction}
-          type="button"
-          className="button button--chip"
-          aria-label={description}
-          aria-disabled={isLoading}
-          onClick={() => !isLoading && onMore(direction)}
-        >
-          {isLoading && more.direction === direction ? 'Cerco…' : label}
-        </button>
-      ))}
-      <span role="status">{more && describeMore(more)}</span>
-    </div>
-  )
+type MoreProps = { more: MoreState | null; windowS?: number; onMore: (direction: Direction) => void }
+
+/** Read the button just before React inserts the new rows, after any scrolling while waiting. */
+class MoreItineraries extends Component<MoreProps> {
+  private button: HTMLButtonElement | null = null
+
+  getSnapshotBeforeUpdate(previous: MoreProps) {
+    const { more } = this.props
+    if (previous.more?.status !== 'loading' || more?.status !== 'success' || !more.added) return null
+    const panel = this.button?.closest('.panel')?.getBoundingClientRect()
+    const button = this.button?.getBoundingClientRect()
+    return panel && button && button.bottom > panel.top && button.top < panel.bottom ? button.top : null
+  }
+
+  componentDidUpdate(_previous: MoreProps, _state: unknown, top: number | null) {
+    if (top != null && this.button) this.button.closest('.panel')?.scrollBy(0, this.button.getBoundingClientRect().top - top)
+  }
+
+  render() {
+    const { more, windowS, onMore } = this.props
+    const isLoading = more?.status === 'loading'
+    return (
+      <div className="results__more">
+        {MORE_BUTTONS.map(([direction, label, description]) => (
+          <button
+            key={direction}
+            type="button"
+            className="button button--chip"
+            aria-label={description}
+            aria-disabled={isLoading}
+            onClick={({ currentTarget }) => {
+              if (isLoading) return
+              this.button = currentTarget
+              onMore(direction)
+            }}
+          >
+            {isLoading && more.direction === direction ? 'Cerco…' : label}
+          </button>
+        ))}
+        <span role="status">{more && describeMore(more, windowS)}</span>
+      </div>
+    )
+  }
 }
 
-function describeMore(more: MoreState) {
+function describeMore(more: MoreState, windowS?: number) {
   if (more.status === 'loading') return null
   if (more.status === 'error') return 'Ricerca non riuscita, riprova.'
   const place = more.direction === 'earlier' ? 'prima' : 'dopo'
+  if (more.added === 0 && windowS === MAX_SEARCH_WINDOW_OPTION_S) return `Niente altro ${place}.`
   if (more.added === 0) return `Niente altro ${place}: prova una finestra di ricerca più ampia.`
   return more.added === 1 ? `1 itinerario in più ${place}` : `${more.added} itinerari in più ${place}`
 }
