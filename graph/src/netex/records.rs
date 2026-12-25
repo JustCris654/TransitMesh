@@ -18,6 +18,11 @@ use crate::{
 /// Objects by id, each with its version.
 pub type Table<T> = HashMap<String, (u64, T)>;
 
+/// What a table has for an id.
+pub fn find<'a, T>(table: &'a Table<T>, id: &str) -> Option<&'a T> {
+    table.get(id).map(|(_, value)| value)
+}
+
 /// `Operator` or `Authority`.
 #[derive(Default)]
 pub struct Organisation {

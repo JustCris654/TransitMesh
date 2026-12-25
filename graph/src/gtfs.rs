@@ -185,7 +185,7 @@ pub fn read_csv<const N: usize>(
     source: &Source,
     name: &str,
     columns: [Column; N],
-    mut each: impl FnMut(u64, [&str; N]) -> Result<(), LoadError>,
+    mut each: impl FnMut([&str; N]) -> Result<(), LoadError>,
 ) -> Result<bool, LoadError> {
     let found = source.with_table(name, |input| {
         // The reader could trim whole records, but it copies each one to do so.
@@ -219,7 +219,7 @@ pub fn read_csv<const N: usize>(
             }
             line += 1;
             let values = indices.map(|index| index.and_then(|i| record.get(i)).unwrap_or("").trim());
-            each(line, values).map_err(|e| load_error(format!("{name}: line {line}: {}", e.0)))?;
+            each(values).map_err(|e| load_error(format!("{name}: line {line}: {}", e.0)))?;
         }
     })?;
     Ok(found.is_some())

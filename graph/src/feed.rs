@@ -2,7 +2,7 @@
 //! from them.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::Path,
     time::Instant,
 };
@@ -434,7 +434,7 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
             ("shape_id", false),
             ("bikes_allowed", false),
         ],
-        |_, [route_id, service_id, trip_id, headsign, short_name, direction_id, shape_id, bikes]| {
+        |[route_id, service_id, trip_id, headsign, short_name, direction_id, shape_id, bikes]| {
             let (Some(&route), Some(&service)) =
                 (route_by_id.get(route_id), service_by_id.get(service_id))
             else {
@@ -479,7 +479,7 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
             ("drop_off_type", false),
             ("stop_headsign", false),
         ],
-        |_, [trip_id, arrival, departure, stop_id, sequence, dist, pickup, drop_off, headsign]| {
+        |[trip_id, arrival, departure, stop_id, sequence, dist, pickup, drop_off, headsign]| {
             let (Some(&trip), Some(&stop)) = (trip_by_id.get(trip_id), stop_by_id.get(stop_id))
             else {
                 stats.skip("stop_times.txt: unknown trip_id or stop_id");
@@ -531,7 +531,7 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
 fn read_agency(source: &Source) -> Result<Agency, LoadError> {
     let mut agency: Option<Agency> = None;
     let mut names = HashMap::new();
-    let has_agency = read_csv(
+    read_csv(
         source,
         "agency.txt",
         [
@@ -541,7 +541,7 @@ fn read_agency(source: &Source) -> Result<Agency, LoadError> {
             ("agency_timezone", true),
             ("agency_lang", false),
         ],
-        |_, [id, name, url, timezone, lang]| {
+        |[id, name, url, timezone, lang]| {
             names.insert(id.to_string(), name.to_string());
             if agency.is_none() {
                 agency = Some(Agency {
@@ -556,7 +556,6 @@ fn read_agency(source: &Source) -> Result<Agency, LoadError> {
         },
     )?;
     let mut agency = agency
-        .filter(|_| has_agency)
         .filter(|a| !a.timezone.is_empty())
         .ok_or_else(|| load_error("agency.txt is missing or has no agency_timezone"))?;
     agency.names = names;
@@ -574,7 +573,7 @@ fn read_feed_info(source: &Source) -> Result<Option<Publisher>, LoadError> {
             ("feed_lang", false),
             ("feed_start_date", false),
         ],
-        |_, [name, url, lang, start_date]| {
+        |[name, url, lang, start_date]| {
             if info.is_none() && !name.is_empty() {
                 info = Some(Publisher {
                     name: name.to_string(),
@@ -608,7 +607,7 @@ fn read_stops(
             ("parent_station", false),
             ("stop_timezone", false),
         ],
-        |_, [stop_id, name, lat, lon, code, location_type, parent, timezone]| {
+        |[stop_id, name, lat, lon, code, location_type, parent, timezone]| {
             let is_boarding = matches!(location_type, "" | "0");
             // Generic nodes and boarding areas may lack coordinates; boarding stops may not.
             let (lat, lon) = match (parse_f64(lat, "stop_lat"), parse_f64(lon, "stop_lon")) {
@@ -661,7 +660,7 @@ fn read_routes(source: &Source) -> Result<Vec<Route>, LoadError> {
             ("route_color", false),
             ("route_text_color", false),
         ],
-        |_, [route_id, agency_id, short_name, long_name, route_type, color, text_color]| {
+        |[route_id, agency_id, short_name, long_name, route_type, color, text_color]| {
             let route_type: i32 = route_type
                 .parse()
                 .map_err(|_| load_error(format!("invalid route_type {route_type:?}")))?;
@@ -694,7 +693,7 @@ fn read_routes(source: &Source) -> Result<Vec<Route>, LoadError> {
 }
 
 fn read_calendar(source: &Source) -> Result<(Vec<String>, Calendar), LoadError> {
-    let mut service_by_id: BTreeMap<String, ()> = BTreeMap::new();
+    let mut services: BTreeSet<String> = BTreeSet::new();
     let mut weekly = Vec::new();
     let has_calendar = read_csv(
         source,
@@ -711,14 +710,14 @@ fn read_calendar(source: &Source) -> Result<(Vec<String>, Calendar), LoadError> 
             ("start_date", true),
             ("end_date", true),
         ],
-        |_, [service_id, mon, tue, wed, thu, fri, sat, sun, start, end]| {
+        |[service_id, mon, tue, wed, thu, fri, sat, sun, start, end]| {
             let weekdays = [mon, tue, wed, thu, fri, sat, sun].map(|d| d == "1");
             let rule = WeeklyRule {
                 weekdays,
                 start: parse_date(start)?,
                 end: parse_date(end)?,
             };
-            service_by_id.insert(service_id.to_string(), ());
+            services.insert(service_id.to_string());
             weekly.push((service_id.to_string(), rule));
             Ok(())
         },
@@ -732,13 +731,13 @@ fn read_calendar(source: &Source) -> Result<(Vec<String>, Calendar), LoadError> 
             ("date", true),
             ("exception_type", true),
         ],
-        |_, [service_id, date, exception_type]| {
+        |[service_id, date, exception_type]| {
             let is_added = match exception_type {
                 "1" => true,
                 "2" => false,
                 other => return Err(load_error(format!("invalid exception_type {other:?}"))),
             };
-            service_by_id.insert(service_id.to_string(), ());
+            services.insert(service_id.to_string());
             exceptions.push((service_id.to_string(), parse_date(date)?, is_added));
             Ok(())
         },
@@ -748,7 +747,7 @@ fn read_calendar(source: &Source) -> Result<(Vec<String>, Calendar), LoadError> 
             "neither calendar.txt nor calendar_dates.txt exists",
         ));
     }
-    let services: Vec<String> = service_by_id.into_keys().collect();
+    let services: Vec<String> = services.into_iter().collect();
     let index = |id: &str| services.binary_search_by(|s| s.as_str().cmp(id)).unwrap() as u32;
     let mut calendar = Calendar::new(services.len());
     for (service_id, rule) in weekly {
@@ -772,7 +771,7 @@ fn read_shapes(source: &Source) -> Result<BTreeMap<String, Shape>, LoadError> {
             ("shape_pt_sequence", true),
             ("shape_dist_traveled", false),
         ],
-        |_, [shape_id, lat, lon, sequence, dist]| {
+        |[shape_id, lat, lon, sequence, dist]| {
             let lat = parse_f64(lat, "shape_pt_lat")?;
             let lon = parse_f64(lon, "shape_pt_lon")?;
             let sequence = sequence
