@@ -1305,7 +1305,7 @@ impl<'a> Search<'a> {
                         from,
                         to,
                         duration_s: w.duration_s,
-                        distance_m: w.distance_m,
+                        distance_m: w.distance_m(),
                     }
                 }
             });
@@ -1322,13 +1322,13 @@ impl<'a> Search<'a> {
             JourneyLeg::Egress {
                 from: w.stop,
                 duration_s: w.duration_s,
-                distance_m: w.distance_m,
+                distance_m: w.distance_m(),
             }
         } else {
             JourneyLeg::Access {
                 to: w.stop,
                 duration_s: w.duration_s,
-                distance_m: w.distance_m,
+                distance_m: w.distance_m(),
             }
         }
     }

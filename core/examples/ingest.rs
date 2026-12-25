@@ -89,7 +89,7 @@ fn main() {
 fn walk(stop: StopIdx) -> StopWalk {
     StopWalk {
         stop,
-        distance_m: 100.0,
+        distance_mm: 100_000,
         duration_s: 77,
     }
 }

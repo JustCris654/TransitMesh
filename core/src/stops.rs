@@ -27,26 +27,31 @@ pub type StopIdx = u32;
 /// Index of a regional graph in the core's configuration order.
 pub type GraphIdx = u16;
 
-/// A walk to (or from) a stop, or a way on a vehicle.
+/// A walk to (or from) a stop, or a way on a vehicle. A long plan looks at millions of
+/// them: keep it small.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StopWalk {
     pub stop: StopIdx,
     /// On foot: 0 for a way on a vehicle.
-    pub distance_m: f64,
+    pub distance_mm: u32,
     pub duration_s: u32,
 }
 
 impl StopWalk {
     /// No walk: the journey starts or ends at the stop.
     pub fn none(stop: StopIdx) -> StopWalk {
-        StopWalk { stop, distance_m: 0.0, duration_s: 0 }
+        StopWalk { stop, distance_mm: 0, duration_s: 0 }
+    }
+
+    pub fn distance_m(&self) -> f64 {
+        f64::from(self.distance_mm) / 1000.0
     }
 
     /// The walk at another speed, `None` for the one it was made with.
     #[inline]
     pub fn at_speed(mut self, walk_mps: Option<f64>) -> StopWalk {
         if let Some(speed) = walk_mps {
-            self.duration_s = walk_duration_s(self.distance_m, speed);
+            self.duration_s = walk_duration_s(self.distance_m(), speed);
         }
         self
     }
@@ -55,7 +60,7 @@ impl StopWalk {
 /// How a journey gets from the stop of one ride to that of the next.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Changes<'a> {
-    /// Walking speed, `None` for the one of [`LinkedStops::transfers`] and for who has a
+    /// Walking speed, `None` for the one of [`LinkedStops::transfers_from`] and for who has a
     /// bicycle in hand.
     pub walk_mps: Option<f64>,
     /// The ways on the bicycle that is on board of every ride, and the most seconds on it.
@@ -72,10 +77,8 @@ impl<'a> Changes<'a> {
         stop: StopIdx,
         backward: bool,
     ) -> [&'a [StopWalk]; 2] {
-        // Nobody walks from a vehicle.
-        let walks = linked.transfers.get(stop as usize).map_or(&[][..], Vec::as_slice);
         let ridden = self.bicycle.map(|(stops, max_s)| stops.ways(stop, backward, max_s));
-        [walks, ridden.unwrap_or_default()]
+        [linked.transfers_from(stop), ridden.unwrap_or_default()]
     }
 
     /// The seconds of the fastest one between two stops.
@@ -120,8 +123,10 @@ pub struct LinkedStops {
     pub ranges: Vec<std::ops::Range<StopIdx>>,
     /// `None` for stops with no walkable edge within the snap radius.
     pub snaps: Vec<Option<Snap>>,
-    /// Walking transfers from each stop to other stops, nearest first.
-    pub transfers: Vec<Vec<StopWalk>>,
+    /// Walking transfers from each stop to other stops, nearest first: those of a stop
+    /// after those of the one before, and where the ones of each stop end.
+    transfers: Vec<StopWalk>,
+    transfer_ends: Vec<usize>,
     /// Per graph: `stop_id` -> global index.
     index: Vec<HashMap<StopId, StopIdx, BuildHasherDefault<IdHasher>>>,
     /// Stops on the edges of a vertex, with the walk between the two in mm.
@@ -171,13 +176,14 @@ impl LinkedStops {
             ranges,
             snaps,
             transfers: Vec::new(),
+            transfer_ends: Vec::new(),
             index,
             by_node,
             by_edge,
             off_street,
         };
         let reach = params.max_transfer_m.max(params.max_cross_transfer_m);
-        linked.transfers = (0..linked.stops.len())
+        let transfers: Vec<Vec<StopWalk>> = (0..linked.stops.len())
             .into_par_iter()
             .map(|i| match &linked.snaps[i] {
                 Some(snap) => linked
@@ -190,13 +196,28 @@ impl LinkedStops {
                         } else {
                             params.max_cross_transfer_m
                         };
-                        w.distance_m <= limit
+                        w.distance_m() <= limit
                     })
                     .collect(),
                 None => Vec::new(),
             })
             .collect();
+        linked.transfers = transfers.concat();
+        let ends = transfers.iter().scan(0, |end, walks| {
+            *end += walks.len();
+            Some(*end)
+        });
+        linked.transfer_ends = ends.collect();
         linked
+    }
+
+    /// The walks from `stop` to others nearby, nearest first. Nobody walks from a vehicle.
+    #[inline]
+    pub fn transfers_from(&self, stop: StopIdx) -> &[StopWalk] {
+        let stop = stop as usize;
+        let Some(&end) = self.transfer_ends.get(stop) else { return &[] };
+        let start = stop.checked_sub(1).map_or(0, |before| self.transfer_ends[before]);
+        &self.transfers[start..end]
     }
 
     /// Global index of `stop_id` in graph `graph`.
@@ -215,9 +236,8 @@ impl LinkedStops {
     /// Transfer pairs (directed) per `(from graph, to graph)`, `from != to`.
     pub fn cross_transfer_counts(&self) -> BTreeMap<(GraphIdx, GraphIdx), usize> {
         let mut counts = BTreeMap::new();
-        for (from, walks) in self.transfers.iter().enumerate() {
-            let a = self.graph_of[from];
-            for w in walks {
+        for (from, &a) in (0..).zip(&self.graph_of) {
+            for w in self.transfers_from(from) {
                 let b = self.graph_of[w.stop as usize];
                 if a != b {
                     *counts.entry((a, b)).or_insert(0) += 1;
@@ -260,7 +280,7 @@ impl LinkedStops {
     }
 
     pub fn transfer_count(&self) -> usize {
-        self.transfers.iter().map(Vec::len).sum()
+        self.transfers.len()
     }
 
     /// Every linked stop within `max_distance_m` walking of `from`, nearest
@@ -301,20 +321,11 @@ impl LinkedStops {
         });
         let mut walks: Vec<StopWalk> = best
             .into_iter()
-            .map(|(stop, mm)| {
-                let distance_m = f64::from(mm) / 1000.0;
-                StopWalk {
-                    stop,
-                    distance_m,
-                    duration_s: walk_duration_s(distance_m, walk_speed_mps),
-                }
+            .map(|(stop, distance_mm)| {
+                StopWalk { stop, distance_mm, duration_s: 0 }.at_speed(Some(walk_speed_mps))
             })
             .collect();
-        walks.sort_by(|a, b| {
-            a.distance_m
-                .total_cmp(&b.distance_m)
-                .then(a.stop.cmp(&b.stop))
-        });
+        walks.sort_unstable_by_key(|walk| (walk.distance_mm, walk.stop));
         walks
     }
 }
