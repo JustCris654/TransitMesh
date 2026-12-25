@@ -1,10 +1,10 @@
 # Data licences
 
-TransitMesh is free software under the [GNU General Public License v3.0](../LICENSE). This licence covers the code. You supply the maps and timetables for your deployment. Check each publisher's terms before making the service available to others or sharing images of its results.
+TransitMesh is free software under the [GNU General Public License v3.0](../LICENSE). This licence covers the code. You supply the maps and timetables for your deployment. If you make the service available to others or share images of its results, you must comply with each publisher's terms.
 
 ## Timetables
 
-Configure each graph with the licence and attribution for its feed.
+Each graph serves a timetable dataset called a feed. Configure the graph with that feed's licence and attribution.
 
 ```bash
 tm-graph --feed-id longwy --licence-name "Licence Ouverte 2.0" \
@@ -12,7 +12,7 @@ tm-graph --feed-id longwy --licence-name "Licence Ouverte 2.0" \
   --attribution "TGL, réseau de transport du Grand Longwy" ...
 ```
 
-The core returns this information in `GET /info` and `GetInfo`. Each entry in `feeds` includes the feed's licence. The `attributions` list contains the credits to display. The web app shows these credits in the results panel. Display them in your own client too.
+The core, which plans journeys across feeds, returns this information in `GET /info` and `GetInfo`. Each entry in `feeds` includes the feed's licence. The `attributions` list contains the credits to display. The web app shows these credits at the bottom of its side panel. Display them in your own client too.
 
 If you omit the licence name, the graph reports "not stated". If you omit the attribution, the graph uses the publisher's name from the feed or, if absent, the first agency's name.
 
@@ -28,6 +28,6 @@ Supply a licence and attribution for each vehicle sharing system listed in [`TM_
 
 ## Modified feeds
 
-Many licences, including Creative Commons Attribution, require you to disclose modifications. If you clip a feed or edit its contents, add a note such as "modified" to the attribution. Records that the importer skips during loading do not alter your source file.
+Many licences, including Creative Commons Attribution, require you to disclose modifications. If you clip a feed or edit its contents, add a note such as "modified" to the attribution. Records that the importer skips during loading do not count as a modification.
 
 The [Italian example deployments](deploy.md#italian-example-deployments) use the licences and attributions in the [`feeds/` catalogues](../feeds/README.md).
