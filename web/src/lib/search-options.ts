@@ -11,14 +11,8 @@ export interface SearchOption {
   label: string
 }
 
-/** Contract bounds and default for `PlanRequest.search_window_s` (seconds). */
-export const SEARCH_WINDOW_MIN_S = 1800
-export const SEARCH_WINDOW_MAX_S = 43200
+/** The defaults of the contract for `search_window_s` and `max_access_m`. */
 export const DEFAULT_SEARCH_WINDOW_S = 10800
-
-/** Contract bounds and default for `PlanRequest.max_access_m` (metres). */
-export const MAX_ACCESS_MIN_M = 100
-export const MAX_ACCESS_MAX_M = 5000
 export const DEFAULT_MAX_ACCESS_M = 1000
 
 export const SEARCH_WINDOW_OPTIONS: readonly SearchOption[] = [
@@ -49,9 +43,7 @@ export const MAX_TRANSFERS_OPTIONS: readonly SearchOption[] = [
   { value: 9, label: 'Al massimo 9' },
 ]
 
-/** Contract bounds and default for `PlanRequest.walk_speed_mps`. */
-export const WALK_SPEED_MIN_MPS = 0.5
-export const WALK_SPEED_MAX_MPS = 2
+/** The default of the contract for `walk_speed_mps`. */
 export const DEFAULT_WALK_SPEED_MPS = 1.3
 
 export const WALK_SPEED_OPTIONS: readonly SearchOption[] = [
@@ -82,7 +74,7 @@ export function describeEmptyResultsHint({
   maxAccessM?: number
   isArriveBy?: boolean
   isLimited?: boolean
-} = {}): string {
+}): string {
   const nothing = `Nessuna corsa utile nelle ore ${isArriveBy ? 'prima dell' : 'dopo l'}'orario scelto.`
   if (isLimited) return `${nothing} Prova a permettere più cambi e tutti i mezzi pubblici, oppure scegli un altro orario.`
   const canWidenWindow = searchWindowS < MAX_SEARCH_WINDOW_OPTION_S
