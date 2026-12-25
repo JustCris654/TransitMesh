@@ -326,6 +326,27 @@ class RenewTest(unittest.TestCase):
             with open(loaded, encoding="utf-8") as f:
                 self.assertEqual(f.read(), used)
 
+    def test_renew_compares_the_trips_that_the_graph_can_use(self):
+        def answer(url):
+            if "/health" in url:
+                return {"status": "ok"}
+            if "/calendar" in url:
+                return {"days": [{"date": "2026-12-24", "trip_count": 3}]}
+            return {"feed_id": "x", "licence": {"name": "licence_name"}, "counts": {"stops": 1},
+                    "valid_from": "2026-12-24", "valid_to": "2026-12-24"}
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(feeds, "http_json", answer):
+            args = argparse.Namespace(port=23073, binary=sys.executable, timeout=5)
+            one = feed("x", **{k: k for k in ("feed_name", "licence_name", "licence_url", "attribution")})
+            os.mkdir(os.path.join(tmp, "gtfs"))
+            self.write_feed(os.path.join(tmp, "gtfs/x.zip"), self.TODAY, self.TODAY)
+            with mock.patch.object(feeds.subprocess, "Popen") as process:
+                process.return_value.poll.return_value = None
+                process.return_value.communicate.return_value = ("", "")
+                for fmt in ("gtfs", "netex"):
+                    new = feeds.edition(dict(one, format=fmt), tmp, args)
+                    self.assertEqual(new.trips, {self.TODAY: 3})
+
     def test_a_few_trips_do_not_move_the_last_day(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "x.zip")
