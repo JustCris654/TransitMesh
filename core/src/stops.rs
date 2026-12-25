@@ -15,6 +15,7 @@ use tm_contract::{Bbox, StopId};
 use rayon::prelude::*;
 
 use crate::bicycles::BicycleStops;
+use crate::config::Params;
 use crate::geo::extent;
 use crate::street::{to_mm, Snap, StreetGraph};
 use crate::walk::{
@@ -88,17 +89,6 @@ impl<'a> Changes<'a> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LinkParams {
-    /// Stops farther than this from any walkable edge stay unlinked.
-    pub stop_snap_radius_m: f64,
-    /// Transfers between two stops of the same graph.
-    pub max_transfer_m: f64,
-    /// Transfers between stops of different graphs.
-    pub max_cross_transfer_m: f64,
-    pub walk_speed_mps: f64,
-}
-
 /// Hashes stop ids in a fraction of the time of the default hasher, once per
 /// stop of every pattern of a plan. The ids come from the feeds, so nobody can
 /// choose them to collide.
@@ -146,7 +136,7 @@ impl LinkedStops {
     pub fn link_graphs(
         graph: &StreetGraph,
         per_graph: Vec<Vec<Stop>>,
-        params: LinkParams,
+        params: &Params,
     ) -> LinkedStops {
         let mut stops = Vec::new();
         let mut graph_of = Vec::new();

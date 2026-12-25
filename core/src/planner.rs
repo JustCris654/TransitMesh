@@ -48,7 +48,7 @@ use crate::ride::Places;
 use crate::same_train::drop_copies;
 use crate::sharing::{Modes, RentalMode};
 use crate::steps::walk_steps;
-use crate::stops::{Changes, GraphIdx, LinkParams, LinkedStops, StopIdx, StopWalk};
+use crate::stops::{Changes, GraphIdx, LinkedStops, StopIdx, StopWalk};
 use crate::stop_search::StopSearch;
 use crate::street::{Snap, StreetGraph};
 use crate::walk::{shortest_path, walk_duration_s, WalkPath};
@@ -725,16 +725,7 @@ impl Planner {
             });
         }
         let started = Instant::now();
-        let stops = LinkedStops::link_graphs(
-            &street,
-            per_graph_stops,
-            LinkParams {
-                stop_snap_radius_m: params.stop_snap_radius_m,
-                max_transfer_m: params.max_transfer_m,
-                max_cross_transfer_m: params.max_cross_transfer_m,
-                walk_speed_mps: params.walk_speed_mps,
-            },
-        );
+        let stops = LinkedStops::link_graphs(&street, per_graph_stops, &params);
         for g in &regional {
             tracing::info!(
                 graph = %g.id,
@@ -907,9 +898,9 @@ impl Planner {
         let started = Instant::now();
         let mut stats = CallStats::default();
         let cap = request.itinerary_cap().map_err(ApiError::invalid_request)? as usize;
-        request.search_window().map_err(ApiError::invalid_request)?;
-        request.access_limit().map_err(ApiError::invalid_request)?;
-        request.walk_speed().map_err(ApiError::invalid_request)?;
+        let window_s = request.search_window().map_err(ApiError::invalid_request)?;
+        let access_m: f64 = request.access_limit().map_err(ApiError::invalid_request)?.into();
+        let walk_mps = request.walk_speed().map_err(ApiError::invalid_request)?;
         if let Some(mode) = request.avoid_modes.iter().find(|m| !Mode::TRANSIT.contains(m)) {
             let message = format!("avoid_modes must be of public transport, got {mode:?}");
             return Err(ApiError::invalid_request(message));
@@ -922,15 +913,6 @@ impl Planner {
                 return Err(ApiError::invalid_request(message));
             }
         }
-        // Absent fields keep the server defaults (`Params`, which start from
-        // the contract defaults).
-        let window_s = request
-            .search_window_s
-            .unwrap_or(self.params.search_window_s);
-        let access_m = request
-            .max_access_m
-            .map_or(self.params.max_access_m, f64::from);
-        let walk_mps = self.walk_speed(&request);
         let to = check_point(request.to, "to")?;
         if request.arrive_by && request.departure.is_none() {
             return Err(ApiError::invalid_request("arrive_by needs a departure"));
@@ -1187,10 +1169,6 @@ impl Planner {
         let rides: Vec<Ride> = shown.chain(others).collect();
         found.segments = self.trip_segments(&found.store, rides, pg, stats).await?;
         Ok(())
-    }
-
-    fn walk_speed(&self, request: &PlanRequest) -> f64 {
-        request.walk_speed_mps.unwrap_or(self.params.walk_speed_mps)
     }
 
     /// The stops of the place that `named` belongs to. None when the feed has no

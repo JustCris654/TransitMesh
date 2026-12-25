@@ -19,10 +19,11 @@ use tm_contract::graph::StopsResponse;
 use tm_core::access::Profile;
 use tm_core::geo::haversine_m;
 use tm_core::planner::load_street_graph;
+use tm_core::Params;
 use tm_core::rental::{Fleet, Limits, Returns, Spots};
 use tm_core::ride::{Paces, Places};
 use tm_core::steps::walk_steps;
-use tm_core::stops::{LinkParams, LinkedStops};
+use tm_core::stops::LinkedStops;
 use tm_core::street::{Snap, StreetGraph};
 use tm_core::walk::shortest_path;
 
@@ -121,16 +122,7 @@ fn main() {
     }
 
     let started = Instant::now();
-    let linked = LinkedStops::link_graphs(
-        &graph,
-        stops,
-        LinkParams {
-            stop_snap_radius_m: 500.0,
-            max_transfer_m: 1000.0,
-            max_cross_transfer_m: 1000.0,
-            walk_speed_mps: 1.3,
-        },
-    );
+    let linked = LinkedStops::link_graphs(&graph, stops, &Params::default());
     memory("link", started.elapsed());
     println!(
         "{} stops, {} linked, {} transfers",
