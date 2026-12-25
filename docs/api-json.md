@@ -1,6 +1,6 @@
 # JSON API
 
-The core exposes four public HTTP endpoints on the same port as the gRPC API. Three additional endpoints manage graph registration. The [API contract](contracts.md#3-core-api-core) specifies the fields and behaviour of each endpoint.
+The core, TransitMesh's journey planning service, exposes four public HTTP endpoints on the same port as the gRPC API. Three additional endpoints manage the graphs that serve individual timetable feeds. The [API contract](contracts.md#3-core-api-core) specifies the fields and behaviour of each endpoint.
 
 ## Plan a journey
 
@@ -25,7 +25,7 @@ Use the field names and limits in [`PlanRequest`](https://justcris654.github.io/
 
 The response corresponds to [`PlanResponse`](https://justcris654.github.io/TransitMesh/api/plan.html#PlanResponse). Account for these differences when working with JSON.
 
-- Use short, lower-case enum values such as `rail`, `whole_way` and `bicycle_parking` in requests and responses.
+- JSON uses short, lower-case enum values such as `rail`, `whole_way` and `bicycle_parking`.
 - Each leg's `geometry` is a GeoJSON `LineString`.
 - In `timing` and `warnings`, the feed identifier is called `graph_id`.
 - A leg's `route` object omits `feed_id`, `mode` and `route_type`. Read the feed ID and mode from the leg itself.
@@ -138,7 +138,7 @@ The core returns HTTP `200` as soon as it starts listening. The `status` field r
 
 ## Registered networks
 
-The core exposes the registration endpoints only when `TM_REGISTER_TOKEN` is non-empty. Send the token in the HTTP authorisation header as shown below. Use these endpoints to inspect the registry or remove a graph that has stopped permanently.
+The core exposes the registration endpoints only when `TM_REGISTER_TOKEN` is non-empty. Send the token as a bearer token in the HTTP request header shown below. Use these endpoints to inspect the registry or remove a graph that has stopped permanently.
 
 ```bash
 curl -s -H 'Authorization: Bearer a-long-secret' http://127.0.0.1:8080/admin/graphs |

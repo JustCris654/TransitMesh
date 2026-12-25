@@ -1,6 +1,6 @@
 # APIs for client applications
 
-Connect your app to the core. Both APIs share a port, which defaults to 8080.
+Connect your app to the core, the service that plans journeys across timetable feeds. Both APIs use port 8080 by default.
 
 - **gRPC** provides the full set of client operations, including journey planning, itinerary updates, stop search, departure boards, trip details, vehicle positions and shared vehicles. Browsers can call the same methods directly over gRPC-web.
 - The [**JSON API**](api-json.md) supports journey planning, stop queries by area and server status over HTTP. You can use it from `curl` or a script.
@@ -59,16 +59,16 @@ An application error includes a gRPC status and a more specific [API error code]
 | `INVALID_ARGUMENT` | `invalid_request` | A required field is missing or a value is malformed or out of range. |
 | `NOT_FOUND` | `not_found` | The requested stop, route or trip is unknown. |
 | `FAILED_PRECONDITION` | `outside_coverage` | The core cannot link the origin or destination to the street network. |
-| `FAILED_PRECONDITION` | `date_out_of_range` | No feed covers the date, or no itinerary was found and the date is outside the validity of all feeds serving either the origin or the destination. The message includes the validity dates. |
+| `FAILED_PRECONDITION` | `date_out_of_range` | The date falls outside every feed's validity period. If the search finds no itinerary, this error also applies when none of the feeds near the origin, or none of those near the destination, covers the date. The message includes the validity dates. |
 | `RESOURCE_EXHAUSTED` | `too_many_requests` | The search queue is full. The `retry-after` trailer gives the wait in seconds. |
 | `UNAVAILABLE` | `not_ready` | The core is still loading. |
-| `UNAVAILABLE` | `graph_unavailable` | A required graph failed to respond and the core could not complete the request. Retry later. |
+| `UNAVAILABLE` | `graph_unavailable` | The core could not complete the request without data from a graph that did not respond. Retry later. |
 | `DEADLINE_EXCEEDED` | `timeout` | The planning request exceeded the 30-second limit, including queue time. |
 | `INTERNAL` | `internal` | The server encountered an internal error. |
 
-An unknown feed returns `NOT_FOUND` in `GetStop`, `GetTrip` and `ListRouteTrips`. Other methods generally reject an unknown feed filter with `INVALID_ARGUMENT`. Methods that accept a list of stops tolerate unknown feeds and stops. When refreshing an itinerary, the core marks rides from an unavailable feed individually. See [feed and stop lookup rules](contracts.md#36-grpc-api).
+For an unknown feed, the core returns `NOT_FOUND` in `GetStop`, `GetTrip` and `ListRouteTrips`. Other methods generally reject an unknown feed filter with `INVALID_ARGUMENT`. Methods that accept a list of stops tolerate unknown feeds and stops. When refreshing an itinerary, the core reports unavailable transit legs (rides) individually. See [feed and stop lookup rules](contracts.md#36-grpc-api).
 
-A successful search can return an empty list of itineraries. If a graph fails, `Plan` can still return results from the remaining graphs. Both planning and `ListDepartures` report partial failures in `warnings`.
+A successful search can return an empty list of itineraries. If a graph fails, the core can still return results from the remaining graphs. `Plan` and `ListDepartures` report partial failures in `warnings`.
 
 ## Display data credits
 
