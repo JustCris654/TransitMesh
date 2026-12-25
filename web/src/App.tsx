@@ -1,7 +1,7 @@
 import type { MapLibreMap } from 'maplibre-gl'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { apiClient } from './api/client.ts'
-import type { Itinerary, LatLon, MapStop, OwnVehicleUses, PlanRequest, PlanResponse } from './api/contract.ts'
+import type { Itinerary, LatLon, OwnVehicleUses, PlanRequest, PlanResponse } from './api/contract.ts'
 import { geocoder } from './api/geocoder.ts'
 import { CoverageLegend } from './components/coverage-legend.tsx'
 import { Credits } from './components/credits.tsx'
@@ -9,7 +9,7 @@ import { GuidanceBoundary } from './components/guidance/boundary.tsx'
 import { fitItinerary } from './components/map-layout.ts'
 import { MapView } from './components/map-view.tsx'
 import { PlannerForm } from './components/planner-form.tsx'
-import { ResultsPanel } from './components/results-panel.tsx'
+import { ResultsPanel, SearchStatus } from './components/results-panel.tsx'
 import { useAddressNames } from './hooks/use-address-names.ts'
 import { useGuidedJourney } from './hooks/use-guided-journey.ts'
 import { useInfo } from './hooks/use-info.ts'
@@ -20,6 +20,8 @@ import {
   getNextRole,
   toMapEndpoint,
   toStopEndpoint,
+  toStopRef,
+  type Board,
   type Endpoint,
   type EndpointPair,
   type EndpointRole,
@@ -68,6 +70,7 @@ export function App() {
   const { state: planState, search, searchMore, reset } = usePlan({ onSuccess: handlePlanSuccess })
   const [endpoints, setEndpoints] = useState<EndpointPair>({ origin: null, destination: null })
   useAddressNames(endpoints, setEndpoints)
+  const departuresRef = useRef<((stop: Board) => void) | null>(null)
   const resultsRef = useRef<HTMLElement>(null)
   const [isDepartureNow, setIsDepartureNow] = useState(true)
   const [departureInput, setDepartureInput] = useState(() => toDateTimeInputValue({ epochMs: Date.now(), timeZone }))
@@ -155,7 +158,7 @@ export function App() {
 
   /** «Parti da qui» / «Arriva qui» of a stop popup: that role exactly, whatever is already set. */
   const handleUseStop = useCallback(
-    ({ role, stop }: { role: EndpointRole; stop: MapStop }) => updateEndpoints((pair) => ({ ...pair, [role]: toStopEndpoint(stop) })),
+    ({ role, stop }: { role: EndpointRole; stop: Board }) => updateEndpoints((pair) => ({ ...pair, [role]: toStopEndpoint(stop) })),
     [updateEndpoints],
   )
 
@@ -228,6 +231,11 @@ export function App() {
     setIsDetailOpen(true)
   }
 
+  function handleBack() {
+    setIsDetailOpen(false)
+    requestAnimationFrame(() => resultsRef.current?.querySelector<HTMLElement>('.itinerary-card[aria-current]')?.focus())
+  }
+
   function formRequest(): PlanRequest | null {
     const { origin, destination } = endpoints
     if (!origin || !destination || !departureInput) return null
@@ -235,8 +243,8 @@ export function App() {
     return {
       from: origin.point,
       to: destination.point,
-      from_place: origin.place,
-      to_place: destination.place,
+      from_place: toStopRef(origin.place),
+      to_place: toStopRef(destination.place),
       departure: isDepartureNow ? undefined : (toDepartureParam(departureInput) ?? undefined),
       arrive_by: isArriveBy,
       max_itineraries: MAX_ITINERARIES,
@@ -271,8 +279,29 @@ export function App() {
     if (planState.status === 'success') guidance.start({ itinerary, request: { ...planState.request, own_vehicle: undefined }, timeZone, isResumed: false })
   }
 
+  const guidanceError = guidance.hasFailed && (
+    <div className="panel__warning panel__warning--action" role="alert">
+      <p>La guida non si è avviata. Ricarica la pagina e riprova.</p>
+      <button type="button" className="button button--chip" onClick={guidance.reload}>
+        Ricarica
+      </button>
+    </div>
+  )
+
   return (
     <div className="app">
+      {!guided && (
+        <a
+          className="button button--primary skip-search"
+          href="#planner"
+          onClick={(event) => {
+            event.preventDefault()
+            document.querySelector<HTMLElement>('.endpoint__input, #planner [type="submit"]:enabled, #planner [type="datetime-local"]')?.focus()
+          }}
+        >
+          Vai alla ricerca
+        </a>
+      )}
       <MapView
         origin={guided ? null : endpoints.origin}
         destination={guided ? null : endpoints.destination}
@@ -287,6 +316,7 @@ export function App() {
         isSharingVisible={isSharingVisible && !guided}
         sharingSystems={sharingSystems}
         onMapClick={handleMapClick}
+        departuresRef={departuresRef}
         onUseStop={handleUseStop}
         onUsePoint={handleUsePoint}
         onStopsZoomChange={setIsStopsZoom}
@@ -327,14 +357,7 @@ export function App() {
               </span>
               {apiClient.config.isMockEnabled && <span className="badge">mock</span>}
             </header>
-            {guidance.hasFailed && (
-              <div className="panel__warning panel__warning--action" role="alert">
-                <p>La guida non si è avviata. Ricarica la pagina e riprova.</p>
-                <button type="button" className="button button--chip" onClick={guidance.reload}>
-                  Ricarica
-                </button>
-              </div>
-            )}
+            {!isDetailOpen && guidanceError}
             {infoError !== null && <p className="panel__warning">Il server non risponde ancora: riprovo ogni pochi secondi.</p>}
             <PlannerForm
               origin={endpoints.origin}
@@ -354,6 +377,7 @@ export function App() {
               // The warnings under the results name them too.
               showMissingNetworks={isPrevious || planState.status !== 'success'}
               getSearchScope={getSearchScope}
+              onDepartures={(stop) => departuresRef.current?.(stop)}
               onPickPlace={handlePickPlace}
               onPickTrip={handlePickTrip}
               onClear={handleClear}
@@ -364,7 +388,8 @@ export function App() {
               onOptionsChange={handleOptionsChange}
               onSubmit={handleSubmit}
             />
-            <section ref={resultsRef} className="results" aria-live="polite">
+            <section ref={resultsRef} className="results">
+              <SearchStatus planState={planState} referenceDate={searchDate} />
               {isPrevious && (
                 <div className="results__empty" role="status">
                   Risultati della ricerca precedente.
@@ -382,7 +407,8 @@ export function App() {
                   ? parseDeparture({ value: planState.request.departure, timeZone }) : null}
                 isMock={apiClient.config.isMockEnabled}
                 onOpen={handleOpenItinerary}
-                onBack={() => setIsDetailOpen(false)}
+                onBack={handleBack}
+                guidanceError={guidanceError}
                 onStart={handleStart}
                 onGoBack={handleGoBack}
                 onMore={(direction) => void searchMore({ current: planState, direction, timeZone })}

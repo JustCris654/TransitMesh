@@ -1,7 +1,7 @@
 import { apiClient } from '../api/client.ts'
-import type { MapStop, StopTimetable } from '../api/contract.ts'
+import type { StopTimetable } from '../api/contract.ts'
 import { isApiError } from '../api/errors.ts'
-import type { EndpointRole } from '../lib/endpoints.ts'
+import type { Board, EndpointRole } from '../lib/endpoints.ts'
 import { findNextDepartures } from '../lib/next-departures.ts'
 import { formatRfc3339 } from '../lib/time.ts'
 import { StopPopup } from './map-popups.tsx'
@@ -19,29 +19,45 @@ export function createStopPopup({
   timeZone,
   onUse,
 }: {
-  stop: MapStop
+  stop: Board
   timeZone: string
-  onUse: (options: { role: EndpointRole; stop: MapStop }) => void
+  onUse: (options: { role: EndpointRole; stop: Board }) => void
 }) {
   const handleUse = (role: EndpointRole) => {
     onUse({ role, stop })
     popup.remove()
   }
+  let source = stop
   let timetable: StopTimetable | null = null
   const toContent = (status?: string) => (
-    <StopPopup stop={stop} timetable={timetable} status={status} now={formatRfc3339({ epochMs: Date.now(), timeZone })} onUse={handleUse} />
+    <StopPopup stop={source} timetable={timetable} status={status} now={formatRfc3339({ epochMs: Date.now(), timeZone })} onUse={handleUse} />
   )
   const { popup, render } = createReactPopup({ point: [stop.lon, stop.lat], options: { offset: 10, maxWidth: '330px' }, content: toContent('Cerco le partenze…') })
 
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
+  async function nextDepartures() {
+    const count = window.innerWidth < 768 ? 3 : 5
+    const { signal } = controller
+    if ('stops' in source) {
+      try {
+        return await apiClient.fetchPlaceTimetable({ stops: source.stops, count, signal })
+      } catch (error) {
+        if (!isApiError(error) || error.code !== 'not_found') throw error
+        source = source.stops[0]
+      }
+    }
+    const { feed_id: feedId, stop_id: stopId } = source
+    const fetchDay = (date: string) => apiClient.fetchStopTimetable({ feedId, stopId, date, signal })
+    return findNextDepartures({ fetchDay, count, nowMs: Date.now(), timeZone })
+  }
+
   const load = async () => {
     try {
       if (!document.hidden) {
-        const fetchDay = (date: string) => apiClient.fetchStopTimetable({ feedId: stop.feed_id, stopId: stop.stop_id, date, signal: controller.signal })
-        timetable = await findNextDepartures({ fetchDay, count: window.innerWidth < 768 ? 3 : 5, nowMs: Date.now(), timeZone })
+        timetable = await nextDepartures()
         if (controller.signal.aborted) return
-        render(toContent())
+        render(toContent(timetable.incomplete ? 'Orari incompleti per alcune reti.' : undefined))
       }
     } catch (error) {
       if (controller.signal.aborted) return

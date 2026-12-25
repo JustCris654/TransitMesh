@@ -14,7 +14,7 @@ import { ModeIcon } from './mode-icon.tsx'
 export function LegChips({ legs: all }: { legs: Leg[] }) {
   const legs = listShownLegs(all)
   return (
-    <ol className="leg-chips" aria-label="Tratte">
+    <ol className="leg-chips">
       {legs.map((leg, index) => {
         const change = getNetworkChange({ legs, index })
         return (
@@ -34,6 +34,7 @@ export function LegChips({ legs: all }: { legs: Leg[] }) {
                 <NetworkChangeChip change={change} />
               ) : (
                 <span className="leg-chips__leg">
+                  {(isTransitLeg(leg) || leg.mode === 'walk') && <span className="visually-hidden">{MODE_LABELS[leg.mode]} </span>}
                   <LegChip leg={leg} />
                   <LiveBadge status={getLiveStatus(getDepartureTime(leg))} />
                 </span>

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Itinerary, Leg, LegAlternative, Place } from '../api/contract.ts'
 import type { Endpoint } from '../lib/endpoints.ts'
 import { canGuide } from '../lib/guided-journey.ts'
@@ -41,6 +41,7 @@ export interface ItineraryDetailProps {
   /** Service date the search started from, see `ItinerarySummary`. */
   referenceDate: string | null
   onBack: () => void
+  guidanceError?: ReactNode
   /** Start the guidance. */
   onStart: (itinerary: Itinerary) => void
   /** Look for the way back to the own vehicle, where this itinerary leaves it. */
@@ -48,20 +49,26 @@ export interface ItineraryDetailProps {
 }
 
 /** Step-by-step list of the selected itinerary. */
-export function ItineraryDetail({ itinerary, origin, destination, referenceDate, onBack, onStart, onGoBack }: ItineraryDetailProps) {
+export function ItineraryDetail({ itinerary, origin, destination, referenceDate, onBack, guidanceError, onStart, onGoBack }: ItineraryDetailProps) {
   const placeName = (place: Place, neighbour: Leg) => getPlaceName({ place, neighbour, origin, destination })
   const legs = listShownLegs(itinerary.legs)
   const lastLeg = itinerary.legs[itinerary.legs.length - 1]
   const [openedMs] = useState(Date.now)
+  const backRef = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    backRef.current?.focus({ preventScroll: true })
+    backRef.current?.closest('.detail')?.scrollIntoView({ block: 'start' })
+  }, [])
 
   return (
     <section className="detail" aria-label="Dettaglio itinerario">
-      <button type="button" className="button button--ghost detail__back" onClick={onBack}>
+      <button ref={backRef} type="button" className="button button--ghost detail__back" onClick={onBack}>
         ← Tutti i risultati
       </button>
       <div className="detail__header">
         <ItinerarySummary itinerary={itinerary} referenceDate={referenceDate} />
         <LegChips legs={itinerary.legs} />
+        {guidanceError}
         {canGuide(itinerary, openedMs) && (
           <button type="button" className="button button--primary detail__start" onClick={() => onStart(itinerary)}>
             Avvia

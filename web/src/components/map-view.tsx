@@ -4,6 +4,7 @@ import {
   Marker,
   NavigationControl,
   Popup,
+  Point,
   ScaleControl,
   setWorkerUrl,
   type GeoJSONSource,
@@ -13,8 +14,8 @@ import {
 import 'maplibre-gl/dist/maplibre-gl.css'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import type { Bbox, Itinerary, LatLon, MapStop, Mode, SharingSystem } from '../api/contract.ts'
-import type { Endpoint, EndpointRole } from '../lib/endpoints.ts'
+import type { Bbox, Itinerary, LatLon, Mode, SharingSystem } from '../api/contract.ts'
+import type { Board, Endpoint, EndpointRole } from '../lib/endpoints.ts'
 import { MODE_PATHS } from '../lib/mode-paths.ts'
 import { toItineraryFeatures } from '../lib/map-features.ts'
 import { toCoverageFeatures, type CoverageEntry } from '../lib/networks.ts'
@@ -53,8 +54,10 @@ export interface MapViewProps {
   isSharingVisible: boolean
   sharingSystems: SharingSystem[]
   onMapClick: (point: LatLon) => void
+  /** The map supplies the function that opens a stop or station board. */
+  departuresRef: RefObject<((stop: Board) => void) | null>
   /** A button of a network stop's popup: set that stop as origin or destination. */
-  onUseStop: (options: { role: EndpointRole; stop: MapStop }) => void
+  onUseStop: (options: { role: EndpointRole; stop: Board }) => void
   /** A button of the right-click (long-press) menu: set that point as origin or destination. */
   onUsePoint: (options: { role: EndpointRole; point: LatLon }) => void
   /** Whether the zoom is close enough for the stops layer (zoom 14+). */
@@ -99,6 +102,7 @@ export function MapView({
   isSharingVisible,
   sharingSystems,
   onMapClick,
+  departuresRef,
   onUseStop,
   onUsePoint,
   onStopsZoomChange,
@@ -154,38 +158,46 @@ export function MapView({
     })
     /** Shows `popup` as the one open popup of the map. */
     const showPopup = (popup: Popup) => {
+      popupRef.current?.remove()
+      const trigger = document.activeElement
       popupRef.current = popup.addTo(map)
+      const element = popup.getElement()
+      element.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') popup.remove()
+      })
       // Runs at once, and again when more content makes the popup grow.
       const legend = document.querySelector('.legend')
       const checkOverlap = () => {
-        const board = popup.getElement()
         const bounds = legend?.getBoundingClientRect()
-        if (!bounds || !board.querySelector('.departures')) return
-        const rect = board.getBoundingClientRect()
+        if (!bounds || !element.querySelector('.departures')) return
+        const rect = element.getBoundingClientRect()
         legend?.classList.toggle('is-covered', rect.left < bounds.right && rect.right > bounds.left && rect.top < bounds.bottom && rect.bottom > bounds.top)
       }
       const observer = new ResizeObserver(() => {
         placePopup({ map, popup })
         checkOverlap()
       })
-      observer.observe(popup.getElement())
+      observer.observe(element)
       map.on('move', checkOverlap)
       popup.on('close', () => {
         map.off('move', checkOverlap)
         legend?.classList.remove('is-covered')
         observer.disconnect()
+        if (trigger instanceof HTMLButtonElement && document.activeElement === document.body) trigger.focus({ preventScroll: true })
         if (popupRef.current === popup) popupRef.current = null
       })
     }
-    /** A network stop under the pointer opens its popup; `false` when there is none. */
-    const showStopPopup = (event: MapMouseEvent) => {
-      const stop = findNetworkStop({ map, point: event.point })
-      if (!stop) return false
+    const showDepartures = (stop: Board) =>
       showPopup(createStopPopup({ stop, timeZone: callbacksRef.current.timeZone, onUse: (options) => callbacksRef.current.onUseStop(options) }))
+    departuresRef.current = showDepartures
+    const showStopPopup = (point: Point) => {
+      const stop = findNetworkStop({ map, point })
+      if (!stop) return false
+      showDepartures(stop)
       return true
     }
     /** A live vehicle or a sharing station under the pointer; `false` when there is none. */
-    const showLivePopup = ({ point }: MapMouseEvent) => {
+    const showLivePopup = (point: Point) => {
       const popup = callbacksRef.current.findVehiclePopup(point) ?? callbacksRef.current.findSharingPopup(point)
       if (popup && popup !== 'handled') showPopup(popup)
       return popup !== null
@@ -207,6 +219,19 @@ export function MapView({
       isTouching = false
     })
     const showPointMenu = (point: LatLon) => showPopup(createPointMenuPopup({ point, onUse: (options) => callbacksRef.current.onUsePoint(options) }))
+    const canvas = map.getCanvas()
+    const inspect = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || callbacksRef.current.isGuiding) return
+      event.preventDefault()
+      const aim = document.querySelector('.map-aim')?.getBoundingClientRect()
+      if (!aim?.width) return
+      map.stop()
+      const point = new Point(aim.x + aim.width / 2, aim.y + aim.height / 2)
+      if (showLivePopup(point) || showStopPopup(point)) return
+      const { lat, lng } = map.unproject(point)
+      showPointMenu({ lat, lon: lng })
+    }
+    canvas.addEventListener('keydown', inspect)
     map.on('click', (event: MapMouseEvent) => {
       if (performance.now() < ignoreClicksUntil) {
         ignoreClicksUntil = 0
@@ -215,9 +240,9 @@ export function MapView({
       if (isMarkerEvent(event) || callbacksRef.current.isGuiding) return
       const openPopup = popupRef.current
       openPopup?.remove()
-      if (showLivePopup(event)) return
+      if (showLivePopup(event.point)) return
       // A network stop takes the click: its popup opens instead of a bare "Punto scelto".
-      if (showStopPopup(event)) return
+      if (showStopPopup(event.point)) return
       // A click elsewhere with a popup open only dismisses it.
       if (openPopup) return
       const point = { lat: event.lngLat.lat, lon: event.lngLat.lng }
@@ -230,7 +255,7 @@ export function MapView({
       if (isMarkerEvent(event) || callbacksRef.current.isGuiding) return
       if (isTouching) isLongPress = true
       popupRef.current?.remove()
-      if (showStopPopup(event)) return
+      if (showStopPopup(event.point)) return
       showPointMenu({ lat: event.lngLat.lat, lon: event.lngLat.lng })
     })
     map.on('movestart', (event) => {
@@ -246,16 +271,22 @@ export function MapView({
     mapRef.current = map
     return () => {
       callbacksRef.current.onReady(null)
+      canvas.removeEventListener('keydown', inspect)
+      departuresRef.current = null
       map.remove()
       mapRef.current = null
       popupRef.current = null
       setIsStyleReady(false)
     }
-  }, [])
+  }, [departuresRef])
 
   // During the guidance taps on the map do nothing: a popup would stay, and go on asking for its departures.
   useEffect(() => {
-    if (isGuiding) popupRef.current?.remove()
+    const canvas = mapRef.current?.getCanvas()
+    if (isGuiding) {
+      popupRef.current?.remove()
+      canvas?.removeAttribute('aria-describedby')
+    } else canvas?.setAttribute('aria-describedby', 'map-keys')
   }, [isGuiding])
 
   useEffect(() => {
@@ -318,7 +349,14 @@ export function MapView({
     }
   }, [itinerary, isStyleReady])
 
-  return <div ref={containerRef} className="map" role="application" aria-label={`Mappa: scegli partenza e arrivo. Per scegliere quale dei due, ${POINT_MENU_HINT}.`} />
+  return (
+    <>
+      <div ref={containerRef} className="map" role="application" aria-label={`Mappa: scegli partenza e arrivo. Per scegliere quale dei due, ${POINT_MENU_HINT}.`} />
+      {!isGuiding && (
+        <div className="map-aim" id="map-keys"><span>Sposta la mappa con le frecce. Premi Invio per esplorare il punto.</span></div>
+      )}
+    </>
+  )
 }
 
 function useEndpointMarker({

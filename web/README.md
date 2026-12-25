@@ -4,7 +4,7 @@ React + TypeScript (Vite) app of TransitMesh, in Italian: a full-screen MapLibre
 map on OSM raster tiles. It calls the core with gRPC-web (binary format,
 `proto/transitmesh/v1/`): `PlannerService.GetInfo`,
 `PlannerService.Plan`, `MobilityService.ListStopsInBbox`, `SearchStops`,
-`GetStop`, `GetTrip` and `ListRoutes`, all
+`GetStop`, `ListDepartures`, `GetTrip` and `ListRoutes`, all
 of `SharingService`, and `RealtimeService.ListVehiclePositions`. The sharing
 and real-time services are optional: without them (`UNIMPLEMENTED`, or no
 data) the app says nothing about shared vehicles and live positions.
@@ -48,6 +48,8 @@ TM_GEOCODER_URL=http://127.0.0.1:4000 npm run dev   # with addresses, see "Addre
    coordinates and as a place (`from_place`, `to_place`): the journey starts or ends
    at any of its stops, without a walk. An address, a point of the map, a dragged
    pin and the ends of an example are only coordinates.
+   "La mia posizione" asks for one fix to set A. The position is never used for
+   reverse geocoding.
 2. "Parti alle" takes "Adesso" (the core's clock) or a date and time in the
    feed time zone; "Arriva entro" makes it the latest arrival. Below it, "Finestra di ricerca" sets `search_window_s` (3, 6 or
    12 hours, default 3 h) and "A piedi da e verso le fermate" sets
@@ -105,11 +107,17 @@ is a light dashed rectangle in the operator colour; the legend (top right,
 top left on phones) names them with their modes and has the "Aree delle reti"
 switch. With several graphs the map opens on the union of the coverages.
 
-A click on a stop opens its popup: network, stop id, "Parti da qui" /
+"Tabellone" at a place found by name asks `ListDepartures` for all its stops
+together, so the core can list a train only once across feeds. The board shows
+the next departures within 24 hours, with the network on each row when several
+serve the place. An older core falls back to the main stop.
+
+A click on a map stop opens its popup with network, stop id, "Parti da qui" /
 "Arriva qui" and, from `GetStop`, the next departures (5, on a phone 3) with
 their delays, the canceled trips (`soppressa`) and the alerts of the stop, read
 again every 30 s while the popup is open. `src/lib/next-departures.ts` joins the service days around midnight.
-Without `GetStop` the popup has no departures.
+Without `GetStop` the popup has no departures. On the focused map, move with
+the arrow keys and press Enter to inspect the point under the ring.
 
 Live layers, each with its switch in the legend (the switch shows only when
 the core has such data):
