@@ -2203,6 +2203,8 @@ select {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .spinner,
+  .skeleton,
   .live-badge__icon {
     animation: none;
   }
