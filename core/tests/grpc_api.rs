@@ -238,6 +238,8 @@ async fn native_client_gets_the_plan_of_the_json_api() {
     // Same validation as the JSON API, also for what `u8` cannot hold.
     let near = (45.4930, 12.2400);
     let cases = [
+        (request((f64::NAN, 12.24), near), Code::InvalidArgument, "invalid_request"),
+        (request((45.49, 190.0), near), Code::InvalidArgument, "invalid_request"),
         (
             PlanRequest {
                 avoid_modes: vec![v1::Mode::Walk as i32],

@@ -503,34 +503,6 @@ mod tests {
         assert_eq!(rome.offset_of(&london), 3600);
     }
 
-    #[test]
-    fn rejects_bad_points() {
-        assert!(check_point(
-            LatLon {
-                lat: 45.0,
-                lon: 12.0
-            },
-            "from"
-        )
-        .is_ok());
-        assert!(check_point(
-            LatLon {
-                lat: 91.0,
-                lon: 12.0
-            },
-            "from"
-        )
-        .is_err());
-        assert!(check_point(
-            LatLon {
-                lat: f64::NAN,
-                lon: 12.0
-            },
-            "from"
-        )
-        .is_err());
-    }
-
     /// A bus for one minute and 39 minutes on foot, next to the direct bus that leaves 43
     /// minutes later and arrives 20 minutes later.
     #[test]
