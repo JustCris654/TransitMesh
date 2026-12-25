@@ -243,8 +243,7 @@ impl RunOnBoard {
             TrainCall { number, departure: departure.into(), station }
         };
         let calls = stop_ids.iter().zip(&trip.departures).map(|(id, time)| {
-            let stop = linked.stop(linked.idx(g, id)?);
-            Some(call(time + offset, [stop.lon, stop.lat]))
+            Some(call(time + offset, linked.point(linked.idx(g, id)?)))
         });
         let calls = calls.collect::<Option<Vec<_>>>()?;
         self.calls.iter().find_map(|own| {

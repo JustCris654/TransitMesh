@@ -200,11 +200,10 @@ impl Departures<'_> {
     }
 
     fn train(&self, ride: &Ride) -> Option<TrainCall<'_>> {
-        let stop = self.linked.stop(self.board_stop(ride));
         Some(TrainCall {
             number: self.store.pattern(ride.pattern).trip_short_name(ride.trip as usize)?,
             departure: ride.departure.into(),
-            station: [stop.lon, stop.lat],
+            station: self.linked.point(self.board_stop(ride)),
         })
     }
 

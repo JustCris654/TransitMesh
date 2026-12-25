@@ -653,8 +653,7 @@ fn list_trains_once(planner: &Planner, stops: &[v1::StopRef], answers: &mut [Ans
         at: [usize; 3],
     }
     let point = |graph: &RegionalGraph, stop_id: &str| {
-        let stop = planner.stops.stop(planner.stops.idx(graph.idx, stop_id)?);
-        Some([stop.lon, stop.lat])
+        Some(planner.stops.point(planner.stops.idx(graph.idx, stop_id)?))
     };
     let mut by_number: HashMap<&str, Vec<Listed>> = HashMap::new();
     for (a, (graph, positions, found)) in answers.iter().enumerate() {

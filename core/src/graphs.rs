@@ -28,7 +28,7 @@ use tm_contract::graph::{FeedInfo, Route, ServiceDay};
 use tm_contract::plan::GraphRole;
 use tm_contract::Bbox;
 
-use crate::geo::{haversine_m, LocalProjection};
+use crate::geo::{grown, haversine_m, overlap};
 use crate::graph_client::GraphClient;
 use crate::stops::{GraphIdx, LinkedStops};
 
@@ -95,23 +95,14 @@ pub fn graphs_in_corridor(
     let is_inside = |p| haversine_m(origin, p) + haversine_m(p, destination) <= limit;
     // The corridor is not longer than `limit`, so nothing in it is farther than
     // half of that from its middle. The rest is for the curve of the Earth.
-    let reach = 0.51 * limit;
     let [lon, lat] = [0, 1].map(|i| (origin[i] + destination[i]) / 2.0);
-    let metres = LocalProjection::new(lat);
-    let (dlon, dlat) = (
-        reach / metres.metres_per_deg_lon(),
-        reach / metres.metres_per_deg_lat(),
-    );
-    let is_near = |[west, south, east, north]: [f64; 4]| {
-        west <= lon + dlon && east >= lon - dlon && south <= lat + dlat && north >= lat - dlat
-    };
+    let around = grown([lon, lat, lon, lat], 0.51 * limit);
     (0..linked.graph_count())
         .map(|g| {
-            coverage[g].is_some_and(is_near)
+            coverage[g].is_some_and(|stops| overlap(stops, around))
                 && linked
                     .linked_in(g as GraphIdx)
-                    .map(|s| linked.stop(s))
-                    .filter(|s| is_inside([s.lon, s.lat]))
+                    .filter(|&stop| is_inside(linked.point(stop)))
                     .take(MIN_CORRIDOR_STOPS)
                     .count()
                     == MIN_CORRIDOR_STOPS

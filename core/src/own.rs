@@ -16,8 +16,8 @@ use crate::access::Profile;
 use crate::bicycles::PLATFORM_S;
 use crate::fleets::{leg, saves_time, spares_effort};
 use crate::geo::haversine_m;
-use crate::parking::{Spots, RIDE_SNAP_RADIUS_M};
-use crate::plan::{DirectWalk, ServiceClock};
+use crate::parking::{ParkingPlace, Spots, RIDE_SNAP_RADIUS_M};
+use crate::plan::{place_at, DirectWalk, ServiceClock};
 use crate::planner::{Prepared, WayLegs};
 use crate::raptor::{Journey, JourneyLeg, PatternStore};
 use crate::rental::NOWHERE;
@@ -528,10 +528,8 @@ fn stops_with_it(
         || router(Travel::RideThenWalk).reach_back(&end, riding, max_ride_s * 1000),
     );
     let fastest = |walks: &[StopWalk], ridden: Vec<(StopIdx, u32)>, other_end: &[StopIdx]| {
-        let is_open = |walk: &&StopWalk| {
-            let stop = planner.stops.stop(walk.stop);
-            bicycle.is_allowed_at(planner, [stop.lon, stop.lat])
-        };
+        let is_open =
+            |walk: &&StopWalk| bicycle.is_allowed_at(planner, planner.stops.point(walk.stop));
         let walks = walks.iter().filter(is_open);
         let walks = walks.map(|walk| walk.at_speed(Some(planner.params.walk_speed_mps)));
         let mut ways: HashMap<StopIdx, StopWalk> = walks.map(|walk| (walk.stop, walk)).collect();
@@ -589,16 +587,11 @@ fn feeders(
 
 /// The place where the vehicle waits, with what is known of it.
 fn parked_place(planner: &Planner, asked: &OwnVehicle, at: LatLon) -> Option<(Place, Snap)> {
-    let LatLon { lat, lon } = at;
-    let foot = planner.street.snap([lon, lat], planner.params.snap_radius_m)?;
+    let point = [at.lon, at.lat];
+    let foot = planner.street.snap(point, planner.params.snap_radius_m)?;
     let known = asked.parking_id.as_ref().and_then(|id| planner.parking_places.find(id));
-    let (name, parking) = known.map(|known| known.place()).map_or_else(
-        Default::default,
-        |place| (place.name, place.parking),
-    );
-    let place =
-        Place { name, lat, lon, stop_id: None, feed_id: None, station_id: None, parking };
-    Some((place, foot))
+    let place = known.map_or_else(|| place_at("", point), ParkingPlace::place);
+    Some((Place { lat: at.lat, lon: at.lon, ..place }, foot))
 }
 
 /// Where the vehicle waits, and the seconds on it from there to `destination`. `None`

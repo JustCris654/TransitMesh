@@ -17,6 +17,7 @@ use tm_contract::{Bbox, Mode};
 
 use crate::access::Profile;
 use crate::geo::{round_e7, union};
+use crate::plan::place_at;
 use crate::ride::Places;
 use crate::stops::{LinkedStops, StopIdx, StopWalk};
 use crate::street::StreetGraph;
@@ -118,14 +119,7 @@ impl ParkingPlace {
 
     /// As the answers have it.
     pub fn place(&self) -> Place {
-        let [lon, lat] = self.point;
         Place {
-            name: self.name.clone().unwrap_or_default(),
-            lat,
-            lon,
-            stop_id: None,
-            feed_id: None,
-            station_id: None,
             parking: Some(Parking {
                 parking_id: Some(self.id.clone()),
                 kind: self.kind,
@@ -135,6 +129,7 @@ impl ParkingPlace {
                 capacity: self.capacity,
                 opening_hours: self.opening_hours.clone(),
             }),
+            ..place_at(self.name.clone().unwrap_or_default(), self.point)
         }
     }
 }
@@ -361,7 +356,7 @@ impl Parkings {
             let snap = |spot: &Spot| {
                 let point = match &spot.at {
                     At::Place(place) => place.point,
-                    At::Station(stop) => [stops.stop(*stop).lon, stops.stop(*stop).lat],
+                    At::Station(stop) => stops.point(*stop),
                 };
                 street.snap_ride(point, profile, RIDE_SNAP_RADIUS_M)
             };
