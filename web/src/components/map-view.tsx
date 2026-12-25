@@ -309,11 +309,9 @@ export function MapView({
       ...features.parkings.map(({ point, label, isKnown }) => ({ point, element: createBadgeElement({ className: 'parking-marker', text: isKnown ? 'P' : '?', label }) })),
       ...features.rentals.map(({ point, mode, label }) => ({ point, element: createRentalElement({ mode, label }) })),
     ].map(({ point, element }) => new Marker({ element, anchor: 'center' }).setLngLat(point).addTo(map))
-    // Fit the whole itinerary, from the first to the last point of every leg.
-    const bbox = itinerary ? getItineraryBbox(itinerary) : null
-    if (bbox) {
+    if (itinerary) {
       hasMovedRef.current = true
-      map.fitBounds(bbox, { padding: getFitPadding(), maxZoom: 17, duration: 700 })
+      fitItinerary(map, itinerary)
     }
     return () => {
       for (const marker of markers) marker.remove()
@@ -495,6 +493,11 @@ function createRentalElement({ mode, label }: { mode: Mode; label: string }) {
 function isMarkerEvent(event: MapMouseEvent) {
   const target = event.originalEvent.target
   return target instanceof Element && target.closest('.maplibregl-marker') !== null
+}
+
+export function fitItinerary(map: MapLibreMap, itinerary: Itinerary) {
+  const bbox = getItineraryBbox(itinerary)
+  if (bbox) map.fitBounds(bbox, { padding: getFitPadding(), maxZoom: 17, duration: 700 })
 }
 
 /** Keeps fitted content clear of the side panel (desktop) or bottom sheet (mobile). */
