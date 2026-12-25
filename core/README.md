@@ -544,9 +544,9 @@ train is worse than to show it twice.
 - **Itineraries** (`drop_copies`): the search does not know of the same train in
   two feeds, and offers both when the walk or a delay makes one leave later, or
   a change from one to the other where the first ends. It goes on for one more
-  option when the numbers of an option are those of another, or when the list ends
-  with a train, whose better copy can be next. The choice is made on the legs, which
-  have the timetable and the state in real time.
+  option when the numbers of an option are those of another, and it always looks one
+  past the end of the list, where the better copy of the last one can be. The choice
+  is made on the legs, which have the timetable and the state in real time.
 - **On board** (`RunOnBoard` in `raptor.rs`): the other versions of the train that
   the traveller is on are taken out of their patterns with its run, or the plan
   would say to get off and board the same train. One that goes on after the end of
