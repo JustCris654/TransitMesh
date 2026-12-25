@@ -12,7 +12,7 @@ use tm_contract::{
         MAX_STOP_IDS_PER_REQUEST, MAX_WINDOW_SECONDS,
     },
     realtime::RealtimeState,
-    Bbox, ErrorCode, Geometry,
+    Bbox, ErrorBody, ErrorCode, Geometry,
 };
 
 use crate::{
@@ -24,25 +24,8 @@ use crate::{
     },
 };
 
-/// A request the graph refuses; maps 1:1 onto the contract's error body.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct QueryError {
-    pub code: ErrorCode,
-    pub message: String,
-}
-
-pub fn invalid_request(message: impl Into<String>) -> QueryError {
-    QueryError {
-        code: ErrorCode::InvalidRequest,
-        message: message.into(),
-    }
-}
-
-pub(crate) fn query_error(code: ErrorCode, message: impl Into<String>) -> QueryError {
-    QueryError {
-        code,
-        message: message.into(),
-    }
+pub(crate) fn invalid_request(message: impl Into<String>) -> ErrorBody {
+    ErrorBody::new(ErrorCode::InvalidRequest, message)
 }
 
 /// `GET /v1/stops`: boarding stops, optionally inside `bbox`, by `stop_id`.
@@ -91,7 +74,7 @@ pub fn calendar_days(
     feed: &Feed,
     from: NaiveDate,
     to: Option<NaiveDate>,
-) -> Result<CalendarResponse, QueryError> {
+) -> Result<CalendarResponse, ErrorBody> {
     let to = to.unwrap_or(from);
     if to < from {
         return Err(invalid_request("to must be >= from"));
@@ -134,12 +117,12 @@ pub fn patterns_by_stops(
     feed: &Feed,
     overlay: Option<&Overlay>,
     request: &PatternsByStopsRequest,
-) -> Result<PatternsByStopsResponse, QueryError> {
+) -> Result<PatternsByStopsResponse, ErrorBody> {
     if request.stop_ids.is_empty() {
         return Err(invalid_request("stop_ids must not be empty"));
     }
     if request.stop_ids.len() > MAX_STOP_IDS_PER_REQUEST {
-        return Err(query_error(
+        return Err(ErrorBody::new(
             ErrorCode::PayloadTooLarge,
             format!("at most {MAX_STOP_IDS_PER_REQUEST} stop_ids per request"),
         ));
@@ -404,12 +387,12 @@ impl<'a> Ride<'a> {
         overlay: Option<&'a Overlay>,
         trip_id: &str,
         date: Option<NaiveDate>,
-    ) -> Result<Ride<'a>, QueryError> {
+    ) -> Result<Ride<'a>, ErrorBody> {
         if let Some(run) = overlay.zip(date).and_then(|(o, date)| o.run(trip_id, date)) {
             return Ok(Ride::of_run(feed, run));
         }
         let &trip = feed.trip_by_id.get(trip_id).ok_or_else(|| {
-            query_error(ErrorCode::NotFound, format!("unknown trip_id {trip_id:?}"))
+            ErrorBody::new(ErrorCode::NotFound, format!("unknown trip_id {trip_id:?}"))
         })?;
         Ok(Ride::of_trip(feed, &feed.trips[trip as usize]))
     }
@@ -485,9 +468,9 @@ pub fn trip_segments(
     feed: &Feed,
     overlay: Option<&Overlay>,
     request: &TripSegmentsRequest,
-) -> Result<TripSegmentsResponse, QueryError> {
+) -> Result<TripSegmentsResponse, ErrorBody> {
     if request.segments.len() > MAX_SEGMENTS_PER_REQUEST {
-        return Err(query_error(
+        return Err(ErrorBody::new(
             ErrorCode::PayloadTooLarge,
             format!("at most {MAX_SEGMENTS_PER_REQUEST} segments per request"),
         ));

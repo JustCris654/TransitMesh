@@ -2,11 +2,11 @@
 
 use axum::extract::State;
 use chrono::{NaiveDate, NaiveTime};
-use tm_contract::metrics::Page;
+use tm_contract::{metrics::Page, ErrorBody};
 
-use crate::{query::QueryError, AppState};
+use crate::AppState;
 
-pub(crate) async fn page(State(state): State<AppState>) -> Result<Page, QueryError> {
+pub(crate) async fn page(State(state): State<AppState>) -> Result<Page, ErrorBody> {
     let info = &state.feed()?.info;
     let feed = ("feed_id", info.feed_id.as_str());
     let midnight = |day: NaiveDate| day.and_time(NaiveTime::MIN).and_utc().timestamp() as f64;
