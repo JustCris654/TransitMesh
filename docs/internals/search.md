@@ -50,7 +50,7 @@ A search starts with the timetable of the next 1.5 hours, plus the length of the
 
 The first search says: leave now, be there at 12:32. It does not say that leaving twenty minutes later is just as good. So for each arrival the same rounds run backward, from the destination at that time, and find the **latest departure**. Two trips that use the same train differ only in how long you wait, and this takes the one without the wait. The backward search looks only at stops that the forward one reached in time, so it needs no line that is not there.
 
-**Later departures** come from the same pair of searches, started 2 minutes after the departure of the fastest option, until there are enough options or the search window is over (3 hours by default). To save calls, the first search goes on for 20 minutes past its best arrival: most stops that a later departure needs are then part of its own rounds.
+**Later departures** come from the same pair of searches, started 2 minutes after the departure of the fastest option, until there is one option more than was asked for or the search window is over (3 hours by default). The one too many shows whether the last one is [worth its effort](#what-is-offered). To save calls, the first search goes on for 20 minutes past its best arrival: most stops that a later departure needs are then part of its own rounds.
 
 **Arrive by** swaps the two directions. The rounds that ask the graphs run back from the destination, and the forward ones give the earliest arrival for each departure.
 
@@ -59,6 +59,7 @@ The first search says: leave now, be there at 12:32. It does not say that leavin
 Every option of a search is best for its number of changes. Not all of them are worth showing:
 
 - an option has to save at least 2 minutes for every change that it has more than another one, counting both a later departure and an earlier arrival;
+- next to an option with no more changes, the time that it saves has to be worth its effort: at most two minutes more of it for every minute saved. Effort is time on the way, and walking counts twice. A longer ride does not count, since a slow train can be the cheaper one. Without this rule the first answer can be one minute on a bus and then three kilometres on foot, because that arrives before the next direct bus. A later departure can take an earlier one out in this way. The search only knows the first arrival, so what is left out may have hidden a journey that arrives a little later with less to walk: the core then searches once more from the same time, only with stops that are nearer to the two ends;
 - an option with fewer changes than the fastest may arrive up to 30 minutes later for each change it spares;
 - a journey that walks as far as the direct walk is left out;
 - the direct walk itself is shown when it is at most 2 km or gets there first.
