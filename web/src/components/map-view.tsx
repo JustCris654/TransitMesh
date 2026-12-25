@@ -19,7 +19,7 @@ import { MODE_PATHS } from '../lib/mode-paths.ts'
 import { toItineraryFeatures } from '../lib/map-features.ts'
 import { toCoverageFeatures, type CoverageEntry } from '../lib/networks.ts'
 import { addSharingLayers, addTransitVehicleLayers, useSharing, useTransitVehicles } from './live-layers.tsx'
-import { fitItinerary, getFitPadding } from './map-layout.ts'
+import { fitItinerary, getFitPadding, POINT_MENU_HINT } from './map-layout.ts'
 import { addMapImages } from './map-images.ts'
 import { createPointMenuPopup } from './map-point-menu.tsx'
 import { addNetworkStopsLayer, findNetworkStop, useNetworkStops } from './network-stops-layer.ts'
@@ -136,7 +136,7 @@ export function MapView({
       // Always in sight, as the owner of the tiles wants. The credits of the timetables are in the panel.
       attributionControl: { compact: false },
       maxZoom: 19,
-      locale: { 'Popup.Close': 'Chiudi' },
+      locale: { 'Map.Title': 'Mappa', 'NavigationControl.ZoomIn': 'Avvicina', 'NavigationControl.ZoomOut': 'Allontana', 'Popup.Close': 'Chiudi' },
     })
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right')
     map.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-right')
@@ -318,7 +318,7 @@ export function MapView({
     }
   }, [itinerary, isStyleReady])
 
-  return <div ref={containerRef} className="map" role="application" aria-label="Mappa: clicca per scegliere partenza e arrivo, tasto destro per scegliere quale dei due" />
+  return <div ref={containerRef} className="map" role="application" aria-label={`Mappa: scegli partenza e arrivo. Per scegliere quale dei due, ${POINT_MENU_HINT}.`} />
 }
 
 function useEndpointMarker({
