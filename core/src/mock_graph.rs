@@ -113,6 +113,8 @@ pub struct MockGraph {
     pub calls: Arc<AtomicU32>,
     /// While set, every request is answered 503 (a graph that went down).
     pub down: Arc<AtomicBool>,
+    /// The requests for patterns so far.
+    pub asked: Arc<Mutex<Vec<PatternsByStopsRequest>>>,
     wire: Arc<Mutex<MockWire>>,
     task: tokio::task::JoinHandle<()>,
 }
@@ -148,6 +150,7 @@ struct MockState {
     data: Arc<MockGraphData>,
     calls: Arc<AtomicU32>,
     down: Arc<AtomicBool>,
+    asked: Arc<Mutex<Vec<PatternsByStopsRequest>>>,
     wire: Arc<Mutex<MockWire>>,
 }
 
@@ -159,6 +162,7 @@ pub async fn spawn(data: MockGraphData, bind: &str) -> std::io::Result<MockGraph
         data: Arc::new(data.with_derived_feed_fields()),
         calls: Arc::default(),
         down: Arc::default(),
+        asked: Arc::default(),
         wire: Arc::default(),
     };
     let app = router(state.clone());
@@ -169,6 +173,7 @@ pub async fn spawn(data: MockGraphData, bind: &str) -> std::io::Result<MockGraph
         addr,
         calls: state.calls,
         down: state.down,
+        asked: state.asked,
         wire: state.wire,
         task,
     })
@@ -307,6 +312,7 @@ async fn patterns_by_stops(
     format: WireFormat,
     WireBody(req): WireBody<PatternsByStopsRequest>,
 ) -> Response {
+    s.asked.lock().expect("asked lock").push(req.clone());
     if req.stop_ids.is_empty() {
         return error(ErrorCode::InvalidRequest, "stop_ids must not be empty");
     }

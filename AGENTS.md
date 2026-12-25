@@ -17,7 +17,7 @@ cargo build --release --workspace
 cargo test --workspace                                  # a few seconds; fixtures and mock graph only, no data/ needed
 cargo test -p tm-core --test plan_transit               # one integration test file
 cargo test -p tm-core --test plan_transit <test_name>   # one test
-cargo test -p tm-core raptor::                          # unit tests of one module
+cargo test -p tm-core registry::                        # unit tests of one module
 ```
 
 Tests on real data are `#[ignore]` and need `data/` (see "Running the stack" below):

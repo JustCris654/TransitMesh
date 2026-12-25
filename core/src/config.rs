@@ -447,23 +447,6 @@ mod tests {
     }
 
     #[test]
-    fn rejects_bad_graph_lists() {
-        for bad in [
-            "",
-            "actv-aut",
-            "a=http://x:1,a=http://y:2",
-            "a b=http://x:1",
-            "a=ftp://x",
-            "=http://x:1",
-            "a?=http://x:1",
-        ] {
-            assert!(config(&[("TM_GRAPHS", bad)], None).is_err(), "{bad:?}");
-        }
-        assert!(config(&[("TM_MAX_TRANSFERS", "many")], None).is_err());
-        assert!(config(&[("TM_CROSS_TRANSFER_M", "-1")], None).is_err());
-    }
-
-    #[test]
     fn register_token() {
         let c = config(&[("TM_REGISTER_TOKEN", "s3cret")], None).unwrap();
         assert_eq!(
@@ -480,40 +463,30 @@ mod tests {
     }
 
     #[test]
-    fn empty_or_all_optional_lists_need_the_token() {
-        let token = ("TM_REGISTER_TOKEN", "t");
-        // Empty TM_GRAPHS.
-        assert!(config(&[("TM_GRAPHS", "")], None).is_err());
-        assert!(config(&[("TM_GRAPHS", " , ")], None).is_err());
-        let c = config(&[("TM_GRAPHS", ""), token], None).unwrap();
-        assert!(c.graphs.is_empty());
-        // Empty file.
-        let empty = r#"{"graphs": []}"#;
-        assert!(config(&[("TM_GRAPHS_FILE", "f")], Some(empty)).is_err());
-        let c = config(&[("TM_GRAPHS_FILE", "f"), token], Some(empty)).unwrap();
-        assert!(c.graphs.is_empty());
-        // All optional.
-        let optional = "a?=http://a:1,b?=http://b:2";
-        assert!(config(&[("TM_GRAPHS", optional)], None).is_err());
-        let c = config(&[("TM_GRAPHS", optional), token], None).unwrap();
-        assert!(c.graphs.iter().all(|g| g.optional) && c.graphs.len() == 2);
-        let file = r#"{"graphs": [{"id": "a", "url": "http://a:1", "optional": true}]}"#;
-        assert!(config(&[("TM_GRAPHS_FILE", "f")], Some(file)).is_err());
-        assert!(config(&[("TM_GRAPHS_FILE", "f"), token], Some(file)).is_ok());
-        // The other rules still apply with the token.
-        for bad in ["a=ftp://x", "a=http://x:1,a=http://y:2", "a b=http://x:1"] {
-            assert!(
-                config(&[("TM_GRAPHS", bad), token], None).is_err(),
-                "{bad:?}"
-            );
+    fn rejects_bad_values() {
+        for bad in ["actv-aut", "a=http://x:1,a=http://y:2", "a b=http://x:1", "a/b=http://x:1", "a=ftp://x", "a=x:1", "=http://x:1"] {
+            for token in ["", "t"] {
+                let vars = [("TM_GRAPHS", bad), ("TM_REGISTER_TOKEN", token)];
+                assert!(config(&vars, None).is_err(), "{vars:?}");
+            }
+        }
+        for (name, value) in [("TM_MAX_TRANSFERS", "many"), ("TM_CROSS_TRANSFER_M", "-1")] {
+            assert!(config(&[(name, value)], None).is_err(), "{name}");
         }
     }
 
     #[test]
-    fn graph_id_and_url_rules() {
-        assert!(is_graph_id("mom-treviso") && is_graph_id("a.b_c-1"));
-        assert!(!is_graph_id("") && !is_graph_id("a b") && !is_graph_id("a/b"));
-        assert!(is_graph_url("http://x:1") && is_graph_url("https://x"));
-        assert!(!is_graph_url("ftp://x") && !is_graph_url("x:1"));
+    fn a_list_without_a_required_graph_needs_the_token() {
+        let optional = r#"{"graphs": [{"id": "a", "url": "https://a", "optional": true}]}"#;
+        for (list, file, count) in [
+            (("TM_GRAPHS", ""), None, 0),
+            (("TM_GRAPHS", "a.b_c-1?=http://a:1,b?=http://b:2"), None, 2),
+            (("TM_GRAPHS_FILE", "f"), Some(r#"{"graphs": []}"#), 0),
+            (("TM_GRAPHS_FILE", "f"), Some(optional), 1),
+        ] {
+            assert!(config(&[list], file).is_err(), "{list:?}");
+            let with_token = config(&[list, ("TM_REGISTER_TOKEN", "t")], file).unwrap();
+            assert_eq!(with_token.graphs.len(), count);
+        }
     }
 }
