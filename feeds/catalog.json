@@ -1,6 +1,7 @@
 {
   "checked_on": "2026-11-29",
   "compose": {
+    "region": "Nord-est",
     "no_bicycles_file": "feeds/venice-no-bicycles.geojson"
   },
   "extract": {

@@ -1198,7 +1198,7 @@ def compose_settings(catalog):
     return {
         "file": c.get("file", COMPOSE_FILE),
         "data_dir": c.get("data_dir", DEFAULT_DATA_DIR).rstrip("/"),
-        # Web panel subtitle region (VITE_TM_REGION); None keeps the web default.
+        # Web panel subtitle region (VITE_TM_REGION); None names none.
         "region": c.get("region"),
         # Compose project name, so this stack never takes over the default
         # stack's containers; None keeps the directory-based default.

@@ -11,7 +11,7 @@ interface ImportMetaEnv {
   readonly VITE_TM_GEOCODER_URL?: string
   /** Raster tile URL template (default OSM standard tiles). */
   readonly VITE_TM_TILE_URL?: string
-  /** Region name in the panel subtitle with more than three networks (default `Nord-est`). */
+  /** Name of the area in the panel subtitle (default none). */
   readonly VITE_TM_REGION?: string
 }
 

@@ -16,7 +16,6 @@ import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { Bbox, Itinerary, LatLon, MapStop, Mode, SharingSystem } from '../api/contract.ts'
 import type { Endpoint, EndpointRole } from '../lib/endpoints.ts'
-import { TEST_AREA_BBOX } from '../lib/endpoints.ts'
 import { MODE_PATHS } from '../lib/mode-paths.ts'
 import { getItineraryBbox, toItineraryFeatures } from '../lib/map-features.ts'
 import { toCoverageFeatures, type CoverageEntry } from '../lib/networks.ts'
@@ -30,6 +29,9 @@ import { createStopPopup } from './stop-popup.tsx'
 // pre-bundles or hashes it; ship the (self-contained) worker as an asset instead.
 setWorkerUrl(maplibreWorkerUrl)
 
+/** In sight until the networks are known. */
+const WORLD_BBOX: Bbox = [-170, -55, 170, 75]
+
 export interface MapViewProps {
   origin: Endpoint | null
   destination: Endpoint | null
@@ -39,7 +41,7 @@ export interface MapViewProps {
   /** The regional graphs, drawn as light coverage outlines. */
   coverage: CoverageEntry[]
   isCoverageVisible: boolean
-  /** Startup view when several graphs are present (the whole region); `null` keeps the city view. */
+  /** What the map shows at startup, `null` while the networks are not known. */
   regionBbox: Bbox | null
   /** Networks whose stops are drawn (from zoom 14); `[]` hides the stops layer. */
   visibleStopFeeds: string[]
@@ -129,7 +131,7 @@ export function MapView({
     const map = new MapLibreMap({
       container: containerRef.current,
       style: OSM_STYLE,
-      bounds: TEST_AREA_BBOX,
+      bounds: WORLD_BBOX,
       fitBoundsOptions: { padding: getFitPadding() },
       // Always in sight, as the owner of the tiles wants. The credits of the timetables are in the panel.
       attributionControl: { compact: false },
@@ -252,7 +254,7 @@ export function MapView({
     for (const layer of COVERAGE_LAYERS) map.setLayoutProperty(layer, 'visibility', isCoverageVisible ? 'visible' : 'none')
   }, [isCoverageVisible, isStyleReady])
 
-  // Several graphs: start on the whole region, unless the user already moved the map.
+  // Start on the area of the networks, unless the user already moved the map.
   useEffect(() => {
     const map = mapRef.current
     if (!map || !regionBbox || hasMovedRef.current) return
