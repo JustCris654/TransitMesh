@@ -2,46 +2,50 @@ syntax = "proto3";
 
 package transitmesh.v1;
 
-// Ids are the GTFS ids of the feed, unchanged. They are unique only within
-// one feed: the `feed_id` is in the same message or in the one around it.
+// Stop, route and trip IDs retain their GTFS or NeTEx values. Pair each ID with the
+// `feed_id` in the same or enclosing message to identify its feed.
 
+// Mode of travel for a route or itinerary leg. A vehicle leg identifies whether the
+// vehicle is shared or belongs to the traveller.
 enum Mode {
   MODE_UNSPECIFIED = 0;
   MODE_WALK = 1;
   MODE_BUS = 2;
   MODE_TRAM = 3;
-  // Rail and metro.
+  // Rail services include trains and metro services.
   MODE_RAIL = 4;
   MODE_FERRY = 5;
-  // The modes below are shared vehicles, or one of the traveller's own: a leg
-  // says which.
+  // A bicycle may be shared or belong to the traveller.
   MODE_BICYCLE = 6;
-  // Kick scooter, ridden standing or seated.
+  // A kick scooter may be ridden standing or seated.
   MODE_SCOOTER = 7;
   MODE_MOPED = 8;
   MODE_CAR = 9;
 }
 
-// How the times of a trip or of one of its stops relate to the timetable.
+// Real-time status of a trip instance or an individual stop on that trip.
 enum RealtimeState {
-  // No real-time data: the times are those of the timetable.
+  // The times come from the timetable. No real-time update applies.
   REALTIME_STATE_UNSPECIFIED = 0;
-  // The times are predicted or measured. What the source said last about the trip
-  // can be 10 minutes old.
+  // A real-time update affects the times or platform. Predicted or measured times
+  // may come from a trip update up to 10 minutes old.
   REALTIME_STATE_UPDATED = 1;
-  // The trip does not run, or skips this stop.
+  // The trip is canceled or the vehicle skips this stop.
   REALTIME_STATE_CANCELED = 2;
-  // A trip that is not in the timetable.
+  // The real-time source added a trip absent from the timetable.
   REALTIME_STATE_ADDED = 3;
 }
 
-// WGS84 degrees.
+// Geographic point in WGS84 degrees.
 message LatLon {
+  // Latitude in degrees north of the equator.
   double lat = 1;
+  // Longitude in degrees east of the prime meridian.
   double lon = 2;
 }
 
-// WGS84 degrees, bounds included. A box cannot cross the antimeridian.
+// Geographic bounds in WGS84 degrees, inclusive on all sides. A box cannot cross the
+// antimeridian.
 message BoundingBox {
   double min_lon = 1;
   double min_lat = 2;
@@ -49,44 +53,54 @@ message BoundingBox {
   double max_lat = 4;
 }
 
-// A line in the encoded polyline format (precision 5), as OpenTripPlanner and
-// the usual map libraries read it.
+// Route geometry in encoded polyline format with precision 5. OpenTripPlanner and
+// common mapping libraries support this format.
 message Polyline {
+  // Encoded sequence of points in travel order.
   string points = 1;
 }
 
-// Where vehicles pick up passengers (GTFS `location_type` 0). Stations and
-// entrances are not returned.
+// A boarding location in a transit feed (GTFS `location_type` 0). The API excludes
+// stations and entrances from stop lists.
 message Stop {
+  // Identifier of the feed that defines this record.
   string feed_id = 1;
+  // Stop identifier within the feed.
   string stop_id = 2;
   string name = 3;
   double lat = 4;
   double lon = 5;
-  // Code shown to passengers at the stop.
+  // Stop code displayed to passengers.
   optional string code = 6;
-  // `stop_id` of the station this stop belongs to.
+  // The parent station's `stop_id`, if the feed specifies one.
   optional string parent_station_id = 7;
 }
 
+// A public transport route and its display information.
 message Route {
+  // Identifier of the feed that defines this record.
   string feed_id = 1;
+  // Route identifier within the feed.
   string route_id = 2;
+  // Short name shown to passengers, such as a route number.
   optional string short_name = 3;
+  // Full name of the route.
   optional string long_name = 4;
   Mode mode = 5;
-  // GTFS `route_type`, basic or extended.
+  // Basic or extended GTFS `route_type` for this route.
   int32 route_type = 6;
+  // Name of the agency operating the route.
   optional string agency_name = 7;
-  // "#RRGGBB".
+  // Route background colour in "#RRGGBB" format.
   optional string color = 8;
-  // "#RRGGBB".
+  // Route text colour in "#RRGGBB" format.
   optional string text_color = 9;
 }
 
-// Licence of a data source, and the text to show with its data.
+// Licence and required attribution for a data source.
 message Licence {
   string name = 1;
   string url = 2;
+  // Credit line to display alongside the data.
   string attribution = 3;
 }

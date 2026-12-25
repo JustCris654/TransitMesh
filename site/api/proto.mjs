@@ -1,12 +1,12 @@
-// Reads the proto files of the public API with their comments. It knows as much
-// of the language as they use, and stops at anything else.
+// Parse the public API definitions and their comments. Reject syntax outside
+// the subset of Protocol Buffers used by these files.
 
-/** The services, messages and enums of `files`, `{name: text}`. */
+/** Read services, messages and enums from the `{name: text}` map in `files`. */
 export function readProto(files) {
   const types = new Map()
   const services = []
   for (const [file, text] of Object.entries(files)) {
-    const open = [] // the messages, enums and services around the line
+    const open = [] // enclosing messages, enums and services
     let comment = []
     for (const [n, raw] of text.split('\n').entries()) {
       const line = raw.trim()
@@ -42,7 +42,7 @@ export function readProto(files) {
       comment = []
     }
   }
-  // A type is named from where it stands: `Use` in OwnVehicle is OwnVehicle.Use.
+  // Resolve nested types relative to their scope. Within OwnVehicle, `Use` resolves to OwnVehicle.Use.
   for (const type of types.values()) {
     for (const field of type.fields) {
       if (!field.type || SCALARS.has(field.type)) continue
@@ -57,10 +57,10 @@ export function readProto(files) {
 
 const SCALARS = new Set(['string', 'bool', 'double', 'float', 'int32', 'uint32', 'int64', 'uint64', 'bytes'])
 
-/** The name of a field in JSON. */
+/** Convert a field name to its JSON spelling. */
 export const jsonName = (name) => name.replace(/_(\w)/g, (_, c) => c.toUpperCase())
 
-/** Stops when an example has a field or a value that the message does not have. */
+/** Reject examples containing unknown fields or enum values. */
 export function checkExample(types, name, value, at = name) {
   const type = types.get(name)
   if (type.kind === 'enum') {

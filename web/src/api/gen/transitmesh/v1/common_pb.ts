@@ -13,17 +13,21 @@ export const file_transitmesh_v1_common: GenFile = /*@__PURE__*/
   fileDesc("Cht0cmFuc2l0bWVzaC92MS9jb21tb24ucHJvdG8SDnRyYW5zaXRtZXNoLnYxIiIKBkxhdExvbhILCgNsYXQYASABKAESCwoDbG9uGAIgASgBIlEKC0JvdW5kaW5nQm94Eg8KB21pbl9sb24YASABKAESDwoHbWluX2xhdBgCIAEoARIPCgdtYXhfbG9uGAMgASgBEg8KB21heF9sYXQYBCABKAEiGgoIUG9seWxpbmUSDgoGcG9pbnRzGAEgASgJIqIBCgRTdG9wEg8KB2ZlZWRfaWQYASABKAkSDwoHc3RvcF9pZBgCIAEoCRIMCgRuYW1lGAMgASgJEgsKA2xhdBgEIAEoARILCgNsb24YBSABKAESEQoEY29kZRgGIAEoCUgAiAEBEh4KEXBhcmVudF9zdGF0aW9uX2lkGAcgASgJSAGIAQFCBwoFX2NvZGVCFAoSX3BhcmVudF9zdGF0aW9uX2lkIqACCgVSb3V0ZRIPCgdmZWVkX2lkGAEgASgJEhAKCHJvdXRlX2lkGAIgASgJEhcKCnNob3J0X25hbWUYAyABKAlIAIgBARIWCglsb25nX25hbWUYBCABKAlIAYgBARIiCgRtb2RlGAUgASgOMhQudHJhbnNpdG1lc2gudjEuTW9kZRISCgpyb3V0ZV90eXBlGAYgASgFEhgKC2FnZW5jeV9uYW1lGAcgASgJSAKIAQESEgoFY29sb3IYCCABKAlIA4gBARIXCgp0ZXh0X2NvbG9yGAkgASgJSASIAQFCDQoLX3Nob3J0X25hbWVCDAoKX2xvbmdfbmFtZUIOCgxfYWdlbmN5X25hbWVCCAoGX2NvbG9yQg0KC190ZXh0X2NvbG9yIjkKB0xpY2VuY2USDAoEbmFtZRgBIAEoCRILCgN1cmwYAiABKAkSEwoLYXR0cmlidXRpb24YAyABKAkqqQEKBE1vZGUSFAoQTU9ERV9VTlNQRUNJRklFRBAAEg0KCU1PREVfV0FMSxABEgwKCE1PREVfQlVTEAISDQoJTU9ERV9UUkFNEAMSDQoJTU9ERV9SQUlMEAQSDgoKTU9ERV9GRVJSWRAFEhAKDE1PREVfQklDWUNMRRAGEhAKDE1PREVfU0NPT1RFUhAHEg4KCk1PREVfTU9QRUQQCBIMCghNT0RFX0NBUhAJKoIBCg1SZWFsdGltZVN0YXRlEh4KGlJFQUxUSU1FX1NUQVRFX1VOU1BFQ0lGSUVEEAASGgoWUkVBTFRJTUVfU1RBVEVfVVBEQVRFRBABEhsKF1JFQUxUSU1FX1NUQVRFX0NBTkNFTEVEEAISGAoUUkVBTFRJTUVfU1RBVEVfQURERUQQA2IGcHJvdG8z");
 
 /**
- * WGS84 degrees.
+ * Geographic point in WGS84 degrees.
  *
  * @generated from message transitmesh.v1.LatLon
  */
 export type LatLon = Message<"transitmesh.v1.LatLon"> & {
   /**
+   * Latitude in degrees north of the equator.
+   *
    * @generated from field: double lat = 1;
    */
   lat: number;
 
   /**
+   * Longitude in degrees east of the prime meridian.
+   *
    * @generated from field: double lon = 2;
    */
   lon: number;
@@ -37,7 +41,8 @@ export const LatLonSchema: GenMessage<LatLon> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_common, 0);
 
 /**
- * WGS84 degrees, bounds included. A box cannot cross the antimeridian.
+ * Geographic bounds in WGS84 degrees, inclusive on all sides. A box cannot cross the
+ * antimeridian.
  *
  * @generated from message transitmesh.v1.BoundingBox
  */
@@ -71,13 +76,15 @@ export const BoundingBoxSchema: GenMessage<BoundingBox> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_common, 1);
 
 /**
- * A line in the encoded polyline format (precision 5), as OpenTripPlanner and
- * the usual map libraries read it.
+ * Route geometry in encoded polyline format with precision 5. OpenTripPlanner and
+ * common mapping libraries support this format.
  *
  * @generated from message transitmesh.v1.Polyline
  */
 export type Polyline = Message<"transitmesh.v1.Polyline"> & {
   /**
+   * Encoded sequence of points in travel order.
+   *
    * @generated from field: string points = 1;
    */
   points: string;
@@ -91,18 +98,22 @@ export const PolylineSchema: GenMessage<Polyline> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_common, 2);
 
 /**
- * Where vehicles pick up passengers (GTFS `location_type` 0). Stations and
- * entrances are not returned.
+ * A boarding location in a transit feed (GTFS `location_type` 0). The API excludes
+ * stations and entrances from stop lists.
  *
  * @generated from message transitmesh.v1.Stop
  */
 export type Stop = Message<"transitmesh.v1.Stop"> & {
   /**
+   * Identifier of the feed that defines this record.
+   *
    * @generated from field: string feed_id = 1;
    */
   feedId: string;
 
   /**
+   * Stop identifier within the feed.
+   *
    * @generated from field: string stop_id = 2;
    */
   stopId: string;
@@ -123,14 +134,14 @@ export type Stop = Message<"transitmesh.v1.Stop"> & {
   lon: number;
 
   /**
-   * Code shown to passengers at the stop.
+   * Stop code displayed to passengers.
    *
    * @generated from field: optional string code = 6;
    */
   code?: string | undefined;
 
   /**
-   * `stop_id` of the station this stop belongs to.
+   * The parent station's `stop_id`, if the feed specifies one.
    *
    * @generated from field: optional string parent_station_id = 7;
    */
@@ -145,25 +156,35 @@ export const StopSchema: GenMessage<Stop> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_common, 3);
 
 /**
+ * A public transport route and its display information.
+ *
  * @generated from message transitmesh.v1.Route
  */
 export type Route = Message<"transitmesh.v1.Route"> & {
   /**
+   * Identifier of the feed that defines this record.
+   *
    * @generated from field: string feed_id = 1;
    */
   feedId: string;
 
   /**
+   * Route identifier within the feed.
+   *
    * @generated from field: string route_id = 2;
    */
   routeId: string;
 
   /**
+   * Short name shown to passengers, such as a route number.
+   *
    * @generated from field: optional string short_name = 3;
    */
   shortName?: string | undefined;
 
   /**
+   * Full name of the route.
+   *
    * @generated from field: optional string long_name = 4;
    */
   longName?: string | undefined;
@@ -174,26 +195,28 @@ export type Route = Message<"transitmesh.v1.Route"> & {
   mode: Mode;
 
   /**
-   * GTFS `route_type`, basic or extended.
+   * Basic or extended GTFS `route_type` for this route.
    *
    * @generated from field: int32 route_type = 6;
    */
   routeType: number;
 
   /**
+   * Name of the agency operating the route.
+   *
    * @generated from field: optional string agency_name = 7;
    */
   agencyName?: string | undefined;
 
   /**
-   * "#RRGGBB".
+   * Route background colour in "#RRGGBB" format.
    *
    * @generated from field: optional string color = 8;
    */
   color?: string | undefined;
 
   /**
-   * "#RRGGBB".
+   * Route text colour in "#RRGGBB" format.
    *
    * @generated from field: optional string text_color = 9;
    */
@@ -208,7 +231,7 @@ export const RouteSchema: GenMessage<Route> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_common, 4);
 
 /**
- * Licence of a data source, and the text to show with its data.
+ * Licence and required attribution for a data source.
  *
  * @generated from message transitmesh.v1.Licence
  */
@@ -224,6 +247,8 @@ export type Licence = Message<"transitmesh.v1.Licence"> & {
   url: string;
 
   /**
+   * Credit line to display alongside the data.
+   *
    * @generated from field: string attribution = 3;
    */
   attribution: string;
@@ -237,6 +262,9 @@ export const LicenceSchema: GenMessage<Licence> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_common, 5);
 
 /**
+ * Mode of travel for a route or itinerary leg. A vehicle leg identifies whether the
+ * vehicle is shared or belongs to the traveller.
+ *
  * @generated from enum transitmesh.v1.Mode
  */
 export const Mode = {
@@ -261,7 +289,7 @@ export const Mode = {
   TRAM: 3,
 
   /**
-   * Rail and metro.
+   * Rail services include trains and metro services.
    *
    * @generated from enum value: MODE_RAIL = 4;
    */
@@ -273,15 +301,14 @@ export const Mode = {
   FERRY: 5,
 
   /**
-   * The modes below are shared vehicles, or one of the traveller's own: a leg
-   * says which.
+   * A bicycle may be shared or belong to the traveller.
    *
    * @generated from enum value: MODE_BICYCLE = 6;
    */
   BICYCLE: 6,
 
   /**
-   * Kick scooter, ridden standing or seated.
+   * A kick scooter may be ridden standing or seated.
    *
    * @generated from enum value: MODE_SCOOTER = 7;
    */
@@ -299,6 +326,9 @@ export const Mode = {
 } as const;
 
 /**
+ * Mode of travel for a route or itinerary leg. A vehicle leg identifies whether the
+ * vehicle is shared or belongs to the traveller.
+ *
  * @generated from enum transitmesh.v1.Mode
  */
 export type Mode = (typeof Mode)[keyof typeof Mode] | UnknownEnum;
@@ -310,35 +340,35 @@ export const ModeSchema: GenEnum<Mode> = /*@__PURE__*/
   enumDesc(file_transitmesh_v1_common, 0);
 
 /**
- * How the times of a trip or of one of its stops relate to the timetable.
+ * Real-time status of a trip instance or an individual stop on that trip.
  *
  * @generated from enum transitmesh.v1.RealtimeState
  */
 export const RealtimeState = {
   /**
-   * No real-time data: the times are those of the timetable.
+   * The times come from the timetable. No real-time update applies.
    *
    * @generated from enum value: REALTIME_STATE_UNSPECIFIED = 0;
    */
   UNSPECIFIED: 0,
 
   /**
-   * The times are predicted or measured. What the source said last about the trip
-   * can be 10 minutes old.
+   * A real-time update affects the times or platform. Predicted or measured times
+   * may come from a trip update up to 10 minutes old.
    *
    * @generated from enum value: REALTIME_STATE_UPDATED = 1;
    */
   UPDATED: 1,
 
   /**
-   * The trip does not run, or skips this stop.
+   * The trip is canceled or the vehicle skips this stop.
    *
    * @generated from enum value: REALTIME_STATE_CANCELED = 2;
    */
   CANCELED: 2,
 
   /**
-   * A trip that is not in the timetable.
+   * The real-time source added a trip absent from the timetable.
    *
    * @generated from enum value: REALTIME_STATE_ADDED = 3;
    */
@@ -346,7 +376,7 @@ export const RealtimeState = {
 } as const;
 
 /**
- * How the times of a trip or of one of its stops relate to the timetable.
+ * Real-time status of a trip instance or an individual stop on that trip.
  *
  * @generated from enum transitmesh.v1.RealtimeState
  */
