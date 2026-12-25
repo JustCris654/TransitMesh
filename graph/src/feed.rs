@@ -20,7 +20,6 @@ use crate::{
         Source,
     },
     netex,
-    query::rows_departing_by,
 };
 
 /// Seconds in a service day; the date ± 1 shift of the contract.
@@ -119,6 +118,57 @@ pub struct PatternRec {
     /// `max_last_arrival[r]` = max over rows `0..=r` of the last arrival; lets
     /// a window query skip the rows that end before it with a binary search.
     pub max_last_arrival: Vec<i32>,
+    copy_groups: Option<Box<CopyGroups>>,
+}
+
+/// Rows of a pattern that share the same times modulo `DAY`, grouped together.
+#[derive(Debug, Clone)]
+struct CopyGroups {
+    /// `(start, end)` in `rows` for each row, `(0, 0)` when it has no copy.
+    ranges: Box<[(u32, u32)]>,
+    /// `(row, first_departure.div_euclid(DAY))` of every row with a copy.
+    rows: Box<[(u32, i16)]>,
+}
+
+impl CopyGroups {
+    fn of(pattern: &PatternRec) -> Option<Box<Self>> {
+        let n = pattern.trips.len();
+        if n < 2 {
+            return None;
+        }
+        let norm = |row: usize| {
+            let base = i64::from(pattern.first_departure(row).div_euclid(DAY)) * i64::from(DAY);
+            pattern
+                .departures(row)
+                .iter()
+                .chain(pattern.arrivals(row))
+                .map(move |&t| i64::from(t) - base)
+        };
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_unstable_by(|&a, &b| norm(a).cmp(norm(b)).then(a.cmp(&b)));
+
+        let mut ranges = Vec::new();
+        let mut rows = Vec::new();
+        for group in order.chunk_by(|&a, &b| norm(a).eq(norm(b))) {
+            if group.len() < 2 {
+                continue;
+            }
+            if ranges.is_empty() {
+                ranges.resize(n, (0, 0));
+            }
+            let range = (rows.len() as u32, (rows.len() + group.len()) as u32);
+            for &row in group {
+                ranges[row] = range;
+                rows.push((row as u32, pattern.first_departure(row).div_euclid(DAY) as i16));
+            }
+        }
+        (!rows.is_empty()).then(|| {
+            Box::new(Self {
+                ranges: ranges.into(),
+                rows: rows.into(),
+            })
+        })
+    }
 }
 
 /// Whether a trip can be boarded at stop `position`: not where it ends. Where it
@@ -156,27 +206,19 @@ impl PatternRec {
     /// different service date, and how many days later they are: 28:36 is also
     /// 04:36 of the next day.
     pub fn copies(&self, row: usize) -> impl Iterator<Item = (usize, i32)> + '_ {
-        // The first and last service dates in one answer are two days apart.
-        // Look only as far as a departure of this pattern could match.
-        let departure = self.first_departure(row);
-        let first_day = (self.first_departure(0) - departure) / DAY;
-        let last_day = (self.first_departure(self.trips.len() - 1) - departure) / DAY;
-        (first_day..=last_day).flat_map(move |days| {
-            let shift = days * DAY;
-            let start = departure + shift;
-            let first = rows_departing_by(self, 0, i64::from(start) - 1);
-            let is_same = move |own: &[i32], other: &[i32]| {
-                own.iter().zip(other).all(|(own, other)| own + shift == *other)
-            };
-            (first..self.trips.len())
-                .take_while(move |&other| self.first_departure(other) == start)
-                .filter(move |&other| {
-                    other != row
-                        && is_same(self.departures(row), self.departures(other))
-                        && is_same(self.arrivals(row), self.arrivals(other))
-                })
-                .map(move |other| (other, days))
-        })
+        let slice: &[_] = self.copy_groups.as_deref().map_or(&[], |c| {
+            let (start, end) = c.ranges[row];
+            &c.rows[start as usize..end as usize]
+        });
+        let own_day = if slice.is_empty() {
+            0
+        } else {
+            self.first_departure(row).div_euclid(DAY)
+        };
+        slice
+            .iter()
+            .filter(move |&&(other, _)| other as usize != row)
+            .map(move |&(other, day)| (other as usize, i32::from(day) - own_day))
     }
 }
 
@@ -1057,7 +1099,7 @@ fn build_feed(
                 max_last_arrival.push(previous.max(last));
                 trip_slot[trip as usize] = (pattern, row as u32);
             }
-            patterns.push(PatternRec {
+            let mut rec = PatternRec {
                 pattern_id,
                 route: *route,
                 direction_id,
@@ -1068,7 +1110,10 @@ fn build_feed(
                 arrivals,
                 departures,
                 max_last_arrival,
-            });
+                copy_groups: None,
+            };
+            rec.copy_groups = CopyGroups::of(&rec);
+            patterns.push(rec);
         }
     }
 

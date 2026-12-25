@@ -161,7 +161,8 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
   stop, and also compare each trip with the others shifted by ±24 h, because
   a response mixes trips of `date - 1`, `date` and `date + 1`. Times are stored
   row-major per pattern; patterns are indexed by the stops where they can be
-  boarded.
+  boarded. The rows of a pattern with the same times modulo 24 h are grouped at
+  load time (`PatternRec::copies`).
 - `src/calendar.rs`: active services per date from `calendar.txt` plus
   `calendar_dates.txt` (either may be missing; MOM Treviso has only
   `calendar_dates.txt`). `valid_from`/`valid_to` are the first and last dates
