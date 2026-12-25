@@ -76,6 +76,11 @@
   <node id="38" lat="45.4901" lon="12.2430" version="1">
     <tag k="amenity" v="fuel"/>
   </node>
+  <node id="39" lat="45.4901" lon="12.2430" version="1">
+    <tag k="amenity" v="parking"/>
+    <tag k="access" v="yes"/>
+    <tag k="motorcar" v="no"/>
+  </node>
   <way id="1" version="1">
     <nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="11"/>
     <tag k="amenity" v="parking"/>

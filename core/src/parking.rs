@@ -78,7 +78,12 @@ impl ParkingPlace {
             "parking" => ParkingKind::CarPark,
             _ => return None,
         };
-        let is_open = get("access").is_none_or(|access| match access {
+        let mode = match kind {
+            ParkingKind::BicycleParking => get("bicycle"),
+            _ => get("motorcar").or_else(|| get("motor_vehicle")),
+        };
+        let access = mode.or_else(|| get("vehicle")).or_else(|| get("access"));
+        let is_open = access.is_none_or(|access| match access {
             "yes" | "public" | "permissive" | "designated" | "destination" | "unknown" => true,
             // Those of a park and ride are the passengers.
             "customers" => is_park_and_ride,
