@@ -1,6 +1,6 @@
 # Configuration
 
-Configure the core with environment variables. Each graph accepts command-line options and environment variables. Command-line options take precedence.
+Configure the core, which plans journeys, with environment variables. Each graph serves one timetable feed and accepts command-line options and environment variables. Command-line options take precedence.
 
 ## Core (`tm-core`)
 
@@ -11,7 +11,7 @@ Configure the core with environment variables. Each graph accepts command-line o
 | `TM_GRAPHS` | | Comma-separated list of static graphs in the form `id=url,id=url`. Use `id?=url` for an optional graph. Each `id` must match the graph's `--feed-id`. |
 | `TM_GRAPHS_FILE` | | Path to a JSON file containing the static graphs, for example `{"graphs": [{"id": "one", "url": "http://127.0.0.1:8081", "optional": false}]}`. Overrides `TM_GRAPHS`. |
 | `TM_GRAPH_URL` | `http://127.0.0.1:8081` | URL of a single graph with any feed ID. Applies only when neither static list is set. |
-| `TM_REGISTER_TOKEN` | off | A non-empty shared secret enables `/admin/graphs` and allows an empty or entirely optional static list. To rely on registration alone, set `TM_GRAPHS=` explicitly. Otherwise the core waits for the graph at `TM_GRAPH_URL` if you omit both lists. |
+| `TM_REGISTER_TOKEN` | off | A non-empty shared secret enables `/admin/graphs` and allows an empty or entirely optional static list. To rely on registration alone, set `TM_GRAPHS=` explicitly. If you omit both lists, the core waits for the graph at `TM_GRAPH_URL`. |
 | `TM_OPTIONAL_GRAPH_WAIT_S` | `30` | Startup timeout for optional graphs, in seconds (`0` to `3600`). The core continues checking unavailable graphs after startup. |
 | `TM_SHARING_FILE` | off | JSON file listing [vehicle sharing systems](more-data.md#shared-bicycles-scooters-and-cars) to poll. |
 | `TM_BOUNDARIES_PATH` | off | An `.osm.pbf` extract of municipal boundaries for displaying town names alongside stops. The core recognises only Italian municipalities. |
@@ -58,7 +58,7 @@ The graph overlays delays, cancellations, added trips, alerts and vehicle positi
 
 The [real-time data guide](more-data.md#delays-and-alerts) shows how to configure two sources.
 
-Use sources whose identifiers match the loaded feed. The graph cannot add an API key or custom authentication headers to requests. See [SIRI support](internals/siri.md) for the supported messages and public endpoints.
+Use sources whose identifiers match the loaded feed. The graph has no separate API key setting and cannot send custom authentication headers. See [SIRI support](internals/siri.md) for the supported messages and public endpoints.
 
 ## Areas without bicycles
 
