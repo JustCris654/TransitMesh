@@ -23,7 +23,7 @@
               <DestinationDisplayRef ref="to-C"/>
               <pointsInSequence>
                 <StopPointInJourneyPattern id="R1:long:1" order="1" version="1"><ScheduledStopPointRef ref="p:A"/></StopPointInJourneyPattern>
-                <StopPointInJourneyPattern id="R1:long:2" order="2" version="1"><ScheduledStopPointRef ref="p:B"/></StopPointInJourneyPattern>
+                <StopPointInJourneyPattern id="R1:long:2" order="2" version="1"><ScheduledStopPointRef ref="p:B"/><ForAlighting/><ForBoarding/></StopPointInJourneyPattern>
                 <StopPointInJourneyPattern id="R1:long:3" order="3" version="1"><ScheduledStopPointRef ref="p:C"/></StopPointInJourneyPattern>
               </pointsInSequence>
               <linksInSequence>

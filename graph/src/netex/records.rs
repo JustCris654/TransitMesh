@@ -370,8 +370,10 @@ impl<R: BufRead> File<R> {
         Ok(non_empty(self.xml.text()?))
     }
 
+    /// ForBoarding, ForAlighting and isAvailable all default to true,
+    /// including when the element is present but empty.
     fn is_true(&mut self) -> Result<bool, LoadError> {
-        Ok(matches!(self.xml.text()?, "true" | "1"))
+        Ok(matches!(self.xml.text()?, "" | "true" | "1"))
     }
 
     /// The date of an `xsd:date` or `xsd:dateTime`, as written.

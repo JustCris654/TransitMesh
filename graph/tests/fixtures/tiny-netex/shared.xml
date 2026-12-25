@@ -159,6 +159,7 @@
               <DayTypeAssignment order="5" id="d5" version="2">
                 <Date>2027-01-02</Date>
                 <DayTypeRef ref="HOL"/>
+                <isAvailable/>
               </DayTypeAssignment>
             </dayTypeAssignments>
           </ServiceCalendar>
