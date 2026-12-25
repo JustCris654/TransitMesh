@@ -74,7 +74,7 @@ export function SharingStationPopup({ station, operator }: { station: SharingSta
 }
 
 /** `now` is an RFC 3339 time: departures of a later day show their date. */
-export function StopPopup({ stop, timetable, now, onUse }: { stop: MapStop; timetable: StopTimetable | null; now: string; onUse: (role: EndpointRole) => void }) {
+export function StopPopup({ stop, timetable, status, now, onUse }: { stop: MapStop; status?: string; timetable: StopTimetable | null; now: string; onUse: (role: EndpointRole) => void }) {
   return (
     <div className="network-stop-popup__body">
       <strong className="network-stop-popup__name">{stop.name || 'Fermata senza nome'}</strong>
@@ -85,6 +85,7 @@ export function StopPopup({ stop, timetable, now, onUse }: { stop: MapStop; time
         <dd>{stop.stop_id}</dd>
       </dl>
       <EndpointActions onUse={onUse} />
+      {status && <p className="map-popup__muted" role="status">{status}</p>}
       {timetable && (
         <section className="departures" aria-label="Prossime partenze">
           <h3>Prossime partenze</h3>
