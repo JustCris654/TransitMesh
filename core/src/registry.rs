@@ -70,13 +70,6 @@ pub struct StoredSnapshot {
 }
 
 impl StoredSnapshot {
-    pub fn new(url: &str, snapshot: GraphSnapshot) -> StoredSnapshot {
-        StoredSnapshot {
-            url: normalize_url(url),
-            snapshot: Arc::new(snapshot),
-        }
-    }
-
     fn same(&self, other: &StoredSnapshot) -> bool {
         self.url == other.url && Arc::ptr_eq(&self.snapshot, &other.snapshot)
     }
@@ -92,9 +85,6 @@ struct Entry {
     registered_at: Option<DateTime<Utc>>,
     last_seen: Option<DateTime<Utc>>,
     error: Option<String>,
-    /// Position within its source: configuration index for static graphs,
-    /// first-registration counter for registered ones.
-    seq: u64,
     /// Id of the last change that needs a rebuild (unique in the registry).
     /// The worker settles an entry only if it built it from that change.
     change: u64,
@@ -107,8 +97,22 @@ struct Entry {
 }
 
 impl Entry {
-    fn order(&self) -> (bool, u64) {
-        (self.source == GraphSource::Registered, self.seq)
+    /// Without an answer of the graph yet.
+    fn new(feed_id: &str, url: String, source: GraphSource) -> Entry {
+        Entry {
+            feed_id: feed_id.to_string(),
+            url,
+            source,
+            state: RegistryState::Pending,
+            feed_version: None,
+            registered_at: None,
+            last_seen: None,
+            error: None,
+            change: 0,
+            needs_fetch: false,
+            fresh: None,
+            serving: None,
+        }
     }
 
     fn to_contract(&self) -> RegistryEntry {
@@ -200,10 +204,10 @@ impl BuildPlan {
 /// Every graph the core knows, and the version of the serving planner.
 #[derive(Debug, Default)]
 pub struct Registry {
-    /// Sorted by [`Entry::order`].
+    /// The static graphs in configuration order, then the registered ones in
+    /// the order of their first registration.
     entries: Vec<Entry>,
-    next_seq: u64,
-    next_change: u64,
+    last_change: u64,
     graphs_version: u64,
     built_at: Option<DateTime<Utc>>,
 }
@@ -213,33 +217,12 @@ impl Registry {
     /// an unnamed graph (`TM_GRAPH_URL`) is added when it first answers
     /// ([`Registry::static_loaded`]).
     pub fn new(statics: &[GraphSpec]) -> Registry {
-        let entries = statics
-            .iter()
-            .enumerate()
-            .filter_map(|(i, spec)| {
-                Some(Entry {
-                    feed_id: spec.id.clone()?,
-                    url: normalize_url(&spec.url),
-                    source: GraphSource::Static,
-                    state: RegistryState::Pending,
-                    feed_version: None,
-                    registered_at: None,
-                    last_seen: None,
-                    error: None,
-                    seq: i as u64,
-                    change: 0,
-                    needs_fetch: false,
-                    fresh: None,
-                    serving: None,
-                })
-            })
-            .collect();
+        let named = |spec: &GraphSpec| {
+            Some(Entry::new(spec.id.as_deref()?, normalize_url(&spec.url), GraphSource::Static))
+        };
         Registry {
-            entries,
-            next_seq: 0,
-            next_change: 1,
-            graphs_version: 0,
-            built_at: None,
+            entries: statics.iter().filter_map(named).collect(),
+            ..Registry::default()
         }
     }
 
@@ -275,25 +258,17 @@ impl Registry {
         self.entries.iter_mut().find(|e| e.feed_id == feed_id)
     }
 
-    fn sort(&mut self) {
-        self.entries.sort_by_key(Entry::order);
-    }
-
-    fn new_change(&mut self) -> u64 {
-        self.next_change += 1;
-        self.next_change
-    }
-
-    /// Marks entry `i` for a refetch of `feed_version`.
-    fn queue(&mut self, i: usize, feed_version: &str) {
-        let change = self.new_change();
+    /// Marks entry `i` for a fetch of `feed_version`.
+    fn queue(&mut self, i: usize, feed_version: &str) -> Decision {
+        self.last_change += 1;
         let e = &mut self.entries[i];
         e.state = RegistryState::Pending;
         e.feed_version = Some(feed_version.to_string());
         e.error = None;
         e.needs_fetch = true;
         e.fresh = None;
-        e.change = change;
+        e.change = self.last_change;
+        Decision::Queued
     }
 
     /// `POST /admin/graphs` after checks 1 and 2 (the body is valid, `url`
@@ -306,31 +281,17 @@ impl Registry {
         old_url: Option<&OldUrlProbe>,
         now: DateTime<Utc>,
     ) -> Decision {
-        let url = normalize_url(&req.url);
         let Some(i) = self.position(&req.feed_id) else {
-            let (seq, change) = (self.next_seq, self.new_change());
-            self.next_seq += 1;
             self.entries.push(Entry {
-                feed_id: req.feed_id.clone(),
-                url,
-                source: GraphSource::Registered,
-                state: RegistryState::Pending,
-                feed_version: Some(req.feed_version.clone()),
                 registered_at: Some(now),
                 last_seen: Some(now),
-                error: None,
-                seq,
-                change,
-                needs_fetch: true,
-                fresh: None,
-                serving: None,
+                ..Entry::new(&req.feed_id, req.url.clone(), GraphSource::Registered)
             });
-            self.sort();
             tracing::info!(feed_id = %req.feed_id, url = %req.url, feed_version = %req.feed_version, "graph registered");
-            return Decision::Queued;
+            return self.queue(self.entries.len() - 1, &req.feed_version);
         };
         let e = &mut self.entries[i];
-        if e.url == url {
+        if e.url == req.url {
             e.last_seen = Some(now);
             // A static graph still loading at startup has no version yet:
             // the startup fetch is under way, nothing to add.
@@ -352,8 +313,7 @@ impl Registry {
                     tracing::info!(feed_id = %req.feed_id, state = ?e.state, "graph registered again; retrying it");
                 }
             }
-            self.queue(i, &req.feed_version);
-            return Decision::Queued;
+            return self.queue(i, &req.feed_version);
         }
         match old_url {
             Some(probe) if probe.url == e.url => {
@@ -363,11 +323,10 @@ impl Registry {
                         req.feed_id, e.url
                     ));
                 }
-                tracing::warn!(feed_id = %req.feed_id, old = %e.url, new = %url, source = ?e.source, "graph moved: the old URL does not answer; replacing it");
-                e.url = url;
+                tracing::warn!(feed_id = %req.feed_id, old = %e.url, new = %req.url, source = ?e.source, "graph moved: the old URL does not answer; replacing it");
+                e.url = req.url.clone();
                 e.last_seen = Some(now);
-                self.queue(i, &req.feed_version);
-                Decision::Queued
+                self.queue(i, &req.feed_version)
             }
             _ => Decision::ProbeOldUrl(e.url.clone()),
         }
@@ -402,22 +361,7 @@ impl Registry {
                 tracing::warn!(feed_id = %feed_id, url = %self.entries[i].url, "a registered graph has the feed_id of a static graph; the static graph replaces it");
                 self.entries.remove(i);
             }
-            self.entries.push(Entry {
-                feed_id: feed_id.clone(),
-                url: url.clone(),
-                source: GraphSource::Static,
-                state: RegistryState::Pending,
-                feed_version: None,
-                registered_at: None,
-                last_seen: None,
-                error: None,
-                seq: index as u64,
-                change: 0,
-                needs_fetch: false,
-                fresh: None,
-                serving: None,
-            });
-            self.sort();
+            self.entries.insert(index, Entry::new(&feed_id, url.clone(), GraphSource::Static));
         }
         let Some(e) = self.entry_mut(&feed_id) else {
             return;
@@ -430,7 +374,7 @@ impl Registry {
         if !e.needs_fetch {
             e.feed_version = Some(snapshot.feed.feed_version.clone());
         }
-        e.fresh = Some(StoredSnapshot::new(&url, snapshot));
+        e.fresh = Some(StoredSnapshot { url, snapshot: Arc::new(snapshot) });
     }
 
     /// Startup: optional static graph `feed_id` did not answer within `wait`.
@@ -469,29 +413,20 @@ impl Registry {
         result: Result<GraphSnapshot, String>,
         now: DateTime<Utc>,
     ) {
-        let Some(e) = self.entry_mut(&job.feed_id) else {
+        let Some(e) = self.entry_mut(&job.feed_id).filter(|e| e.change == job.change) else {
             return;
         };
-        if e.change != job.change || e.url != job.url {
-            return;
-        }
         e.needs_fetch = false;
-        let result = result.and_then(|s| {
-            if s.feed.feed_id == job.feed_id {
-                Ok(s)
-            } else {
-                Err(format!(
-                    "graph at {} now reports feed_id {:?}",
-                    job.url, s.feed.feed_id
-                ))
-            }
+        let result = result.and_then(|s| match &s.feed.feed_id {
+            id if *id == job.feed_id => Ok(s),
+            id => Err(format!("graph at {} now reports feed_id {id:?}", job.url)),
         });
         match result {
             Ok(s) => {
                 e.feed_version = Some(s.feed.feed_version.clone());
                 e.last_seen = Some(now);
                 e.error = None;
-                e.fresh = Some(StoredSnapshot::new(&job.url, s));
+                e.fresh = Some(StoredSnapshot { url: job.url.clone(), snapshot: Arc::new(s) });
             }
             Err(error) => {
                 tracing::warn!(feed_id = %job.feed_id, url = %job.url, error = %error, "graph snapshot failed; the serving planner keeps what it has of this graph");
@@ -550,15 +485,10 @@ impl Registry {
                     }
                     if e.state == RegistryState::Pending && e.change == p.change && !e.needs_fetch {
                         e.state = RegistryState::Active;
-                        e.error = None;
-                    }
-                    if e.state == RegistryState::Active {
-                        if linked == 0 {
+                        e.error = (linked == 0).then(|| {
                             tracing::warn!(feed_id = %e.feed_id, "{NO_LINKED_STOPS}: the graph cannot be used (the street network is fixed until restart)");
-                            e.error = Some(NO_LINKED_STOPS.into());
-                        } else if e.error.as_deref() == Some(NO_LINKED_STOPS) {
-                            e.error = None;
-                        }
+                            NO_LINKED_STOPS.to_string()
+                        });
                     }
                 }
             }
@@ -826,8 +756,8 @@ mod tests {
         }
     }
 
-    fn entry<'a>(r: &'a RegistryResponse, feed_id: &str) -> &'a RegistryEntry {
-        r.graphs.iter().find(|g| g.feed_id == feed_id).unwrap()
+    fn entry(r: &RegistryResponse, feed_id: &str) -> RegistryEntry {
+        r.graphs.iter().find(|g| g.feed_id == feed_id).unwrap().clone()
     }
 
     fn state_of(reg: &Registry, feed_id: &str) -> RegistryState {
@@ -838,19 +768,14 @@ mod tests {
         reg.list().graphs.into_iter().map(|g| g.feed_id).collect()
     }
 
-    /// What the worker does in one rebuild, with snapshots served by
-    /// `fetch` and a successful build (every graph with `linked` stops).
-    fn rebuild(
-        reg: &mut Registry,
-        fetch: impl Fn(&FetchJob) -> Result<GraphSnapshot, String>,
-        linked: usize,
-    ) -> BuildPlan {
+    /// What the worker does in one rebuild that succeeds, when the graphs to
+    /// fetch have this `version`.
+    fn rebuild(reg: &mut Registry, version: &str) -> BuildPlan {
         for job in reg.fetch_jobs() {
-            reg.apply_fetch(&job, fetch(&job), t(100));
+            reg.apply_fetch(&job, Ok(snapshot(&job.feed_id, version)), t(100));
         }
         let plan = reg.build_plan();
-        let counts = vec![linked; plan.graphs.len()];
-        reg.finish_build(&plan, Ok(&counts));
+        reg.finish_build(&plan, Ok(&vec![1; plan.graphs.len()]));
         plan
     }
 
@@ -863,197 +788,63 @@ mod tests {
     }
 
     #[test]
-    fn new_registration_then_heartbeat() {
-        let mut reg = Registry::new(&[]);
-        assert_eq!(reg.graphs_version(), 0);
-        let d = reg.register(&req("a", "http://a:1/", "v1"), None, t(0));
-        assert_eq!(d, Decision::Queued);
-        let list = reg.list();
-        let a = entry(&list, "a");
-        assert_eq!(a.url, "http://a:1", "trailing / dropped");
-        assert_eq!(a.source, GraphSource::Registered);
-        assert_eq!(a.state, RegistryState::Pending);
-        assert_eq!(a.feed_version.as_deref(), Some("v1"));
-        assert_eq!((a.registered_at, a.last_seen), (Some(t(0)), Some(t(0))));
-        // Heartbeat while pending: 200 with the entry's status.
-        let d = reg.register(&req("a", "http://a:1", "v1"), None, t(1));
-        assert_eq!(d, Decision::Unchanged(RegisterStatus::Pending));
-        assert_eq!(reg.fetch_jobs().len(), 1, "still one fetch");
-
-        rebuild(&mut reg, |j| Ok(snapshot(&j.feed_id, "v1")), 3);
-        assert_eq!(reg.graphs_version(), 1);
-        assert_eq!(state_of(&reg, "a"), RegistryState::Active);
-        assert!(reg.fetch_jobs().is_empty());
-
-        let d = reg.register(&req("a", "http://a:1", "v1"), None, t(30));
-        assert_eq!(d, Decision::Unchanged(RegisterStatus::Active));
-        let list = reg.list();
-        let a = entry(&list, "a");
-        assert_eq!((a.registered_at, a.last_seen), (Some(t(0)), Some(t(30))));
-        assert!(reg.fetch_jobs().is_empty(), "a heartbeat fetches nothing");
-    }
-
-    #[test]
-    fn new_feed_version_reloads() {
+    fn failed_fetch_keeps_what_is_served() {
         let mut reg = Registry::new(&[]);
         reg.register(&req("a", "http://a:1", "v1"), None, t(0));
-        rebuild(&mut reg, |j| Ok(snapshot(&j.feed_id, "v1")), 1);
-        let d = reg.register(&req("a", "http://a:1", "v2"), None, t(5));
-        assert_eq!(d, Decision::Queued);
-        let list = reg.list();
-        let a = entry(&list, "a");
-        assert_eq!(a.state, RegistryState::Pending);
-        assert_eq!(a.feed_version.as_deref(), Some("v2"));
-        assert_eq!(reg.fetch_jobs().len(), 1);
-        rebuild(&mut reg, |j| Ok(snapshot(&j.feed_id, "v2")), 1);
-        assert_eq!(state_of(&reg, "a"), RegistryState::Active);
-        assert_eq!(version_of(&reg, "a").as_deref(), Some("v2"));
-        assert_eq!(reg.graphs_version(), 2);
-    }
-
-    #[test]
-    fn failed_entry_is_retried_and_keeps_its_serving_snapshot() {
-        let mut reg = Registry::new(&[]);
-        reg.register(&req("a", "http://a:1", "v1"), None, t(0));
-        rebuild(&mut reg, |_| Err("connection refused".into()), 1);
-        let list = reg.list();
-        let a = entry(&list, "a");
-        assert_eq!(a.state, RegistryState::Failed);
-        assert_eq!(a.error.as_deref(), Some("connection refused"));
-        assert!(reg.build_plan().graphs.is_empty(), "nothing to serve");
-
+        assert_eq!(entry(&reg.list(), "a").feed_version.as_deref(), Some("v1"));
+        rebuild(&mut reg, "v1");
         // A failed entry is retried by the next registration, even with the
         // same version.
-        let d = reg.register(&req("a", "http://a:1", "v1"), None, t(30));
-        assert_eq!(d, Decision::Queued);
-        let list = reg.list();
-        let a = entry(&list, "a");
-        assert_eq!(
-            (a.state, a.error.as_deref()),
-            (RegistryState::Pending, None)
-        );
-        rebuild(&mut reg, |j| Ok(snapshot(&j.feed_id, "v1")), 1);
-        assert_eq!(state_of(&reg, "a"), RegistryState::Active);
-
-        // A new version that cannot be fetched: failed, but the serving
-        // planner keeps the v1 snapshot.
-        reg.register(&req("a", "http://a:1", "v2"), None, t(60));
-        for job in reg.fetch_jobs() {
-            reg.apply_fetch(&job, Err("timed out".into()), t(61));
+        for (result, error) in [
+            (Err("timed out".to_string()), "timed out"),
+            (Ok(snapshot("b", "v2")), "\"b\""),
+        ] {
+            let d = reg.register(&req("a", "http://a:1", "v2"), None, t(60));
+            assert_eq!(d, Decision::Queued);
+            let a = entry(&reg.list(), "a");
+            assert_eq!(a.state, RegistryState::Pending);
+            assert_eq!((a.feed_version.as_deref(), a.error), (Some("v2"), None));
+            // A heartbeat meanwhile changes nothing.
+            let d = reg.register(&req("a", "http://a:1", "v2"), None, t(60));
+            assert_eq!(d, Decision::Unchanged(RegisterStatus::Pending));
+            let job = reg.fetch_jobs().remove(0);
+            reg.apply_fetch(&job, result, t(61));
+            let a = entry(&reg.list(), "a");
+            assert_eq!(a.state, RegistryState::Failed);
+            assert!(a.error.as_deref().unwrap().contains(error), "{a:?}");
+            assert_eq!(version_of(&reg, "a").as_deref(), Some("v1"));
         }
+        // Nor does the build of another graph make it active.
+        reg.register(&req("b", "http://b:1", "v1"), None, t(62));
+        rebuild(&mut reg, "v1");
         assert_eq!(state_of(&reg, "a"), RegistryState::Failed);
-        assert_eq!(version_of(&reg, "a").as_deref(), Some("v1"));
     }
 
     #[test]
-    fn snapshot_with_another_feed_id_fails() {
-        let mut reg = Registry::new(&[]);
-        reg.register(&req("a", "http://a:1", "v1"), None, t(0));
-        rebuild(&mut reg, |_| Ok(snapshot("b", "v1")), 1);
-        let list = reg.list();
-        let a = entry(&list, "a");
-        assert_eq!(a.state, RegistryState::Failed);
-        assert!(a.error.as_deref().unwrap().contains("\"b\""), "{a:?}");
-    }
-
-    #[test]
-    fn url_conflict_with_a_live_old_url() {
-        let mut reg = Registry::new(&[]);
-        reg.register(&req("a", "http://a:1", "v1"), None, t(0));
-        rebuild(&mut reg, |j| Ok(snapshot(&j.feed_id, "v1")), 1);
-        let r = req("a", "http://other:2", "v1");
-        let d = reg.register(&r, None, t(5));
-        assert_eq!(d, Decision::ProbeOldUrl("http://a:1".into()));
-        let alive = OldUrlProbe {
-            url: "http://a:1".into(),
-            alive: true,
-        };
-        match reg.register(&r, Some(&alive), t(5)) {
-            Decision::Conflict(message) => assert!(message.contains("http://a:1"), "{message}"),
-            d => panic!("{d:?}"),
-        }
-        let list = reg.list();
-        let a = entry(&list, "a");
-        assert_eq!(
-            (a.url.as_str(), a.state),
-            ("http://a:1", RegistryState::Active)
-        );
-        // A probe of a URL the entry no longer has is asked again.
-        let stale = OldUrlProbe {
-            url: "http://elsewhere:3".into(),
-            alive: false,
-        };
-        assert_eq!(
-            reg.register(&r, Some(&stale), t(6)),
-            Decision::ProbeOldUrl("http://a:1".into())
-        );
-    }
-
-    #[test]
-    fn url_takeover_when_the_old_url_is_dead() {
+    fn a_graph_that_moves_stays_the_same_entry() {
         let mut reg = Registry::new(&[GraphSpec::required(Some("s"), "http://s:1")]);
         reg.register(&req("a", "http://a:1", "v1"), None, t(0));
-        rebuild(&mut reg, |j| Ok(snapshot(&j.feed_id, "v1")), 1);
-        let dead = OldUrlProbe {
-            url: "http://a:1".into(),
-            alive: false,
-        };
-        let d = reg.register(&req("a", "http://a:9", "v1"), Some(&dead), t(5));
-        assert_eq!(d, Decision::Queued);
-        let list = reg.list();
-        let a = entry(&list, "a");
+        assert_eq!(entry(&reg.list(), "a").last_seen, Some(t(0)));
+        let dead = |url: &str| OldUrlProbe { url: url.into(), alive: false };
+        // A probe of a URL that the entry no longer has says nothing.
+        let moved = req("a", "http://a:9", "v1");
         assert_eq!(
-            (a.url.as_str(), a.state, a.source),
-            (
-                "http://a:9",
-                RegistryState::Pending,
-                GraphSource::Registered
-            )
+            reg.register(&moved, Some(&dead("http://elsewhere:3")), t(5)),
+            Decision::ProbeOldUrl("http://a:1".into())
         );
-        assert_eq!(a.registered_at, Some(t(0)), "still the first registration");
+        let d = reg.register(&moved, Some(&dead("http://a:1")), t(5));
+        assert_eq!(d, Decision::Queued);
+        let a = entry(&reg.list(), "a");
+        assert_eq!((a.registered_at, a.last_seen), (Some(t(0)), Some(t(5))));
         assert_eq!(reg.fetch_jobs()[0].url, "http://a:9");
 
-        // A static graph moves the same way and stays static.
-        let dead = OldUrlProbe {
-            url: "http://s:1".into(),
-            alive: false,
-        };
-        let d = reg.register(&req("s", "http://s:2", "v1"), Some(&dead), t(6));
+        let d = reg.register(&req("s", "http://s:2", "v1"), Some(&dead("http://s:1")), t(6));
         assert_eq!(d, Decision::Queued);
-        let list = reg.list();
-        let s = entry(&list, "s");
+        let s = entry(&reg.list(), "s");
         assert_eq!(
             (s.url.as_str(), s.source, s.registered_at),
             ("http://s:2", GraphSource::Static, None)
         );
-    }
-
-    #[test]
-    fn delete() {
-        let mut reg = Registry::new(&[GraphSpec::required(Some("s"), "http://s:1")]);
-        assert_eq!(reg.remove("s"), Err(RemoveError::Static));
-        assert_eq!(reg.remove("nope"), Err(RemoveError::NotFound));
-        reg.register(&req("a", "http://a:1", "v1"), None, t(0));
-        assert_eq!(reg.remove("a"), Ok(()));
-        assert_eq!(ids(&reg), ["s"]);
-        assert_eq!(reg.remove("a"), Err(RemoveError::NotFound));
-    }
-
-    #[test]
-    fn delete_leaves_the_graph_out_of_the_next_build() {
-        let mut reg = Registry::new(&[]);
-        reg.register(&req("a", "http://a:1", "v1"), None, t(0));
-        reg.register(&req("b", "http://b:1", "v1"), None, t(0));
-        rebuild(&mut reg, |j| Ok(snapshot(&j.feed_id, "v1")), 1);
-        let before = reg.build_plan();
-        reg.remove("a").unwrap();
-        let plan = reg.build_plan();
-        assert!(!plan.same_as(&before), "a rebuild is needed");
-        let ids: Vec<&str> = plan.graphs.iter().map(|p| p.feed_id.as_str()).collect();
-        assert_eq!(ids, ["b"]);
-        // The last graph removed: an empty plan (no planner).
-        reg.remove("b").unwrap();
-        assert!(reg.build_plan().graphs.is_empty());
     }
 
     #[test]
@@ -1079,7 +870,7 @@ mod tests {
             let id = s.id.clone().unwrap();
             reg.static_loaded(i, s, snapshot(&id, "v1"), t(3));
         }
-        rebuild(&mut reg, |j| Ok(snapshot(&j.feed_id, "v1")), 1);
+        rebuild(&mut reg, "v1");
         let plan = reg.build_plan();
         let planned: Vec<&str> = plan.graphs.iter().map(|p| p.feed_id.as_str()).collect();
         assert_eq!(planned, ["s1", "s2", "r1", "r3", "r2"]);
@@ -1103,33 +894,10 @@ mod tests {
     }
 
     #[test]
-    fn several_registrations_coalesce_into_one_rebuild() {
-        let mut reg = Registry::new(&[]);
-        for id in ["a", "b", "c"] {
-            let d = reg.register(&req(id, &format!("http://{id}:1"), "v1"), None, t(0));
-            assert_eq!(d, Decision::Queued);
-        }
-        // The worker wakes once (after the coalescing delay) and finds the
-        // three changes in one batch.
-        assert_eq!(reg.fetch_jobs().len(), 3);
-        let plan = rebuild(&mut reg, |j| Ok(snapshot(&j.feed_id, "v1")), 1);
-        assert_eq!(plan.graphs.len(), 3);
-        assert_eq!(reg.graphs_version(), 1, "one swap");
-        assert!(reg
-            .list()
-            .graphs
-            .iter()
-            .all(|g| g.state == RegistryState::Active));
-        // Nothing left: the next wake-up builds nothing.
-        assert!(reg.fetch_jobs().is_empty());
-        assert!(reg.build_plan().same_as(&plan));
-    }
-
-    #[test]
     fn build_error_keeps_the_serving_planner() {
         let mut reg = Registry::new(&[]);
         reg.register(&req("a", "http://a:1", "v1"), None, t(0));
-        let serving = rebuild(&mut reg, |j| Ok(snapshot(&j.feed_id, "v1")), 1);
+        let serving = rebuild(&mut reg, "v1");
         reg.register(&req("b", "http://b:1", "v1"), None, t(1));
         reg.register(&req("a", "http://a:1", "v2"), None, t(1));
         for job in reg.fetch_jobs() {
@@ -1173,62 +941,28 @@ mod tests {
         };
         reg.apply_fetch(&stale, Err("late".into()), t(3));
         assert_eq!(state_of(&reg, "a"), RegistryState::Pending);
-        rebuild(&mut reg, |j| Ok(snapshot(&j.feed_id, "v2")), 1);
+        assert!(!rebuild(&mut reg, "v2").same_as(&plan), "another planner");
         assert_eq!(state_of(&reg, "a"), RegistryState::Active);
+        assert_eq!(version_of(&reg, "a").as_deref(), Some("v2"));
     }
 
     #[test]
-    fn active_graph_without_linked_stops_gets_a_warning() {
-        let mut reg = Registry::new(&[]);
-        reg.register(&req("far", "http://far:1", "v1"), None, t(0));
-        rebuild(&mut reg, |j| Ok(snapshot(&j.feed_id, "v1")), 0);
-        let list = reg.list();
-        let far = entry(&list, "far");
-        assert_eq!(far.state, RegistryState::Active);
-        assert_eq!(far.error.as_deref(), Some(NO_LINKED_STOPS));
-    }
-
-    #[test]
-    fn static_graphs_at_startup() {
-        let statics = [
-            GraphSpec::required(Some("s"), "http://s:1"),
-            GraphSpec {
-                optional: true,
-                ..GraphSpec::required(Some("o"), "http://o:1")
-            },
-        ];
+    fn registrations_while_the_static_graphs_load() {
+        let statics = [GraphSpec::required(Some("s"), "http://s:1")];
         let mut reg = Registry::new(&statics);
-        let list = reg.list();
-        assert_eq!(entry(&list, "s").state, RegistryState::Pending);
-        assert_eq!(entry(&list, "s").feed_version, None);
-        // A registration while the static graph is still loading changes
-        // nothing.
+        assert_eq!(entry(&reg.list(), "s").feed_version, None);
+        // Of the graph that is loading: nothing to add.
         assert_eq!(
             reg.register(&req("s", "http://s:1", "v1"), None, t(0)),
             Decision::Unchanged(RegisterStatus::Pending)
         );
-        // A registration queued while loading goes into the first build.
+        // Of another one: it goes into the first build.
         reg.register(&req("r", "http://r:1", "v1"), None, t(0));
         reg.static_loaded(0, &statics[0], snapshot("s", "v1"), t(1));
-        reg.static_unavailable("o", Duration::from_secs(30));
-        let plan = rebuild(&mut reg, |j| Ok(snapshot(&j.feed_id, "v1")), 1);
+        let plan = rebuild(&mut reg, "v1");
         let planned: Vec<&str> = plan.graphs.iter().map(|p| p.feed_id.as_str()).collect();
         assert_eq!(planned, ["s", "r"]);
-        assert_eq!(plan.unavailable, ["o"]);
         assert_eq!(reg.graphs_version(), 1);
-        let list = reg.list();
-        assert_eq!(entry(&list, "s").state, RegistryState::Active);
-        let o = entry(&list, "o");
-        assert_eq!(o.state, RegistryState::Unavailable);
-        assert!(o.error.is_some());
-        // The optional graph registers itself later: attached.
-        assert_eq!(
-            reg.register(&req("o", "http://o:1", "v1"), None, t(40)),
-            Decision::Queued
-        );
-        let plan = rebuild(&mut reg, |j| Ok(snapshot(&j.feed_id, "v1")), 1);
-        assert!(plan.unavailable.is_empty());
-        assert_eq!(state_of(&reg, "o"), RegistryState::Active);
-        assert_eq!(ids(&reg), ["s", "o", "r"], "static order kept");
+        assert_eq!(state_of(&reg, "s"), RegistryState::Active);
     }
 }

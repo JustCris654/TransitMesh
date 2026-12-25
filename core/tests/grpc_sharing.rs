@@ -11,7 +11,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use common::{config, connect, fixture_path, serve};
 use serde_json::{json, Value};
-use tm_core::sharing::{parse_catalog, Area, Modes, Polling, ReturnRule, RideRules};
+use tm_core::sharing::{parse_catalog, Polling, ReturnRule, RideRules};
 use tm_core::AppState;
 use tm_proto::v1::sharing_service_client::SharingServiceClient;
 use tm_proto::v1::*;
@@ -366,9 +366,13 @@ async fn lists_by_box_mode_system_and_page() {
         assert_eq!(ids(&vehicles), ["v1", "v2", "v3", "c1", "m1"], "pages of {page_size}");
         let of_system = ListSharingVehiclesRequest { page_size, system_id: "b-mopeds".into(), ..all() };
         assert_eq!(ids(&stack.vehicles(of_system).await), ["c1", "m1"]);
-        let bbox = bbox(7.5, 45.0, 11.02, 45.1);
-        let in_box = ListSharingVehiclesRequest { page_size, bbox, ..all() };
-        assert_eq!(ids(&stack.vehicles(in_box).await), ["v1", "v2", "m1"], "bounds included");
+        for (bbox, inside) in [
+            (bbox(7.5, 45.0, 11.02, 45.1), &["v1", "v2", "m1"][..]),
+            (bbox(7.0, 45.01, 11.02, 45.09), &["v1", "v2"]),
+        ] {
+            let in_box = ListSharingVehiclesRequest { page_size, bbox, ..all() };
+            assert_eq!(ids(&stack.vehicles(in_box).await), inside, "bounds included");
+        }
         let modes = vec![Mode::Scooter as i32, Mode::Car as i32];
         let of_modes = ListSharingVehiclesRequest { page_size, modes, ..all() };
         assert_eq!(ids(&stack.vehicles(of_modes).await), ["v3", "c1"]);
@@ -378,6 +382,9 @@ async fn lists_by_box_mode_system_and_page() {
     let scooters = ListSharingStationsRequest { modes, ..Default::default() };
     // s1 has none now; s3 does not say what it holds.
     assert_eq!(station_ids(&stack.stations(scooters).await), ["s1", "s3"]);
+    let bbox_of_s1 = bbox(11.05, 45.06, 11.06, 45.07);
+    let in_box = ListSharingStationsRequest { bbox: bbox_of_s1, ..Default::default() };
+    assert_eq!(station_ids(&stack.stations(in_box).await), ["s1"]);
     let first = ListSharingStationsRequest { page_size: 2, ..Default::default() };
     let page = stack.client.clone().list_sharing_stations(first.clone()).await.unwrap().into_inner();
     assert_eq!(station_ids(&page.stations), ["s1", "s2"]);
@@ -424,21 +431,10 @@ async fn a_system_that_goes_away_is_emptied_and_comes_back() {
 
 /// What the planner reads.
 #[tokio::test]
-async fn the_snapshot_answers_by_radius_and_knows_zones_and_returns() {
+async fn the_snapshot_knows_zones_and_returns() {
     let stack = stack().await;
     let snapshot = stack.state.sharing().snapshot();
     let system = snapshot.system("a-bikes").unwrap();
-    let near = |radius_m| {
-        let area = Area::Circle { center: [11.02, 45.01], radius_m };
-        let mut near: Vec<&str> =
-            system.vehicles_in(area, Modes::ALL).map(|v| &*system.vehicles[v].id).collect();
-        near.sort_unstable();
-        near
-    };
-    // One hundredth of a degree of longitude is 786 m here.
-    assert_eq!(near(780.0), ["v1"]);
-    assert_eq!(near(790.0), ["v1", "v3"]);
-
     let type_idx = |id: &str| system.types.iter().position(|t| t.id == id).unwrap();
     let returns: Vec<ReturnRule> = system.vehicles.iter().map(|v| v.return_rule).collect();
     assert_eq!(returns, [ReturnRule::Anywhere, ReturnRule::Anywhere, ReturnRule::AnyStation]);

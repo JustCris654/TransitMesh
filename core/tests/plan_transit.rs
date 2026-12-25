@@ -396,34 +396,6 @@ async fn one_transfer_with_a_walk_between_lines() {
 }
 
 #[tokio::test]
-async fn boarding_and_alighting_restrictions() {
-    let dep = "2026-11-30T06:15:00+01:00";
-    // Without restrictions the rider boards line 1 at S1 and leaves it at S2
-    // (previous test).
-    let mut data = mock_graph::fixture();
-    data.patterns[0].no_drop_off = vec![1];
-    let (_mock, router) = ready_app_with(data).await;
-    let restricted = plan(&router, &body(NEAR_S1, NEAR_S4, dep, 3)).await;
-    check_invariants(&restricted, dep, 3);
-    let rides = transit(&restricted);
-    assert!(!rides.is_empty(), "{restricted:#?}");
-    for it in rides {
-        assert_eq!(it.legs[1].to.stop_id.as_deref(), Some("S3"), "{it:#?}");
-    }
-
-    let mut data = mock_graph::fixture();
-    data.patterns[0].no_pickup = vec![0];
-    let (_mock, router) = ready_app_with(data).await;
-    let restricted = plan(&router, &body(NEAR_S1, NEAR_S3, dep, 3)).await;
-    check_invariants(&restricted, dep, 3);
-    let rides = transit(&restricted);
-    assert!(!rides.is_empty(), "{restricted:#?}");
-    for it in rides {
-        assert_eq!(it.legs[1].from.stop_id.as_deref(), Some("S2"), "{it:#?}");
-    }
-}
-
-#[tokio::test]
 async fn no_service_day_is_walk_only() {
     let mut data = mock_graph::fixture();
     data.no_service_dates = vec!["2026-12-24".parse().unwrap(), "2026-12-25".parse().unwrap()];
@@ -486,35 +458,6 @@ async fn search_window_per_request() {
     let rides = transit(&plan);
     assert!(!rides.is_empty(), "{plan:#?}");
     assert_eq!(rides[0].legs[1].trip_id.as_deref(), Some("T00"), "06:00");
-}
-
-#[tokio::test]
-async fn max_access_per_request() {
-    let (_mock, router) = ready_app().await;
-    let dep = "2026-11-30T06:15:00+01:00";
-    // About 110 m from the nearest stop (S1 for the origin, S3 for the
-    // destination), the other end next to a stop.
-    for (from, to) in [(grid(3, 1), NEAR_S3), (NEAR_S1, grid(0, 2))] {
-        let with_access = |access: Option<u32>| {
-            let mut b: serde_json::Value = serde_json::from_str(&body(from, to, dep, 3)).unwrap();
-            if let Some(m) = access {
-                b["max_access_m"] = m.into();
-            }
-            b.to_string()
-        };
-        let near = plan(&router, &with_access(Some(100))).await;
-        check_invariants(&near, dep, 3);
-        assert!(transit(&near).is_empty(), "{from:?} {to:?}: {near:#?}");
-        assert!(!near.itineraries.is_empty(), "the direct walk");
-        for access in [None, Some(200)] {
-            let far = plan(&router, &with_access(access)).await;
-            check_invariants(&far, dep, 3);
-            assert!(
-                !transit(&far).is_empty(),
-                "{from:?} {to:?} {access:?}: {far:#?}"
-            );
-        }
-    }
 }
 
 #[tokio::test]

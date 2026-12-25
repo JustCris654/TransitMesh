@@ -110,10 +110,8 @@ that cannot be read are left out one by one, except zones: they are used all or
 not at all.
 
 `AppState::sharing().snapshot()` gives the state to a request, which keeps that
-one `Arc`. `System::vehicles_in` and `stations_in` take an `Area` (box or
-circle) and a set of `Modes`, and return indices in `System::vehicles` and
-`stations`; an index is valid only in its snapshot. Every vehicle listed there
-can be picked up now; one that is reserved, disabled or in a zone where no ride
+one `Arc`. An index in `System::vehicles` or `stations` is valid only in its
+snapshot. Every vehicle listed there can be picked up now; one that is reserved, disabled or in a zone where no ride
 starts is left out. `ReturnRule` says where a rental can end. When the operator
 does not, a vehicle found on the street can be left anywhere and one found at a
 station goes back to a station. `Station::takes_back` combines the free docks,

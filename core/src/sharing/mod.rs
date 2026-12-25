@@ -4,24 +4,7 @@
 //! [`start`] runs one poll task per system of the catalog. After every poll
 //! the task builds a new immutable [`System`] and puts it in the current
 //! [`Snapshot`]; the other systems are not touched. A request takes the
-//! snapshot once ([`Sharing::snapshot`]) and reads only that one:
-//!
-//! ```no_run
-//! # use tm_core::sharing::{Area, Modes, RentalMode, Sharing};
-//! # let sharing = Sharing::default();
-//! let snapshot = sharing.snapshot();
-//! let area = Area::Circle { center: [11.0, 45.44], radius_m: 500.0 };
-//! let modes = Modes::from_iter([RentalMode::Bicycle, RentalMode::Scooter]);
-//! for system in &snapshot.systems {
-//!     for v in system.vehicles_in(area, modes) {
-//!         let vehicle = &system.vehicles[v];
-//!         let kind = &system.types[vehicle.type_idx];
-//!     }
-//!     for s in system.stations_in(area, modes) {
-//!         let station = &system.stations[s];
-//!     }
-//! }
-//! ```
+//! snapshot once ([`Sharing::snapshot`]) and reads only that one.
 //!
 //! Nothing here depends on the planner: its generations come and go without
 //! touching this state.
@@ -39,7 +22,6 @@ use tm_contract::{Bbox, Mode};
 use tokio::sync::watch;
 
 use crate::config::{is_graph_id, is_graph_url};
-use crate::geo::{haversine_m, LocalProjection};
 
 pub use poll::{start, Polling};
 pub use zones::{RideRules, Zone, Zones};
@@ -212,8 +194,6 @@ pub struct System {
     /// When the vehicles and the station status were last read, or updated by
     /// the operator if that is older; the older of the two documents.
     pub updated_at: Option<DateTime<Utc>>,
-    vehicle_index: Index,
-    station_index: Index,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -304,42 +284,6 @@ pub struct Links {
     pub web: Option<String>,
 }
 
-/// Where to look for vehicles and stations.
-#[derive(Debug, Clone, Copy)]
-pub enum Area {
-    Box(Bbox),
-    Circle {
-        /// `[lon, lat]`
-        center: [f64; 2],
-        radius_m: f64,
-    },
-}
-
-impl Area {
-    pub const EVERYWHERE: Area = Area::Box([-180.0, -90.0, 180.0, 90.0]);
-
-    fn bbox(self) -> Bbox {
-        match self {
-            Area::Box(bbox) => bbox,
-            Area::Circle { center: [lon, lat], radius_m } => {
-                let scale = LocalProjection::new(lat);
-                // The projection is a little off: 1 % more, `contains` decides.
-                let dlon = 1.01 * radius_m / scale.metres_per_deg_lon();
-                let dlat = 1.01 * radius_m / scale.metres_per_deg_lat();
-                [lon - dlon, lat - dlat, lon + dlon, lat + dlat]
-            }
-        }
-    }
-
-    /// Of a point inside [`Area::bbox`].
-    fn contains(self, point: [f64; 2]) -> bool {
-        match self {
-            Area::Box(_) => true,
-            Area::Circle { center, radius_m } => haversine_m(center, point) <= radius_m,
-        }
-    }
-}
-
 impl System {
     /// What the API tells about a vehicle outside a station.
     pub fn rental_of_vehicle(&self, vehicle: usize) -> RentalVehicle {
@@ -372,101 +316,6 @@ impl System {
             ios_url: links.ios.clone(),
             web_url: links.web.clone(),
             price: kind.price.as_deref().map(str::to_string),
-        }
-    }
-
-    /// Indices in `vehicles`, in no order.
-    pub fn vehicles_in(&self, area: Area, modes: Modes) -> impl Iterator<Item = usize> + '_ {
-        self.vehicle_index
-            .within(area)
-            .filter(move |&v| modes.contains(self.types[self.vehicles[v].type_idx].mode))
-    }
-
-    /// Indices in `stations`, in no order, of those that rent one of `modes`.
-    pub fn stations_in(&self, area: Area, modes: Modes) -> impl Iterator<Item = usize> + '_ {
-        self.station_index
-            .within(area)
-            .filter(move |&s| modes.intersects(self.stations[s].modes))
-    }
-}
-
-/// Points by row of latitude, then longitude.
-#[derive(Debug, Default)]
-struct Index(Vec<IndexPoint>);
-
-#[derive(Debug, Clone, Copy)]
-struct IndexPoint {
-    row: i32,
-    lon: f64,
-    lat: f64,
-    item: u32,
-}
-
-/// About 550 m.
-const ROW_DEG: f64 = 0.005;
-
-fn row(lat: f64) -> i32 {
-    (lat / ROW_DEG).floor() as i32
-}
-
-impl Index {
-    /// `points` are `[lon, lat]`.
-    fn new(points: impl Iterator<Item = [f64; 2]>) -> Index {
-        let mut index: Vec<IndexPoint> = points
-            .zip(0..)
-            .map(|([lon, lat], item)| IndexPoint { row: row(lat), lon, lat, item })
-            .collect();
-        index.sort_by(|a, b| a.row.cmp(&b.row).then(a.lon.total_cmp(&b.lon)));
-        Index(index)
-    }
-
-    fn within(&self, area: Area) -> impl Iterator<Item = usize> + '_ {
-        let [min_lon, min_lat, max_lon, max_lat] = area.bbox();
-        let rows = match (self.0.first(), self.0.last()) {
-            (Some(first), Some(last)) => row(min_lat).max(first.row)..row(max_lat).min(last.row) + 1,
-            _ => 0..0,
-        };
-        rows.flat_map(move |row| {
-            let start = self.0.partition_point(|p| p.row < row || (p.row == row && p.lon < min_lon));
-            self.0[start..].iter().take_while(move |p| p.row == row && p.lon <= max_lon)
-        })
-        .filter(move |p| (min_lat..=max_lat).contains(&p.lat) && area.contains([p.lon, p.lat]))
-        .map(|p| p.item as usize)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn index_finds_what_a_scan_finds() {
-        // A grid of 90 x 90 points, about 55 m apart in latitude, over two hemispheres.
-        let points: Vec<[f64; 2]> = (0..8100)
-            .map(|i| [-0.02 + (i % 90) as f64 * 0.0007, -0.021 + (i / 90) as f64 * 0.0005])
-            .collect();
-        let index = Index::new(points.iter().copied());
-        let areas = [
-            Area::EVERYWHERE,
-            Area::Box([-0.0131, -0.0077, 0.0102, 0.0051]),
-            Area::Box([1.0, 1.0, 2.0, 2.0]),
-            Area::Circle { center: [0.0, 0.001], radius_m: 700.0 },
-            Area::Circle { center: [0.02, 0.0235], radius_m: 60.0 },
-        ];
-        for (area, is_empty) in areas.into_iter().zip([false, false, true, false, false]) {
-            let mut found: Vec<usize> = index.within(area).collect();
-            found.sort_unstable();
-            let [min_lon, min_lat, max_lon, max_lat] = area.bbox();
-            let scan: Vec<usize> = (0..points.len())
-                .filter(|&i| {
-                    let [lon, lat] = points[i];
-                    (min_lon..=max_lon).contains(&lon)
-                        && (min_lat..=max_lat).contains(&lat)
-                        && area.contains(points[i])
-                })
-                .collect();
-            assert_eq!(found, scan, "{area:?}");
-            assert_eq!(found.is_empty(), is_empty, "{area:?}");
         }
     }
 }
