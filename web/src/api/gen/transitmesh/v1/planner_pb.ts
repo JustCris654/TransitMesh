@@ -21,140 +21,160 @@ export const file_transitmesh_v1_planner: GenFile = /*@__PURE__*/
   fileDesc("Chx0cmFuc2l0bWVzaC92MS9wbGFubmVyLnByb3RvEg50cmFuc2l0bWVzaC52MSKlBQoLUGxhblJlcXVlc3QSJAoEZnJvbRgBIAEoCzIWLnRyYW5zaXRtZXNoLnYxLkxhdExvbhIiCgJ0bxgCIAEoCzIWLnRyYW5zaXRtZXNoLnYxLkxhdExvbhIRCglkZXBhcnR1cmUYAyABKAkSHAoPbWF4X2l0aW5lcmFyaWVzGAQgASgNSACIAQESHAoPc2VhcmNoX3dpbmRvd19zGAUgASgNSAGIAQESGQoMbWF4X2FjY2Vzc19tGAYgASgNSAKIAQESEQoJYXJyaXZlX2J5GAcgASgIEisKDXNoYXJpbmdfbW9kZXMYCCADKA4yFC50cmFuc2l0bWVzaC52MS5Nb2RlEhoKDW1heF90cmFuc2ZlcnMYCSABKA1IA4gBARIpCgthdm9pZF9tb2RlcxgKIAMoDjIULnRyYW5zaXRtZXNoLnYxLk1vZGUSGwoOd2Fsa19zcGVlZF9tcHMYCyABKAFIBIgBARIYChBsZWdfYWx0ZXJuYXRpdmVzGAwgASgIEhIKCndhbGtfc3RlcHMYDSABKAgSKQoIb25fYm9hcmQYDiABKAsyFy50cmFuc2l0bWVzaC52MS5PbkJvYXJkEisKCmZyb21fcGxhY2UYDyABKAsyFy50cmFuc2l0bWVzaC52MS5TdG9wUmVmEikKCHRvX3BsYWNlGBAgASgLMhcudHJhbnNpdG1lc2gudjEuU3RvcFJlZhIvCgtvd25fdmVoaWNsZRgRIAEoCzIaLnRyYW5zaXRtZXNoLnYxLk93blZlaGljbGVCEgoQX21heF9pdGluZXJhcmllc0ISChBfc2VhcmNoX3dpbmRvd19zQg8KDV9tYXhfYWNjZXNzX21CEAoOX21heF90cmFuc2ZlcnNCEQoPX3dhbGtfc3BlZWRfbXBzIqgCCgpPd25WZWhpY2xlEiIKBG1vZGUYASABKA4yFC50cmFuc2l0bWVzaC52MS5Nb2RlEiwKBHVzZXMYAiADKA4yHi50cmFuc2l0bWVzaC52MS5Pd25WZWhpY2xlLlVzZRIpCglwYXJrZWRfYXQYAyABKAsyFi50cmFuc2l0bWVzaC52MS5MYXRMb24SFwoKcGFya2luZ19pZBgEIAEoCUgAiAEBEhcKCm1heF9yaWRlX3MYBSABKA1IAYgBASJNCgNVc2USEwoPVVNFX1VOU1BFQ0lGSUVEEAASEQoNVVNFX1dIT0xFX1dBWRABEgwKCFVTRV9QQVJLEAISEAoMVVNFX09OX0JPQVJEEANCDQoLX3BhcmtpbmdfaWRCDQoLX21heF9yaWRlX3MiVQoHT25Cb2FyZBIPCgdmZWVkX2lkGAEgASgJEg8KB3RyaXBfaWQYAiABKAkSFAoMc2VydmljZV9kYXRlGAMgASgJEhIKCm5leHRfaW5kZXgYBCABKA0imQEKDFBsYW5SZXNwb25zZRIuCgtpdGluZXJhcmllcxgBIAMoCzIZLnRyYW5zaXRtZXNoLnYxLkl0aW5lcmFyeRIqCgZ0aW1pbmcYAiABKAsyGi50cmFuc2l0bWVzaC52MS5QbGFuVGltaW5nEi0KCHdhcm5pbmdzGAMgAygLMhsudHJhbnNpdG1lc2gudjEuUGxhbldhcm5pbmcixwEKC1BsYW5XYXJuaW5nEi4KBGNvZGUYASABKA4yIC50cmFuc2l0bWVzaC52MS5QbGFuV2FybmluZy5Db2RlEhQKB2ZlZWRfaWQYAiABKAlIAIgBARIPCgdtZXNzYWdlGAMgASgJIlUKBENvZGUSFAoQQ09ERV9VTlNQRUNJRklFRBAAEhoKFkNPREVfR1JBUEhfVU5BVkFJTEFCTEUQARIbChdDT0RFX0dSQVBIX09VVF9PRl9SQU5HRRACQgoKCF9mZWVkX2lkIscBCglJdGluZXJhcnkSEQoJZGVwYXJ0dXJlGAEgASgJEg8KB2Fycml2YWwYAiABKAkSEgoKZHVyYXRpb25fcxgDIAEoDRIRCgl0cmFuc2ZlcnMYBCABKA0SFwoPd2Fsa19kaXN0YW5jZV9tGAUgASgNEiEKBGxlZ3MYBiADKAsyEy50cmFuc2l0bWVzaC52MS5MZWcSMwoLdmVoaWNsZV91c2UYByABKA4yHi50cmFuc2l0bWVzaC52MS5Pd25WZWhpY2xlLlVzZSKoCAoDTGVnEiIKBG1vZGUYASABKA4yFC50cmFuc2l0bWVzaC52MS5Nb2RlEiMKBGZyb20YAiABKAsyFS50cmFuc2l0bWVzaC52MS5QbGFjZRIhCgJ0bxgDIAEoCzIVLnRyYW5zaXRtZXNoLnYxLlBsYWNlEhEKCWRlcGFydHVyZRgEIAEoCRIPCgdhcnJpdmFsGAUgASgJEhIKCmR1cmF0aW9uX3MYBiABKA0SEgoKZGlzdGFuY2VfbRgHIAEoDRIqCghnZW9tZXRyeRgIIAEoCzIYLnRyYW5zaXRtZXNoLnYxLlBvbHlsaW5lEhQKB2ZlZWRfaWQYCSABKAlIAIgBARIUCgd0cmlwX2lkGAogASgJSAGIAQESFQoIaGVhZHNpZ24YCyABKAlIAogBARIkCgVyb3V0ZRgMIAEoCzIVLnRyYW5zaXRtZXNoLnYxLlJvdXRlEjQKEmludGVybWVkaWF0ZV9zdG9wcxgNIAMoCzIYLnRyYW5zaXRtZXNoLnYxLlN0b3BDYWxsEjUKDnJlYWx0aW1lX3N0YXRlGA4gASgOMh0udHJhbnNpdG1lc2gudjEuUmVhbHRpbWVTdGF0ZRIgChNzY2hlZHVsZWRfZGVwYXJ0dXJlGA8gASgJSAOIAQESHgoRc2NoZWR1bGVkX2Fycml2YWwYECABKAlIBIgBARIlCgZhbGVydHMYESADKAsyFS50cmFuc2l0bWVzaC52MS5BbGVydBItCgZyZW50YWwYEiABKAsyHS50cmFuc2l0bWVzaC52MS5SZW50YWxWZWhpY2xlEhkKDHNlcnZpY2VfZGF0ZRgTIAEoCUgFiAEBEjQKDGFsdGVybmF0aXZlcxgUIAMoCzIeLnRyYW5zaXRtZXNoLnYxLkxlZ0FsdGVybmF0aXZlEhQKDHRpZ2h0X2NoYW5nZRgVIAEoCBInCgVzdGVwcxgWIAMoCzIYLnRyYW5zaXRtZXNoLnYxLldhbGtTdGVwEhcKCmZyb21faW5kZXgYFyABKA1IBogBARIVCgh0b19pbmRleBgYIAEoDUgHiAEBEh0KFWdlb21ldHJ5X2ZvbGxvd3NfbGluZRgZIAEoCBIcCg90cmlwX3Nob3J0X25hbWUYGiABKAlICIgBARIsCgtvd25fdmVoaWNsZRgbIAEoCzIXLnRyYW5zaXRtZXNoLnYxLk93blJpZGUSEAoIYmljeWNsZXMYHCABKAhCCgoIX2ZlZWRfaWRCCgoIX3RyaXBfaWRCCwoJX2hlYWRzaWduQhYKFF9zY2hlZHVsZWRfZGVwYXJ0dXJlQhQKEl9zY2hlZHVsZWRfYXJyaXZhbEIPCg1fc2VydmljZV9kYXRlQg0KC19mcm9tX2luZGV4QgsKCV90b19pbmRleEISChBfdHJpcF9zaG9ydF9uYW1lIo4BCgdPd25SaWRlEg4KBnRha2VfcxgBIAEoDRIPCgdsZWF2ZV9zGAIgASgNEi8KBnB1c2hlZBgDIAMoCzIfLnRyYW5zaXRtZXNoLnYxLk93blJpZGUuU3RyZXRjaBoxCgdTdHJldGNoEhMKC3N0YXJ0X2luZGV4GAEgASgNEhEKCWVuZF9pbmRleBgCIAEoDSLpCAoIV2Fsa1N0ZXASMwoIbWFuZXV2ZXIYASABKA4yIS50cmFuc2l0bWVzaC52MS5XYWxrU3RlcC5NYW5ldXZlchI1CglkaXJlY3Rpb24YAiABKA4yIi50cmFuc2l0bWVzaC52MS5XYWxrU3RlcC5EaXJlY3Rpb24SEwoLc3RhcnRfaW5kZXgYAyABKA0SEgoKZGlzdGFuY2VfbRgEIAEoDRItCgN3YXkYBSABKA4yIC50cmFuc2l0bWVzaC52MS5XYWxrU3RlcC5XYXlLaW5kEhEKBG5hbWUYBiABKAlIAIgBARI4CgtuYW1lX3NvdXJjZRgHIAEoDjIjLnRyYW5zaXRtZXNoLnYxLldhbGtTdGVwLk5hbWVTb3VyY2USGwoOY3Jvc3NlZF9zdHJlZXQYCCABKAlIAYgBARIWCg50cmFmZmljX2xpZ2h0cxgJIAEoCCL+AQoITWFuZXV2ZXISGAoUTUFORVVWRVJfVU5TUEVDSUZJRUQQABITCg9NQU5FVVZFUl9ERVBBUlQQARIRCg1NQU5FVVZFUl9UVVJOEAISFQoRTUFORVVWRVJfQ09OVElOVUUQAxISCg5NQU5FVVZFUl9DUk9TUxAEEhcKE01BTkVVVkVSX1JPVU5EQUJPVVQQBRITCg9NQU5FVVZFUl9TVEFJUlMQBhIVChFNQU5FVVZFUl9FTEVWQVRPUhAHEhMKD01BTkVVVkVSX0JSSURHRRAIEhYKEk1BTkVVVkVSX1VOREVSUEFTUxAJEhMKD01BTkVVVkVSX0FSUklWRRAKItMBCglEaXJlY3Rpb24SGQoVRElSRUNUSU9OX1VOU1BFQ0lGSUVEEAASFgoSRElSRUNUSU9OX1NUUkFJR0hUEAESGQoVRElSRUNUSU9OX1NMSUdIVF9MRUZUEAISEgoORElSRUNUSU9OX0xFRlQQAxIYChRESVJFQ1RJT05fU0hBUlBfTEVGVBAEEhoKFkRJUkVDVElPTl9TTElHSFRfUklHSFQQBRITCg9ESVJFQ1RJT05fUklHSFQQBhIZChVESVJFQ1RJT05fU0hBUlBfUklHSFQQByLBAQoHV2F5S2luZBIYChRXQVlfS0lORF9VTlNQRUNJRklFRBAAEhMKD1dBWV9LSU5EX1NUUkVFVBABEh4KGldBWV9LSU5EX1BFREVTVFJJQU5fU1RSRUVUEAISEwoPV0FZX0tJTkRfU1FVQVJFEAMSFAoQV0FZX0tJTkRfRk9PVFdBWRAEEhUKEVdBWV9LSU5EX0NZQ0xFV0FZEAUSEQoNV0FZX0tJTkRfUEFUSBAGEhIKDldBWV9LSU5EX1NURVBTEAciYAoKTmFtZVNvdXJjZRIbChdOQU1FX1NPVVJDRV9VTlNQRUNJRklFRBAAEhMKD05BTUVfU09VUkNFX1dBWRABEiAKHE5BTUVfU09VUkNFX1NUUkVFVF9BTE9OR1NJREUQAkIHCgVfbmFtZUIRCg9fY3Jvc3NlZF9zdHJlZXQi9wQKDkxlZ0FsdGVybmF0aXZlEiMKBGZyb20YASABKAsyFS50cmFuc2l0bWVzaC52MS5QbGFjZRIhCgJ0bxgCIAEoCzIVLnRyYW5zaXRtZXNoLnYxLlBsYWNlEhEKCWRlcGFydHVyZRgDIAEoCRIPCgdhcnJpdmFsGAQgASgJEiQKBXJvdXRlGAUgASgLMhUudHJhbnNpdG1lc2gudjEuUm91dGUSDwoHdHJpcF9pZBgGIAEoCRIZCgxzZXJ2aWNlX2RhdGUYByABKAlIAIgBARIVCghoZWFkc2lnbhgIIAEoCUgBiAEBEhkKEWtlZXBzX2Nvbm5lY3Rpb25zGAkgASgIEhwKD3RyaXBfc2hvcnRfbmFtZRgKIAEoCUgCiAEBEhIKCmZyb21faW5kZXgYCyABKA0SEAoIdG9faW5kZXgYDCABKA0SGQoMd2Fsa19hZnRlcl9zGA0gASgNSAOIAQESNQoOcmVhbHRpbWVfc3RhdGUYDiABKA4yHS50cmFuc2l0bWVzaC52MS5SZWFsdGltZVN0YXRlEiAKE3NjaGVkdWxlZF9kZXBhcnR1cmUYDyABKAlIBIgBARIeChFzY2hlZHVsZWRfYXJyaXZhbBgQIAEoCUgFiAEBEhoKDXdhbGtfYmVmb3JlX3MYESABKA1IBogBAUIPCg1fc2VydmljZV9kYXRlQgsKCV9oZWFkc2lnbkISChBfdHJpcF9zaG9ydF9uYW1lQg8KDV93YWxrX2FmdGVyX3NCFgoUX3NjaGVkdWxlZF9kZXBhcnR1cmVCFAoSX3NjaGVkdWxlZF9hcnJpdmFsQhAKDl93YWxrX2JlZm9yZV9zIsUBCgVQbGFjZRIMCgRuYW1lGAEgASgJEgsKA2xhdBgCIAEoARILCgNsb24YAyABKAESFAoHZmVlZF9pZBgEIAEoCUgAiAEBEhQKB3N0b3BfaWQYBSABKAlIAYgBARIXCgpzdGF0aW9uX2lkGAYgASgJSAKIAQESKAoHcGFya2luZxgHIAEoCzIXLnRyYW5zaXRtZXNoLnYxLlBhcmtpbmdCCgoIX2ZlZWRfaWRCCgoIX3N0b3BfaWRCDQoLX3N0YXRpb25faWQiiwMKB1BhcmtpbmcSFwoKcGFya2luZ19pZBgBIAEoCUgAiAEBEioKBGtpbmQYAiABKA4yHC50cmFuc2l0bWVzaC52MS5QYXJraW5nLktpbmQSFAoHY292ZXJlZBgDIAEoCEgBiAEBEhcKCnN1cGVydmlzZWQYBCABKAhIAogBARIQCgNmZWUYBSABKAhIA4gBARIVCghjYXBhY2l0eRgGIAEoDUgEiAEBEhoKDW9wZW5pbmdfaG91cnMYByABKAlIBYgBASJ2CgRLaW5kEhQKEEtJTkRfVU5TUEVDSUZJRUQQABIYChRLSU5EX0JJQ1lDTEVfUEFSS0lORxABEhYKEktJTkRfUEFSS19BTkRfUklERRACEhEKDUtJTkRfQ0FSX1BBUksQAxITCg9LSU5EX05PTkVfS05PV04QBEINCgtfcGFya2luZ19pZEIKCghfY292ZXJlZEINCgtfc3VwZXJ2aXNlZEIGCgRfZmVlQgsKCV9jYXBhY2l0eUIQCg5fb3BlbmluZ19ob3VycyKeAQoIU3RvcENhbGwSDwoHc3RvcF9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEgsKA2xhdBgDIAEoARILCgNsb24YBCABKAESDwoHYXJyaXZhbBgFIAEoCRIRCglkZXBhcnR1cmUYBiABKAkSNQoOcmVhbHRpbWVfc3RhdGUYByABKA4yHS50cmFuc2l0bWVzaC52MS5SZWFsdGltZVN0YXRlIpkBCgpQbGFuVGltaW5nEhAKCHRvdGFsX21zGAEgASgNEhAKCGdyYXBoX21zGAIgASgNEhUKDWdyYXBoX3dhbGxfbXMYAyABKA0SEwoLZ3JhcGhfY2FsbHMYBCABKA0SDgoGcm91bmRzGAUgASgNEisKBmdyYXBocxgGIAMoCzIbLnRyYW5zaXRtZXNoLnYxLkdyYXBoVGltaW5nItUCCgtHcmFwaFRpbWluZxIPCgdmZWVkX2lkGAEgASgJEi4KBHJvbGUYAiABKA4yIC50cmFuc2l0bWVzaC52MS5HcmFwaFRpbWluZy5Sb2xlEjIKBnN0YXR1cxgDIAEoDjIiLnRyYW5zaXRtZXNoLnYxLkdyYXBoVGltaW5nLlN0YXR1cxINCgVjYWxscxgEIAEoDRIKCgJtcxgFIAEoDSJACgRSb2xlEhQKEFJPTEVfVU5TUEVDSUZJRUQQABIRCg1ST0xFX0VORFBPSU5UEAESDwoLUk9MRV9CUklER0UQAiJ0CgZTdGF0dXMSFgoSU1RBVFVTX1VOU1BFQ0lGSUVEEAASDwoLU1RBVFVTX1VTRUQQARIVChFTVEFUVVNfTk9fU0VSVklDRRACEhcKE1NUQVRVU19PVVRfT0ZfUkFOR0UQAxIRCg1TVEFUVVNfRkFJTEVEEAQiygIKF1JlZnJlc2hJdGluZXJhcnlSZXF1ZXN0EiwKBXJpZGVzGAEgAygLMh0udHJhbnNpdG1lc2gudjEuSXRpbmVyYXJ5UmlkZRIQCghyZWFkeV9hdBgCIAEoCRIUCgxhbHRlcm5hdGl2ZXMYAyABKAgSKQoLYXZvaWRfbW9kZXMYBCADKA4yFC50cmFuc2l0bWVzaC52MS5Nb2RlEhsKDndhbGtfc3BlZWRfbXBzGAUgASgBSACIAQESIgoCdG8YBiABKAsyFi50cmFuc2l0bWVzaC52MS5MYXRMb24SKQoIdG9fcGxhY2UYByABKAsyFy50cmFuc2l0bWVzaC52MS5TdG9wUmVmEi8KC293bl92ZWhpY2xlGAggASgLMhoudHJhbnNpdG1lc2gudjEuT3duVmVoaWNsZUIRCg9fd2Fsa19zcGVlZF9tcHMi1wEKDUl0aW5lcmFyeVJpZGUSDwoHZmVlZF9pZBgBIAEoCRIPCgd0cmlwX2lkGAIgASgJEhQKDHNlcnZpY2VfZGF0ZRgDIAEoCRISCgpmcm9tX2luZGV4GAQgASgNEhAKCHRvX2luZGV4GAUgASgNEhQKDHdhbGtfYWZ0ZXJfcxgGIAEoDRIZCgxmcm9tX3N0b3BfaWQYByABKAlIAIgBARIXCgp0b19zdG9wX2lkGAggASgJSAGIAQFCDwoNX2Zyb21fc3RvcF9pZEINCgtfdG9fc3RvcF9pZCKXAQoYUmVmcmVzaEl0aW5lcmFyeVJlc3BvbnNlEikKBXJpZGVzGAEgAygLMhoudHJhbnNpdG1lc2gudjEuUmlkZVVwZGF0ZRIUCgdhcnJpdmFsGAIgASgJSACIAQESGwoOcmVhbHRpbWVfYWdlX3MYAyABKA1IAYgBAUIKCghfYXJyaXZhbEIRCg9fcmVhbHRpbWVfYWdlX3Mi2wQKClJpZGVVcGRhdGUSLwoFc3RhdGUYASABKA4yIC50cmFuc2l0bWVzaC52MS5SaWRlVXBkYXRlLlN0YXRlEhYKCWRlcGFydHVyZRgCIAEoCUgAiAEBEhQKB2Fycml2YWwYAyABKAlIAYgBARIgChNzY2hlZHVsZWRfZGVwYXJ0dXJlGAQgASgJSAKIAQESHgoRc2NoZWR1bGVkX2Fycml2YWwYBSABKAlIA4gBARIpCgVzdG9wcxgGIAMoCzIaLnRyYW5zaXRtZXNoLnYxLlN0b3BVcGRhdGUSJQoGYWxlcnRzGAcgAygLMhUudHJhbnNpdG1lc2gudjEuQWxlcnQSMAoHdmVoaWNsZRgIIAEoCzIfLnRyYW5zaXRtZXNoLnYxLlZlaGljbGVQb3NpdGlvbhImCgZjaGFuZ2UYCSABKAsyFi50cmFuc2l0bWVzaC52MS5DaGFuZ2USNAoMYWx0ZXJuYXRpdmVzGAogAygLMh4udHJhbnNpdG1lc2gudjEuTGVnQWx0ZXJuYXRpdmUigQEKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASEwoPU1RBVEVfU0NIRURVTEVEEAESDgoKU1RBVEVfTElWRRACEhIKDlNUQVRFX0NBTkNFTEVEEAMSEQoNU1RBVEVfVU5LTk9XThAEEhUKEVNUQVRFX1VOQVZBSUxBQkxFEAVCDAoKX2RlcGFydHVyZUIKCghfYXJyaXZhbEIWChRfc2NoZWR1bGVkX2RlcGFydHVyZUIUChJfc2NoZWR1bGVkX2Fycml2YWwiwwEKClN0b3BVcGRhdGUSDwoHc3RvcF9pZBgBIAEoCRIPCgdhcnJpdmFsGAIgASgJEhYKCWRlcGFydHVyZRgDIAEoCUgAiAEBEjUKDnJlYWx0aW1lX3N0YXRlGAQgASgOMh0udHJhbnNpdG1lc2gudjEuUmVhbHRpbWVTdGF0ZRIRCgRuYW1lGAUgASgJSAGIAQESEQoEY29kZRgGIAEoCUgCiAEBQgwKCl9kZXBhcnR1cmVCBwoFX25hbWVCBwoFX2NvZGUipQEKBkNoYW5nZRIPCgdzcGFyZV9zGAEgASgFEi8KB3ZlcmRpY3QYAiABKA4yHi50cmFuc2l0bWVzaC52MS5DaGFuZ2UuVmVyZGljdCJZCgdWZXJkaWN0EhcKE1ZFUkRJQ1RfVU5TUEVDSUZJRUQQABIQCgxWRVJESUNUX1NBRkUQARIRCg1WRVJESUNUX1RJR0hUEAISEAoMVkVSRElDVF9MT1NUEAMiEAoOR2V0SW5mb1JlcXVlc3Qi2gEKD0dldEluZm9SZXNwb25zZRIpCgRiYm94GAEgASgLMhsudHJhbnNpdG1lc2gudjEuQm91bmRpbmdCb3gSEAoIdGltZXpvbmUYAiABKAkSIwoFZmVlZHMYAyADKAsyFC50cmFuc2l0bWVzaC52MS5GZWVkEhQKDGF0dHJpYnV0aW9ucxgEIAMoCRIZChF1bmF2YWlsYWJsZV9mZWVkcxgFIAMoCRI0Cgxvd25fdmVoaWNsZXMYBiADKAsyHi50cmFuc2l0bWVzaC52MS5Pd25WZWhpY2xlVXNlcyJiCg5Pd25WZWhpY2xlVXNlcxIiCgRtb2RlGAEgASgOMhQudHJhbnNpdG1lc2gudjEuTW9kZRIsCgR1c2VzGAIgAygOMh4udHJhbnNpdG1lc2gudjEuT3duVmVoaWNsZS5Vc2UihAIKBEZlZWQSDwoHZmVlZF9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEhIKCnZhbGlkX2Zyb20YAyABKAkSEAoIdmFsaWRfdG8YBCABKAkSKAoHbGljZW5jZRgFIAEoCzIXLnRyYW5zaXRtZXNoLnYxLkxpY2VuY2USKQoEYmJveBgGIAEoCzIbLnRyYW5zaXRtZXNoLnYxLkJvdW5kaW5nQm94EhIKCnN0b3BfY291bnQYByABKA0SIwoFbW9kZXMYCCADKA4yFC50cmFuc2l0bWVzaC52MS5Nb2RlEhcKD2Nvbm5lY3RlZF9mZWVkcxgJIAMoCRIQCghiaWN5Y2xlcxgKIAEoCDKGAgoOUGxhbm5lclNlcnZpY2USQQoEUGxhbhIbLnRyYW5zaXRtZXNoLnYxLlBsYW5SZXF1ZXN0GhwudHJhbnNpdG1lc2gudjEuUGxhblJlc3BvbnNlEmUKEFJlZnJlc2hJdGluZXJhcnkSJy50cmFuc2l0bWVzaC52MS5SZWZyZXNoSXRpbmVyYXJ5UmVxdWVzdBooLnRyYW5zaXRtZXNoLnYxLlJlZnJlc2hJdGluZXJhcnlSZXNwb25zZRJKCgdHZXRJbmZvEh4udHJhbnNpdG1lc2gudjEuR2V0SW5mb1JlcXVlc3QaHy50cmFuc2l0bWVzaC52MS5HZXRJbmZvUmVzcG9uc2ViBnByb3RvMw", [file_transitmesh_v1_common, file_transitmesh_v1_mobility, file_transitmesh_v1_realtime, file_transitmesh_v1_sharing]);
 
 /**
+ * Journey endpoints, time constraints and travel preferences.
+ *
  * @generated from message transitmesh.v1.PlanRequest
  */
 export type PlanRequest = Message<"transitmesh.v1.PlanRequest"> & {
   /**
-   * Required without `on_board`, not used with it.
+   * Origin coordinates. Required unless `on_board` is set, in which case the core
+   * ignores this field.
    *
    * @generated from field: transitmesh.v1.LatLon from = 1;
    */
   from?: LatLon | undefined;
 
   /**
+   * Required destination coordinates, including when a destination place is
+   * specified.
+   *
    * @generated from field: transitmesh.v1.LatLon to = 2;
    */
   to?: LatLon | undefined;
 
   /**
-   * RFC 3339 ("2026-11-30T08:15:00+01:00"), or local time in the timezone of
-   * the server without offset ("2026-11-30T08:15:00"). Empty: now.
+   * Requested departure time, or arrival deadline for an arrival search. Supply an
+   * RFC 3339 timestamp ("2026-11-30T08:15:00+01:00") or a local time in the server's
+   * planning time zone ("2026-11-30T08:15:00"). Leave empty to depart now.
    *
    * @generated from field: string departure = 3;
    */
   departure: string;
 
   /**
-   * 3 to 5, default 3. An upper bound: fewer may come back.
+   * Maximum number of standard itineraries, from 3 to 5, default 3. The core may
+   * return fewer. Shared vehicle options and itineraries using the traveller's own
+   * vehicle are additional.
    *
    * @generated from field: optional uint32 max_itineraries = 4;
    */
   maxItineraries?: number | undefined;
 
   /**
-   * 1800 to 43200, default 10800. Itineraries leave from `departure` to
-   * `departure` plus this many seconds.
+   * Search window in seconds, from 1800 to 43200, default 10800. For a departure
+   * search the window runs from `departure` to `departure` plus this duration,
+   * inclusive. If no itinerary qualifies and a direct walk is unavailable, the core
+   * may return the next departure beyond the window.
    *
    * @generated from field: optional uint32 search_window_s = 5;
    */
   searchWindowS?: number | undefined;
 
   /**
-   * 100 to 5000, default 1000. Longest walk to the first stop, and from the
-   * last stop.
+   * Maximum walking distance in metres, from 100 to 5000, default 1000. The limit
+   * applies separately to the walk to the first stop and the walk from the last stop.
    *
    * @generated from field: optional uint32 max_access_m = 6;
    */
   maxAccessM?: number | undefined;
 
   /**
-   * `departure` is the latest arrival at `to` instead of the earliest
-   * departure from `from`, and must be set. The search window then goes back
-   * from it.
+   * Indicates an arrival search. Set `departure` to the latest arrival at `to`
+   * instead of the earliest departure from `from`. The time is required and the
+   * search window extends backwards from it.
    *
    * @generated from field: bool arrive_by = 7;
    */
   arriveBy: boolean;
 
   /**
-   * Shared vehicles the journey may use: MODE_BICYCLE, MODE_SCOOTER,
-   * MODE_MOPED, MODE_CAR. Empty: public transport and walking only.
+   * Permitted shared vehicle modes. Choose from MODE_BICYCLE, MODE_SCOOTER,
+   * MODE_MOPED and MODE_CAR. An empty list excludes shared vehicles.
    *
    * @generated from field: repeated transitmesh.v1.Mode sharing_modes = 8;
    */
   sharingModes: Mode[];
 
   /**
-   * Most changes of vehicle, 0 for direct journeys only. The limit of the
-   * server (default 10) holds next to it.
+   * Maximum number of transfers. Use 0 for direct itineraries only. The server also
+   * enforces its own limit, which defaults to 10.
    *
    * @generated from field: optional uint32 max_transfers = 9;
    */
   maxTransfers?: number | undefined;
 
   /**
-   * Public transport not to use: MODE_BUS, MODE_TRAM, MODE_RAIL, MODE_FERRY.
+   * Public transport modes to exclude. Choose from MODE_BUS, MODE_TRAM, MODE_RAIL and
+   * MODE_FERRY.
    *
    * @generated from field: repeated transitmesh.v1.Mode avoid_modes = 10;
    */
   avoidModes: Mode[];
 
   /**
-   * 0.5 to 2.0 metres per second, default 1.3. Walks take longer or shorter,
-   * how far they may go stays the same.
+   * Walking speed in metres per second, from 0.5 to 2.0, default 1.3. Changing speed
+   * affects walking times only. Distance limits remain fixed. Walks to and from
+   * shared vehicles and walks pushing the traveller's own bicycle use the default
+   * speed.
    *
    * @generated from field: optional double walk_speed_mps = 11;
    */
   walkSpeedMps?: number | undefined;
 
   /**
-   * Also list the `alternatives` of every transit leg.
+   * Requests `alternatives` for transit legs.
    *
    * @generated from field: bool leg_alternatives = 12;
    */
   legAlternatives: boolean;
 
   /**
-   * Also list the `steps` of every walk leg.
+   * Requests navigation `steps` for walking legs and legs on the traveller's own
+   * bicycle or kick scooter.
    *
    * @generated from field: bool walk_steps = 13;
    */
   walkSteps: boolean;
 
   /**
-   * Start on this vehicle, where the traveller is at `departure`, instead of a
-   * place. Every itinerary then begins with a leg on it, from the stop before the
-   * next one to where the traveller gets off: at a change, or to walk to `to`. A
-   * train that goes on after the end of this trip, as a trip of another feed or
-   * version with the same `trip_short_name`, is no change: the leg is on that trip.
-   * Not with `arrive_by` or `own_vehicle`. `sharing_modes` has no effect.
+   * Trip instance the traveller is already riding at `departure`. Every itinerary
+   * begins on this vehicle, from the stop preceding the next stop to the stop where
+   * the traveller transfers or walks to `to`. If a matching train continues under
+   * another feed or trip version with the same `trip_short_name`, the leg may use the
+   * continuing trip without a transfer.
+   *
+   * This option is incompatible with `arrive_by` and `own_vehicle`. The core checks
+   * `sharing_modes` for valid values but offers no shared vehicles.
    *
    * @generated from field: transitmesh.v1.OnBoard on_board = 14;
    */
   onBoard?: OnBoard | undefined;
 
   /**
-   * `from` or `to` is a place: a station, or the stops that a traveller sees as
-   * one. It is named by any of its stops, best the first one of
-   * `StopPlace.stops`, and has all those that `GetPlaces` gives for it. Each of
-   * them is the end itself: a journey starts or ends there without a walk. The
-   * walks to other stops, the whole way on foot and the shared vehicles count from
-   * the coordinates, best the `position` of the place. With a stop that is not
-   * known, or is not part of any place, only the coordinates count.
-   * `from_place` is not used with `on_board`.
+   * Origin place identified by any member stop, preferably the first in
+   * `StopPlace.stops`. The journey may start at any stop returned by `GetPlaces`
+   * without an access walk. The core ignores `from_place` with `on_board`.
+   *
+   * For `from` and `to`, the place's `position` is the preferred coordinate pair.
+   * Coordinates determine walks to other stops, the direct walk and shared vehicle
+   * access. If the stop is unknown or belongs to no place, only the coordinates apply.
    *
    * @generated from field: transitmesh.v1.StopRef from_place = 15;
    */
   fromPlace?: StopRef | undefined;
 
   /**
+   * Destination place identified by a member stop. The journey may end at any stop in
+   * the place without an egress walk.
+   *
    * @generated from field: transitmesh.v1.StopRef to_place = 16;
    */
   toPlace?: StopRef | undefined;
 
   /**
-   * A vehicle of the traveller, for itineraries of its own next to those without
-   * it, which stay as they are. No itinerary has an own and a shared vehicle.
+   * The traveller's own vehicle for additional itineraries. Results without it stay
+   * unchanged. No itinerary combines a shared vehicle with the traveller's own
+   * vehicle.
    *
    * @generated from field: transitmesh.v1.OwnVehicle own_vehicle = 17;
    */
@@ -169,52 +189,53 @@ export const PlanRequestSchema: GenMessage<PlanRequest> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 0);
 
 /**
- * A bicycle, a kick scooter or a car of the traveller, and what they may do with
- * it.
+ * The traveller's bicycle, kick scooter or car and the permitted uses for this
+ * journey.
  *
- * INVALID_ARGUMENT for a use that the vehicle does not have, for no use at all,
- * and for `parked_at` with USE_ON_BOARD.
+ * The core returns INVALID_ARGUMENT for an unsupported use, an empty list of uses or
+ * a combination of `parked_at` and USE_ON_BOARD.
  *
  * @generated from message transitmesh.v1.OwnVehicle
  */
 export type OwnVehicle = Message<"transitmesh.v1.OwnVehicle"> & {
   /**
-   * MODE_BICYCLE, MODE_SCOOTER or MODE_CAR.
+   * Vehicle mode, one of MODE_BICYCLE, MODE_SCOOTER or MODE_CAR.
    *
    * @generated from field: transitmesh.v1.Mode mode = 1;
    */
   mode: Mode;
 
   /**
-   * At least one. Each gives its own itineraries, `Itinerary.vehicle_use`.
+   * Permitted uses of the vehicle. Specify at least one. Each use yields separate
+   * itineraries identified by `Itinerary.vehicle_use`.
    *
    * @generated from field: repeated transitmesh.v1.OwnVehicle.Use uses = 2;
    */
   uses: OwnVehicle_Use[];
 
   /**
-   * Where the vehicle stands, for the way back. Not set: the traveller has it with
-   * them at `from`.
+   * Location of the parked vehicle for the return journey. Omit if the traveller has
+   * the vehicle at `from`.
    *
    * @generated from field: transitmesh.v1.LatLon parked_at = 3;
    */
   parkedAt?: LatLon | undefined;
 
   /**
-   * The `Parking.parking_id` of that place, if it is known: the answer then says
-   * what the place is. One that the server does not know, or not any more, is no
-   * error. Not without `parked_at`.
+   * Parking reference from `Parking.parking_id` in an earlier itinerary. Requires
+   * `parked_at`. The core returns details for recognised facilities and accepts
+   * unknown or obsolete IDs.
    *
    * @generated from field: optional string parking_id = 4;
    */
   parkingId?: string | undefined;
 
   /**
-   * 300 to 3600. Longest way on the vehicle to a stop, from one or between two, in
-   * seconds. Default: 1200 for a bicycle, 900 for a kick scooter, 1800 for a car,
-   * and 3600 with `parked_at`: from there it goes home, however far that is.
-   * `max_access_m` stays the limit of what is walked, and the whole way has a limit
-   * of the server.
+   * Maximum riding or driving time in seconds to, from or between stops, from 300 to
+   * 3600. This limit excludes pickup and parking time. Defaults are 1200 for
+   * bicycles, 900 for kick scooters, 1800 for cars and 3600 for all modes with
+   * `parked_at`. The `max_access_m` limit still applies to walks. A separate server
+   * limit applies to door-to-door travel.
    *
    * @generated from field: optional uint32 max_ride_s = 5;
    */
@@ -229,6 +250,8 @@ export const OwnVehicleSchema: GenMessage<OwnVehicle> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 1);
 
 /**
+ * How the traveller uses the vehicle in an itinerary.
+ *
  * @generated from enum transitmesh.v1.OwnVehicle.Use
  */
 export const OwnVehicle_Use = {
@@ -238,27 +261,27 @@ export const OwnVehicle_Use = {
   UNSPECIFIED: 0,
 
   /**
-   * From door to door without public transport: one itinerary. For a bicycle
-   * and a kick scooter.
+   * Travel door to door by bicycle or kick scooter without public transport. The
+   * core returns at most one such itinerary.
    *
    * @generated from enum value: USE_WHOLE_WAY = 1;
    */
   WHOLE_WAY: 1,
 
   /**
-   * It is left at a parking place near a stop, and the journey goes on by public
-   * transport. With `parked_at` the other way round: public transport to a stop
-   * near the vehicle, and with it to `to`. When it is near `from`, one itinerary
-   * has no ride: on foot to it, and with it to `to`. For every vehicle.
+   * Park near a stop and continue by public transport. All vehicle modes support
+   * this use. With `parked_at`, take public transport to a stop near the parked
+   * vehicle and use it to reach `to`. If the vehicle is near `from`, an itinerary
+   * may consist solely of a walk to the vehicle and the vehicle leg to `to`.
    *
    * @generated from enum value: USE_PARK = 2;
    */
   PARK: 2,
 
   /**
-   * It is taken on board of rides that take it, `Leg.bicycles`, and used at both
-   * ends and between two rides. Only for a bicycle: a folded kick scooter is
-   * luggage.
+   * Carry a bicycle on transit rides that permit it (`Leg.bicycles`). The traveller
+   * can cycle at both endpoints and between rides. This use applies only to
+   * bicycles. A folded kick scooter travels as luggage.
    *
    * @generated from enum value: USE_ON_BOARD = 3;
    */
@@ -266,6 +289,8 @@ export const OwnVehicle_Use = {
 } as const;
 
 /**
+ * How the traveller uses the vehicle in an itinerary.
+ *
  * @generated from enum transitmesh.v1.OwnVehicle.Use
  */
 export type OwnVehicle_Use = (typeof OwnVehicle_Use)[keyof typeof OwnVehicle_Use] | UnknownEnum;
@@ -277,7 +302,7 @@ export const OwnVehicle_UseSchema: GenEnum<OwnVehicle_Use> = /*@__PURE__*/
   enumDesc(file_transitmesh_v1_planner, 1, 0);
 
 /**
- * A vehicle under way.
+ * A trip instance already in progress and the traveller's next opportunity to alight.
  *
  * @generated from message transitmesh.v1.OnBoard
  */
@@ -293,15 +318,15 @@ export type OnBoard = Message<"transitmesh.v1.OnBoard"> & {
   tripId: string;
 
   /**
-   * YYYY-MM-DD, as in the leg of the ride.
+   * Service date in YYYY-MM-DD format, copied from the transit leg.
    *
    * @generated from field: string service_date = 3;
    */
   serviceDate: string;
 
   /**
-   * Position in the stops of the trip of the next stop, or of the one where the
-   * vehicle stands and the traveller can still get off. At least 1.
+   * Zero-based index of the next stop, or the current stop if the vehicle is
+   * stationary and the traveller can still alight. The minimum index is 1.
    *
    * @generated from field: uint32 next_index = 4;
    */
@@ -316,24 +341,30 @@ export const OnBoardSchema: GenMessage<OnBoard> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 2);
 
 /**
+ * The best journeys between two points. Each result describes one itinerary.
+ *
  * @generated from message transitmesh.v1.PlanResponse
  */
 export type PlanResponse = Message<"transitmesh.v1.PlanResponse"> & {
   /**
-   * Ordered by arrival, then transfers. Can be empty. Two that differ only by the
-   * feed of the same trains are one, with the feed that has real time.
+   * Itineraries sorted by arrival time and then transfers, or by latest departure
+   * first and then transfers for an arrival search. The list may be empty. For
+   * duplicate train itineraries, the core prefers fewer transfers and then better
+   * real-time coverage.
    *
    * @generated from field: repeated transitmesh.v1.Itinerary itineraries = 1;
    */
   itineraries: Itinerary[];
 
   /**
+   * Planning time and graph usage for this request.
+   *
    * @generated from field: transitmesh.v1.PlanTiming timing = 2;
    */
   timing?: PlanTiming | undefined;
 
   /**
-   * Problems that did not stop the plan, such as a feed that did not answer.
+   * Non-fatal problems such as an unresponsive feed.
    *
    * @generated from field: repeated transitmesh.v1.PlanWarning warnings = 3;
    */
@@ -348,6 +379,8 @@ export const PlanResponseSchema: GenMessage<PlanResponse> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 3);
 
 /**
+ * A problem affecting part of a plan.
+ *
  * @generated from message transitmesh.v1.PlanWarning
  */
 export type PlanWarning = Message<"transitmesh.v1.PlanWarning"> & {
@@ -375,6 +408,8 @@ export const PlanWarningSchema: GenMessage<PlanWarning> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 4);
 
 /**
+ * Reason a selected graph could not supply all requested data.
+ *
  * @generated from enum transitmesh.v1.PlanWarning.Code
  */
 export const PlanWarning_Code = {
@@ -384,15 +419,16 @@ export const PlanWarning_Code = {
   UNSPECIFIED: 0,
 
   /**
-   * A graph failed or timed out. The plan was made without it, or with
-   * straight lines as its leg geometry.
+   * A graph call failed or timed out. The core excludes the graph or, if only
+   * segment retrieval failed, retains its legs with straight-line geometry and no
+   * real-time details.
    *
    * @generated from enum value: CODE_GRAPH_UNAVAILABLE = 1;
    */
   GRAPH_UNAVAILABLE: 1,
 
   /**
-   * The departure date is outside the timetable of this graph.
+   * The requested date falls outside this graph's timetable.
    *
    * @generated from enum value: CODE_GRAPH_OUT_OF_RANGE = 2;
    */
@@ -400,6 +436,8 @@ export const PlanWarning_Code = {
 } as const;
 
 /**
+ * Reason a selected graph could not supply all requested data.
+ *
  * @generated from enum transitmesh.v1.PlanWarning.Code
  */
 export type PlanWarning_Code = (typeof PlanWarning_Code)[keyof typeof PlanWarning_Code] | UnknownEnum;
@@ -411,50 +449,59 @@ export const PlanWarning_CodeSchema: GenEnum<PlanWarning_Code> = /*@__PURE__*/
   enumDesc(file_transitmesh_v1_planner, 4, 0);
 
 /**
+ * One journey option with its ordered legs and travel totals.
+ *
  * @generated from message transitmesh.v1.Itinerary
  */
 export type Itinerary = Message<"transitmesh.v1.Itinerary"> & {
   /**
-   * RFC 3339 with the offset at the stop, as every time of an itinerary: a ride
-   * can end in another offset than it starts. The way to the first stop and from
-   * the last one has the offset of that stop.
+   * Departure time of the first leg. Itinerary timestamps use RFC 3339 with the local
+   * UTC offset at each stop. A ride may cross time zones. Access and egress use the
+   * offset of the associated stop.
    *
    * @generated from field: string departure = 1;
    */
   departure: string;
 
   /**
+   * Arrival time of the final leg.
+   *
    * @generated from field: string arrival = 2;
    */
   arrival: string;
 
   /**
+   * Elapsed time in seconds, including waits and transfers.
+   *
    * @generated from field: uint32 duration_s = 3;
    */
   durationS: number;
 
   /**
-   * Transit legs minus one, never negative.
+   * Number of transit legs minus one, with a minimum of zero.
    *
    * @generated from field: uint32 transfers = 4;
    */
   transfers: number;
 
   /**
-   * Of the walk legs. The ways with an own vehicle do not count, also where it is
-   * pushed.
+   * Total distance of walking legs in metres. Legs on the traveller's own vehicle are
+   * excluded, including sections where the vehicle is pushed.
    *
    * @generated from field: uint32 walk_distance_m = 5;
    */
   walkDistanceM: number;
 
   /**
+   * Consecutive legs in travel order. Gaps between legs represent waiting time.
+   *
    * @generated from field: repeated transitmesh.v1.Leg legs = 6;
    */
   legs: Leg[];
 
   /**
-   * How it uses the `own_vehicle` of the request. USE_UNSPECIFIED: it does not.
+   * Use of the requested `own_vehicle` in this itinerary. USE_UNSPECIFIED means the
+   * itinerary does not use it.
    *
    * @generated from field: transitmesh.v1.OwnVehicle.Use vehicle_use = 7;
    */
@@ -469,8 +516,9 @@ export const ItinerarySchema: GenMessage<Itinerary> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 5);
 
 /**
- * For a walk leg and for a ride on a shared or an own vehicle, `feed_id`, `route`,
- * `trip_id` and `headsign` are not set and `intermediate_stops` is empty.
+ * One continuous stage of an itinerary. Walking legs and legs by shared vehicle or
+ * the traveller's own vehicle omit `feed_id`, `route`, `trip_id` and `headsign` and
+ * have an empty `intermediate_stops` list.
  *
  * @generated from message transitmesh.v1.Leg
  */
@@ -481,36 +529,50 @@ export type Leg = Message<"transitmesh.v1.Leg"> & {
   mode: Mode;
 
   /**
+   * Starting location or boarding stop.
+   *
    * @generated from field: transitmesh.v1.Place from = 2;
    */
   from?: Place | undefined;
 
   /**
+   * Final location or alighting stop.
+   *
    * @generated from field: transitmesh.v1.Place to = 3;
    */
   to?: Place | undefined;
 
   /**
+   * Time the leg begins, including any vehicle pickup time.
+   *
    * @generated from field: string departure = 4;
    */
   departure: string;
 
   /**
+   * Time the leg ends, including any parking or return time.
+   *
    * @generated from field: string arrival = 5;
    */
   arrival: string;
 
   /**
+   * Duration of this leg in seconds.
+   *
    * @generated from field: uint32 duration_s = 6;
    */
   durationS: number;
 
   /**
+   * Length of the leg in metres along its geometry.
+   *
    * @generated from field: uint32 distance_m = 7;
    */
   distanceM: number;
 
   /**
+   * Path of the leg in travel order.
+   *
    * @generated from field: transitmesh.v1.Polyline geometry = 8;
    */
   geometry?: Polyline | undefined;
@@ -536,120 +598,130 @@ export type Leg = Message<"transitmesh.v1.Leg"> & {
   route?: Route | undefined;
 
   /**
-   * The stops between `from` and `to`, both left out.
+   * Stops strictly between `from` and `to` in trip order.
    *
    * @generated from field: repeated transitmesh.v1.StopCall intermediate_stops = 13;
    */
   intermediateStops: StopCall[];
 
   /**
-   * Transit legs: whether `departure` and `arrival` are predicted.
+   * Real-time status of the transit leg at `departure` and `arrival`.
    *
    * @generated from field: transitmesh.v1.RealtimeState realtime_state = 14;
    */
   realtimeState: RealtimeState;
 
   /**
-   * Transit legs with real-time data: the times of the timetable.
+   * Scheduled departure for an updated transit leg.
    *
    * @generated from field: optional string scheduled_departure = 15;
    */
   scheduledDeparture?: string | undefined;
 
   /**
+   * Scheduled arrival for an updated transit leg.
+   *
    * @generated from field: optional string scheduled_arrival = 16;
    */
   scheduledArrival?: string | undefined;
 
   /**
-   * Transit legs: alerts in force for the trip, its route or the two stops.
+   * Active alerts affecting the trip, route or boarding or alighting stop during the
+   * ride.
    *
    * @generated from field: repeated transitmesh.v1.Alert alerts = 17;
    */
   alerts: Alert[];
 
   /**
-   * Set for the ride on a shared vehicle.
+   * Rental details for a shared vehicle leg only.
    *
    * @generated from field: transitmesh.v1.RentalVehicle rental = 18;
    */
   rental?: RentalVehicle | undefined;
 
   /**
-   * Transit legs: service date of the trip, YYYY-MM-DD, as `GetTrip` takes it.
-   * After midnight it can be the day before `departure`.
+   * Trip service date in YYYY-MM-DD format for `GetTrip`. After midnight the service
+   * date may precede the calendar date of `departure`.
    *
    * @generated from field: optional string service_date = 19;
    */
   serviceDate?: string | undefined;
 
   /**
-   * Transit legs, with `leg_alternatives`: other departures of any line of the feed
-   * between the two stops, or others of the same places (`StopPlace`: a pier, a
-   * platform, the other side of the road), by departure. Up to 3 that fit between the
-   * legs before and after this one, and the next one after this leg's. A departure
-   * is there once, and never when it is the one of this leg, also when the feed has
-   * it as two trips. In an itinerary with USE_ON_BOARD all of them take the bicycle.
+   * Alternative departures for a transit leg requested with `leg_alternatives`. They
+   * may use any route in the same feed between the same two places (`StopPlace`),
+   * including different piers, platforms or sides of a road.
+   *
+   * The core lists up to 3 departures that preserve connections, plus the best later
+   * departure if available. Results are in departure order. Each departure appears
+   * once. The leg's own departure never appears, even if two trip IDs represent it.
+   * With USE_ON_BOARD all alternatives permit bicycles.
    *
    * @generated from field: repeated transitmesh.v1.LegAlternative alternatives = 20;
    */
   alternatives: LegAlternative[];
 
   /**
-   * Transit legs after a change: there is little time to spare, and the next
-   * departure arrives more than 30 minutes later.
+   * Indicates a tight connection before this leg. Little time remains after the
+   * transfer walk and missing the connection would delay onward travel by more than
+   * 30 minutes according to the available timetable.
    *
    * @generated from field: bool tight_change = 21;
    */
   tightChange: boolean;
 
   /**
-   * Walk legs, with `walk_steps`: what to do on the way, from MANEUVER_DEPART to
-   * MANEUVER_ARRIVE. Also on an own bicycle or kick scooter, not in a car.
+   * Navigation instructions requested with `walk_steps`, from MANEUVER_DEPART to
+   * MANEUVER_ARRIVE. Available for walking and for the traveller's own bicycle or
+   * kick scooter. Car legs have no steps.
    *
    * @generated from field: repeated transitmesh.v1.WalkStep steps = 22;
    */
   steps: WalkStep[];
 
   /**
-   * Transit legs: positions of `from` and `to` in the stops of the trip, from 0,
-   * as in the `stop_times` of `GetTrip`. A trip can call at the same stop twice.
+   * Boarding index of `from` in the trip's `stop_times` from `GetTrip`, starting at
+   * 0. Use the indices to distinguish repeated visits to a stop.
    *
    * @generated from field: optional uint32 from_index = 23;
    */
   fromIndex?: number | undefined;
 
   /**
+   * Alighting index of `to` in the same trip sequence.
+   *
    * @generated from field: optional uint32 to_index = 24;
    */
   toIndex?: number | undefined;
 
   /**
-   * Transit legs: `geometry` is the line that the vehicle follows. False: it goes
-   * straight from stop to stop, because the feed has no line for the trip.
+   * Indicates whether `geometry` follows the vehicle's route shape. When false on a
+   * transit leg, straight lines connect successive stops because shape data is
+   * unavailable.
    *
    * @generated from field: bool geometry_follows_line = 25;
    */
   geometryFollowsLine: boolean;
 
   /**
-   * Number of the train, such as "3571". Not set for any other vehicle: the rules
-   * are those of `StopDeparture.trip_short_name`.
+   * Train number, for example "3571", under the rules for
+   * `StopDeparture.trip_short_name`. Absent for other modes.
    *
    * @generated from field: optional string trip_short_name = 26;
    */
   tripShortName?: string | undefined;
 
   /**
-   * Set for a way on the traveller's own vehicle: then `rental` is not.
+   * Details of a leg on the traveller's own vehicle. Such legs omit `rental`.
    *
    * @generated from field: transitmesh.v1.OwnRide own_vehicle = 27;
    */
   ownVehicle?: OwnRide | undefined;
 
   /**
-   * Transit legs: the timetable says that the ride takes a bicycle that is not
-   * folded. False: it says no, or nothing, as most do.
+   * Indicates explicit timetable permission to carry an unfolded bicycle on this
+   * transit leg. False covers both a prohibition and missing information.
    *
    * @generated from field: bool bicycles = 28;
    */
@@ -664,31 +736,32 @@ export const LegSchema: GenMessage<Leg> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 6);
 
 /**
- * A way on the traveller's own vehicle. Its times are without traffic, also those
- * of a car.
+ * Details of a leg on the traveller's own vehicle. Travel times exclude traffic,
+ * including for cars.
  *
  * @generated from message transitmesh.v1.OwnRide
  */
 export type OwnRide = Message<"transitmesh.v1.OwnRide"> & {
   /**
-   * Seconds in the leg before the vehicle moves: to unlock it, to get into the car,
-   * or to get the bicycle off a platform.
+   * Seconds before movement begins, for example to unlock the vehicle, enter a car or
+   * take a bicycle off a platform.
    *
    * @generated from field: uint32 take_s = 1;
    */
   takeS: number;
 
   /**
-   * Seconds in the leg after it has stopped: to park and lock it, or to get the
-   * bicycle to the platform. From the parking place to the stop there is a walk
-   * leg.
+   * Seconds after movement ends, for example to park and lock the vehicle or take a
+   * bicycle onto a platform. A separate walking leg covers the distance from parking
+   * to the stop.
    *
    * @generated from field: uint32 leave_s = 2;
    */
   leaveS: number;
 
   /**
-   * Where it is pushed: no riding there, or against a oneway.
+   * Sections where the traveller pushes a bicycle or kick scooter, for example where
+   * riding is prohibited or against the permitted direction on a one-way street.
    *
    * @generated from field: repeated transitmesh.v1.OwnRide.Stretch pushed = 3;
    */
@@ -703,7 +776,8 @@ export const OwnRideSchema: GenMessage<OwnRide> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 7);
 
 /**
- * Points of the leg's `geometry`, both included, 0 being the first one.
+ * A section of the leg's `geometry` bounded by inclusive point indices starting at
+ * 0.
  *
  * @generated from message transitmesh.v1.OwnRide.Stretch
  */
@@ -727,13 +801,12 @@ export const OwnRide_StretchSchema: GenMessage<OwnRide_Stretch> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 7, 0);
 
 /**
- * One instruction of a walk, as data: the client writes the sentence.
+ * One structured navigation instruction for the client to express in words. Each step
+ * continues until the next begins. The core provides steps at decision points and
+ * features along the route, skipping ordinary bends and side streets.
  *
- * There is a step where the traveller could take a wrong way, not at every bend
- * or side street. A step lasts until the next one starts.
- *
- * Maneuver and WayKind can get new values. A client that does not know one shows
- * the `name` and goes on along the line.
+ * Future versions may extend Maneuver and WayKind. For an unfamiliar value, display
+ * the `name` and continue along the geometry.
  *
  * @generated from message transitmesh.v1.WalkStep
  */
@@ -744,57 +817,59 @@ export type WalkStep = Message<"transitmesh.v1.WalkStep"> & {
   maneuver: WalkStep_Maneuver;
 
   /**
-   * The change of direction where the step starts. For MANEUVER_ARRIVE the side
-   * where the place is, DIRECTION_STRAIGHT when it is ahead or right there.
+   * Turn at the start of the step. For MANEUVER_ARRIVE this indicates the side of the
+   * destination. DIRECTION_STRAIGHT means the destination is ahead or at the current
+   * position.
    *
    * @generated from field: transitmesh.v1.WalkStep.Direction direction = 2;
    */
   direction: WalkStep_Direction;
 
   /**
-   * The point of the leg's `geometry` where the step starts, 0 being the first
-   * one. Every point of the polyline counts, also one at the same place as the
-   * one before.
+   * Index of the first point of the step in the leg's `geometry`, starting at 0.
+   * Count every point, including consecutive points with identical coordinates.
    *
    * @generated from field: uint32 start_index = 3;
    */
   startIndex: number;
 
   /**
-   * Length of the step. Those of all steps add up to the `distance_m` of the leg.
+   * Step length in metres. Step lengths sum to the leg's `distance_m`.
    *
    * @generated from field: uint32 distance_m = 4;
    */
   distanceM: number;
 
   /**
-   * The way that the step takes.
+   * Type of path followed by this step.
    *
    * @generated from field: transitmesh.v1.WalkStep.WayKind way = 5;
    */
   way: WalkStep_WayKind;
 
   /**
-   * Name of that way. Not set when it is not known.
+   * Path or adjacent street name, if known.
    *
    * @generated from field: optional string name = 6;
    */
   name?: string | undefined;
 
   /**
+   * Origin of the displayed name.
+   *
    * @generated from field: transitmesh.v1.WalkStep.NameSource name_source = 7;
    */
   nameSource: WalkStep_NameSource;
 
   /**
-   * MANEUVER_CROSS: name of the street, not set when it is not known.
+   * Name of the street crossed during MANEUVER_CROSS, if known.
    *
    * @generated from field: optional string crossed_street = 8;
    */
   crossedStreet?: string | undefined;
 
   /**
-   * MANEUVER_CROSS: there are traffic lights.
+   * Indicates traffic lights at a MANEUVER_CROSS crossing.
    *
    * @generated from field: bool traffic_lights = 9;
    */
@@ -809,6 +884,8 @@ export const WalkStepSchema: GenMessage<WalkStep> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 8);
 
 /**
+ * Action or landmark at the start of a navigation step.
+ *
  * @generated from enum transitmesh.v1.WalkStep.Maneuver
  */
 export const WalkStep_Maneuver = {
@@ -818,35 +895,38 @@ export const WalkStep_Maneuver = {
   UNSPECIFIED: 0,
 
   /**
-   * The first step of every walk. It has no direction: take the first heading
-   * from the line.
+   * First step of the route. Derive the initial heading from the geometry because
+   * this step has no direction.
    *
    * @generated from enum value: MANEUVER_DEPART = 1;
    */
   DEPART: 1,
 
   /**
+   * Turn or fork where the traveller must choose a direction.
+   *
    * @generated from enum value: MANEUVER_TURN = 2;
    */
   TURN: 2,
 
   /**
-   * Nothing to do: a street with a name starts here. It can have a direction:
-   * show it, without an alert.
+   * Start of a named street that requires no action. Display any direction without
+   * a turn alert.
    *
    * @generated from enum value: MANEUVER_CONTINUE = 3;
    */
   CONTINUE: 3,
 
   /**
-   * Crosses `crossed_street`. The step goes on along what comes after it.
+   * Crossing of `crossed_street`. The step continues along the path beyond the
+   * crossing.
    *
    * @generated from enum value: MANEUVER_CROSS = 4;
    */
   CROSS: 4,
 
   /**
-   * Goes over a roundabout and into the street of the step.
+   * Route through a roundabout to the street specified by this step.
    *
    * @generated from enum value: MANEUVER_ROUNDABOUT = 5;
    */
@@ -863,23 +943,22 @@ export const WalkStep_Maneuver = {
   ELEVATOR: 7,
 
   /**
-   * A bridge for pedestrians, with the stairs at its ends. When a street with a
-   * name follows, the next step is where the bridge ends; the same holds for
-   * stairs and underpasses.
+   * Pedestrian bridge including stairs at either end. If a named street follows a
+   * bridge, stairs or an underpass, the next step begins at the exit.
    *
    * @generated from enum value: MANEUVER_BRIDGE = 8;
    */
   BRIDGE: 8,
 
   /**
-   * An underpass, with the stairs at its ends.
+   * Underpass including stairs at either end.
    *
    * @generated from enum value: MANEUVER_UNDERPASS = 9;
    */
   UNDERPASS: 9,
 
   /**
-   * The last step of every walk: from the street to the place itself.
+   * Final step from the street to the destination.
    *
    * @generated from enum value: MANEUVER_ARRIVE = 10;
    */
@@ -887,6 +966,8 @@ export const WalkStep_Maneuver = {
 } as const;
 
 /**
+ * Action or landmark at the start of a navigation step.
+ *
  * @generated from enum transitmesh.v1.WalkStep.Maneuver
  */
 export type WalkStep_Maneuver = (typeof WalkStep_Maneuver)[keyof typeof WalkStep_Maneuver] | UnknownEnum;
@@ -898,11 +979,13 @@ export const WalkStep_ManeuverSchema: GenEnum<WalkStep_Maneuver> = /*@__PURE__*/
   enumDesc(file_transitmesh_v1_planner, 8, 0);
 
 /**
+ * Turn direction or side of the destination.
+ *
  * @generated from enum transitmesh.v1.WalkStep.Direction
  */
 export const WalkStep_Direction = {
   /**
-   * For MANEUVER_DEPART.
+   * No direction applies to MANEUVER_DEPART.
    *
    * @generated from enum value: DIRECTION_UNSPECIFIED = 0;
    */
@@ -945,6 +1028,8 @@ export const WalkStep_Direction = {
 } as const;
 
 /**
+ * Turn direction or side of the destination.
+ *
  * @generated from enum transitmesh.v1.WalkStep.Direction
  */
 export type WalkStep_Direction = (typeof WalkStep_Direction)[keyof typeof WalkStep_Direction] | UnknownEnum;
@@ -956,19 +1041,21 @@ export const WalkStep_DirectionSchema: GenEnum<WalkStep_Direction> = /*@__PURE__
   enumDesc(file_transitmesh_v1_planner, 8, 1);
 
 /**
+ * Type of street or path followed during the step.
+ *
  * @generated from enum transitmesh.v1.WalkStep.WayKind
  */
 export const WalkStep_WayKind = {
   /**
-   * For MANEUVER_ARRIVE, which leaves the streets, and for a MANEUVER_DEPART
-   * that only leads to where the next step starts.
+   * No path type applies to MANEUVER_ARRIVE or to a MANEUVER_DEPART that only
+   * connects the origin to the next step.
    *
    * @generated from enum value: WAY_KIND_UNSPECIFIED = 0;
    */
   UNSPECIFIED: 0,
 
   /**
-   * Open to traffic. The walk may be on its sidewalk.
+   * Street open to traffic. The route may follow its pavement.
    *
    * @generated from enum value: WAY_KIND_STREET = 1;
    */
@@ -985,7 +1072,7 @@ export const WalkStep_WayKind = {
   SQUARE: 3,
 
   /**
-   * Sidewalks and crossings included.
+   * Pedestrian path, including pavements and crossings.
    *
    * @generated from enum value: WAY_KIND_FOOTWAY = 4;
    */
@@ -997,7 +1084,7 @@ export const WalkStep_WayKind = {
   CYCLEWAY: 5,
 
   /**
-   * Unpaved or narrow, in a park or in the country.
+   * Narrow or unpaved path, often in a park or the countryside.
    *
    * @generated from enum value: WAY_KIND_PATH = 6;
    */
@@ -1010,6 +1097,8 @@ export const WalkStep_WayKind = {
 } as const;
 
 /**
+ * Type of street or path followed during the step.
+ *
  * @generated from enum transitmesh.v1.WalkStep.WayKind
  */
 export type WalkStep_WayKind = (typeof WalkStep_WayKind)[keyof typeof WalkStep_WayKind] | UnknownEnum;
@@ -1021,26 +1110,28 @@ export const WalkStep_WayKindSchema: GenEnum<WalkStep_WayKind> = /*@__PURE__*/
   enumDesc(file_transitmesh_v1_planner, 8, 2);
 
 /**
+ * Source of the displayed path name.
+ *
  * @generated from enum transitmesh.v1.WalkStep.NameSource
  */
 export const WalkStep_NameSource = {
   /**
-   * There is no `name`.
+   * The step has no `name`.
    *
    * @generated from enum value: NAME_SOURCE_UNSPECIFIED = 0;
    */
   UNSPECIFIED: 0,
 
   /**
-   * The way itself has the name: turn into it.
+   * The name belongs to the path itself. Direct the traveller onto it.
    *
    * @generated from enum value: NAME_SOURCE_WAY = 1;
    */
   WAY: 1,
 
   /**
-   * The way has none, and the name is that of the street next to it, as for
-   * most sidewalks: turn along it.
+   * The unnamed path runs alongside the named street, as many pavements do. Direct
+   * the traveller along that street.
    *
    * @generated from enum value: NAME_SOURCE_STREET_ALONGSIDE = 2;
    */
@@ -1048,6 +1139,8 @@ export const WalkStep_NameSource = {
 } as const;
 
 /**
+ * Source of the displayed path name.
+ *
  * @generated from enum transitmesh.v1.WalkStep.NameSource
  */
 export type WalkStep_NameSource = (typeof WalkStep_NameSource)[keyof typeof WalkStep_NameSource] | UnknownEnum;
@@ -1059,29 +1152,37 @@ export const WalkStep_NameSourceSchema: GenEnum<WalkStep_NameSource> = /*@__PURE
   enumDesc(file_transitmesh_v1_planner, 8, 3);
 
 /**
- * Another vehicle for a transit leg.
+ * An alternative departure for a transit leg.
  *
  * @generated from message transitmesh.v1.LegAlternative
  */
 export type LegAlternative = Message<"transitmesh.v1.LegAlternative"> & {
   /**
-   * Can be another stop of the place than in the leg, as `to`: a client says which.
+   * Boarding stop for the alternative. Both this stop and `to` can differ from the
+   * original leg's stops within the same places. Show the actual stops to the
+   * traveller.
    *
    * @generated from field: transitmesh.v1.Place from = 1;
    */
   from?: Place | undefined;
 
   /**
+   * Alighting stop for the alternative.
+   *
    * @generated from field: transitmesh.v1.Place to = 2;
    */
   to?: Place | undefined;
 
   /**
+   * Best available departure time at the alternative's boarding stop.
+   *
    * @generated from field: string departure = 3;
    */
   departure: string;
 
   /**
+   * Best available arrival time at the alternative's alighting stop.
+   *
    * @generated from field: string arrival = 4;
    */
   arrival: string;
@@ -1097,7 +1198,7 @@ export type LegAlternative = Message<"transitmesh.v1.LegAlternative"> & {
   tripId: string;
 
   /**
-   * Service date of the trip, YYYY-MM-DD, as `GetTrip` takes it.
+   * Service date in YYYY-MM-DD format for `GetTrip`.
    *
    * @generated from field: optional string service_date = 7;
    */
@@ -1109,78 +1210,84 @@ export type LegAlternative = Message<"transitmesh.v1.LegAlternative"> & {
   headsign?: string | undefined;
 
   /**
-   * It fits between the legs before and after this one. False for the next
-   * departure when it comes too late for the rest of the itinerary, and in a
-   * refresh for all when the next ride cannot be taken or is not known.
+   * Indicates whether the alternative fits between the surrounding rides. A later
+   * departure may miss a connection or the arrival deadline. During a refresh, all
+   * alternatives have this flag cleared if the next ride is unknown or unusable.
    *
    * @generated from field: bool keeps_connections = 9;
    */
   keepsConnections: boolean;
 
   /**
-   * As in the leg.
+   * Train number under the same rules as on the original leg.
    *
    * @generated from field: optional string trip_short_name = 10;
    */
   tripShortName?: string | undefined;
 
   /**
-   * Positions of `from` and `to` in the stops of the trip, as in the leg.
+   * Boarding index of `from` in the alternative trip's stop sequence.
    *
    * @generated from field: uint32 from_index = 11;
    */
   fromIndex: number;
 
   /**
+   * Alighting index of `to` in the alternative trip's stop sequence.
+   *
    * @generated from field: uint32 to_index = 12;
    */
   toIndex: number;
 
   /**
-   * Seconds from `arrival` to the stop of the next ride, or to the destination:
-   * what `ItineraryRide.walk_after_s` is for who takes this one. From another
-   * stop it is not the walk after the leg.
+   * Travel time in seconds from `arrival` to the next boarding stop or the
+   * destination. Use this value for `ItineraryRide.walk_after_s` if the traveller
+   * takes the alternative. A different alighting stop may change the duration.
    *
    * @generated from field: optional uint32 walk_after_s = 13;
    */
   walkAfterS?: number | undefined;
 
   /**
-   * As in the leg, also in a refresh: whether `departure` and `arrival` are
-   * predicted, and with real-time data the times of the timetable.
+   * Real-time status of `departure` and `arrival`, with the same meaning in plans and
+   * refreshes.
    *
    * @generated from field: transitmesh.v1.RealtimeState realtime_state = 14;
    */
   realtimeState: RealtimeState;
 
   /**
+   * Scheduled departure time for an updated alternative.
+   *
    * @generated from field: optional string scheduled_departure = 15;
    */
   scheduledDeparture?: string | undefined;
 
   /**
+   * Scheduled arrival time for an updated alternative.
+   *
    * @generated from field: optional string scheduled_arrival = 16;
    */
   scheduledArrival?: string | undefined;
 
   /**
-   * Seconds to `from` from where the ride before ends, or from the origin: to
-   * another stop it is not the walk before the leg. A refresh does not know the
-   * origin: for its first ride they count from the stop of that ride, where the
-   * traveller is at `ready_at`.
+   * Travel time in seconds to `from`, measured from the preceding alighting stop or
+   * the origin. A different boarding stop may change the duration. For the first ride
+   * in a refresh the core knows only the original boarding stop, where the traveller
+   * can be at `ready_at`.
    *
-   * One rule says in a plan and in a refresh whether the traveller catches this one:
-   * `departure` is at least so long after they set out. That is at the `arrival` of
-   * the ride before; for the first ride when they leave the origin, in a refresh at
-   * `ready_at`; and now, when that is later. After a ride the list has only those
-   * that leave at least 60 seconds later still, the time to change vehicles, or what
-   * is left of it for who is at the stop already.
+   * To catch the alternative, allow this duration before `departure`. Start at the
+   * previous ride's `arrival`, or for the first ride at departure from the origin in
+   * a plan or at `ready_at` in a refresh. A refresh uses the current time if later.
+   * After a ride, the core also requires the minimum transfer time of 60 seconds or
+   * the remaining part of that interval if the traveller has reached the stop.
    *
-   * A ride whose arrival is over can still be in a refresh, because the vehicle may be
-   * late. Who is on board of it, with an empty `ready_at`, gets off now at the
-   * earliest. Else the traveller is on the way to the stop of the ride after it, or
-   * there: these are then the seconds left to that stop, and to another one those on
-   * from there, or back to where the ride ends and from there, whichever is shorter.
+   * A previous ride may still appear after its expected arrival. With an empty
+   * `ready_at` the traveller is aboard the first ride and can alight no earlier than
+   * now. Otherwise the core assumes the traveller is walking to the planned boarding
+   * stop or waiting there. It uses the remaining walking time. For a different
+   * boarding stop it chooses the shorter route via the planned boarding stop or back
+   * via the previous alighting stop.
    *
    * @generated from field: optional uint32 walk_before_s = 17;
    */
@@ -1195,55 +1302,60 @@ export const LegAlternativeSchema: GenMessage<LegAlternative> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 9);
 
 /**
+ * Location at the start or end of an itinerary leg.
+ *
  * @generated from message transitmesh.v1.Place
  */
 export type Place = Message<"transitmesh.v1.Place"> & {
   /**
-   * Name of the stop, sharing station or parking place, "Origin" and "Destination"
-   * for the ends of the request. Empty where a shared vehicle is taken or left in
-   * the street (`rental` of its leg says what stands there) and for a parking place
-   * without a name.
+   * Name of the stop, sharing station or parking facility, or "Origin" or
+   * "Destination" for request endpoints. Unnamed parking and on-street rental
+   * locations have an empty name. The leg's `rental` identifies the shared vehicle.
    *
    * @generated from field: string name = 1;
    */
   name: string;
 
   /**
-   * Of the stop, or as in the request. An end that is a place is where the stop
-   * of the ride there is, with a walk of 0 metres and 0 seconds between the two.
+   * Latitude of the location. When the journey starts or ends at a member stop of a
+   * requested place, both endpoints of the connecting walk use that stop's
+   * coordinates. The walk covers 0 metres in 0 seconds.
    *
    * @generated from field: double lat = 2;
    */
   lat: number;
 
   /**
+   * Longitude of the location.
+   *
    * @generated from field: double lon = 3;
    */
   lon: number;
 
   /**
-   * Set when the place is a stop.
+   * Feed containing this stop. Absent for other locations.
    *
    * @generated from field: optional string feed_id = 4;
    */
   feedId?: string | undefined;
 
   /**
+   * Stop identifier within the feed, if this location is a stop.
+   *
    * @generated from field: optional string stop_id = 5;
    */
   stopId?: string | undefined;
 
   /**
-   * Set when the place is a sharing station, together with the `system_id` of
-   * the leg's `rental`.
+   * Sharing station identifier. Pair it with `system_id` from the leg's `rental`.
    *
    * @generated from field: optional string station_id = 6;
    */
   stationId?: string | undefined;
 
   /**
-   * Set where the own vehicle is left, and where it is taken when the server knows
-   * the place of `OwnVehicle.parking_id`.
+   * Parking details where the traveller parks a vehicle or retrieves it using a
+   * recognised `OwnVehicle.parking_id`.
    *
    * @generated from field: transitmesh.v1.Parking parking = 7;
    */
@@ -1258,16 +1370,16 @@ export const PlaceSchema: GenMessage<Place> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 10);
 
 /**
- * A place to park, as OpenStreetMap has it: its text in
- * `GetInfoResponse.attributions` covers this too. What is not set is not known,
- * which is not a no.
+ * Parking information from OpenStreetMap, covered by the credit in
+ * `GetInfoResponse.attributions`. An absent value means the information is unknown. A
+ * missing flag does not indicate a prohibition.
  *
  * @generated from message transitmesh.v1.Parking
  */
 export type Parking = Message<"transitmesh.v1.Parking"> & {
   /**
-   * For `OwnVehicle.parking_id`. It stays the same as long as the map has the
-   * place. Not set for KIND_NONE_KNOWN.
+   * Opaque identifier to reuse in `OwnVehicle.parking_id`. It remains stable while
+   * the facility remains on the map. Absent for KIND_NONE_KNOWN.
    *
    * @generated from field: optional string parking_id = 1;
    */
@@ -1279,33 +1391,35 @@ export type Parking = Message<"transitmesh.v1.Parking"> & {
   kind: Parking_Kind;
 
   /**
+   * Indicates whether the parking facility is covered.
+   *
    * @generated from field: optional bool covered = 3;
    */
   covered?: boolean | undefined;
 
   /**
-   * Somebody watches over it.
+   * Indicates whether the parking facility is supervised.
    *
    * @generated from field: optional bool supervised = 4;
    */
   supervised?: boolean | undefined;
 
   /**
-   * It has to be paid.
+   * Indicates whether parking requires payment.
    *
    * @generated from field: optional bool fee = 5;
    */
   fee?: boolean | undefined;
 
   /**
-   * Places in all, not those that are free now.
+   * Total number of spaces, including occupied spaces.
    *
    * @generated from field: optional uint32 capacity = 6;
    */
   capacity?: number | undefined;
 
   /**
-   * In the syntax of OpenStreetMap, such as "Mo-Fr 06:00-22:00".
+   * Opening hours in OpenStreetMap syntax, for example "Mo-Fr 06:00-22:00".
    *
    * @generated from field: optional string opening_hours = 7;
    */
@@ -1320,6 +1434,8 @@ export const ParkingSchema: GenMessage<Parking> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 11);
 
 /**
+ * Type of parking available at this location.
+ *
  * @generated from enum transitmesh.v1.Parking.Kind
  */
 export const Parking_Kind = {
@@ -1329,26 +1445,30 @@ export const Parking_Kind = {
   UNSPECIFIED: 0,
 
   /**
+   * Mapped parking for bicycles and kick scooters.
+   *
    * @generated from enum value: KIND_BICYCLE_PARKING = 1;
    */
   BICYCLE_PARKING: 1,
 
   /**
+   * Designated park and ride facility.
+   *
    * @generated from enum value: KIND_PARK_AND_RIDE = 2;
    */
   PARK_AND_RIDE: 2,
 
   /**
-   * A public car park beside a station, not marked as a park and ride. It can have
-   * rules that the map does not have.
+   * Public car park beside a railway station without a park and ride designation.
+   * Additional local rules may apply.
    *
    * @generated from enum value: KIND_CAR_PARK = 3;
    */
   CAR_PARK: 3,
 
   /**
-   * No place for bicycles is known at this station: the traveller has to find
-   * something to lock it to. The position is that of the stop.
+   * Station without known bicycle parking. The coordinates identify the stop. The
+   * traveller must find a suitable place to lock the bicycle.
    *
    * @generated from enum value: KIND_NONE_KNOWN = 4;
    */
@@ -1356,6 +1476,8 @@ export const Parking_Kind = {
 } as const;
 
 /**
+ * Type of parking available at this location.
+ *
  * @generated from enum transitmesh.v1.Parking.Kind
  */
 export type Parking_Kind = (typeof Parking_Kind)[keyof typeof Parking_Kind] | UnknownEnum;
@@ -1367,10 +1489,14 @@ export const Parking_KindSchema: GenEnum<Parking_Kind> = /*@__PURE__*/
   enumDesc(file_transitmesh_v1_planner, 11, 0);
 
 /**
+ * An intermediate call on a transit leg.
+ *
  * @generated from message transitmesh.v1.StopCall
  */
 export type StopCall = Message<"transitmesh.v1.StopCall"> & {
   /**
+   * Stop identifier within the leg's feed.
+   *
    * @generated from field: string stop_id = 1;
    */
   stopId: string;
@@ -1401,7 +1527,7 @@ export type StopCall = Message<"transitmesh.v1.StopCall"> & {
   departure: string;
 
   /**
-   * REALTIME_STATE_CANCELED: the vehicle skips this stop.
+   * Status of the call. REALTIME_STATE_CANCELED means the vehicle skips this stop.
    *
    * @generated from field: transitmesh.v1.RealtimeState realtime_state = 7;
    */
@@ -1416,45 +1542,49 @@ export const StopCallSchema: GenMessage<StopCall> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 12);
 
 /**
+ * Elapsed planning time, graph calls and RAPTOR rounds for one request.
+ *
  * @generated from message transitmesh.v1.PlanTiming
  */
 export type PlanTiming = Message<"transitmesh.v1.PlanTiming"> & {
   /**
-   * From request received to response ready.
+   * Elapsed planning time in milliseconds, excluding the initial queue wait.
    *
    * @generated from field: uint32 total_ms = 1;
    */
   totalMs: number;
 
   /**
-   * Time waited on graph calls, summed over the calls.
+   * Sum of the elapsed times of all graph calls in milliseconds.
    *
    * @generated from field: uint32 graph_ms = 2;
    */
   graphMs: number;
 
   /**
-   * Time waited on graph calls. Less than `graph_ms` when calls ran in
-   * parallel.
+   * Elapsed time in milliseconds spent waiting for graphs. Overlapping requests can
+   * make this smaller than `graph_ms`.
    *
    * @generated from field: uint32 graph_wall_ms = 3;
    */
   graphWallMs: number;
 
   /**
+   * Number of graph calls, excluding cache hits.
+   *
    * @generated from field: uint32 graph_calls = 4;
    */
   graphCalls: number;
 
   /**
-   * RAPTOR rounds scanned, 0 when no transit search ran.
+   * Number of RAPTOR rounds scanned, or 0 if no transit search ran.
    *
    * @generated from field: uint32 rounds = 5;
    */
   rounds: number;
 
   /**
-   * The graphs selected for this plan.
+   * Timing and status for each graph selected for the plan.
    *
    * @generated from field: repeated transitmesh.v1.GraphTiming graphs = 6;
    */
@@ -1469,6 +1599,8 @@ export const PlanTimingSchema: GenMessage<PlanTiming> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 13);
 
 /**
+ * Role, status and request totals for a selected graph.
+ *
  * @generated from message transitmesh.v1.GraphTiming
  */
 export type GraphTiming = Message<"transitmesh.v1.GraphTiming"> & {
@@ -1488,11 +1620,15 @@ export type GraphTiming = Message<"transitmesh.v1.GraphTiming"> & {
   status: GraphTiming_Status;
 
   /**
+   * Number of calls to this graph.
+   *
    * @generated from field: uint32 calls = 4;
    */
   calls: number;
 
   /**
+   * Cumulative call time for this graph in milliseconds.
+   *
    * @generated from field: uint32 ms = 5;
    */
   ms: number;
@@ -1506,7 +1642,7 @@ export const GraphTimingSchema: GenMessage<GraphTiming> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 14);
 
 /**
- * Why the graph was selected.
+ * Reason the core selected this graph.
  *
  * @generated from enum transitmesh.v1.GraphTiming.Role
  */
@@ -1517,14 +1653,15 @@ export const GraphTiming_Role = {
   UNSPECIFIED: 0,
 
   /**
-   * It has a stop within walking distance of the origin or destination.
+   * The graph serves a stop reachable from the origin or destination on foot, by
+   * vehicle or through a selected place.
    *
    * @generated from enum value: ROLE_ENDPOINT = 1;
    */
   ENDPOINT: 1,
 
   /**
-   * It has stops between the two and connects to an endpoint graph.
+   * The graph has stops in the search corridor and connects to an endpoint graph.
    *
    * @generated from enum value: ROLE_BRIDGE = 2;
    */
@@ -1532,7 +1669,7 @@ export const GraphTiming_Role = {
 } as const;
 
 /**
- * Why the graph was selected.
+ * Reason the core selected this graph.
  *
  * @generated from enum transitmesh.v1.GraphTiming.Role
  */
@@ -1545,6 +1682,8 @@ export const GraphTiming_RoleSchema: GenEnum<GraphTiming_Role> = /*@__PURE__*/
   enumDesc(file_transitmesh_v1_planner, 14, 0);
 
 /**
+ * Outcome of querying or checking this graph for the plan.
+ *
  * @generated from enum transitmesh.v1.GraphTiming.Status
  */
 export const GraphTiming_Status = {
@@ -1554,26 +1693,28 @@ export const GraphTiming_Status = {
   UNSPECIFIED: 0,
 
   /**
+   * The core used the graph in the search.
+   *
    * @generated from enum value: STATUS_USED = 1;
    */
   USED: 1,
 
   /**
-   * No trip runs in the search window.
+   * The service calendar check found no active service for the search.
    *
    * @generated from enum value: STATUS_NO_SERVICE = 2;
    */
   NO_SERVICE: 2,
 
   /**
-   * The departure date is outside its timetable.
+   * The requested date falls outside the feed's validity period.
    *
    * @generated from enum value: STATUS_OUT_OF_RANGE = 3;
    */
   OUT_OF_RANGE: 3,
 
   /**
-   * A call failed. See `PlanResponse.warnings`.
+   * A graph call failed. See `PlanResponse.warnings` for details.
    *
    * @generated from enum value: STATUS_FAILED = 4;
    */
@@ -1581,6 +1722,8 @@ export const GraphTiming_Status = {
 } as const;
 
 /**
+ * Outcome of querying or checking this graph for the plan.
+ *
  * @generated from enum transitmesh.v1.GraphTiming.Status
  */
 export type GraphTiming_Status = (typeof GraphTiming_Status)[keyof typeof GraphTiming_Status] | UnknownEnum;
@@ -1592,71 +1735,79 @@ export const GraphTiming_StatusSchema: GenEnum<GraphTiming_Status> = /*@__PURE__
   enumDesc(file_transitmesh_v1_planner, 14, 1);
 
 /**
+ * Remaining transit rides and travel constraints for an itinerary refresh.
+ *
  * @generated from message transitmesh.v1.RefreshItineraryRequest
  */
 export type RefreshItineraryRequest = Message<"transitmesh.v1.RefreshItineraryRequest"> & {
   /**
-   * The rides that are left, in order: the one under way first, without those
-   * that are over. 1 to 20.
+   * Remaining rides in travel order, from 1 to 20 entries. Start with the ride in
+   * progress, if any, and omit completed rides.
    *
    * @generated from field: repeated transitmesh.v1.ItineraryRide rides = 1;
    */
   rides: ItineraryRide[];
 
   /**
-   * When the traveller can be at the stop where the first ride starts, as
-   * `PlanRequest.departure`. Who is there already sends the time when they got
-   * there, not the present one: with that the ride would be lost as soon as its
-   * timetable is over, and the vehicle may just be late. Empty: on board of the
-   * first ride already.
+   * Time the traveller can reach the first boarding stop, in the format of
+   * `PlanRequest.departure`. If already there, keep sending the time the traveller
+   * reached the stop. Updating that time to the present could mark a delayed vehicle
+   * as missed after its scheduled departure. Leave empty when the traveller is
+   * already aboard the first ride.
    *
    * @generated from field: string ready_at = 2;
    */
   readyAt: string;
 
   /**
-   * Also list the `alternatives` of the rides that have not begun. It costs the
-   * server more than the rest: ask for them when they are to be shown.
+   * Requests `alternatives` for rides the traveller has yet to board. These require
+   * additional graph queries, so request them only when displaying them.
    *
    * @generated from field: bool alternatives = 3;
    */
   alternatives: boolean;
 
   /**
-   * As in `PlanRequest`, and best the same as in the plan of the journey: the
-   * other departures are none of these modes, and the walks between the stops of a
-   * place take as long as at this speed. The rides stay as they are.
+   * Modes to exclude from alternative departures, as in `PlanRequest`. Reuse the
+   * original plan's exclusions. The core preserves the requested rides.
    *
    * @generated from field: repeated transitmesh.v1.Mode avoid_modes = 4;
    */
   avoidModes: Mode[];
 
   /**
+   * Walking speed for transfers to alternative stops. Use the speed from the original
+   * plan.
+   *
    * @generated from field: optional double walk_speed_mps = 5;
    */
   walkSpeedMps?: number | undefined;
 
   /**
-   * Where the journey ends, as in `PlanRequest`: with them the `walk_after_s` of the
-   * other departures of the last ride goes straight there, and is 0 at a stop of
-   * `to_place`. Without them it goes from another stop by way of that of the ride, and
-   * so it does when that is shorter, maybe with a shared vehicle that stands there.
-   * The `walk_after_s` of the ride itself stays, also in the `arrival`.
+   * Destination coordinates for computing `walk_after_s` on alternatives to the final
+   * ride, as in `PlanRequest`. Without a destination, the core routes from a
+   * different alighting stop via the original stop. It also uses that route if
+   * faster, for example when a shared vehicle is available there. The original ride's
+   * `walk_after_s` still determines the reported `arrival`.
    *
    * @generated from field: transitmesh.v1.LatLon to = 6;
    */
   to?: LatLon | undefined;
 
   /**
+   * Destination place used for final alternatives. Stops within `to_place` require
+   * 0 seconds of walking unless the traveller must retrieve a parked vehicle.
+   *
    * @generated from field: transitmesh.v1.StopRef to_place = 7;
    */
   toPlace?: StopRef | undefined;
 
   /**
-   * As in `PlanRequest`, when the journey uses it, with that one use in `uses`:
-   * not USE_WHOLE_WAY, which has no rides. With USE_ON_BOARD the other departures
-   * take the bicycle. With it, and with `parked_at`, the ways to `to` and those to
-   * and from other stops take as long as with the vehicle.
+   * The traveller's own vehicle as specified in `PlanRequest`, with exactly the
+   * itinerary's use in `uses`. USE_WHOLE_WAY has no rides to refresh. With
+   * USE_ON_BOARD all alternatives must permit bicycles. Travel times between stops
+   * and to `to` account for the bicycle. With `parked_at`, the final connection to
+   * the destination includes retrieving the vehicle.
    *
    * @generated from field: transitmesh.v1.OwnVehicle own_vehicle = 8;
    */
@@ -1671,56 +1822,67 @@ export const RefreshItineraryRequestSchema: GenMessage<RefreshItineraryRequest> 
   messageDesc(file_transitmesh_v1_planner, 15);
 
 /**
- * A ride of the journey, with the names it has in its `Leg`.
+ * One remaining transit leg, identified by the values in its `Leg` message.
  *
  * @generated from message transitmesh.v1.ItineraryRide
  */
 export type ItineraryRide = Message<"transitmesh.v1.ItineraryRide"> & {
   /**
+   * Feed serving the ride.
+   *
    * @generated from field: string feed_id = 1;
    */
   feedId: string;
 
   /**
+   * Trip identifier within that feed.
+   *
    * @generated from field: string trip_id = 2;
    */
   tripId: string;
 
   /**
-   * YYYY-MM-DD.
+   * Service date of this trip instance in YYYY-MM-DD format.
    *
    * @generated from field: string service_date = 3;
    */
   serviceDate: string;
 
   /**
+   * Zero-based boarding index in the trip's stop sequence.
+   *
    * @generated from field: uint32 from_index = 4;
    */
   fromIndex: number;
 
   /**
+   * Zero-based alighting index, strictly greater than the boarding index.
+   *
    * @generated from field: uint32 to_index = 5;
    */
   toIndex: number;
 
   /**
-   * Seconds after the ride to the stop of the next one, or to the destination, on
-   * foot or with a vehicle. As in the plan, or as the client expects them.
+   * Seconds from alighting to the next boarding stop or the destination, on foot or
+   * by vehicle. Supply the planned duration or the client's current estimate, at most
+   * 86400 seconds.
    *
    * @generated from field: uint32 walk_after_s = 6;
    */
   walkAfterS: number;
 
   /**
-   * `stop_id` of the two stops. When they are set and the trip has other stops
-   * there, it is another version of the trip, and the ride is STATE_UNKNOWN. A
-   * new platform of the same station is not another stop.
+   * Boarding `stop_id` from the original leg. If either supplied stop ID no longer
+   * matches the call at its index, the ride becomes STATE_UNKNOWN. A platform change
+   * within the same parent station still matches.
    *
    * @generated from field: optional string from_stop_id = 7;
    */
   fromStopId?: string | undefined;
 
   /**
+   * Alighting stop ID from the original leg, checked like the boarding stop ID.
+   *
    * @generated from field: optional string to_stop_id = 8;
    */
   toStopId?: string | undefined;
@@ -1734,30 +1896,31 @@ export const ItineraryRideSchema: GenMessage<ItineraryRide> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 16);
 
 /**
+ * Current status of all requested rides and the expected destination arrival.
+ *
  * @generated from message transitmesh.v1.RefreshItineraryResponse
  */
 export type RefreshItineraryResponse = Message<"transitmesh.v1.RefreshItineraryResponse"> & {
   /**
-   * One for each ride of the request, in the same order.
+   * One update per ride, in request order.
    *
    * @generated from field: repeated transitmesh.v1.RideUpdate rides = 1;
    */
   rides: RideUpdate[];
 
   /**
-   * At the destination, RFC 3339 with the offset at the last stop. Not set when
-   * the journey does not work any more, or when a ride of it is not known: a ride
-   * that is not STATE_SCHEDULED or STATE_LIVE, a skipped stop at its start or end,
-   * a change that is lost.
+   * Expected destination arrival in RFC 3339 format with the offset at the last stop.
+   * The core omits it if any ride is neither STATE_SCHEDULED nor STATE_LIVE, a
+   * required boarding or alighting stop is skipped, or a connection is lost.
    *
    * @generated from field: optional string arrival = 2;
    */
   arrival?: string | undefined;
 
   /**
-   * About how old the real-time data of the rides in STATE_LIVE is: the time
-   * since a vehicle of their feed last sent its position, of the feed where that
-   * is longest ago. Not set when no such feed has positions.
+   * Approximate age of real-time data in seconds. For each feed with a ride in
+   * STATE_LIVE, the core takes the newest vehicle position in that feed, then reports
+   * the greatest age across feeds. Absent when none of those feeds reports positions.
    *
    * @generated from field: optional uint32 realtime_age_s = 3;
    */
@@ -1772,6 +1935,8 @@ export const RefreshItineraryResponseSchema: GenMessage<RefreshItineraryResponse
   messageDesc(file_transitmesh_v1_planner, 17);
 
 /**
+ * Updated times, stops and connection status for one requested ride.
+ *
  * @generated from message transitmesh.v1.RideUpdate
  */
 export type RideUpdate = Message<"transitmesh.v1.RideUpdate"> & {
@@ -1781,74 +1946,80 @@ export type RideUpdate = Message<"transitmesh.v1.RideUpdate"> & {
   state: RideUpdate_State;
 
   /**
-   * At the two stops of the ride, RFC 3339 with the offset at each of them, as
-   * every time of this message. Best known: predicted, else from the
-   * timetable. The predictions for a stop usually end when the vehicle has left
-   * it: `departure` is then the last one.
+   * Best available departure time at the boarding stop. Timestamps use RFC 3339 with
+   * the local offset at each stop. The core uses predictions when available and
+   * scheduled times otherwise. After the vehicle leaves a stop, `departure` usually
+   * retains its last prediction.
    *
    * @generated from field: optional string departure = 2;
    */
   departure?: string | undefined;
 
   /**
+   * Best available arrival time at the alighting stop.
+   *
    * @generated from field: optional string arrival = 3;
    */
   arrival?: string | undefined;
 
   /**
-   * Times of the timetable, in STATE_LIVE. Not set for an added trip.
+   * Scheduled departure for a ride in STATE_LIVE. Absent for added trips.
    *
    * @generated from field: optional string scheduled_departure = 4;
    */
   scheduledDeparture?: string | undefined;
 
   /**
+   * Scheduled arrival for a live ride with a timetable.
+   *
    * @generated from field: optional string scheduled_arrival = 5;
    */
   scheduledArrival?: string | undefined;
 
   /**
-   * Every stop from the first to the last of the ride, both included. When the
-   * first or the last one is REALTIME_STATE_CANCELED, the vehicle runs but does
-   * not stop there.
+   * All stops from boarding to alighting, inclusive. On a trip still in service,
+   * REALTIME_STATE_CANCELED at either endpoint indicates a skipped stop.
    *
    * @generated from field: repeated transitmesh.v1.StopUpdate stops = 6;
    */
   stops: StopUpdate[];
 
   /**
-   * In force during the ride, for the trip, its route or the two stops.
+   * Alerts active during the ride that affect the trip, its route or either endpoint.
    *
    * @generated from field: repeated transitmesh.v1.Alert alerts = 7;
    */
   alerts: Alert[];
 
   /**
-   * The vehicle that runs the trip, when the feed says where it is.
+   * Latest vehicle position matching both the trip and its service date, if
+   * available.
    *
    * @generated from field: transitmesh.v1.VehiclePosition vehicle = 8;
    */
   vehicle?: VehiclePosition | undefined;
 
   /**
-   * Whether the traveller gets on in time. Not set when on board already, or
-   * when this ride or the one before cannot be taken or is not known.
+   * Assessment of whether the traveller can board in time. Absent when the traveller
+   * is already aboard or this ride or the preceding ride is unknown or unusable.
    *
    * @generated from field: transitmesh.v1.Change change = 9;
    */
   change?: Change | undefined;
 
   /**
-   * Other departures the traveller can still catch between the two places,
-   * as in `Leg.alternatives`. The search ends two hours after the last ride
-   * for which the core looks for alternatives has arrived, or after the
-   * traveller can be at its stop if that is later.
-   * A canceled or missed ride can have alternatives. There are none if the
-   * traveller is already on board, this ride or the preceding one is not known,
-   * the preceding ride cannot be taken, or this ride leaves more than 24 hours
-   * before or after the traveller can be at its stop.
-   * After a lost connection, the next ride's alternatives assume the traveller
-   * still caught this ride. Ask again with the ride they actually took.
+   * Alternative departures still reachable between the same places, as in
+   * `Leg.alternatives`. The schedule window extends two hours beyond the latest
+   * arrival or boarding readiness time among rides considered for alternatives,
+   * subject to the graph's maximum window of 36 hours.
+   *
+   * Canceled or missed rides may have alternatives. The core omits alternatives for a
+   * ride already in progress, an unknown ride, a ride following an unknown or
+   * unusable ride, or a ride departing more than 24 hours before or after the
+   * traveller can reach the boarding stop.
+   *
+   * After a missed connection, alternatives for the next ride assume the traveller
+   * caught the missed ride. Refresh again with the ride actually taken.
    *
    * @generated from field: repeated transitmesh.v1.LegAlternative alternatives = 10;
    */
@@ -1863,6 +2034,8 @@ export const RideUpdateSchema: GenMessage<RideUpdate> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 18);
 
 /**
+ * Availability and real-time status of the ride.
+ *
  * @generated from enum transitmesh.v1.RideUpdate.State
  */
 export const RideUpdate_State = {
@@ -1872,40 +2045,42 @@ export const RideUpdate_State = {
   UNSPECIFIED: 0,
 
   /**
-   * The times are those of the timetable: nothing else is known. A ride goes back
-   * to this from STATE_LIVE when what the source said is given up, at the latest 10
-   * minutes after its last answer with the trip. The vehicle is not on time again:
-   * on board, keep its last live times.
+   * Only scheduled times are available. A ride may revert from STATE_LIVE when
+   * predictions expire, at most 10 minutes after the last update containing the
+   * trip. This does not confirm that the vehicle is on time. If the traveller is
+   * aboard, retain the last live predictions.
    *
    * @generated from enum value: STATE_SCHEDULED = 1;
    */
   SCHEDULED: 1,
 
   /**
-   * At least one stop of the ride is predicted or measured. When it is one in
-   * between, `departure` and `arrival` can be those of the timetable.
+   * At least one stop has updated times, an assigned platform or added service.
+   * If only intermediate stops have updates, `departure` and `arrival` may still
+   * be scheduled times.
    *
    * @generated from enum value: STATE_LIVE = 2;
    */
   LIVE: 2,
 
   /**
-   * The trip does not run. The times are those of the timetable.
+   * The trip is canceled. The response shows scheduled times.
    *
    * @generated from enum value: STATE_CANCELED = 3;
    */
   CANCELED: 3,
 
   /**
-   * The feed has no such ride on that day, or not any more. Look for another
-   * journey. Nothing else is set.
+   * The trip or requested stops no longer match the timetable for this service
+   * date. Plan a new journey. All other fields are absent or empty.
    *
    * @generated from enum value: STATE_UNKNOWN = 4;
    */
   UNKNOWN: 4,
 
   /**
-   * The feed did not answer. The last times still count. Nothing else is set.
+   * The feed is unavailable or failed to respond. Keep the last known times. All
+   * other fields are absent or empty.
    *
    * @generated from enum value: STATE_UNAVAILABLE = 5;
    */
@@ -1913,6 +2088,8 @@ export const RideUpdate_State = {
 } as const;
 
 /**
+ * Availability and real-time status of the ride.
+ *
  * @generated from enum transitmesh.v1.RideUpdate.State
  */
 export type RideUpdate_State = (typeof RideUpdate_State)[keyof typeof RideUpdate_State] | UnknownEnum;
@@ -1924,42 +2101,50 @@ export const RideUpdate_StateSchema: GenEnum<RideUpdate_State> = /*@__PURE__*/
   enumDesc(file_transitmesh_v1_planner, 18, 0);
 
 /**
+ * Updated information for one stop on a requested ride.
+ *
  * @generated from message transitmesh.v1.StopUpdate
  */
 export type StopUpdate = Message<"transitmesh.v1.StopUpdate"> & {
   /**
+   * Identifier of the actual stop, including any platform change.
+   *
    * @generated from field: string stop_id = 1;
    */
   stopId: string;
 
   /**
+   * Best available arrival time at this stop.
+   *
    * @generated from field: string arrival = 2;
    */
   arrival: string;
 
   /**
-   * Not set when it is the same as `arrival`.
+   * Best available departure time, omitted if equal to `arrival`.
    *
    * @generated from field: optional string departure = 3;
    */
   departure?: string | undefined;
 
   /**
-   * REALTIME_STATE_CANCELED: the vehicle skips this stop.
+   * Status of this call. REALTIME_STATE_CANCELED indicates a skipped stop or a
+   * canceled trip.
    *
    * @generated from field: transitmesh.v1.RealtimeState realtime_state = 4;
    */
   realtimeState: RealtimeState;
 
   /**
-   * Only when `stop_id` is another platform than in the timetable: its name, and
-   * the code shown to passengers there, as in `Stop`, if the feed has one.
+   * Name of the assigned platform when `stop_id` differs from the scheduled platform.
    *
    * @generated from field: optional string name = 5;
    */
   name?: string | undefined;
 
   /**
+   * Passenger-facing code of the reassigned platform, if supplied in `Stop`.
+   *
    * @generated from field: optional string code = 6;
    */
   code?: string | undefined;
@@ -1973,14 +2158,16 @@ export const StopUpdateSchema: GenMessage<StopUpdate> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 19);
 
 /**
- * From being at the stop to the departure of a ride: after `ready_at` for the
- * first one, after the arrival of the ride before and the walk for the others.
+ * Time available before boarding and the resulting connection assessment. For the
+ * first ride, time starts at `ready_at`. For later rides, it starts after the
+ * preceding arrival and transfer walk.
  *
  * @generated from message transitmesh.v1.Change
  */
 export type Change = Message<"transitmesh.v1.Change"> & {
   /**
-   * Negative when the traveller is there too late.
+   * Seconds between reaching the boarding stop and departure. A negative value
+   * indicates a missed connection.
    *
    * @generated from field: int32 spare_s = 1;
    */
@@ -2000,6 +2187,8 @@ export const ChangeSchema: GenMessage<Change> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 20);
 
 /**
+ * Assessment of whether the traveller can catch this departure.
+ *
  * @generated from enum transitmesh.v1.Change.Verdict
  */
 export const Change_Verdict = {
@@ -2009,20 +2198,24 @@ export const Change_Verdict = {
   UNSPECIFIED: 0,
 
   /**
+   * The available time meets the transfer requirements and the connection is not
+   * tight.
+   *
    * @generated from enum value: VERDICT_SAFE = 1;
    */
   SAFE: 1,
 
   /**
-   * Less than the 60 seconds that a plan asks for, or little and the next
-   * departure arrives more than 30 minutes later, as `Leg.tight_change`.
+   * The traveller can still board but has less than the minimum transfer time of
+   * 60 seconds, or little time to spare and a delay of more than 30 minutes if
+   * the connection is missed (see `Leg.tight_change`).
    *
    * @generated from enum value: VERDICT_TIGHT = 2;
    */
   TIGHT: 2,
 
   /**
-   * The vehicle leaves before the traveller is there.
+   * The vehicle departs before the traveller can reach the boarding stop.
    *
    * @generated from enum value: VERDICT_LOST = 3;
    */
@@ -2030,6 +2223,8 @@ export const Change_Verdict = {
 } as const;
 
 /**
+ * Assessment of whether the traveller can catch this departure.
+ *
  * @generated from enum transitmesh.v1.Change.Verdict
  */
 export type Change_Verdict = (typeof Change_Verdict)[keyof typeof Change_Verdict] | UnknownEnum;
@@ -2041,6 +2236,8 @@ export const Change_VerdictSchema: GenEnum<Change_Verdict> = /*@__PURE__*/
   enumDesc(file_transitmesh_v1_planner, 20, 0);
 
 /**
+ * Request for current server coverage and capabilities.
+ *
  * @generated from message transitmesh.v1.GetInfoRequest
  */
 export type GetInfoRequest = Message<"transitmesh.v1.GetInfoRequest"> & {
@@ -2054,45 +2251,50 @@ export const GetInfoRequestSchema: GenMessage<GetInfoRequest> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 21);
 
 /**
+ * Street coverage, planning time zone, feed metadata and available vehicle options.
+ *
  * @generated from message transitmesh.v1.GetInfoResponse
  */
 export type GetInfoResponse = Message<"transitmesh.v1.GetInfoResponse"> & {
   /**
-   * Extent of the street network: the area where `Plan` can succeed.
+   * Extent of the street network used by `Plan`.
    *
    * @generated from field: transitmesh.v1.BoundingBox bbox = 1;
    */
   bbox?: BoundingBox | undefined;
 
   /**
-   * IANA name of the timezone used for a `departure` without offset.
+   * IANA time zone used to interpret a `departure` without an offset.
    *
    * @generated from field: string timezone = 2;
    */
   timezone: string;
 
   /**
+   * Active feeds in configuration order, then dynamic feeds in registration order.
+   *
    * @generated from field: repeated transitmesh.v1.Feed feeds = 3;
    */
   feeds: Feed[];
 
   /**
-   * Texts that a map of this data must show.
+   * Attribution lines that clients must display on maps that use this data.
    *
    * @generated from field: repeated string attributions = 4;
    */
   attributions: string[];
 
   /**
-   * Optional graphs that did not answer at startup.
+   * Optional static graphs still unavailable after the startup deadline.
    *
    * @generated from field: repeated string unavailable_feeds = 5;
    */
   unavailableFeeds: string[];
 
   /**
-   * What `PlanRequest.own_vehicle` can ask for on this server: no other vehicle or
-   * use finds anything. USE_ON_BOARD needs a feed with `Feed.bicycles`.
+   * Vehicle modes and uses available through `PlanRequest.own_vehicle` on this
+   * server. Other combinations yield no matching itinerary. USE_ON_BOARD requires a
+   * feed with `Feed.bicycles` enabled.
    *
    * @generated from field: repeated transitmesh.v1.OwnVehicleUses own_vehicles = 6;
    */
@@ -2107,6 +2309,8 @@ export const GetInfoResponseSchema: GenMessage<GetInfoResponse> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 22);
 
 /**
+ * Permitted uses of one vehicle mode on this server.
+ *
  * @generated from message transitmesh.v1.OwnVehicleUses
  */
 export type OwnVehicleUses = Message<"transitmesh.v1.OwnVehicleUses"> & {
@@ -2129,10 +2333,14 @@ export const OwnVehicleUsesSchema: GenMessage<OwnVehicleUses> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 23);
 
 /**
+ * A timetable dataset served by one graph in the active planner.
+ *
  * @generated from message transitmesh.v1.Feed
  */
 export type Feed = Message<"transitmesh.v1.Feed"> & {
   /**
+   * Identifier of this feed within the planner.
+   *
    * @generated from field: string feed_id = 1;
    */
   feedId: string;
@@ -2143,13 +2351,15 @@ export type Feed = Message<"transitmesh.v1.Feed"> & {
   name: string;
 
   /**
-   * First and last day of the timetable, "YYYY-MM-DD".
+   * First service date in "YYYY-MM-DD" format, inclusive.
    *
    * @generated from field: string valid_from = 3;
    */
   validFrom: string;
 
   /**
+   * Last service date, inclusive, in the same format.
+   *
    * @generated from field: string valid_to = 4;
    */
   validTo: string;
@@ -2160,33 +2370,37 @@ export type Feed = Message<"transitmesh.v1.Feed"> & {
   licence?: Licence | undefined;
 
   /**
-   * Extent of the stops linked to the street network. Not set if none is.
+   * Bounding box of stops linked to the street network. Absent if no stops are
+   * linked.
    *
    * @generated from field: transitmesh.v1.BoundingBox bbox = 6;
    */
   bbox?: BoundingBox | undefined;
 
   /**
-   * Stops linked to the street network.
+   * Number of stops linked to the street network.
    *
    * @generated from field: uint32 stop_count = 7;
    */
   stopCount: number;
 
   /**
+   * Distinct modes served by the feed.
+   *
    * @generated from field: repeated transitmesh.v1.Mode modes = 8;
    */
   modes: Mode[];
 
   /**
-   * Feeds that can be reached from this one on foot between two stops.
+   * Feeds connected to this feed by at least one walking transfer between stops.
    *
    * @generated from field: repeated string connected_feeds = 9;
    */
   connectedFeeds: string[];
 
   /**
-   * At least one of its trips takes a bicycle, as `Leg.bicycles` has it.
+   * Indicates whether at least one trip permits an unfolded bicycle under the rules
+   * for `Leg.bicycles`.
    *
    * @generated from field: bool bicycles = 10;
    */
@@ -2201,19 +2415,20 @@ export const FeedSchema: GenMessage<Feed> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 24);
 
 /**
- * Journey planning over all loaded feeds.
+ * Plans journeys across all loaded feeds and updates selected itineraries.
  *
- * Errors use the gRPC status codes. The `tm-error-code` trailer holds the
- * error code of the TransitMesh contract (for example `outside_coverage`).
+ * Application errors include a gRPC status and the TransitMesh error code in the
+ * `tm-error-code` trailer, for example `outside_coverage`.
  *
  * @generated from service transitmesh.v1.PlannerService
  */
 export const PlannerService: GenService<{
   /**
-   * The best journeys between two points. `date_out_of_range` when there is none
-   * because no feed near one of them has a timetable for the date: the message has
-   * the dates of those feeds, when that is so near both only for the point whose
-   * timetable ends first.
+   * Finds itineraries between an origin and a destination. The core returns
+   * `date_out_of_range` if no feed covers the date. If the search finds no itinerary,
+   * the same error applies when an endpoint has nearby feeds but none covers the
+   * date. The message lists the relevant validity periods. If both endpoints qualify,
+   * it reports only the endpoint whose last timetable expires first.
    *
    * @generated from rpc transitmesh.v1.PlannerService.Plan
    */
@@ -2223,12 +2438,12 @@ export const PlannerService: GenService<{
     output: typeof PlanResponseSchema;
   },
   /**
-   * How a chosen journey stands now: the times of its rides, whether every
-   * change still works, and what else could be taken. It does not search.
+   * Updates ride times, checks connections and optionally lists alternative
+   * departures for a selected itinerary. The core runs no new journey search.
    *
-   * For a client that follows a journey under way, every 20 to 60 seconds. The
-   * rides hold no position of the traveller, and the server keeps nothing about
-   * them.
+   * Clients tracking a journey in progress can refresh every 20 to 60 seconds. The
+   * request contains no traveller position. The server retains no itinerary state
+   * between calls.
    *
    * @generated from rpc transitmesh.v1.PlannerService.RefreshItinerary
    */
@@ -2238,7 +2453,7 @@ export const PlannerService: GenService<{
     output: typeof RefreshItineraryResponseSchema;
   },
   /**
-   * Coverage, timezone and feeds of this server.
+   * Returns the server's geographic coverage, planning time zone and loaded feeds.
    *
    * @generated from rpc transitmesh.v1.PlannerService.GetInfo
    */
