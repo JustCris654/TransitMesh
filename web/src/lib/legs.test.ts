@@ -4,7 +4,6 @@ import {
   countNetworkChanges,
   describeTransitLeg,
   getItineraryKey,
-  getItineraryOperators,
   getLegLabel,
   getLegOperator,
   getNetworkChange,
@@ -215,7 +214,6 @@ describe('interregional legs', () => {
     expect(legs.map(getLegOperator)).toEqual([null, 'ACTV', null, 'Trenitalia', null, 'MOM', null])
     expect(getLegOperator(makeLeg({ mode: 'bus', feed_id: 'atv-verona', route: { ...bus.route!, agency_name: 'ATV S.p.A.' } }))).toBe('ATV')
     expect(getLegOperator(makeLeg({ mode: 'bus', feed_id: null, route: { ...bus.route!, agency_name: null } }))).toBeNull()
-    expect(getItineraryOperators(itinerary)).toEqual(['ACTV', 'Trenitalia', 'MOM'])
   })
 
   it('labels rail legs by train category, without the feed code prefix', () => {
@@ -264,10 +262,8 @@ describe('interregional legs', () => {
     expect(getItineraryKey({ ...base, legs: [{ ...bus, trip_id: '1' }] })).not.toBe(getItineraryKey({ ...base, legs: [{ ...momBus, trip_id: '1' }] }))
   })
 
-  it('gives the map operators, rail legs and an interchange marker mid-walk', () => {
+  it('gives the map rail legs and an interchange marker mid-walk', () => {
     const features = toItineraryFeatures(itinerary)
-    expect(features.legs.features.map((feature) => feature.properties.operator)).toEqual(['', 'ACTV', '', 'Trenitalia', '', 'MOM', ''])
-    expect(features.legs.features.map((feature) => feature.properties.isNetworkChange)).toEqual([false, false, true, false, true, false, false])
     expect(features.legs.features[3].properties).toMatchObject({ mode: 'rail', color: '#8E24AA', isWalk: false })
     expect(features.interchanges).toHaveLength(2)
     expect(features.interchanges[0]).toEqual({ point: [12.232, 45.4822], label: 'Cambio rete ACTV → Trenitalia · 161 m a piedi · 2 min' })

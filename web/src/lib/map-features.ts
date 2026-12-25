@@ -9,17 +9,12 @@ import { getParkingLabel, isParkingPlace, splitPushed } from './own-vehicle.ts'
 export type StopKind = 'board' | 'alight' | 'intermediate'
 
 export interface LegFeatureProperties {
-  legIndex: number
   mode: Mode
   color: string
   /** On foot, also beside the own vehicle. */
   isWalk: boolean
   /** Ridden on a shared vehicle. */
   isShared: boolean
-  /** Operator of a transit leg, `''` for walks or when unknown. */
-  operator: string
-  /** The walk is an interchange between two networks. */
-  isNetworkChange: boolean
 }
 
 /** Where an itinerary switches network, for a map marker. */
@@ -60,7 +55,7 @@ export interface ItineraryFeatures {
   parkings: ParkingMarker[]
 }
 
-export const EMPTY_FEATURES: ItineraryFeatures = {
+const EMPTY_FEATURES: ItineraryFeatures = {
   legs: { type: 'FeatureCollection', features: [] },
   stops: { type: 'FeatureCollection', features: [] },
   interchanges: [],
@@ -76,18 +71,15 @@ export const EMPTY_FEATURES: ItineraryFeatures = {
  */
 export function toItineraryFeatures(itinerary: Itinerary | null): ItineraryFeatures {
   if (!itinerary) return EMPTY_FEATURES
-  const legFeatures = itinerary.legs.flatMap((leg, legIndex) =>
+  const legFeatures = itinerary.legs.flatMap((leg) =>
     splitPushed(leg).map(({ coordinates, isPushed }): Feature<GeoLineString, LegFeatureProperties> => ({
       type: 'Feature',
       geometry: { type: 'LineString', coordinates },
       properties: {
-        legIndex,
         mode: leg.mode,
         color: resolveLegColors(leg).color,
         isWalk: leg.mode === 'walk' || isPushed,
         isShared: isSharedLeg(leg),
-        operator: getLegOperator(leg) ?? '',
-        isNetworkChange: leg.mode === 'walk' && getNetworkChange({ legs: itinerary.legs, index: legIndex }) !== null,
       },
     })),
   )
