@@ -156,9 +156,23 @@ export function MapView({
     const showPopup = (popup: Popup) => {
       popupRef.current = popup.addTo(map)
       // Runs at once, and again when more content makes the popup grow.
-      const observer = new ResizeObserver(() => placePopup({ map, popup }))
+      const legend = document.querySelector('.legend')
+      const checkOverlap = () => {
+        const board = popup.getElement()
+        const bounds = legend?.getBoundingClientRect()
+        if (!bounds || !board.querySelector('.departures')) return
+        const rect = board.getBoundingClientRect()
+        legend?.classList.toggle('is-covered', rect.left < bounds.right && rect.right > bounds.left && rect.top < bounds.bottom && rect.bottom > bounds.top)
+      }
+      const observer = new ResizeObserver(() => {
+        placePopup({ map, popup })
+        checkOverlap()
+      })
       observer.observe(popup.getElement())
+      map.on('move', checkOverlap)
       popup.on('close', () => {
+        map.off('move', checkOverlap)
+        legend?.classList.remove('is-covered')
         observer.disconnect()
         if (popupRef.current === popup) popupRef.current = null
       })
@@ -504,12 +518,15 @@ function placePopup({ map, popup }: { map: MapLibreMap; popup: Popup }) {
   if (shift[0] !== 0 || shift[1] !== 0) map.panBy(shift, { duration: 250 })
 }
 
-/** The part of the map that neither the panel nor the legend covers. */
 function getFreeArea() {
-  const legend = document.querySelector('.legend')?.getBoundingClientRect()
-  if (window.innerWidth >= 768) return { top: 8, right: legend ? window.innerWidth - legend.left + 8 : 60, bottom: 8, left: 416 }
-  // An open list of networks leaves no room below: it may cover a popup.
-  return { top: Math.min(136, legend ? legend.bottom + 6 : 8), right: 8, bottom: Math.round(window.innerHeight * 0.55), left: 8 }
+  const panel = document.querySelector('.panel')?.getBoundingClientRect()
+  if (window.innerWidth >= 768) {
+    const left = (panel?.right ?? 400) + 16
+    const legend = document.querySelector('.legend')?.getBoundingClientRect()
+    if (legend && legend.left - left < 340) return { top: legend.bottom + 8, right: 8, bottom: 8, left }
+    return { top: 8, right: legend ? window.innerWidth - legend.left + 8 : 48, bottom: 8, left }
+  }
+  return { top: 8, right: 8, bottom: Math.ceil(window.innerHeight - (panel?.top ?? 0)) + 8, left: 8 }
 }
 
 const COVERAGE_SOURCE = 'coverage'
