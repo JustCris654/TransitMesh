@@ -59,7 +59,60 @@ curl -s http://127.0.0.1:8080/info |
 ```
 
 ```json
-@@info
+{
+  "bbox": [
+    5.5749071,
+    49.3820489,
+    6.5340087,
+    50.1852719
+  ],
+  "timezone": "Europe/Berlin",
+  "attributions": [
+    "© OpenStreetMap contributors (ODbL)",
+    "Administration des transports publics, Luxembourg",
+    "TGL, réseau de transport du Grand Longwy"
+  ],
+  "own_vehicles": [
+    {
+      "mode": "bicycle",
+      "uses": [
+        "whole_way",
+        "park"
+      ]
+    },
+    {
+      "mode": "scooter",
+      "uses": [
+        "whole_way",
+        "park"
+      ]
+    }
+  ],
+  "longwy": {
+    "feed_id": "longwy",
+    "name": "TGL Longwy",
+    "valid_from": "2026-06-29",
+    "valid_to": "2027-07-03",
+    "licence": {
+      "name": "Licence Ouverte 2.0",
+      "url": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+      "attribution": "TGL, réseau de transport du Grand Longwy"
+    },
+    "bbox": [
+      5.647135,
+      49.40398,
+      5.9379,
+      49.551195
+    ],
+    "stop_count": 410,
+    "modes": [
+      "bus"
+    ],
+    "connected_feeds": [
+      "luxembourg"
+    ]
+  }
+}
 ```
 
 - `bbox` is the area of the street map: a journey can only start and end there. Each network in `feeds` has a `bbox` of its own, around its stops.
