@@ -301,8 +301,12 @@ async fn predictions_follow_the_specification() {
                 update("R1_0810_FAST", Some(DATE), vec![call(2, at(hm(8, 50))), call(3, None)]),
                 // Late at A, nothing for B, nearly on time at C.
                 update("R1_0805_SLOW", Some(DATE), vec![call(1, delay(1500)), call(3, delay(120))]),
-                // A time that no trip can have.
-                update("R1_0900", Some(DATE), vec![call(10, Some(Prediction::At(0)))]),
+                // An impossible time at B does not end the delay from A.
+                update(
+                    "R1_0900",
+                    Some(DATE),
+                    vec![call(10, delay(300)), call(20, at(hm(33, 10)))],
+                ),
                 // By route and start, as the feed does not have the id. By
                 // stop, with one stop left to serve.
                 TripUpdate {
@@ -339,7 +343,7 @@ async fn predictions_follow_the_specification() {
     assert_eq!(departures("R1_0800"), &[hm(8, 0), hm(8, 0), hm(8, 10)]);
     assert_eq!(departures("R1_0810_FAST"), &[hm(8, 10), hm(8, 50), hm(8, 50)]);
     assert_eq!(departures("R1_0805_SLOW"), &[hm(8, 30), hm(8, 42), hm(8, 42)]);
-    assert_eq!(departures("R1_0900"), &[hm(9, 0), hm(9, 10), hm(9, 20)]);
+    assert_eq!(departures("R1_0900"), &[hm(9, 5), hm(9, 15), hm(9, 25)]);
     assert!(runs(&response, "R1_BACK_0830").is_empty());
 }
 
@@ -413,6 +417,14 @@ async fn a_stop_that_was_passed_keeps_its_time() {
     assert_eq!(departures(&app).await[0], hm(7, 54));
     apply(&state, hm(7, 56), seen(&[(3, hm(8, 9))], Some((2, 0.5))));
     assert_eq!(departures(&app).await[0], hm(7, 54));
+
+    // B left the board early. NO_DATA behind the bus cannot put it back.
+    let (state, app) = start(load_fixture());
+    apply(&state, hm(8, 6), seen(&[(2, hm(8, 7))], None));
+    let mut withdrawn = seen(&[(3, hm(8, 17))], None);
+    withdrawn.trips[0].calls.insert(0, call(2, None));
+    apply(&state, hm(8, 8), withdrawn);
+    assert_eq!(departures(&app).await[1], hm(8, 7));
 
     // The positions fail while the bus is at A, and then it passes B.
     let (state, app) = start(load_fixture());
@@ -502,6 +514,75 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
     (aside.vehicles[0].lat, aside.vehicles[0].lon) = (45.4895, 12.244);
     apply(&state, hm(8, 17), aside);
     assert!(departures(&app).await[1] > hm(8, 17));
+    // A position without a trip update also tells that the bus has left A.
+    for known in [true, false] {
+        let (state, app) = start(load_fixture());
+        let at = MIDNIGHT + i64::from(hm(7, 57));
+        if known {
+            apply(
+                &state,
+                hm(7, 57),
+                Snapshot {
+                    at,
+                    ..seen(&[(1, hm(8, 1))], None)
+                },
+            );
+        }
+        let position = Snapshot {
+            at: at + 60,
+            trips: vec![],
+            ..seen(&[], Some((2, 0.5)))
+        };
+        apply(&state, hm(7, 58), position);
+        assert!(
+            board(&app, "A", hm(7, 59), hm(8, 2)).await.is_empty(),
+            "{known}"
+        );
+    }
+
+    // The position changes only the departure from A, and at 08:04 none.
+    let feed = load_fixture();
+    let position = Arc::new(Snapshot {
+        trips: vec![],
+        ..seen(&[], Some((2, 0.5)))
+    });
+    let overlay = |minutes| {
+        let now = DateTime::from_timestamp(MIDNIGHT + i64::from(hm(8, minutes)), 0).unwrap();
+        tm_graph::realtime::overlay::Overlay::build(
+            &feed,
+            std::slice::from_ref(&position),
+            None,
+            1,
+            now,
+        )
+    };
+    assert!(overlay(4).runs.is_empty());
+    let early = overlay(-2);
+    let run = early.run("R1_0800", date(DATE)).unwrap();
+    use tm_contract::realtime::RealtimeState::{Scheduled, Updated};
+    assert_eq!(run.state, Updated);
+    assert_eq!(run.stop_states, [Updated, Scheduled, Scheduled]);
+
+    // Halfway to B and late, the bus still needs the ride from B to C.
+    let (state, app) = start(load_fixture());
+    let position = Snapshot {
+        trips: vec![],
+        ..seen(&[], Some((2, 0.5)))
+    };
+    apply(&state, hm(8, 27), position);
+    let times = departures(&app).await;
+    assert!(times[1] > hm(8, 27));
+    assert!(times[2] - times[1] >= 600 - 15, "{times:?}");
+
+    // An hour after the last stop, the bus parked at A will not run again.
+    let (state, app) = start(load_fixture());
+    let parked = Snapshot {
+        trips: vec![],
+        ..seen(&[], Some((1, 0.0)))
+    };
+    apply(&state, hm(9, 20), parked);
+    assert!(board(&app, "A", hm(9, 20), hm(9, 30)).await.is_empty());
+
     // Another bus of the run stands at A.
     let (state, app) = start(load_fixture());
     let mut both = seen(&[(2, hm(8, 12))], Some((1, 0.0)));
@@ -535,7 +616,8 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
     ferries.routes.iter_mut().for_each(|r| r.mode = Mode::Ferry);
     let (state, app) = start(ferries);
     apply(&state, hm(8, 4), seen(&[(2, hm(8, 5)), (3, hm(8, 21))], Some((1, 0.5))));
-    for (now, departure) in [(hm(8, 6), hm(8, 10)), (hm(8, 13), hm(8, 14))] {
+    assert_eq!(departures(&app).await[1], hm(8, 9), "a minute early at most");
+    for (now, departure) in [(hm(8, 6), hm(8, 9)), (hm(8, 13), hm(8, 14))] {
         apply(&state, now, seen(&[(3, hm(8, 21))], Some((2, 1.0))));
         assert_eq!(departures(&app).await[1], departure);
     }
@@ -870,9 +952,40 @@ async fn a_run_that_its_source_loses_keeps_its_times_for_a_while() {
     answer(hm(8, 55), vec![]);
     assert_eq!(from_a().await, ["R1_0900 scheduled"]);
     // No source answers any more.
-    answer(hm(8, 56), vec![late]);
-    apply(&state, hm(8, 57), Snapshot::default());
+    answer(hm(8, 56), vec![late.clone()]);
+    // A cached empty message is no sign of life either.
+    let at = MIDNIGHT + i64::from(hm(9, 2));
+    apply(
+        &state,
+        hm(9, 2),
+        Snapshot {
+            at,
+            renewed_at: at - 360,
+            ..Snapshot::default()
+        },
+    );
     assert_eq!(from_a().await, ["R1_0900 scheduled"]);
+    answer(hm(9, 3), vec![late]);
+    apply(&state, hm(9, 4), Snapshot::default());
+    assert_eq!(from_a().await, ["R1_0900 scheduled"]);
+
+    // The source loses the run after the vehicle reached C. It returns to A
+    // for the next round under the same trip ID.
+    let (state, app) = start(load_fixture());
+    for (minute, stop, way) in [(12, 2, 1.0), (18, 3, 2.0)] {
+        let at = MIDNIGHT + i64::from(hm(8, minute));
+        let report = seen(&[(3, hm(8, 21))], Some((stop, way)));
+        apply(&state, hm(8, minute), Snapshot { at, ..report });
+    }
+    let last = departures(&app).await;
+    let at = MIDNIGHT + i64::from(hm(8, 22));
+    let back = Snapshot {
+        at,
+        trips: vec![],
+        ..seen(&[], Some((1, 0.0)))
+    };
+    apply(&state, hm(8, 22), back);
+    assert_eq!(departures(&app).await, last);
 
     // Lost while it waits at its first stop, the bus is still there: until the source has
     // given it up.
@@ -1025,11 +1138,37 @@ async fn a_run_that_two_trips_have_is_listed_once() {
         }
         text
     };
-    let (state, app) = start(load_edited(&[("trips.txt", &trips), ("stop_times.txt", &times)]));
+    let changes =
+        |text: String| text + "WK,20270327,1\nWK,20270328,1\nWK,20271030,1\nWK,20271031,1\n";
+    let (state, app) = start(load_edited(&[
+        ("trips.txt", &trips),
+        ("stop_times.txt", &times),
+        ("calendar_dates.txt", &changes),
+    ]));
 
     let night = |days: i32| (hm(4 + 24 * days, 0), hm(5 + 24 * days, 0));
     let from_a = |(from, to)| board(&app, "A", from, to);
     assert_eq!(from_a(night(0)).await, ["NIGHT scheduled"]);
+    // Across a change of the clock 28:36 and 04:36 are an hour apart.
+    let mut changes = Vec::new();
+    for day in ["2027-03-28", "2027-10-31"] {
+        let start = DateTime::parse_from_rfc3339(&format!("{day}T01:00:00Z"))
+            .unwrap()
+            .timestamp();
+        let body = json!({"stop_ids": ["A"], "from": start, "to": start + 4 * 3600});
+        let (_, board) = post(&app, "/v1/departures", body).await;
+        let calls = board["departures"][0].as_array().unwrap();
+        changes.push(
+            calls
+                .iter()
+                .map(|d| d["trip_id"].clone())
+                .collect::<Vec<_>>(),
+        );
+    }
+    assert_eq!(
+        json!(changes),
+        json!([["MORNING", "NIGHT"], ["NIGHT", "MORNING"]])
+    );
     // Nothing runs on a Sunday, so the Monday has only its own one.
     assert_eq!(from_a(night(-2)).await, ["MORNING scheduled"]);
     let eight = (hm(8, 0), hm(8, 4));
@@ -1056,6 +1195,41 @@ async fn a_run_that_two_trips_have_is_listed_once() {
         times.sort();
         assert_eq!(times, [hm(4, 39), hm(28, 36)]);
     }
+    // Both editions report the same delay for the same departure.
+    let trips = vec![late("NIGHT", "2026-12-01"), late("MORNING", DATE)];
+    apply(
+        &state,
+        hm(4, 30),
+        Snapshot {
+            trips,
+            ..Snapshot::default()
+        },
+    );
+    let response = patterns(&app, all_day()).await;
+    assert!(runs(&response, "MORNING").is_empty());
+    assert_eq!(from_a(night(0)).await, ["NIGHT updated"]);
+
+    // A position alone can rule out boarding both copies.
+    let mut position = seen(&[], Some((2, 0.5)));
+    position.trips.clear();
+    position.vehicles[0].trip.as_mut().unwrap().trip_id = Some("R1_0800_BIS".into());
+    apply(&state, hm(7, 58), position);
+    assert!(from_a(eight).await.is_empty());
+
+    // Once their predictions differ, both departures belong on the board.
+    let mut later = late("MORNING", DATE);
+    later.calls[0].arrival = Some(Prediction::Delay(240));
+    let trips = vec![late("NIGHT", "2026-12-01"), later];
+    apply(
+        &state,
+        hm(4, 30),
+        Snapshot {
+            trips,
+            ..Snapshot::default()
+        },
+    );
+    assert_eq!(from_a(night(0)).await, ["NIGHT updated", "MORNING updated"]);
+
     // One bus of a day may run without the other.
     let canceled = |trip_id, date| TripUpdate {
         change: TripChange::Canceled,

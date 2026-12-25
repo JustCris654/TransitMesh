@@ -415,7 +415,8 @@ timetable of the evening before (28:36) and again in that of the day (04:36), an
 some have two vehicles of a line that go together. It is the one that real time
 knows, then the one of the earliest service date, then the first by `trip_id`. Two
 trains with different numbers stay two, and so do two runs of one service date of
-which one is canceled or skips a stop. Trip selection is
+which one is canceled or skips a stop. When both runs have predictions, they
+remain one departure only if their times, stops and restrictions agree. Trip selection is
 per pattern, not per requested stop, so a pattern fetched in round 1 is valid
 for every later round of the same search. Patterns with no selected trips are
 omitted. Each pattern lists its full stop sequence; `arrivals` and
@@ -743,8 +744,9 @@ of a station or entrance: 404.
   `trip_id`. A trip that passes twice is listed twice, but one that has the stop
   several times in a row stands there and is listed once, when it leaves. Of two
   trips that are one departure only one is listed (2.6): a run that `date` has at
-  04:36 and the day before at 28:36 is in the list of the day before. Empty on a
-  date without service.
+  04:36 and the day before at 28:36 is in the list of the day before. When
+  the clock changes between service days, those departures fall at different
+  instants and both are listed, each on its own date. Empty on a date without service.
 - `trip_short_name`: the number of the train (`route_type` 2 or 100 to 199),
   without the line that some feeds write before it (`RE_80 - 25528`).
   `null` for any other vehicle, metro included, where the feeds have codes of the
@@ -814,15 +816,18 @@ of a station or entrance: 404.
 ### 2.11 Real-time data
 
 A graph started with `--realtime` reads one or more sources and lays what they
-say over the timetable. The timetable itself never changes, and without a
-source, or while no source answers, every endpoint answers from it alone.
+say over the timetable. The timetable itself never changes. With no source,
+every endpoint answers from the timetable alone. When sources go silent,
+the rules under **Age** below say which changes still hold.
 
 - **Runs.** Real-time data is about one run: a trip on one service date. A run
   whose times or stops differ from the timetable is left out of its pattern and
   listed in another one (2.6), with its new times. It keeps its whole stop
   sequence, so positions stay the same: a skipped stop is in both `no_pickup`
   and `no_drop_off`. A canceled run is in no pattern. An added one has a pattern
-  of its own.
+  of its own. A platform assigned by GTFS Realtime within the same station
+  applies at the given `stop_sequence`, even if the run visits that platform
+  again later.
 - **Matching.** A source names a run by its `trip_id` and service date; without
   a date it is the run nearest to now. When the feed does not have the
   `trip_id`, or the source gives none, the route, the direction, the date and
@@ -842,6 +847,9 @@ source, or while no source answers, every endpoint answers from it alone.
   heads for; without a position, from the first one whose time has not gone by.
   Times never go back along a run: a stop is never earlier than the one before it.
   A prediction more than 12 h away from the timetable is ignored.
+  GTFS Realtime `NO_DATA` at the current stop or one ahead withdraws
+  predictions from that stop on, up to the next prediction. It leaves
+  the times of stops already passed alone.
 - **Stops already passed.** A source leaves out the stops that the vehicle has
   passed, but also others: often it drops a stop when the predicted time has
   gone by, with the vehicle still on its way there. Once a run has left, a stop
@@ -857,7 +865,12 @@ source, or while no source answers, every endpoint answers from it alone.
   minutes away from the timetable does not count: the trip has the timetable, and
   no vehicle.
 - **Place of the vehicle.** The position of the vehicle, if it is not more than
-  3 minutes old, limits every time, whatever the source predicts. Of several
+  3 minutes old, limits every time, whatever the source predicts. Without
+  a trip update, a position that changes a boarding time makes the run
+  and the stops whose times change `updated`. The delay at the next stop
+  carries on to the stops after it. A position alone does not count if the
+  planned departure from the stop where the vehicle is or heads for was
+  more than 20 minutes before the position. Of several
   vehicles of a run the last one under way counts, and one at the first stop
   only without another: it can have been left there. Some sources name the last
   stop until the vehicle is at the next one, others the next one while it is
@@ -882,8 +895,9 @@ source, or while no source answers, every endpoint answers from it alone.
   has of the way, kept between a minute and the time that the straight way takes
   at 17 m/s; to its first stop it needs the latter, but only while it comes
   nearer: sources also have vehicles on a run that stand or drive elsewhere. It
-  then stands at the stop for 15 seconds at least. A ferry also waits for its
-  planned departure. Before its planned departure a run has left its first stop
+  then stands at the stop for 15 seconds at least. A ferry leaves at most a
+  minute before its planned departure, whatever the source predicts. Before its
+  planned departure a run has left its first stop
   only when the position names a later one. Until then it leaves there at the
   planned time at the earliest, whatever the source predicts, and the stops that
   the source has before the timetable are as much later, up to the timetable.
@@ -893,8 +907,8 @@ source, or while no source answers, every endpoint answers from it alone.
   when it does not know the version, or gets none.
 - **Runs left out.** Sources lose a run for some minutes while its vehicle goes
   on, often when it is about to leave. It keeps its times and its states for 10
-  minutes after the last answer that had it, also when its vehicle still sends
-  its position; then its trip has the timetable again. When its vehicle waited
+  minutes after the last answer that had it. Fresh vehicle positions still
+  limit those times but do not renew the predictions. When its vehicle waited
   at its first stop it is still there: up to 20 minutes after the planned
   departure the run leaves in a minute, and the stops after it are as late. A
   new word about it, also a cancellation, counts at once. When it comes back, up
@@ -904,6 +918,7 @@ source, or while no source answers, every endpoint answers from it alone.
 - **Age.** A source that stops answering, or whose data is old, counts for 5
   more minutes. After that its predictions are those of runs left out, and when
   no source of the graph answers any more these trips have the timetable again.
+  An empty GTFS Realtime message older than 5 minutes counts as silence.
   Its added runs and cancellations hold until the run is over: they do not get
   old. The stops that a run skips do not hold: they go together with its
   predictions.
@@ -1381,7 +1396,8 @@ because no timetable covers the date (`date_out_of_range`).
   as early. Its `departure` is always that of a leg on the trip of `on_board`, and
   it is at least as late as that trip. Both have the same `trip_short_name`, leave a
   station (at most 1 km apart) within 2 minutes of each other, and one of them ends
-  where the other calls: the parts of a train that splits on the way stay two
+  where the other calls. Of equally close visits to a station, the one nearest
+  in time counts. The parts of a train that splits on the way stay two
   trains, with a change between them.
 - With `leg_alternatives` a transit leg has `alternatives`, left out when there
   are none: other departures of any line of its feed between its two stops, or
@@ -2196,7 +2212,9 @@ The graph registers only once its feed is loaded, retries network errors and
 5xx with backoff (1, 2, 4 s ... capped at the heartbeat period), logs 4xx as
 errors and retries them at the heartbeat period (it never exits because of
 registration), repeats the `POST` every period, and on SIGINT or SIGTERM
-sends `DELETE /admin/graphs/{feed_id}` to every core (best effort, 2 s).
+sends `DELETE /admin/graphs/{feed_id}` to each core that accepted the graph
+unless it has since replied with a 4xx (best effort, 2 s). A timeout or 5xx
+does not cancel an earlier acceptance.
 
 ### 3.6 gRPC API
 
@@ -2219,8 +2237,8 @@ which is normative for this API:
   from memory, also while its planner is loading.
 - [`realtime.proto`](../proto/transitmesh/v1/realtime.proto): `RealtimeService`,
   alerts and vehicle positions. The core asks the graphs (2.12, 2.13) when a
-  client asks, and uses an answer for 10 seconds, so data can be that much older
-  than in the graph.
+  client asks. It reuses an answer for up to 10 seconds while the graph URL,
+  feed ID and timetable version stay the same.
 - [`common.proto`](../proto/transitmesh/v1/common.proto): shared messages.
 
 What differs from the JSON API: a graph id is always called `feed_id`, leg
@@ -2298,7 +2316,8 @@ here: the JSON API has the three calls it had before the gRPC API, and no later 
   whatever happens to them. A trip that the feed does not have on that date (2.9),
   or not with these stops, is `STATE_UNKNOWN`; a feed that does not answer, or
   that the core does not have now, is `STATE_UNAVAILABLE`. Neither fails the
-  call. A ride has the same times and alerts as its leg in a new plan.
+  call. A ride has the same predictions and alerts as its leg in a new plan.
+  A vehicle is shown only when its trip and service date both match the ride.
 - **Real time** at one stop is enough for `STATE_LIVE`, while a leg is `updated`
   only with the first or the last one: some sources predict neither. `departure`
   and `arrival` are then those of the timetable, as the `realtime_state` of each
@@ -2324,15 +2343,19 @@ here: the JSON API has the three calls it had before the gRPC API, and no later 
   known.
 - **Arrival.** The last arrival plus the last walk, only while every ride can be
   taken and no change is lost.
-- **Alternatives.** The rules of 3.3, between the two places of the ride and from
-  the moment when the traveller can be there, or now if that is later, for
-  departures up to two hours after the end of the last ride asked about. That moment
-  is `ready_at`, or the best known arrival of the ride before plus the walk. A
-  canceled or missed ride has them too. When the ride before it cannot be taken or is
-  not known there are none: when the traveller is there depends on what they take
-  instead of that one. When its change is lost, they are for who gets on it all the
-  same: ask again with what the traveller takes instead. When the ride after it cannot
-  be taken or is not known, none of them has `keeps_connections`.
+- **Alternatives.** The rules of 3.3 apply between the two places of the ride.
+  The search starts when the traveller can be at the stop (`ready_at` or the
+  best known arrival of the preceding ride plus the walk), or now if later.
+  It ends two hours after the last ride for which the core looks for
+  alternatives has arrived, or after the traveller can be at its stop if that
+  is later. A canceled or missed ride can have alternatives.
+  There are none if the traveller is already on board, this ride or the
+  preceding one is not known, the preceding ride cannot be taken, or this ride
+  leaves more than 24 hours before or after the traveller can be at its stop.
+  After a lost connection, the next ride's alternatives assume the traveller
+  still caught this ride. Ask again with the ride they actually took.
+  If the next ride is not known or cannot be taken, none of the alternatives
+  has `keeps_connections`.
 - **Catching one.** `walk_before_s` counts from where the ride before ends, but for
   the first ride from the stop of that ride, where the traveller is at `ready_at`:
   the core does not know the origin. So one rule holds here and in a plan: the

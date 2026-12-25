@@ -61,5 +61,5 @@ The three calls exist only when the core has a secret in `TM_REGISTER_TOKEN`. Wi
 
 - The streets stay as they were loaded. A network outside them is accepted, but none of its stops can be linked, and its entry says `no stop linked to the street network`.
 - While a graph restarts, its network is missing from new plans.
-- A `DELETE` does not say which process it comes from. When a graph that got `conflict` stops, it removes the entry of the right one, which is back with its next sign of life, up to 30 seconds later.
+- A `DELETE` does not say which process it comes from. A graph sends it only to cores that accepted it and have not since rejected a heartbeat with a 4xx. If another process took its place since then, the old one can still remove the new one until its next heartbeat.
 - A core whose last network leaves is `loading` again until one comes.

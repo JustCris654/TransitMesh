@@ -29,9 +29,10 @@ POST: the public endpoints below do not need it.
 
 An answer is one of these:
 
-- **The whole state** (the URL has no `requestorId`): it replaces what the graph
-  knew from this source. `MoreData` true is an error here, because
-  a part cannot be told from the whole.
+- **The whole state** (the URL has no `requestorId`). A missing item is
+  withdrawn. For an item still present the graph keeps the newer report, as
+  it does with changes. `MoreData` true is an error here, because a part
+  cannot be told from the whole.
 - **Only what changed** since the last request with the same `requestorId`
   (Entur): it is added to the state. `MoreData` true means that the next part can
   be asked for at once. The graph puts a value of its own after `requestorId=`,
@@ -47,8 +48,11 @@ sources of the same graph wait for it. The timetable of STA has up to 14 MB and 
 not compressed, so its graph needs about 6 Mbit/s; the largest answer that the graph
 accepts, 64 MiB, needs 27 Mbit/s.
 
-An answer that is not SIRI, is cut off or has `Status` false leaves the state as
-it was. One answer must be about the operators of the feed: ask a national
+An answer that is not SIRI, is cut off or has `Status` set to `false` or `0`
+leaves the state as it was. A `ResponseTimestamp` with an offset more than
+5 minutes in the past counts as a failed delivery, even for an empty answer.
+
+One answer must be about the operators of the feed. Ask a national
 endpoint for one data set (`datasetId` at Entur), because vehicle numbers and
 plain line numbers are not unique across operators. The requests have no header
 of their own, so a server that demands a client name or a key in a header cannot
@@ -56,8 +60,11 @@ be used.
 
 ## State
 
-The last word on each journey, vehicle and situation is kept. A document with an
-older `RecordedAtTime` (`VersionedAtTime` for a situation) does not replace it.
+The graph keeps the last report on each journey, vehicle and situation. When
+both reports have a time, the newer one wins by `RecordedAtTime` (for a
+situation, `VersionedAtTime` or `CreationTime`). A time in the future counts
+as the time of receipt. Within one answer, a missing time also counts as the
+time of receipt. Between answers, if either time is missing the later answer wins.
 
 | | Forgotten |
 | --- | --- |

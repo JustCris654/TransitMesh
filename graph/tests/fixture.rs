@@ -431,8 +431,8 @@ async fn overnight_trips_shift_between_service_dates() {
     );
 }
 
-#[test]
-fn the_previous_and_next_service_dates_can_have_the_same_departure() {
+#[tokio::test]
+async fn the_previous_and_next_service_dates_can_have_the_same_departure() {
     let extra = |s: String| s + "R1,WK,EARLIER,Charlie,0,,\n";
     let times = |s: String| {
         s + "EARLIER,56:00:00,56:00:00,A,1\nEARLIER,56:10:00,56:10:00,B,2\n\
@@ -444,6 +444,16 @@ fn the_previous_and_next_service_dates_can_have_the_same_departure() {
     let runs = response.patterns.iter().flat_map(|p| &p.trips);
     let ids: Vec<_> = runs.map(|t| t.trip_id.as_str()).collect();
     assert_eq!(ids, ["EARLIER"]);
+
+    let app = app(AppState::ready(feed));
+    let from = chrono::DateTime::parse_from_rfc3339("2026-12-02T08:00:00+01:00")
+        .unwrap()
+        .timestamp();
+    let request = json!({"stop_ids": ["A"], "from": from, "to": from + 1});
+    let (_, board) = post(&app, "/v1/departures", request).await;
+    let calls = board["departures"][0].as_array().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["trip_id"], "EARLIER");
 }
 
 #[tokio::test]

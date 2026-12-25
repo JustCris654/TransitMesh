@@ -102,17 +102,19 @@ impl RealtimeService for Realtime {
 }
 
 type Answer<T> = Result<Arc<T>, GraphError>;
+/// A graph can restart at the same URL with another feed or timetable.
+type Timetable = (String, String);
 
 /// A graph, and the id after which the page starts in its list.
 pub(super) type Listed<'a> = (&'a RegionalGraph, Option<&'a str>);
 
 /// The last answer of every graph on one path. However many clients follow the
-/// map, a graph gets one call at a time and at most one every [`KEPT_FOR`].
+/// map, a graph gets one call at a time and at most one every [`KEPT_FOR`] per timetable.
 pub(super) struct Answers<T> {
     path: &'static str,
     /// Per URL of a graph. The inner lock is held during the call.
     #[allow(clippy::type_complexity)]
-    kept: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Option<(Instant, Answer<T>)>>>>>,
+    kept: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Option<(Instant, Timetable, Answer<T>)>>>>>,
 }
 
 impl<T: WireType + Send + Sync + 'static> Answers<T> {
@@ -132,7 +134,8 @@ impl<T: WireType + Send + Sync + 'static> Answers<T> {
     ) -> Result<Vec<(&'a RegionalGraph, Option<&'a str>, Arc<T>)>, ApiError> {
         let mut calls = Vec::new();
         for &(graph, after) in graphs {
-            let call = tokio::spawn(self.of_graph(graph.client.clone()));
+            let timetable = (graph.id.clone(), graph.feed.feed_version.clone());
+            let call = tokio::spawn(self.of_graph(graph.client.clone(), timetable));
             calls.push((graph, after, call));
         }
         let mut found = Vec::new();
@@ -146,17 +149,23 @@ impl<T: WireType + Send + Sync + 'static> Answers<T> {
         Ok(found)
     }
 
-    fn of_graph(&self, client: GraphClient) -> impl std::future::Future<Output = Answer<T>> {
+    fn of_graph(
+        &self,
+        client: GraphClient,
+        timetable: Timetable,
+    ) -> impl std::future::Future<Output = Answer<T>> {
         let path = self.path;
         let mut kept = self.kept.lock().expect("answers lock");
         let entry = kept.entry(client.base_url().to_string()).or_default().clone();
         async move {
             let mut last = entry.lock().await;
-            if let Some((_, answer)) = last.as_ref().filter(|(at, _)| at.elapsed() < KEPT_FOR) {
-                return answer.clone();
+            if let Some((at, known, answer)) = last.as_ref() {
+                if known == &timetable && at.elapsed() < KEPT_FOR {
+                    return answer.clone();
+                }
             }
             let answer = client.get(path, &mut CallStats::default()).await.map(Arc::new);
-            *last = Some((Instant::now(), answer.clone()));
+            *last = Some((Instant::now(), timetable, answer.clone()));
             answer
         }
     }

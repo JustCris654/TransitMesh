@@ -3,6 +3,7 @@
 //! and real-time APIs of the core.
 
 use std::collections::{BTreeMap, HashMap};
+use std::ops::RangeInclusive;
 use std::slice::from_ref;
 
 use axum::{
@@ -257,7 +258,7 @@ fn stop_detail(
         .filter(|&s| feed.stops[s as usize].is_boarding)
         .ok_or_else(|| not_found("stop_id", stop_id))?;
     let active = feed.calendar.active_services(date);
-    let any_date = NaiveDate::MIN..=NaiveDate::MAX;
+    let dates = copy_dates(feed, date, NaiveDate::MIN..=NaiveDate::MAX);
     let mut routes = routes_at(feed, stop);
     let mut departures: Vec<StopDeparture> = Vec::new();
     for &index in &feed.stop_patterns[stop as usize] {
@@ -266,7 +267,7 @@ fn stop_detail(
             let trip = &feed.trips[trip as usize];
             let is_listed = active[trip.service as usize]
                 && overlay.is_none_or(|o| o.run(&trip.trip_id, date).is_none())
-                && !is_copy(feed, overlay, trip, date, &any_date, false);
+                && !is_copy(feed, overlay, trip, date, &dates, false);
             if is_listed {
                 departures.extend(departures_at(feed, &Ride::of_trip(feed, trip), stop));
             }
@@ -275,7 +276,9 @@ fn stop_detail(
     for run in overlay.into_iter().flat_map(|o| o.runs_on(date)) {
         let ride = Ride::of_run(feed, run);
         if run.stops.contains(&stop)
-            && !ride.trip.is_some_and(|t| is_copy(feed, overlay, t, date, &any_date, false))
+            && !ride
+                .trip
+                .is_some_and(|t| is_copy(feed, overlay, t, date, &dates, false))
         {
             routes.push(run.route);
             departures.extend(departures_at(feed, &ride, stop));
@@ -437,9 +440,9 @@ fn calls_between<'a>(
     let first = date_of(from, tz)?.checked_sub_days(days_before)?;
     // A service day can start an hour before midnight.
     let last = date_of(to, tz)?.succ_opt()?;
-    let dates = first..=last;
 
     for date in first.iter_days().take_while(|&date| date <= last) {
+        let dates = copy_dates(feed, date, first..=last);
         let start = day_start(date, tz);
         let active = feed.calendar.active_services(date);
         for (&stop, calls) in &mut calls {
@@ -480,6 +483,22 @@ fn calls_between<'a>(
         }
     }
     Some(calls)
+}
+
+/// Compare service days only when the shift used by the timetable also
+/// puts the two departures at the same instant on a board.
+fn copy_dates(
+    feed: &Feed,
+    date: NaiveDate,
+    dates: RangeInclusive<NaiveDate>,
+) -> impl Fn(&NaiveDate) -> bool {
+    let tz = feed.tz();
+    let start = day_start(date, tz);
+    move |&other| {
+        other == date
+            || dates.contains(&other)
+                && day_start(other, tz) - start == (other - date).num_days() * i64::from(DAY)
+    }
 }
 
 fn agencies(routes: &[Route]) -> Vec<&str> {

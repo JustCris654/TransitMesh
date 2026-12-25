@@ -16,7 +16,7 @@ use hyper::Uri;
 use serde_json::Value;
 
 pub use self::mapping::Index;
-use super::{Snapshot, TripUpdate, Vehicle};
+use super::{Snapshot, TripUpdate, Vehicle, MAX_AGE};
 use crate::feed::Feed;
 
 /// The query parameter by which a server knows its client.
@@ -50,7 +50,8 @@ type Part<K, T> = BTreeMap<K, Entry<T>>;
 struct Entry<T> {
     /// `None`: nothing to tell any more.
     value: Option<T>,
-    recorded_at: i64,
+    /// Only two dated reports can arrive out of order.
+    recorded_at: Option<i64>,
     expires_at: i64,
 }
 
@@ -94,11 +95,14 @@ impl Siri {
     ) -> Result<bool, String> {
         let mut read = State::default();
         let (mut items, mut unknown) = (0, 0);
-        let more_data = document::read(body, |name, item| {
+        let oldest = now - MAX_AGE.as_secs() as i64;
+        let more_data = document::read(body, oldest, |name, item| {
             let is_known = match name {
-                "EstimatedVehicleJourney" => put(&mut read.trips, index.journey(feed, item, now)),
-                "VehicleActivity" => put(&mut read.vehicles, index.vehicle(feed, item, now)),
-                _ => put(&mut read.situations, index.situation(item, now)),
+                "EstimatedVehicleJourney" => {
+                    put(&mut read.trips, index.journey(feed, item, now), now)
+                }
+                "VehicleActivity" => put(&mut read.vehicles, index.vehicle(feed, item, now), now),
+                _ => put(&mut read.situations, index.situation(item, now), now),
             };
             items += 1;
             unknown += u32::from(!is_known);
@@ -112,13 +116,13 @@ impl Siri {
             return Err(format!("the answer has more than {MAX_PARTS} parts"));
         }
         tracing::debug!(items, unknown, more_data, "SIRI answer");
-        if self.is_continued {
-            merge(&mut self.state.trips, read.trips);
-            merge(&mut self.state.vehicles, read.vehicles);
-            merge(&mut self.state.situations, read.situations);
-        } else {
-            self.state = read;
-        }
+        merge(&mut self.state.trips, read.trips, self.is_continued);
+        merge(&mut self.state.vehicles, read.vehicles, self.is_continued);
+        merge(
+            &mut self.state.situations,
+            read.situations,
+            self.is_continued,
+        );
         self.is_continued = has_changes;
         index.forget_old_runs(now);
         Ok(more_data)
@@ -138,22 +142,30 @@ impl Siri {
     }
 }
 
-/// Whether there is something to put.
-fn put<K: Ord, T>(part: &mut Part<K, T>, read: Option<(K, Entry<T>)>) -> bool {
+/// Within one answer, compare an undated report at the time of receipt.
+/// Keep its time absent for the comparison with the next answer.
+fn put<K: Ord, T>(part: &mut Part<K, T>, read: Option<(K, Entry<T>)>, now: i64) -> bool {
     let is_known = read.is_some();
     if let Some((key, entry)) = read {
-        if part
-            .get(&key)
-            .is_none_or(|old| old.recorded_at <= entry.recorded_at)
-        {
+        let time = |e: &Entry<T>| e.recorded_at.unwrap_or(now);
+        if part.get(&key).is_none_or(|old| time(old) <= time(&entry)) {
             part.insert(key, entry);
         }
     }
     is_known
 }
 
-fn merge<K: Ord, T>(state: &mut Part<K, T>, read: Part<K, T>) {
-    read.into_iter().for_each(|e| _ = put(state, Some(e)));
+fn merge<K: Ord, T>(state: &mut Part<K, T>, read: Part<K, T>, continued: bool) {
+    // A whole answer withdraws missing items, but a report can still arrive late.
+    if !continued {
+        state.retain(|key, _| read.contains_key(key));
+    }
+    for (key, entry) in read {
+        let previous = state.get(&key).and_then(|old| old.recorded_at);
+        if previous.zip(entry.recorded_at).is_none_or(|(a, b)| a <= b) {
+            state.insert(key, entry);
+        }
+    }
 }
 
 fn current<K: Ord, T>(part: &mut Part<K, T>, now: i64) -> impl Iterator<Item = &T> {
