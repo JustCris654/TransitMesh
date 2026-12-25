@@ -7,9 +7,8 @@ import { getFeedsWithoutTimetable, isDateInValidity, type Validity } from '../li
 import { formatDate } from '../lib/format.ts'
 import { MODE_LABELS } from '../lib/legs.ts'
 import { formatOperatorList, getOperatorName } from '../lib/networks.ts'
-import type { OwnVehicleChoice } from '../lib/own-vehicle-choice.ts'
 import { describeSampleTrip, type SampleTrip } from '../lib/sample-trips.ts'
-import { MAX_ACCESS_OPTIONS, MAX_TRANSFERS_OPTIONS, SEARCH_WINDOW_OPTIONS, WALK_SPEED_OPTIONS } from '../lib/search-options.ts'
+import { MAX_ACCESS_OPTIONS, MAX_TRANSFERS_OPTIONS, SEARCH_WINDOW_OPTIONS, WALK_SPEED_OPTIONS, type SearchOptions } from '../lib/search-options.ts'
 import { EndpointSearch } from './endpoint-search.tsx'
 import { ModeIcon } from './mode-icon.tsx'
 import { OptionSelect } from './option-select.tsx'
@@ -23,19 +22,13 @@ export interface PlannerFormProps {
   isDepartureNow: boolean
   /** The time is the latest arrival, not the earliest departure. */
   isArriveBy: boolean
-  searchWindowS: number
-  maxAccessM: number
-  maxTransfers: number
-  walkSpeedMps: number
+  options: SearchOptions
   /** What the feeds run; the choice is hidden with one mode or none. */
   availableTransitModes: TransitMode[]
-  avoidModes: TransitMode[]
   /** What the sharing systems of the core rent; `[]` hides the choice. */
   availableSharingModes: SharingMode[]
-  sharingModes: SharingMode[]
   /** What the core can do with a vehicle of the traveller; `[]` hides the choice. */
   ownVehicles: OwnVehicleUses[]
-  ownVehicle: OwnVehicleChoice
   isSearching: boolean
   /** Ready-made searches inside the plannable area. */
   sampleTrips: SampleTrip[]
@@ -55,13 +48,7 @@ export interface PlannerFormProps {
   onDepartureChange: (value: string) => void
   onDepartureNow: () => void
   onArriveByChange: (isArriveBy: boolean) => void
-  onSearchWindowChange: (value: number) => void
-  onMaxAccessChange: (value: number) => void
-  onMaxTransfersChange: (value: number) => void
-  onWalkSpeedChange: (value: number) => void
-  onAvoidModesChange: (modes: TransitMode[]) => void
-  onSharingModesChange: (modes: SharingMode[]) => void
-  onOwnVehicleChange: (choice: OwnVehicleChoice) => void
+  onOptionsChange: (changed: Partial<SearchOptions>) => void
   onSubmit: () => void
 }
 
@@ -87,16 +74,10 @@ export function PlannerForm({
   departureInput,
   isDepartureNow,
   isArriveBy,
-  searchWindowS,
-  maxAccessM,
-  maxTransfers,
-  walkSpeedMps,
+  options,
   availableTransitModes,
-  avoidModes,
   availableSharingModes,
-  sharingModes,
   ownVehicles,
-  ownVehicle,
   isSearching,
   sampleTrips,
   feeds,
@@ -111,13 +92,7 @@ export function PlannerForm({
   onDepartureChange,
   onDepartureNow,
   onArriveByChange,
-  onSearchWindowChange,
-  onMaxAccessChange,
-  onMaxTransfersChange,
-  onWalkSpeedChange,
-  onAvoidModesChange,
-  onSharingModesChange,
-  onOwnVehicleChange,
+  onOptionsChange,
   onSubmit,
 }: PlannerFormProps) {
   const formRef = useRef<HTMLFormElement>(null)
@@ -233,24 +208,32 @@ export function PlannerForm({
       </div>
 
       <div className="search-options">
-        <OptionSelect id="search-window-select" label="Finestra di ricerca" options={SEARCH_WINDOW_OPTIONS} value={searchWindowS} onChange={onSearchWindowChange} />
-        <OptionSelect id="max-access-select" label="A piedi da e verso le fermate" options={MAX_ACCESS_OPTIONS} value={maxAccessM} onChange={onMaxAccessChange} />
-        <OptionSelect id="max-transfers-select" label="Cambi" options={MAX_TRANSFERS_OPTIONS} value={maxTransfers} onChange={onMaxTransfersChange} />
-        <OptionSelect id="walk-speed-select" label="Passo" options={WALK_SPEED_OPTIONS} value={walkSpeedMps} onChange={onWalkSpeedChange} />
+        <OptionSelect id="search-window-select" label="Finestra di ricerca" options={SEARCH_WINDOW_OPTIONS} value={options.searchWindowS} onChange={(searchWindowS) => onOptionsChange({ searchWindowS })} />
+        <OptionSelect id="max-access-select" label="A piedi da e verso le fermate" options={MAX_ACCESS_OPTIONS} value={options.maxAccessM} onChange={(maxAccessM) => onOptionsChange({ maxAccessM })} />
+        <OptionSelect id="max-transfers-select" label="Cambi" options={MAX_TRANSFERS_OPTIONS} value={options.maxTransfers} onChange={(maxTransfers) => onOptionsChange({ maxTransfers })} />
+        <OptionSelect id="walk-speed-select" label="Passo" options={WALK_SPEED_OPTIONS} value={options.walkSpeedMps} onChange={(walkSpeedMps) => onOptionsChange({ walkSpeedMps })} />
       </div>
 
       {availableTransitModes.length > 1 && (
         <ModeChoice
           title="Mezzi pubblici"
           modes={availableTransitModes}
-          chosen={availableTransitModes.filter((mode) => !avoidModes.includes(mode))}
-          onChange={(chosen) => onAvoidModesChange(availableTransitModes.filter((mode) => !chosen.includes(mode)))}
+          chosen={availableTransitModes.filter((mode) => !options.avoidModes.includes(mode))}
+          onChange={(chosen) => onOptionsChange({ avoidModes: availableTransitModes.filter((mode) => !chosen.includes(mode)) })}
         />
       )}
       {availableSharingModes.length > 0 && (
-        <ModeChoice title="Mezzi condivisi" className="mode-choice--shared" modes={availableSharingModes} chosen={sharingModes} onChange={onSharingModesChange} />
+        <ModeChoice
+          title="Mezzi condivisi"
+          className="mode-choice--shared"
+          modes={availableSharingModes}
+          chosen={options.sharingModes}
+          onChange={(sharingModes) => onOptionsChange({ sharingModes })}
+        />
       )}
-      {(ownVehicles.length > 0 || ownVehicle.parked) && <OwnVehicleOptions ownVehicles={ownVehicles} feeds={feeds} choice={ownVehicle} onChange={onOwnVehicleChange} />}
+      {(ownVehicles.length > 0 || options.ownVehicle.parked) && (
+        <OwnVehicleOptions ownVehicles={ownVehicles} feeds={feeds} choice={options.ownVehicle} onChange={(ownVehicle) => onOptionsChange({ ownVehicle })} />
+      )}
     </form>
   )
 }
