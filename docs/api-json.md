@@ -1,6 +1,6 @@
 # JSON API
 
-Four calls over plain HTTP, on the port of the gRPC API, and three more for the networks of the server. The [contract](contracts.md#3-core-api-core) has every field and rule.
+The core, TransitMesh's journey planning service, exposes four public HTTP endpoints on the same port as the gRPC API. Three additional endpoints manage the graphs that serve individual timetable feeds. The [API contract](contracts.md#3-core-api-core) specifies the fields and behaviour of each endpoint.
 
 ## Plan a journey
 
@@ -21,15 +21,17 @@ curl -s http://127.0.0.1:8080/plan -H 'content-type: application/json' -d '{
 ["2027-01-12T09:30:34+01:00","2027-01-12T11:10:40+01:00",2,364,["walk","bus","walk","bus","walk","rail","walk"]]
 ```
 
-The body has the fields of [`PlanRequest`](https://justcris654.github.io/TransitMesh/api/plan.html#PlanRequest), with the same names and limits. `to` is required, and `from` too, unless the plan starts [on board](contracts.md#33-post-plan) of a vehicle. The answer has the fields of [`PlanResponse`](https://justcris654.github.io/TransitMesh/api/plan.html#PlanResponse), with these differences:
+Use the field names and limits in [`PlanRequest`](https://justcris654.github.io/TransitMesh/api/plan.html#PlanRequest). Always supply `to`. Supply `from` unless the traveller starts [on board a vehicle](contracts.md#33-post-plan).
 
-- Values of an enum are short and in lower case: `rail`, `whole_way`, `bicycle_parking`.
-- `geometry` is a GeoJSON `LineString`.
-- `timing` and `warnings` call a network `graph_id`.
-- The `route` of a leg has no `feed_id`, `mode` and `route_type`. The first two are in the leg.
-- What is not known is `null`. What does not apply is left out: a leg without other departures has no `alternatives`, a place that is no parking place has no `parking`, and a missing `bicycles` or `tight_change` means `false`. The [contract](contracts.md#33-post-plan) names all these fields.
+The response corresponds to [`PlanResponse`](https://justcris654.github.io/TransitMesh/api/plan.html#PlanResponse). Account for these differences when working with JSON.
 
-[Ask for journeys](examples.md) has more requests with their answers.
+- JSON uses short, lower-case enum values such as `rail`, `whole_way` and `bicycle_parking`.
+- Each leg's `geometry` is a GeoJSON `LineString`.
+- In `timing` and `warnings`, the feed identifier is called `graph_id`.
+- A leg's `route` object omits `feed_id`, `mode` and `route_type`. Read the feed ID and mode from the leg itself.
+- Some unknown values appear as `null`. The core omits `alternatives` when a leg has no alternative departures and `parking` when a location has no parking information. Treat an absent `bicycles` or `tight_change` flag as `false`. See the [field definitions](contracts.md#33-post-plan) for the rules that apply to each field.
+
+See [Journey planning examples](examples.md) for more requests and responses.
 
 ## Stops in an area
 
@@ -47,9 +49,9 @@ curl -s 'http://127.0.0.1:8080/stops?bbox=5.7680,49.5135,5.7690,49.5140' | jq -c
 {"stop_id":"LU::Quay:400007602_MMCdT::","name":"Longwy, Gare routière","lat":49.513644,"lon":5.768786,"feed_id":"luxembourg"}
 ```
 
-`graph_id=longwy` in the query gives only the stops of that network. The area is required.
+Supply a bounding box in every request. The response includes stops on the boundary and stops with no link to the street network. Add `graph_id=longwy` to restrict the results to the Longwy feed.
 
-## What the server has
+## Coverage and available feeds
 
 `GET /info`
 
@@ -115,12 +117,12 @@ curl -s http://127.0.0.1:8080/info |
 }
 ```
 
-- `bbox` is the area of the street map: a journey can only start and end there. Each network in `feeds` has a `bbox` of its own, around its stops.
-- `attributions` are the credits to show.
-- `own_vehicles` is what a plan can do with a vehicle of the traveller. A car is there too when the core has a [file with parking places](more-data.md#the-travellers-own-bicycle-or-car).
-- `unavailable_graphs` has the networks of the configuration that have not answered since the start.
+- The top-level `bbox` describes the extent of the street network. The core must also be able to link the journey coordinates to a street. Each entry in `feeds` has a separate `bbox` covering only stops linked to the street network. This value is null if the feed has no linked stops.
+- Display the credits in `attributions`.
+- `own_vehicles` lists supported modes and uses for the traveller's own vehicle. Car parking appears when the core has linked [eligible car parks](more-data.md#the-travellers-own-bicycle-or-car) to stops.
+- `unavailable_graphs` lists optional static graphs that missed the startup deadline and have yet to join the active planner.
 
-## Is it ready
+## Service readiness
 
 `GET /health`
 
@@ -132,11 +134,11 @@ curl -s http://127.0.0.1:8080/health
 {"status":"ok","service":"core","version":"0.1.0"}
 ```
 
-The answer is `200` from the first moment, and `status` is `loading` until the core can plan.
+The core returns HTTP `200` as soon as it starts listening. The `status` field remains `loading` until the planner is ready.
 
 ## Registered networks
 
-Graphs use three calls to join and leave. They exist only when the core has a `TM_REGISTER_TOKEN`, and want it in a header. A person needs them to look, or to remove a network whose graph will not come back:
+The core exposes the registration endpoints only when `TM_REGISTER_TOKEN` is non-empty. Use bearer authentication as shown below. Use these endpoints to inspect the registry or remove a graph that has stopped permanently.
 
 ```bash
 curl -s -H 'Authorization: Bearer a-long-secret' http://127.0.0.1:8080/admin/graphs |
@@ -148,18 +150,18 @@ curl -s -H 'Authorization: Bearer a-long-secret' http://127.0.0.1:8080/admin/gra
 ["longwy","active","http://127.0.0.1:8082"]
 ```
 
-- `POST /admin/graphs` adds a network. `tm-graph --register-url` sends it by itself.
-- `GET /admin/graphs` lists the networks with their state: `pending`, `active`, `failed` with the reason, or `unavailable`.
-- `DELETE /admin/graphs/{feed_id}` removes one.
+- `POST /admin/graphs` registers a graph or renews its registration. A graph started with `tm-graph --register-url` sends these requests automatically.
+- `GET /admin/graphs` lists the graphs and their states. A graph can be `pending`, `active`, `failed` (with a reason) or `unavailable`.
+- `DELETE /admin/graphs/{feed_id}` removes a dynamically registered graph. To remove a static graph, edit the configuration and restart the core.
 
-[Networks at run time](internals/hot-reload.md) says what happens inside.
+See [Graph registration and hot reload](internals/hot-reload.md) for details of the rebuild process.
 
-## When it fails
+## Error responses
 
-Every answer other than `2xx` has a code for programs and a message for people:
+API errors have an HTTP status outside the `2xx` range. The response body contains a machine-readable code and a human-readable message in English. A request with the wrong HTTP method is an exception and returns `405` with an empty body.
 
 ```json
 {"error": {"code": "outside_coverage", "message": "origin is more than 500 m from the street network"}}
 ```
 
-The [contract](contracts.md#11-errors) lists the codes with their HTTP status.
+The [error reference](contracts.md#11-errors) maps each code to its HTTP status.

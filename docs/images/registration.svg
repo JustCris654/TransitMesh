@@ -5,27 +5,27 @@
 <text x="740" y="38" class="b" text-anchor="middle">Core</text>
 <path d="M140 54V420" class="street"/>
 <path d="M740 54V420" class="street"/>
-<text x="156" y="82" class="q">reads its timetable</text>
+<text x="156" y="82" class="q">Loads the timetable</text>
 <path d="M150 118L730 118" class="arrow"/>
 <path d="M722.3 122.6L730 118L722.3 113.4" class="arrow"/>
 <text x="440" y="109" class="m" text-anchor="middle">POST /admin/graphs</text>
-<text x="440" y="140" class="q" text-anchor="middle">name, address, version, secret</text>
+<text x="440" y="140" class="q" text-anchor="middle">Feed ID, URL, version and token</text>
 <path d="M730 180L150 180" class="arrow"/>
 <path d="M157.7 175.4L150 180L157.7 184.6" class="arrow"/>
 <text x="440" y="171" class="m" text-anchor="middle">GET /v1/feed</text>
-<text x="440" y="202" class="q" text-anchor="middle">is it really there?</text>
+<text x="440" y="202" class="q" text-anchor="middle">Checks feed ID and version</text>
 <path d="M730 238L150 238" class="arrow"/>
 <path d="M157.7 233.4L150 238L157.7 242.6" class="arrow"/>
 <text x="440" y="229" class="m" text-anchor="middle">202 pending</text>
-<text x="724" y="264" class="q" text-anchor="end">waits 0.5 s for others</text>
+<text x="724" y="264" class="q" text-anchor="end">Batches registrations for 0.5 s</text>
 <path d="M730 296L150 296" class="arrow"/>
 <path d="M157.7 291.4L150 296L157.7 300.6" class="arrow"/>
 <text x="440" y="287" class="m" text-anchor="middle">GET /v1/stops, /v1/routes</text>
-<text x="724" y="322" class="q" text-anchor="end">builds the next planner, swaps</text>
+<text x="724" y="322" class="q" text-anchor="end">Builds and activates the new planner</text>
 <path d="M150 360L730 360" class="arrow"/>
 <path d="M722.3 364.6L730 360L722.3 355.4" class="arrow"/>
 <text x="440" y="351" class="m" text-anchor="middle">POST /admin/graphs</text>
-<text x="440" y="382" class="q" text-anchor="middle">every 30 s, as a sign of life</text>
+<text x="440" y="382" class="q" text-anchor="middle">Heartbeat every 30 s by default</text>
 <path d="M150 414L730 414" class="arrow"/>
 <path d="M722.3 418.6L730 414L722.3 409.4" class="arrow"/>
 <text x="440" y="405" class="m" text-anchor="middle">DELETE /admin/graphs/{feed_id}</text>
