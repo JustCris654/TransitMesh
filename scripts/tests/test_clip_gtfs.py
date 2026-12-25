@@ -113,6 +113,7 @@ class ClipTest(unittest.TestCase):
         out, ids = self.run_clip("0,0,12,12")
         self.assertEqual(ids, ["A", "H", "B", "T"])
         self.assertIn("4 boarding stops inside", out)
+        self.assertEqual(self.run_clip("-1,0,12,12")[1], ids)
 
     def test_poly_drops_stops_outside_and_in_holes(self):
         for args in (["--poly", "POLYFILE"], ["--poly=POLYFILE"]):
