@@ -228,7 +228,7 @@ async fn stops_say_where_their_timezone_is_not_that_of_the_feed() {
     };
     let rows = text.lines().map(|line| format!("{line},{}\n", zone(line)));
     std::fs::write(&path, rows.collect::<String>()).unwrap();
-    let app = app(AppState::ready(Feed::load(&dir, FeedMeta::actv("tiny")).unwrap()));
+    let app = app(AppState::ready(Feed::load(&dir, FeedMeta::new("tiny")).unwrap()));
     std::fs::remove_dir_all(&dir).unwrap();
     let (_, body) = get(&app, "/v1/stops").await;
     assert_eq!(
@@ -909,7 +909,7 @@ fn loads_the_same_feed_from_a_zip() {
     }
     writer.finish().unwrap();
 
-    let from_zip = Feed::load(&zip_path, FeedMeta::actv("tiny")).unwrap();
+    let from_zip = Feed::load(&zip_path, FeedMeta::new("tiny")).unwrap();
     let from_dir = load_fixture();
     std::fs::remove_file(&zip_path).unwrap();
     assert_eq!(from_zip.info.counts, from_dir.info.counts);
@@ -925,7 +925,7 @@ fn loads_the_same_feed_from_a_zip() {
 
 #[test]
 fn reports_missing_files_and_columns() {
-    let error = |path: &std::path::Path| Feed::load(path, FeedMeta::actv("x")).err().unwrap().0;
+    let error = |path: &std::path::Path| Feed::load(path, FeedMeta::new("x")).err().unwrap().0;
     let missing = error(std::path::Path::new("/nonexistent/gtfs.zip"));
     assert!(missing.starts_with("cannot read GTFS /nonexistent/gtfs.zip: "));
     assert!(missing.contains("scripts/fetch-data.sh"), "{missing}");
@@ -964,7 +964,7 @@ fn loads_a_feed_with_only_calendar_dates() {
         "feed_publisher_name,feed_publisher_url,feed_lang,feed_start_date\nP,http://p,it,20261101\n",
     )
     .unwrap();
-    let feed = Feed::load(&dir, FeedMeta::preset("mom-treviso"));
+    let feed = Feed::load(&dir, FeedMeta::new("mom-treviso"));
     std::fs::remove_dir_all(&dir).unwrap();
     let feed = feed.expect("loads without calendar.txt");
     assert_eq!(feed.info.feed_id, "mom-treviso");

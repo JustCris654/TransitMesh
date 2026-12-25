@@ -21,8 +21,6 @@ pub use gtfs::LoadError;
 
 pub const SERVICE_NAME: &str = "graph";
 pub const DEFAULT_ADDR: &str = "0.0.0.0:8081";
-pub const DEFAULT_GTFS_PATH: &str = "data/gtfs/actv_aut.zip";
-pub const DEFAULT_FEED_ID: &str = "actv-aut";
 
 /// Resident and peak memory of this process in kB (`VmRSS`, `VmHWM`), Linux only.
 pub fn memory_kb() -> Option<(u64, u64)> {

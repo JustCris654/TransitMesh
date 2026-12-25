@@ -80,7 +80,6 @@ With real data:
 scripts/fetch-data.sh        # once; needs curl, unzip, python3, osmium-tool; writes the gitignored data/
 scripts/dev.sh               # release build, one tm-graph per catalog feed, the core, the web dev server
 FEEDS=actv-aut,trenitalia-veneto scripts/dev.sh
-TM_SINGLE=1 scripts/dev.sh   # ACTV only, one graph
 docker compose up --build    # same stack in containers (feeds/catalog.json)
 ```
 

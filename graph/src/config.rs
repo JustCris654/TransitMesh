@@ -2,10 +2,10 @@
 
 use std::path::PathBuf;
 
-use crate::{realtime::poll::Source, FeedMeta, DEFAULT_ADDR, DEFAULT_FEED_ID, DEFAULT_GTFS_PATH};
+use crate::{realtime::poll::Source, FeedMeta, DEFAULT_ADDR};
 
 pub const USAGE: &str = "\
-Usage: tm-graph [--addr HOST:PORT] [--port PORT] [--feed PATH] [--feed-id ID]
+Usage: tm-graph --feed PATH --feed-id ID [--addr HOST:PORT] [--port PORT]
                 [--name NAME] [--licence-name NAME] [--licence-url URL] [--attribution TEXT]
                 [--realtime KIND=URL].. [--realtime-interval-s N]
 
@@ -20,15 +20,15 @@ Usage: tm-graph [--addr HOST:PORT] [--port PORT] [--feed PATH] [--feed-id ID]
   --addr HOST:PORT  bind address (env TM_GRAPH_ADDR, default 0.0.0.0:8081)
   --port PORT       override only the port of the bind address
   --feed PATH       GTFS zip or directory, or NeTEx dataset: XML file, plain, gzipped or
-                    in a zip, or a directory of them (env TM_FEED_PATH, default
-                    data/gtfs/actv_aut.zip); --gtfs and TM_GTFS_PATH mean the same
-  --feed-id ID      feed_id reported by /v1/feed (env TM_FEED_ID, default actv-aut);
-                    also picks built-in name and licence for actv-aut, mom-treviso,
-                    trenitalia-veneto (other ids get the ACTV texts unless overridden)
-  --name NAME             feed name (env TM_FEED_NAME)
-  --licence-name NAME     licence name (env TM_FEED_LICENCE_NAME)
-  --licence-url URL       licence URL (env TM_FEED_LICENCE_URL)
-  --attribution TEXT      attribution line (env TM_FEED_ATTRIBUTION)";
+                    in a zip, or a directory of them (env TM_FEED_PATH); --gtfs and
+                    TM_GTFS_PATH mean the same
+  --feed-id ID      name of the network for the core and its clients, unique under one
+                    core (env TM_FEED_ID)
+  --name NAME             name for people (env TM_FEED_NAME, default the id)
+  --licence-name NAME     licence of the feed (env TM_FEED_LICENCE_NAME)
+  --licence-url URL       its page (env TM_FEED_LICENCE_URL)
+  --attribution TEXT      credit that clients show (env TM_FEED_ATTRIBUTION, default the
+                          publisher named in the feed)";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -38,40 +38,9 @@ pub struct Config {
     pub register_token: Option<String>,
     pub addr: String,
     pub feed_path: PathBuf,
-    pub feed_id: String,
-    pub meta: MetaOverrides,
+    pub meta: FeedMeta,
     pub realtime: Vec<Source>,
     pub realtime_interval_s: u64,
-}
-
-/// Feed name and licence texts that replace the `feed_id` preset.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct MetaOverrides {
-    pub name: Option<String>,
-    pub licence_name: Option<String>,
-    pub licence_url: Option<String>,
-    pub attribution: Option<String>,
-}
-
-impl Config {
-    /// [`FeedMeta::preset`] for the feed id, with the overrides applied.
-    pub fn feed_meta(&self) -> FeedMeta {
-        let mut meta = FeedMeta::preset(self.feed_id.clone());
-        let o = self.meta.clone();
-        if let Some(v) = o.name {
-            meta.name = v;
-        }
-        if let Some(v) = o.licence_name {
-            meta.licence.name = v;
-        }
-        if let Some(v) = o.licence_url {
-            meta.licence.url = v;
-        }
-        if let Some(v) = o.attribution {
-            meta.licence.attribution = v;
-        }
-        meta
-    }
 }
 
 /// What the command line asks for.
@@ -88,11 +57,9 @@ pub fn parse_config(
     env: impl Fn(&str) -> Option<String>,
 ) -> Result<Command, String> {
     let mut addr = env("TM_GRAPH_ADDR").unwrap_or_else(|| DEFAULT_ADDR.into());
-    let mut feed_path = env("TM_FEED_PATH")
-        .or_else(|| env("TM_GTFS_PATH"))
-        .unwrap_or_else(|| DEFAULT_GTFS_PATH.into());
-    let mut feed_id = env("TM_FEED_ID").unwrap_or_else(|| DEFAULT_FEED_ID.into());
-    let mut meta = MetaOverrides {
+    let mut feed_path = env("TM_FEED_PATH").or_else(|| env("TM_GTFS_PATH"));
+    let mut meta = FeedMeta {
+        feed_id: env("TM_FEED_ID").unwrap_or_default(),
         name: env("TM_FEED_NAME"),
         licence_name: env("TM_FEED_LICENCE_NAME"),
         licence_url: env("TM_FEED_LICENCE_URL"),
@@ -133,14 +100,19 @@ pub fn parse_config(
                         .map_err(|_| format!("invalid port {raw:?}"))?,
                 );
             }
-            "--feed" | "--gtfs" => feed_path = value()?,
-            "--feed-id" => feed_id = value()?,
+            "--feed" | "--gtfs" => feed_path = Some(value()?),
+            "--feed-id" => meta.feed_id = value()?,
             "--name" => meta.name = Some(value()?),
             "--licence-name" => meta.licence_name = Some(value()?),
             "--licence-url" => meta.licence_url = Some(value()?),
             "--attribution" => meta.attribution = Some(value()?),
             _ => return Err(format!("unknown argument {flag:?}")),
         }
+    }
+    let feed_path = feed_path.filter(|path| !path.is_empty());
+    let feed_path = feed_path.ok_or("no timetable: set --feed or TM_FEED_PATH")?;
+    if meta.feed_id.is_empty() {
+        return Err("the network has no name: set --feed-id or TM_FEED_ID".into());
     }
     if let Some(port) = port {
         let host = addr
@@ -177,7 +149,6 @@ pub fn parse_config(
         register_token: env("TM_REGISTER_TOKEN").filter(|s| !s.is_empty()),
         addr,
         feed_path: feed_path.into(),
-        feed_id,
         meta,
         realtime: realtime
             .iter()
@@ -214,12 +185,10 @@ mod tests {
     use super::*;
 
     fn run(args: &[&str], env: &[(&str, &str)]) -> Result<Command, String> {
-        let env: Vec<(String, String)> = env
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
+        let feed = [("TM_FEED_PATH", "a.zip"), ("TM_FEED_ID", "a")];
+        let env = [env, &feed].concat();
         parse_config(args.iter().map(|a| a.to_string()), |key| {
-            env.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+            env.iter().find(|(k, _)| *k == key).map(|(_, v)| v.to_string())
         })
     }
 
@@ -231,8 +200,7 @@ mod tests {
             register_token: None,
             addr: addr.into(),
             feed_path: feed_path.into(),
-            feed_id: feed_id.into(),
-            meta: MetaOverrides::default(),
+            meta: FeedMeta::new(feed_id),
             realtime: vec![],
             realtime_interval_s: 30,
         }))
@@ -240,61 +208,38 @@ mod tests {
 
     #[test]
     fn uses_defaults() {
-        assert_eq!(
-            run(&[], &[]),
-            Ok(config("0.0.0.0:8081", "data/gtfs/actv_aut.zip", "actv-aut"))
-        );
+        assert_eq!(run(&[], &[]), Ok(config("0.0.0.0:8081", "a.zip", "a")));
+        for missing in ["TM_FEED_PATH", "TM_FEED_ID"] {
+            assert!(run(&[], &[(missing, "")]).is_err(), "{missing}");
+        }
     }
 
     #[test]
     fn cli_overrides_env() {
-        let env = [
-            ("TM_GRAPH_ADDR", "127.0.0.1:9000"),
-            ("TM_GTFS_PATH", "a.zip"),
-        ];
-        assert_eq!(
-            run(&[], &env),
-            Ok(config("127.0.0.1:9000", "a.zip", "actv-aut"))
-        );
+        let env = [("TM_GRAPH_ADDR", "127.0.0.1:9000")];
+        assert_eq!(run(&[], &env), Ok(config("127.0.0.1:9000", "a.zip", "a")));
         assert_eq!(
             run(&["--port", "9100", "--gtfs=b.zip", "--feed-id", "x"], &env),
             Ok(config("127.0.0.1:9100", "b.zip", "x"))
         );
         assert_eq!(
             run(&["--feed", "c.xml"], &env),
-            Ok(config("127.0.0.1:9000", "c.xml", "actv-aut"))
+            Ok(config("127.0.0.1:9000", "c.xml", "a"))
         );
         assert_eq!(
             run(&["--addr", "[::1]:1", "--port=2"], &[]),
-            Ok(config("[::1]:2", "data/gtfs/actv_aut.zip", "actv-aut"))
+            Ok(config("[::1]:2", "a.zip", "a"))
         );
     }
 
     #[test]
-    fn feed_meta_presets_and_overrides() {
-        let Ok(Command::Run(c)) = run(&["--feed-id", "mom-treviso"], &[]) else {
+    fn texts_of_the_feed() {
+        let env = [("TM_FEED_ATTRIBUTION", "Data: X"), ("TM_FEED_NAME", "Buses")];
+        let Ok(Command::Run(c)) = run(&["--name", "Rail"], &env) else {
             panic!()
         };
-        let meta = c.feed_meta();
-        assert_eq!(meta.feed_id, "mom-treviso");
-        assert!(meta.name.contains("MOM"));
-        assert_eq!(meta.licence.name, "CC BY 4.0");
-        let Ok(Command::Run(c)) = run(
-            &["--feed-id=trenitalia-veneto", "--name", "Rail"],
-            &[("TM_FEED_ATTRIBUTION", "Dati: X")],
-        ) else {
-            panic!()
-        };
-        let meta = c.feed_meta();
-        assert_eq!(
-            (meta.name.as_str(), meta.licence.attribution.as_str()),
-            ("Rail", "Dati: X")
-        );
-        assert!(meta.licence.url.contains("creativecommons"));
-        let Ok(Command::Run(c)) = run(&[], &[]) else {
-            panic!()
-        };
-        assert_eq!(c.feed_meta(), FeedMeta::actv("actv-aut"));
+        let texts = [&c.meta.name, &c.meta.attribution, &c.meta.licence_name];
+        assert_eq!(texts.map(Option::as_deref), [Some("Rail"), Some("Data: X"), None]);
     }
 
     #[test]

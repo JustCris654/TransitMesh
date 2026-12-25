@@ -71,8 +71,8 @@ Every non-2xx response from either service has this body:
 
 | Service | Default bind | Env vars |
 | --- | --- | --- |
-| graph (`tm-graph`) | `0.0.0.0:8081` | `TM_GRAPH_ADDR`, `TM_FEED_PATH` (default `TM_GTFS_PATH`, else `data/gtfs/actv_aut.zip`), `TM_FEED_ID` (default `actv-aut`; also selects built-in name and licence for `actv-aut`, `mom-treviso`, `trenitalia-veneto`), `TM_FEED_NAME`, `TM_FEED_LICENCE_NAME`, `TM_FEED_LICENCE_URL`, `TM_FEED_ATTRIBUTION`; real time (2.11): `TM_REALTIME`, `TM_REALTIME_INTERVAL_S`; registration (3.5): `TM_REGISTER_URL`, `TM_ADVERTISE_URL`, `TM_REGISTER_INTERVAL_S`, `TM_REGISTER_TOKEN` |
-| core (`tm-core`) | `0.0.0.0:8080` | `TM_CORE_ADDR`, `TM_GRAPH_URL` (default `http://127.0.0.1:8081`), `TM_OSM_PATH` (default `data/osm/actv-walk.osm.pbf`), `TM_BOUNDARIES_PATH`, `TM_PARKING_PATH` and `TM_NO_BICYCLES_FILE` (below); several graphs: `TM_GRAPHS`, `TM_GRAPHS_FILE`, `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` (below); searches at once (5): `TM_MAX_SEARCHES`; [metrics](deploy.md#watch-it-run): `TM_METRICS_ADDR`; registration (3.5): `TM_REGISTER_TOKEN`; shared vehicles (below): `TM_SHARING_FILE` |
+| graph (`tm-graph`) | `0.0.0.0:8081` | `TM_GRAPH_ADDR`, `TM_FEED_PATH` (or `TM_GTFS_PATH`; required), `TM_FEED_ID` (required), `TM_FEED_NAME`, `TM_FEED_LICENCE_NAME`, `TM_FEED_LICENCE_URL`, `TM_FEED_ATTRIBUTION`; real time (2.11): `TM_REALTIME`, `TM_REALTIME_INTERVAL_S`; registration (3.5): `TM_REGISTER_URL`, `TM_ADVERTISE_URL`, `TM_REGISTER_INTERVAL_S`, `TM_REGISTER_TOKEN` |
+| core (`tm-core`) | `0.0.0.0:8080` | `TM_CORE_ADDR`, `TM_GRAPH_URL` (default `http://127.0.0.1:8081`), `TM_OSM_PATH` (required), `TM_BOUNDARIES_PATH`, `TM_PARKING_PATH` and `TM_NO_BICYCLES_FILE` (below); several graphs: `TM_GRAPHS`, `TM_GRAPHS_FILE`, `TM_MAX_TRANSFERS`, `TM_CROSS_TRANSFER_M`, `TM_OPTIONAL_GRAPH_WAIT_S` (below); searches at once (5): `TM_MAX_SEARCHES`; [metrics](deploy.md#watch-it-run): `TM_METRICS_ADDR`; registration (3.5): `TM_REGISTER_TOKEN`; shared vehicles (below): `TM_SHARING_FILE` |
 | web (Vite dev) | `localhost:5173` | `TM_CORE_URL` (default `http://127.0.0.1:8080`); the dev server proxies the gRPC-web calls to the core. `TM_GEOCODER_URL` (optional): a Pelias geocoder, outside this contract. |
 
 Several graphs. `TM_GRAPHS` is a comma-separated list of `id=url`;
@@ -223,10 +223,11 @@ once queries can be answered. While loading, every `/v1` endpoint returns 503
   dates before `feed_start_date` of `feed_info.txt`.
 - `feed_version`: first 12 hex chars of the SHA-256 of the feed file. The core
   must drop cached patterns when it changes.
-- `feed_id`, `name` and `licence` are graph configuration (`TM_FEED_ID`,
-  built-in defaults for ACTV) because the GTFS has neither a feed name nor a
-  licence file; everything else comes from the GTFS. `attribution` is the text
-  the frontend shows.
+- `feed_id`, `name` and `licence` are graph configuration (`TM_FEED_ID` and the
+  like) because a feed has neither a name for people nor a licence; everything
+  else comes from the feed. Not configured, `name` is the `feed_id`,
+  `licence.name` is `"not stated"` with an empty `url`, and `attribution`, the
+  text the frontend shows, is the `publisher_name`.
 - `counts.patterns` is the number of patterns the graph built (2.6).
 
 <!-- example: graph.feed.response -->

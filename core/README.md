@@ -595,7 +595,7 @@ percentile), with 10 to 11 graph calls each.
 
 ## Reading graph answers
 
-`cargo run --release -p tm-core --example ingest` times what the core does
+`cargo run --release -p tm-core --example ingest -- FEED` times what the core does
 with one `patterns-by-stops` answer: read it (validate rkyv, or parse JSON and
 archive it), add it to the `PatternStore`, search over it. Median ms of 200
 runs on an Apple M4 Max that was also running other builds, ACTV
