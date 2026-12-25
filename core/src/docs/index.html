@@ -160,10 +160,10 @@ button.main { border-color: var(--accent); background: var(--accent); color: var
   <section id="top">
     <div class="prose">
       <h1>TransitMesh API</h1>
-      <p>Journeys and timetables of every transit feed loaded on this server. Each method below has a form that calls this server, filled with values that exist on it.</p>
+      <p>Plan journeys and query timetables across the feeds on this server. Use the form for each method to send a request. When possible, the page fills the forms with values from a loaded feed.</p>
     </div>
-    <p id="server" role="status">Checking the server.</p>
-    <noscript><p>This page needs JavaScript. The <a href="docs/transitmesh/v1/planner.proto">proto files</a> hold the same documentation.</p></noscript>
+    <p id="server" role="status">Checking server status.</p>
+    <noscript><p>This page requires JavaScript. You can also read the API documentation in the <a href="docs/transitmesh/v1/planner.proto">protocol buffer definitions</a>.</p></noscript>
   </section>
   <section id="connect">
     <h2>Connect</h2>
@@ -172,17 +172,17 @@ button.main { border-color: var(--accent); background: var(--accent); color: var
       <dd><code class="host"></code></dd>
       <dt>Protocols</dt>
       <dd>
-        <p>gRPC over HTTP/2 without TLS (h2c) for servers and command line tools.</p>
-        <p>gRPC-web over HTTP/1.1 on the same port for browsers. This page uses it.</p>
+        <p>Servers and command-line tools can use gRPC over cleartext HTTP/2 (h2c).</p>
+        <p>Browser clients, including this page, use gRPC-web on the same port. Without TLS, browsers connect over HTTP/1.1.</p>
       </dd>
       <dt>Reflection</dt>
       <dd>
-        <p>The server describes its own API, so tools such as grpcurl and Postman need no proto files.</p>
+        <p>Server reflection lets grpcurl and Postman discover the API without local proto files.</p>
         <div class="code" id="reflect"></div>
       </dd>
       <dt>Proto files</dt>
       <dd>
-        <p>To generate a client, keep the folder <code>transitmesh/v1/</code> when you save them.</p>
+        <p>To generate a client, save these files under <code>transitmesh/v1/</code> to preserve the import paths.</p>
         <ul id="files"></ul>
       </dd>
     </dl>
@@ -190,26 +190,26 @@ button.main { border-color: var(--accent); background: var(--accent); color: var
   <section id="conventions">
     <h2>Conventions</h2>
     <dl class="facts">
-      <dt>Ids</dt>
-      <dd>Stop, route and trip ids are the GTFS ids of their feed and are unique only inside it. Send them together with <code>feed_id</code>.</dd>
+      <dt>Identifiers</dt>
+      <dd>Stop, route and trip IDs are unique only within their GTFS or NeTEx feed. Treat each ID as an opaque string and send it with <code>feed_id</code>.</dd>
       <dt>Pagination</dt>
-      <dd>List calls return at most <code>page_size</code> items. Send <code>next_page_token</code> as the <code>page_token</code> of the next request and leave the other fields unchanged. The last page has an empty token.</dd>
+      <dd>For paginated methods, set <code>page_size</code> to limit the number of results. Copy <code>next_page_token</code> into <code>page_token</code> in the next request. Keep the other fields unchanged. Stop when the token is empty or absent.</dd>
       <dt>Errors</dt>
-      <dd>A failed call ends with a gRPC status code and a message. The <code>tm-error-code</code> trailer holds the TransitMesh error code, which is more specific.</dd>
+      <dd>A failed call returns a gRPC status and message. Application errors also include a more specific TransitMesh code in the <code>tm-error-code</code> trailer.</dd>
     </dl>
   </section>
   <section id="json">
     <h2>JSON endpoints</h2>
-    <p class="prose">Plain HTTP on the same port, for clients that do not use gRPC.</p>
+    <p class="prose">For clients without gRPC, these endpoints accept plain HTTP requests on the same port and return JSON.</p>
     <dl class="facts">
       <dt><code>GET /health</code></dt>
-      <dd><a href="health">Whether the server is ready</a> or still loading.</dd>
+      <dd><a href="health">Check server readiness</a> before planning a journey.</dd>
       <dt><code>GET /info</code></dt>
-      <dd><a href="info">Coverage, timezone and feeds</a>.</dd>
+      <dd><a href="info">Coverage, time zone and feeds</a>.</dd>
       <dt><code>GET /stops</code></dt>
-      <dd><a id="stops-link" href="stops?bbox=-180,-90,180,90">Stops in a box</a>: <code>bbox=min_lon,min_lat,max_lon,max_lat</code>, and <code>graph_id</code> for one feed.</dd>
+      <dd><a id="stops-link" href="stops?bbox=-180,-90,180,90">List stops in a bounding box</a> with <code>bbox=min_lon,min_lat,max_lon,max_lat</code>. Optionally specify <code>graph_id</code> to restrict the results to one feed.</dd>
       <dt><code>POST /plan</code></dt>
-      <dd><p>Journeys between two points.</p><div class="code" id="curl"></div></dd>
+      <dd><p>Plan a journey between two points.</p><div class="code" id="curl"></div></dd>
     </dl>
   </section>
 </main>
@@ -412,7 +412,7 @@ async function call(method, value) {
   const bytes = new Uint8Array(await response.arrayBuffer());
   const result = { ms: performance.now() - started, size: bytes.length, messages: [] };
   if (!response.headers.get('content-type')?.startsWith('application/grpc-web')) {
-    return { ...result, status: `HTTP ${response.status}`, message: 'The server did not answer with gRPC-web.' };
+    return { ...result, status: `HTTP ${response.status}`, message: 'The server returned a response in a format other than gRPC-web.' };
   }
   // A call that fails at once has its status in the headers, any other in the last frame.
   const trailers = new Headers(response.headers);
@@ -584,9 +584,9 @@ function callPanel(method) {
   const send = async () => {
     const turn = ++last;
     result.hidden = false;
-    status.replaceChildren('Waiting for the server.');
+    status.replaceChildren('Waiting for a response.');
     body.replaceChildren();
-    const answer = await call(method, read()).catch((e) => ({ status: 'No answer', message: `The call failed: ${e.message}.` }));
+    const answer = await call(method, read()).catch((e) => ({ status: 'No response', message: `The call failed: ${e.message}.` }));
     if (turn !== last) return; // a later call replaced this one
     status.replaceChildren(
       h('div', { class: 'status' },
@@ -607,7 +607,7 @@ function callPanel(method) {
           send();
           element.querySelector('.main').focus({ preventScroll: true });
         } }, 'Next page')),
-      h('div', { class: 'json', tabindex: '0', role: 'region', 'aria-label': `Response of ${method.name}` }, jsonView(value)));
+      h('div', { class: 'json', tabindex: '0', role: 'region', 'aria-label': `Response from ${method.name}` }, jsonView(value)));
   };
   const element = h('form', {
     class: 'call', 'aria-label': `Try ${method.name}`,
@@ -631,7 +631,7 @@ function render(api) {
   const navigation = (title, items) => nav.append(h('h2', null, title),
     h('ul', null, items.map(([id, text]) => h('li', null, h('a', { href: `#${id}` }, text)))));
   $('#files').append(...api.files.map((f) => h('li', null, h('a', { href: `docs/${f.name}`, download: f.name.split('/').pop() }, f.name))),
-    h('li', null, h('a', { href: 'docs/descriptors.binpb' }, 'Descriptor set'), ', compiled, for ', h('code', null, 'grpcurl -protoset')));
+    h('li', null, h('a', { href: 'docs/descriptors.binpb' }, 'Descriptor set'), ' for use with ', h('code', null, 'grpcurl -protoset')));
   for (const service of api.services) {
     navigation(service.name, [[service.name, 'About'], ...service.methods.map((m) => [m.id, m.name])]);
     main.append(h('section', { id: service.name }, h('div', { class: 'prose' }, h('h2', null, service.name), prose(service.comment))));
@@ -759,8 +759,8 @@ async function followServer(api) {
   for (;;) {
     const health = await fetch('health').then((r) => r.json()).catch(() => null);
     if (health?.status === 'ok') break;
-    if (health) say('', 'The server is still loading its street network and timetables. You can read this page; calls answer UNAVAILABLE until it is ready.');
-    else say('bad', 'The server does not answer. This page tries again every 2 seconds.');
+    if (health) say('', 'The planner is unavailable while the server loads data or waits for a graph. You can read the reference now. Calls that require the planner return UNAVAILABLE.');
+    else say('bad', 'The server is not responding. This page retries every 2 seconds.');
     await new Promise((done) => setTimeout(done, 2000));
   }
   try {
@@ -769,9 +769,9 @@ async function followServer(api) {
     for (const input of inputs) if (examples[input.name] !== undefined) input.defaultValue = examples[input.name];
     document.querySelectorAll('form').forEach((f) => f.dispatchEvent(new Event('examples')));
     showJsonExamples(examples);
-    say('good', `The server is ready. The example values come from feed ${examples.feed_id}${examples.trip_id ? '' : ', without ids because it has no trip to show'}.`);
+    say('good', `The server is ready. Example values use feed ${examples.feed_id}${examples.trip_id ? '' : '. No suitable trip was found to populate the remaining IDs'}.`);
   } catch (e) {
-    say('good', `The server is ready, but the forms have no example values: ${e.message}.`);
+    say('good', `The server is ready. Example values are unavailable: ${e.message}.`);
   }
 }
 
@@ -796,7 +796,7 @@ try {
   followServer(api);
 } catch (e) {
   $('#server').className = 'bad';
-  $('#server').textContent = `The API description could not be loaded: ${e.message}. Reload the page to try again.`;
+  $('#server').textContent = `Unable to load the API description: ${e.message}. Reload the page to try again.`;
 }
 </script>
 </body>
