@@ -1093,11 +1093,37 @@ async fn a_run_that_two_trips_have_is_listed_once() {
         }
         text
     };
-    let (state, app) = start(load_edited(&[("trips.txt", &trips), ("stop_times.txt", &times)]));
+    let changes =
+        |text: String| text + "WK,20270327,1\nWK,20270328,1\nWK,20271030,1\nWK,20271031,1\n";
+    let (state, app) = start(load_edited(&[
+        ("trips.txt", &trips),
+        ("stop_times.txt", &times),
+        ("calendar_dates.txt", &changes),
+    ]));
 
     let night = |days: i32| (hm(4 + 24 * days, 0), hm(5 + 24 * days, 0));
     let from_a = |(from, to)| board(&app, "A", from, to);
     assert_eq!(from_a(night(0)).await, ["NIGHT scheduled"]);
+    // Across a change of the clock 28:36 and 04:36 are an hour apart.
+    let mut changes = Vec::new();
+    for day in ["2027-03-28", "2027-10-31"] {
+        let start = DateTime::parse_from_rfc3339(&format!("{day}T01:00:00Z"))
+            .unwrap()
+            .timestamp();
+        let body = json!({"stop_ids": ["A"], "from": start, "to": start + 4 * 3600});
+        let (_, board) = post(&app, "/v1/departures", body).await;
+        let calls = board["departures"][0].as_array().unwrap();
+        changes.push(
+            calls
+                .iter()
+                .map(|d| d["trip_id"].clone())
+                .collect::<Vec<_>>(),
+        );
+    }
+    assert_eq!(
+        json!(changes),
+        json!([["MORNING", "NIGHT"], ["NIGHT", "MORNING"]])
+    );
     // Nothing runs on a Sunday, so the Monday has only its own one.
     assert_eq!(from_a(night(-2)).await, ["MORNING scheduled"]);
     let eight = (hm(8, 0), hm(8, 4));
