@@ -897,7 +897,7 @@ fn apply_calls(
                     predict(call.arrival, scheduled[0]),
                     predict(call.departure, scheduled[1]),
                 ];
-                if known == [None, None] {
+                if withdrawn(i) {
                     delay = None;
                 }
                 if let Some(stop) = other_platform(feed, run.stops[i], call) {
