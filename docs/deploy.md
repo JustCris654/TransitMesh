@@ -1,10 +1,12 @@
-# Deploy
+# Deploy TransitMesh
 
-A deployment is one core, one graph for each timetable and, if you want it, the web app. The core and the graphs are single programs without a database: each reads its files when it starts and keeps everything in memory.
+Run one core, one graph per timetable feed and, optionally, the web app. The core and graphs are standalone programs. Each loads its files into memory at startup and requires no database.
 
-## With Docker Compose
+## Docker Compose
 
-This stack runs the two networks of [the guide](index.md) with the files that you downloaded there. Every graph registers itself, so a new network is one more service, and the core does not restart for it. Save it as `compose.yml` in the directory that holds your copy of the repository:
+This example uses the two feeds and street map from the [setup guide](index.md). Each graph registers with the core, so you can add a network by starting another graph service while the core runs.
+
+Save the following as `compose.yml` in the parent directory of the repository, alongside the TransitMesh directory.
 
 ```yaml
 x-graph: &graph
@@ -58,29 +60,35 @@ services:
     ports: ["127.0.0.1:8082:8081"]
 ```
 
+From that parent directory, start the stack. Replace the example token with a private value for your deployment.
+
 ```bash
 TM_REGISTER_TOKEN=a-long-secret docker compose up --build
 ```
 
-`TM_ADVERTISE_URL` is the address where the core reaches the graph. On one machine the graph finds it out by itself, in a container it cannot. [Configuration](configuration.md) has all the other variables.
+Set `TM_ADVERTISE_URL` to the address the core uses to reach the graph. The graph derives a suitable address from its bind address for local use. In containers, specify a URL that resolves on the Compose network. See [Configuration](configuration.md) for all settings.
 
-The core can also have a fixed list, `TM_GRAPHS=one=http://one:8081,two=http://two:8081`. It then waits at the start until every network of the list answers, except those marked optional (`id?=url`), and they cannot be removed while it runs. A list and registration work side by side.
+You can also configure a static list, for example `TM_GRAPHS=one=http://one:8081,two=http://two:8081`. At startup the core waits for every required graph. Mark a graph optional with `id?=url` to limit the wait. You can combine static graphs with dynamic registration. To remove a static graph, edit the configuration and restart the core.
 
-## Know when it is ready
+## Readiness checks
 
-`GET /health` answers `200` from the first moment, on the core and on every graph, and its `status` is `loading` or `ok`. A check has to look at the text:
+Once a service starts listening, `GET /health` returns `200` even while the core or graph is loading. Check the `status` field for `ok` before sending requests. A value of `loading` means the service is still initialising.
 
 ```bash
 curl -fsS http://127.0.0.1:8080/health | grep -q '"status":"ok"'
 ```
 
-`GET /info` lists the networks that the core plans with, their dates, and those of the list that did not answer. The core writes one line in its log for every plan, with times and number of calls and without places. `RUST_LOG=tm_core=debug` or `RUST_LOG=tm_graph=debug` says more.
+`GET /info` lists the feeds in the active planner, their validity dates and any optional static graphs still unavailable after startup. For each plan the core logs timing and call counts without recording locations. Set `RUST_LOG=tm_core=debug` or `RUST_LOG=tm_graph=debug` for more detail.
 
-## Keep the timetables fresh
+## Timetable updates
 
-A timetable ends one day, and many publishers replace theirs every few weeks. `GET /info` has the first and the last day of each. To change one, put the new file in its place and restart its graph. The core takes the new stops within a second or so of the graph being ready, or within ten when the graph is in the list of `TM_GRAPHS`.
+Many publishers issue a new timetable every few weeks. Check the validity dates in `GET /info`. To update a feed manually, replace the file and restart its graph. After registration, the core normally starts rebuilding the planner within about a second. For static graphs in `TM_GRAPHS`, the core checks for updates every ten seconds. Allow additional time for the rebuild.
 
-The repository has a script that does this every night, for as many networks as you like. It needs `python3`, a catalog that says where each file comes from, and the program `tm-graph` on this machine: the script loads every new file with it before the file is used. The guide builds it, `cargo build --release -p tm-graph` in the repository does it alone, and `--binary PATH` after `renew` names one that is somewhere else. For the stack above, save this as `data/border/feeds.json` in the repository:
+### Schedule nightly updates
+
+The repository includes a renewal script. Install `python3` and `curl`, create a feed catalogue and make the `tm-graph` binary available on the host. The script uses it to test new feeds before installation. The setup guide builds the binary. To build it separately, run `cargo build --release -p tm-graph` from the repository root. To use a binary elsewhere, pass `--binary PATH` after `renew`.
+
+For the Compose stack above, save this catalogue as `data/border/feeds.json` in the repository.
 
 ```json
 {
@@ -115,38 +123,47 @@ The repository has a script that does this every night, for as many networks as 
 }
 ```
 
-`service` is the name in the Compose file, `port` the one on which this machine reaches the graph, and `data/` at the start of `file` stands for the directory in `data_dir`. Run it once by hand, in the repository:
+Set `service` to the Compose service name and `port` to the port the host uses to reach the graph. The script resolves the `data/` prefix in `file` relative to `data_dir`.
+
+Run the renewal command once from the repository root.
 
 ```bash
 python3 scripts/feeds.py --catalog data/border/feeds.json renew \
   --restart 'docker compose -f ../compose.yml restart {service}'
 ```
 
+If both feeds are current, expect the following summary.
+
 ```text
 unchanged: 2
 ```
 
-When a publisher has a new file, its line says until when it holds, such as `renewed: longwy: until 2027-07-03, 410 stops`. Then let cron run the same line every night. The user needs to write in the data directory, cron to find `docker` in its `PATH`, and Compose to know the secret, for example from a file `.env` next to `compose.yml`. For each network the script:
+A successful update includes the new expiry date and stop count, for example `renewed: longwy: until 2027-07-03, 410 stops`. Schedule the same command nightly with cron. Give the cron user write access to the data directory and include `docker` in the job's `PATH`. Make the registration token available to Compose, for example in an `.env` file next to `compose.yml`.
 
-1. asks the publisher for the file, only if it changed;
-2. refuses it when it cannot be read, when it ends before the one in use, or when more than 30% of the stops are missing, or of the trips on the busiest weekday that both timetables cover, as long as both still run together. With `tm-graph` the script counts the trips that the graph can actually serve, after it has left out broken trips. Without that program a new NeTEx file is always refused, because nothing else can read it, and a GTFS file is only compared. A timetable that is over gives way to any that is not;
-3. keeps it aside until its first day, if that is still to come;
-4. puts it in the place of the old one, which goes to `previous/`, and restarts that graph alone. The network is missing from the plans while its graph starts, from less than a second to a few seconds;
-5. waits until the graph is ready. After 5 minutes without that the old file comes back.
+### Validation and rollback
 
-It prints what it renewed, refused or left waiting, and every timetable that ends within 14 days. The exit code is 1 when somebody has to look. A refused file is reported every night until the publisher posts another one; to take it as it is, download it again without any comparison and restart its graph:
+For each feed, the script performs the following checks and updates.
+
+1. Check for a new file using a conditional download where the publisher supports it. Otherwise compare the downloaded contents. Even if the download fails, check any pending timetable.
+2. Reject unreadable or expired timetables. With `tm-graph` available, compare the trips the graph can serve after import, excluding invalid trips. Without the binary, the script can compare GTFS files directly but rejects new NeTEx feeds.
+3. If the current timetable still has service, reject a replacement that ends earlier or loses more than 30% of its stops. Apply the same threshold to trip counts if the two editions share a weekday with service today or later. Compare the shared weekday on which the lower of the two trip counts is highest. If the current timetable has expired, accept any valid replacement that has not expired.
+4. While the current timetable still runs, hold a replacement until its first service period starts and it offers at least a third as many trips today as the current edition.
+5. Back up the current file in `previous/`, install the new file and restart only that graph. The feed may be unavailable during startup. The estimate published on 25 December 2026 ranged from less than a second to a few seconds. The feeds, hardware and build revision for that estimate were not recorded.
+6. Check readiness for up to 5 minutes. If the graph fails to become ready and a backup exists, restore the previous file and restart the graph again. If the restart command itself fails, the script reports the failure and retries on the next scheduled invocation.
+
+The summary lists updates, rejections, pending feeds, failures and timetables expiring within 14 days. The script exits with code 1 for a failed download or restart, a rejected file or an expired timetable. It rechecks rejected files nightly. To accept a replacement without comparing it with the current edition, force a fresh download, then restart the graph.
 
 ```bash
 python3 scripts/feeds.py --catalog data/border/feeds.json gtfs --force --only longwy
 ```
 
-To go back to an old one, copy it from `previous/` and restart.
+To roll back manually, copy the old feed from `previous/` to its original location and restart the graph.
 
-The map changes too, but slowly. Download it again when you like, make the [parking places](more-data.md#the-travellers-own-bicycle-or-car) from it again, and restart the core.
+Update the street map separately. After downloading a new extract, regenerate the [parking data](more-data.md#the-travellers-own-bicycle-or-car) and restart the core.
 
-## Put it on the internet
+## Public access
 
-Neither the core nor the graphs have accounts, TLS or a limit for each client. The core only limits the journeys that it searches at once (`TM_MAX_SEARCHES`), so one client can take the turns of all the others. Leave the graphs on the private network, where only the core needs them, and put a proxy in front of the core. Build the web app and let the same proxy serve it:
+The core and graphs provide no user accounts, TLS or per-client rate limits. The core limits concurrent searches with `TM_MAX_SEARCHES`, but a single client can consume all the available capacity. Keep graphs on a private network and put a reverse proxy in front of the core. Build the web app so the same proxy can serve it.
 
 ```bash
 cd web
@@ -154,7 +171,7 @@ npm ci
 npm run build
 ```
 
-An example for [nginx](https://nginx.org), with the app copied to `/srv/transitmesh` and the core on the same machine:
+The following [nginx](https://nginx.org) configuration assumes you copied the contents of the build output directory to `/srv/transitmesh` and run the core on the same host.
 
 ```nginx
 limit_req_zone $binary_remote_addr zone=plans:10m rate=10r/s;
@@ -176,33 +193,35 @@ server {
 }
 ```
 
-Nothing else is passed on, so `/admin` stays private, if the core itself cannot be reached from outside: set `TM_CORE_ADDR=127.0.0.1:8080` and `TM_GRAPH_ADDR` alike. An app of your own that uses the JSON API needs a `location` for `/plan`, `/info` and `/stops` too. The addresses of these requests hold no places: those are in the body, which nginx does not log. Live guidance in the web app needs HTTPS, because browsers give the position only to a secure page.
+This configuration proxies only gRPC-web requests. To keep `/admin` private, prevent direct external access to the core and graphs. For native services on the same host, set `TM_CORE_ADDR=127.0.0.1:8080` and bind each graph to loopback with `TM_GRAPH_ADDR`.
 
-- To search for addresses as well as stops, run a [Pelias](https://pelias.io) geocoder. The app calls it, the core does not: see the [README of the web app](../web/README.md#addresses-and-places).
-- The map tiles come from the public server of OpenStreetMap, which has a [usage policy](https://operations.osmfoundation.org/policies/tiles/). For more than a trial set `VITE_TM_TILE_URL` to another source when you build.
-- Show the [credits of the data](data-licences.md). The web app builds them from what the core tells it.
+A client using the JSON API also needs `location` rules for `/plan`, `/info` and `/stops`. The planner receives journey coordinates in the request body, but the stops endpoint takes a bounding box in the URL. Check your proxy's access logs for query strings before enabling that endpoint. Serve the app over HTTPS so browsers can provide location data for live guidance.
 
-## Watch it run
+- For address search, run a [Pelias](https://pelias.io) geocoder. The web app calls it directly. See the [web app README](../web/README.md#addresses-and-places).
+- The default map tiles come from OpenStreetMap's public tile server. Review its [usage policy](https://operations.osmfoundation.org/policies/tiles/). For deployments beyond a trial, set `VITE_TM_TILE_URL` to another tile source at build time.
+- Display the [data attributions](data-licences.md). The web app derives them from the core's responses.
 
-Every graph has numbers about itself at `GET /metrics` on its port, in the text format of [Prometheus](https://prometheus.io). The core has them on a port of their own, which you turn on with `TM_METRICS_ADDR=127.0.0.1:9180`. Its page has the numbers of the graphs too, which it asks for when somebody reads the page, so one address is enough for a whole stack. Nothing in them says where somebody is or goes.
+## Monitoring
 
-| Metric | Labels | What |
+Each graph exposes `GET /metrics` on its service port in [Prometheus](https://prometheus.io) text format. To enable the core's separate metrics listener, set `TM_METRICS_ADDR=127.0.0.1:9180`. On each scrape, the core requests metrics from the graphs in the active planner and includes them in its response. You can monitor the stack through this single endpoint. The metrics contain no traveller locations or destinations.
+
+| Metric | Labels | Meaning |
 | --- | --- | --- |
-| `tm_core_requests_total` | `method`, `result` | Answers. `result` is `ok` or the [code of the error](contracts.md#11-errors). |
-| `tm_core_searches` | `state` | Searches of journeys now: `running`, `waiting` for their first turn, and `stalled` by a graph that is slow or hangs. A stalled one lets others run. |
-| `tm_core_searches_refused_total` | | Those refused because too many were waiting. |
-| `tm_core_search_seconds` | `le` | Histogram of the time of the others, the wait included. A search whose client went away counts until then; it has no answer in `tm_core_requests_total`. |
-| `tm_core_graph_in_use` | `feed_id` | 1 when the core plans with the graph, else 0. |
-| `tm_core_graph_calls_total`, `tm_core_graph_call_failures_total` | `feed_id` | Calls to a graph, one of them for every reading of the page, and those that failed or were refused. A trip or a stop that the graph does not have is no failure. |
-| `tm_core_rebuild_timestamp_seconds` | | When the graphs in use last changed. |
-| `tm_core_sharing_updated_timestamp_seconds` | `system_id` | Time of the shared vehicles, 0 before they are read. |
-| `tm_graph_first_day_timestamp_seconds`, `tm_graph_last_day_timestamp_seconds` | `feed_id` | First and last day of the timetable, at 00:00 UTC. |
-| `tm_graph_stops`, `tm_graph_trips` | `feed_id` | Size of the timetable. |
-| `tm_graph_realtime_answer_timestamp_seconds` | `feed_id`, `n`, `source` | Last good answer of a real-time source, 0 before the first. An empty GTFS Realtime message is as old as it says itself. `n` is its place in the options. |
-| `tm_graph_realtime_errors_total` | `feed_id`, `n`, `source` | Requests to it without a good answer. |
-| `tm_graph_realtime_trips` | `feed_id`, `matched` | Trips that the sources tell about now, `true` for those that fit the timetable. |
+| `tm_core_requests_total` | `method`, `result` | Responses by method. The `result` label contains `ok`, an [API error code](contracts.md#11-errors), a gRPC status name or an HTTP status number. |
+| `tm_core_searches` | `state` | Current searches. A search can be `running`, `waiting` for its first slot or `stalled` while a graph responds. A stalled search releases its slot. |
+| `tm_core_searches_refused_total` | | Searches rejected because the queue was full. |
+| `tm_core_search_seconds` | `le` | Duration histogram for admitted searches, including queue time. If the client disconnects, timing stops at disconnection and `tm_core_requests_total` records no response. |
+| `tm_core_graph_in_use` | `feed_id` | 1 if the active planner uses the graph, otherwise 0. |
+| `tm_core_graph_calls_total`, `tm_core_graph_call_failures_total` | `feed_id` | Calls to each graph, including a call per scrape, and failed calls. A missing trip or stop does not count as a failure. |
+| `tm_core_rebuild_timestamp_seconds` | | Time of the last change to the active graph set. |
+| `tm_core_sharing_updated_timestamp_seconds` | `system_id` | Latest vehicle data update for the sharing system, or 0 before the first update. |
+| `tm_graph_first_day_timestamp_seconds`, `tm_graph_last_day_timestamp_seconds` | `feed_id` | First and last timetable dates at 00:00 UTC. |
+| `tm_graph_stops`, `tm_graph_trips` | `feed_id` | Stop and trip counts in the loaded feed. |
+| `tm_graph_realtime_answer_timestamp_seconds` | `feed_id`, `n`, `source` | Last successful real-time update, or 0 before the first. An empty GTFS Realtime message retains its reported timestamp. The `n` label identifies the source by its position in the configuration, starting at one. |
+| `tm_graph_realtime_errors_total` | `feed_id`, `n`, `source` | Failed requests to the real-time source. |
+| `tm_graph_realtime_trips` | `feed_id`, `matched` | Trips currently reported by real-time sources, grouped by whether they match the timetable (`true` for a match). |
 
-The times are Unix times, so an age is `time()` less the metric. Two rules for Prometheus, one for a real-time source that is silent and one for a timetable that ends within 7 days:
+Timestamps are Unix times in seconds. To calculate the age of an update, subtract the timestamp from `time()`. These Prometheus rules flag stale real-time sources and timetables that expire within 7 days.
 
 ```yaml
 groups:
@@ -215,42 +234,46 @@ groups:
         expr: tm_graph_last_day_timestamp_seconds - time() < 7 * 86400
 ```
 
-The numbers of a graph that does not answer are missing from the page of the core, and its `tm_core_graph_call_failures_total` grows.
+If a graph fails to respond, the core omits that graph's metrics and increments `tm_core_graph_call_failures_total`.
 
-## Upgrade
+## Upgrades and rollbacks
 
-Core and graphs of different versions work together, in any order of the upgrade: when their binary format differs they speak JSON. What a version adds is there when both have it. Restart the core last, also when you go back to an older version: it reads at its start which lines take bicycles.
+The core and graphs can run different versions during an upgrade. If their binary schemas differ, they exchange JSON. New features require support on both sides. You can upgrade the services in either order. For both upgrades and rollbacks, restart the core last so it reads the updated bicycle carriage rules for each route.
 
-## How much it needs
+## Memory and scaling
 
-Memory, measured on an Apple M4 Max:
+The following resident memory measurements come from an Apple M4 Max. They describe earlier builds. The exact build revisions were not recorded.
 
-| What | Memory |
+| Dataset and process | Resident memory |
 | --- | ---: |
-| The guide: the core | 170 MB |
-| Its two graphs, Luxembourg and Longwy | 155 MB and 10 MB |
-| A region with 26,000 stops: the core, after a load test | 1.0 GB |
-| Its ten graphs together | 430 MB |
-| A country with 67.6 million nodes in its map: the core | 4.2 GB |
+| Luxembourg and Longwy, core | 170 MB |
+| Luxembourg and Longwy, graphs respectively | 155 MB and 10 MB |
+| North-east Italy, 26,000 stops, core after load testing | 1.0 GB |
+| North-east Italy, ten graphs combined after load testing | 430 MB |
+| Italy, 67.6 million street map nodes, core | 4.2 GB |
 
-The first two lines are the resident memory in Linux containers after the plan of the guide, the others come from the [benchmark](../bench/results/results.md) and the [README of `tm-core`](../core/README.md#size-and-speed). While a core loads its streets it needs two to three times the memory of the finished network.
+The Luxembourg and Longwy figures were published on 25 December 2026. They measure Linux containers after the guide's journey request. The regional [Docker benchmark](../bench/results/results.md) and the [national street network measurements on macOS](../core/README.md#size-and-speed) were published on 23 December 2026. All predate the search and timetable optimisations in #75 and #77. Allow two to three times the memory of the finished street network for peak heap usage during loading.
 
-A smaller street map needs less. The core uses only the ways that somebody can walk, ride or drive on, so filtering the map beforehand (`osmium tags-filter in.osm.pbf w/highway -o out.osm.pbf`) makes the file smaller and the start faster, but not the memory.
+Use a smaller map extract to reduce memory use. The core retains only ways that support walking, cycling or motor vehicles. Filtering the input first (`osmium tags-filter in.osm.pbf w/highway -o out.osm.pbf`) reduces file size and startup time but leaves the resulting street network the same size.
 
-The core uses all processors when it links the stops and one task per request when it plans. Several cores can share the same graphs: give the graphs a list in `TM_REGISTER_URL`, separated by commas, or each core the same `TM_GRAPHS`. Cores know nothing of each other and keep no sessions, so any load balancer will do.
+The core parallelises stop linking across available processors and handles each planning request in a separate task. Multiple cores can share graphs. Supply a comma-separated list of core URLs in `TM_REGISTER_URL` on each graph, or configure the same `TM_GRAPHS` on each core. Cores operate independently and keep no client sessions, so the load balancer needs no session affinity.
 
-## An example with many networks
+## Italian example deployments
 
-To test it at a larger size, the repository has two Compose files with open data of Italy: 10 networks of the north-east, and 44 of the whole country. A script downloads the data, and Compose starts one graph for each network, the core and the web app on <http://localhost:5173>:
+The repository includes two Compose stacks based on open data from Italy. Each starts one graph per feed, the core and the web app at <http://localhost:5173>. Choose one stack at a time because they share ports.
+
+For the 10 networks in north-east Italy, run the following commands.
 
 ```bash
 scripts/fetch-data.sh
 docker compose up --build
 ```
 
+For all 44 networks across Italy, use the national catalogue.
+
 ```bash
 CATALOG=feeds/italy.json scripts/fetch-data.sh
 docker compose -f docker-compose.italy.yml up --build
 ```
 
-Run one of the two at a time, because they use the same ports. They need what [the guide](index.md#what-you-need) needs, and `unzip` and `python3`. The [README of `feeds/`](../feeds/README.md) says what is in the catalogs and how to change them.
+For either stack, install Docker Compose, `unzip`, `python3` and the download and map processing tools listed in the [setup guide](index.md#what-you-need). The [feed catalogue README](../feeds/README.md) describes the contents of each catalogue and how to edit it.

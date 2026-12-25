@@ -72,13 +72,13 @@ When `scripts/feeds.py` prepares the feed, it writes them into `bikes_allowed` o
 
 There is a rule only where the page clearly says yes or no for a bicycle that is not folded. A ticket, a reservation or few places are still a yes. "Only on some vehicles" or "only at some hours" is no rule, because the timetable does not tell these trips apart: this is why the regional trains of Trenitalia and Trenord have none. A NeTEx feed takes no rules.
 
-A rule is for a whole line, as `bikes_allowed` is for a whole trip. The timetable cannot say that a bicycle may not get on or off at one stop, so a journey can do it where the operator forbids it: at Caroman, on line 11 of the ferries of Venice. When the publisher gives a line another name its rule is lost; the nightly [renewal](../docs/deploy.md#keep-the-timetables-fresh) then prints `no route` with the name.
+A rule is for a whole line, as `bikes_allowed` is for a whole trip. The timetable cannot say that a bicycle may not get on or off at one stop, so a journey can do it where the operator forbids it: at Caroman, on line 11 of the ferries of Venice. When the publisher gives a line another name its rule is lost; the nightly [renewal](../docs/deploy.md#timetable-updates) then prints `no route` with the name.
 
 The credit of a feed with rules, as of one that is cut, ends with `, con modifiche` for the clients: licences such as CC BY ask to say that the data was changed. `scripts/feeds.py` adds it; the catalogs keep the text of the publisher.
 
 ## Renew every night
 
-`python3 scripts/feeds.py renew` works as [Deploy](../docs/deploy.md#keep-the-timetables-fresh) describes it. For these stacks, from cron:
+`python3 scripts/feeds.py renew` works as [Deploy](../docs/deploy.md#timetable-updates) describes it. For these stacks, from cron:
 
 ```
 15 3 * * * cd /srv/transitmesh && python3 scripts/feeds.py renew --restart 'docker compose restart {service}'
@@ -90,7 +90,7 @@ For the whole of Italy put `--catalog feeds/italy.json` before `renew` and `-f d
 
 ## Things to know
 
-- **Timetables end.** Some publishers post a new file every few weeks, such as the ferries of Venice and the buses of Tuscany. A date outside a timetable is reported as such. A command for every night [keeps them fresh](../docs/deploy.md#keep-the-timetables-fresh).
+- **Timetables end.** Some publishers post a new file every few weeks, such as the ferries of Venice and the buses of Tuscany. A date outside a timetable is reported as such. A command for every night [keeps them fresh](../docs/deploy.md#timetable-updates).
 - **Some addresses change.** Those of TPER name a version, which the script reads from the page of the publisher. Those of the Swiss feed and of the operators around Milan name a file or a year, and need a new `url` in the catalog when the publisher posts the next one.
 - **Gaps on the map are gaps in the open data.** Large parts of Abruzzo, Molise, Umbria and Basilicata publish nothing open, and there only trains and coaches are found. Padova and Vicenza have no open feed of their town buses.
 - **Walks to a stop** are up to 1 km unless a request says more, so a place farther than that from every stop has no journey.

@@ -63,7 +63,7 @@ const SECTIONS = [
 
 /** Addresses of pages that are no more, and where their readers go now. */
 const MOVED = {
-  'feeds.html': 'deploy.html#an-example-with-many-networks',
+  'feeds.html': 'deploy.html#italian-example-deployments',
   'internals/decisions.html': 'internals/index.html',
 }
 
