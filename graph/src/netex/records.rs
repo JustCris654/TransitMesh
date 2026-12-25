@@ -306,12 +306,21 @@ impl<R: BufRead> File<R> {
         let depth = self.xml.depth();
         while let Some(tag) = self.xml.child(depth)? {
             match tag {
-                Tag::TimeZone if self.records.timezone.is_none() => {
-                    self.records.timezone = self.text()?;
-                }
-                Tag::DefaultLanguage if self.records.language.is_none() => {
-                    self.records.language = self.text()?;
-                }
+                Tag::FrameDefaults => self.each(Tag::DefaultLocale, |file| {
+                    let depth = file.xml.depth();
+                    while let Some(tag) = file.xml.child(depth)? {
+                        match tag {
+                            Tag::TimeZone if file.records.timezone.is_none() => {
+                                file.records.timezone = file.text()?;
+                            }
+                            Tag::DefaultLanguage if file.records.language.is_none() => {
+                                file.records.language = file.text()?;
+                            }
+                            _ => {}
+                        }
+                    }
+                    Ok(())
+                })?,
                 Tag::Operator | Tag::Authority => self.organisation()?,
                 Tag::Network => self.network()?,
                 Tag::ServiceFacilitySet => {

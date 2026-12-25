@@ -51,7 +51,7 @@ tags! {
     WeeksOfMonth MonthOfYear DayOfMonth DayOfYear Seasons DayTypeAssignment OperatingPeriodRef
     UicOperatingPeriodRef Date isAvailable OperatingPeriod UicOperatingPeriod FromDate ToDate
     FromOperatingDayRef ToOperatingDayRef ValidDayBits OperatingDay CalendarDate
-    TemplateServiceJourney TimeZone DefaultLanguage PublicationDelivery
+    TemplateServiceJourney FrameDefaults DefaultLocale TimeZone DefaultLanguage PublicationDelivery
 }
 
 /// Far more than a timetable needs. The reader of a file calls itself for
