@@ -851,10 +851,11 @@ fn apply_calls(
     let count = run.stops.len();
     // Without a position the vehicle has passed the stops whose time has gone by.
     let passed = before.map_or(0, |b| b.departures.partition_point(|&t| t <= now));
+    let reached = next_stop.unwrap_or(passed);
     let mut updates: Vec<Option<&CallUpdate>> = vec![None; count];
     let mut next = 0;
     for call in calls {
-        if let Some(position) = position_of(feed, run, call, next, next_stop.unwrap_or(passed)) {
+        if let Some(position) = position_of(feed, run, call, next, reached) {
             updates[position] = Some(call);
             next = position + usize::from(call.stop_sequence.is_some() || call.stop_id.is_some());
         }
@@ -871,8 +872,11 @@ fn apply_calls(
             *update = update.filter(|u| predicted(i, Some(u)) <= Some(place.seen_at));
         }
     }
-    // Without any prediction only the position tells what was passed, or the time.
-    let first = (0..count).find(|&i| predicted(i, updates[i]).is_some());
+    // NO_DATA withdraws predictions only from the vehicle on. A stop
+    // behind it keeps the last time the source gave for it.
+    let no_data = |u: &CallUpdate| !u.skipped && u.arrival.is_none() && u.departure.is_none();
+    let withdrawn = |i: usize| i >= reached && updates[i].is_some_and(no_data);
+    let first = (0..count).find(|&i| withdrawn(i) || predicted(i, updates[i]).is_some());
     let first = first.unwrap_or(next_stop.map_or(passed, |next| next + 1));
 
     let is_ferry = is_ferry(feed, run.route);

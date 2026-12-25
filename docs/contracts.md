@@ -845,6 +845,9 @@ the rules under **Age** below say which changes still hold.
   heads for; without a position, from the first one whose time has not gone by.
   Times never go back along a run: a stop is never earlier than the one before it.
   A prediction more than 12 h away from the timetable is ignored.
+  GTFS Realtime `NO_DATA` at the current stop or one ahead withdraws
+  predictions from that stop on, up to the next prediction. It leaves
+  the times of stops already passed alone.
 - **Stops already passed.** A source leaves out the stops that the vehicle has
   passed, but also others: often it drops a stop when the predicted time has
   gone by, with the vehicle still on its way there. Once a run has left, a stop
