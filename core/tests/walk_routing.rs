@@ -184,6 +184,15 @@ fn an_area_without_bicycles_closes_only_the_streets_inside() {
     let snapped = |[east, north]: [i32; 2], profile| {
         g.snap_ride(place(east, north), profile, 60.0).is_some()
     };
+    // Just east of the strip, only the street beyond it is within 150 m.
+    let beside = place(16_000, 19_000);
+    assert!(g.snap_ride(beside, Profile::Bicycle, 150.0).is_none());
+    let east = g.snap_ride(beside, Profile::Bicycle, 200.0).unwrap();
+    assert_eq!(east.point, place(40_000, 19_000));
+    // A parking place inside the area cannot borrow a nearby street outside it.
+    let inside = place(10_000, 10_000);
+    assert!(g.snap_ride(inside, Profile::Bicycle, 200.0).is_none());
+    assert!(g.snap_ride(inside, Profile::Car, 200.0).is_some());
     for street in [[20_000, 20_000], [10_000, 15_000]] {
         assert!(!snapped(street, Profile::Bicycle) && !snapped(street, Profile::Scooter));
         assert!(snapped(street, Profile::Car) && g.snap(place(street[0], street[1]), 60.0).is_some());
