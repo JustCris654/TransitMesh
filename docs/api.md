@@ -1,15 +1,15 @@
-# API for apps
+# APIs for client applications
 
-An app talks to the core only, on one port, by default 8080. There are two APIs:
+Connect your app to the core. Both APIs share a port, which defaults to 8080.
 
-- **gRPC** has everything: plans, a journey under way, stops, departures, trips, live vehicles, shared vehicles. A browser uses the same methods with gRPC-web, without a proxy in between.
-- **JSON** over HTTP has the plan, the stops of an area and the state of the server. It is handy for `curl` and scripts, and has [a page of its own](api-json.md).
+- **gRPC** provides the full set of client operations, including journey planning, itinerary updates, stop search, departure boards, trip details, vehicle positions and shared vehicles. Browsers can call the same methods directly over gRPC-web.
+- The [**JSON API**](api-json.md) supports journey planning, stop queries by area and server status over HTTP. You can use it from `curl` or a script.
 
-The documentation site has a page for each group of methods, [from the plan on](https://justcris654.github.io/TransitMesh/api/plan.html), with every message and field. The pages are made from the comments of the [proto files](../proto/transitmesh/v1/). For the exact rules, for example what makes two departures the same train, see the [contract](contracts.md#36-grpc-api).
+The [gRPC reference](https://justcris654.github.io/TransitMesh/api/plan.html) groups methods by task and documents each message and field. The site generates these pages from the [protocol buffer definitions](../proto/transitmesh/v1/). See the [API contract](contracts.md#36-grpc-api) for detailed rules, including how the core identifies duplicate train departures.
 
-## The first call
+## Make your first call
 
-The core describes itself, so tools such as [`grpcurl`](https://github.com/fullstorydev/grpcurl) need no files:
+The core supports gRPC server reflection, so [`grpcurl`](https://github.com/fullstorydev/grpcurl) can discover the services and call methods without local schema files. List the services, then search for stops by name.
 
 ```bash
 grpcurl -plaintext 127.0.0.1:8080 list
@@ -17,51 +17,59 @@ grpcurl -plaintext -d '{"query": "longwy bas", "limit": 3}' \
   127.0.0.1:8080 transitmesh.v1.MobilityService/SearchStops
 ```
 
-In the browser, <http://127.0.0.1:8080/> has a form for every method.
+You can also try each method in a browser at <http://127.0.0.1:8080/>.
 
-For an app, generate the client from the proto files with the tools of your language. The [web app](../web/README.md) does it with `buf` and Connect: `web/src/api/client.ts` is a complete example of a client for the browser.
+To build an app, generate a client from the protocol buffer definitions using the tools for your language. The [web app](../web/README.md) uses `buf` and Connect. See `web/src/api/client.ts` for a complete browser client.
 
-## Which method for what
+## Choose a method
 
-| You want to | Method |
+A place groups stops that travellers recognise as a single stop or station, even if several feeds serve it.
+
+| Task | Method |
 | --- | --- |
-| Suggest places while somebody types | `SearchStops` |
-| Find journeys | `Plan` |
-| Follow the chosen journey | `RefreshItinerary`, every 20 to 60 seconds |
-| Show the board of a stop or a station | `ListDepartures` |
-| Show stations on a map | `ListPlacesInBbox` |
-| Show one trip with all its stops | `GetTrip` |
-| Show what moves now | `ListVehiclePositions`, `ListSharingVehicles`, `ListSharingStations` |
-| Know the area, the networks and the credits to show | `GetInfo` |
+| Suggest places as the user types | `SearchStops` |
+| Plan a journey | `Plan` |
+| Track the selected itinerary | `RefreshItinerary` every 20 to 60 seconds |
+| Display departures at a stop or station | `ListDepartures` |
+| Show places on a map | `ListPlacesInBbox` |
+| Retrieve a trip and its full stop sequence | `GetTrip` |
+| Show public transport vehicles, shared vehicles and rental stations | `ListVehiclePositions`, `ListSharingVehicles`, `ListSharingStations` |
+| Get coverage, feeds and required credits | `GetInfo` |
 
-## Names and times
+## Identifiers, times and units
 
-- An id is unique inside one network. A stop, a line or a trip is always named together with its `feed_id`. The ids are those of the publisher: compare them, and do not read anything into them.
-- Times are text in RFC 3339 with the offset at the stop, such as `2027-01-12T08:06:00+01:00`. An app shows the clock time as it is written. Two times of one journey can have different offsets.
+- A feed is the timetable dataset for a network. Identify each stop, route or trip by its ID together with the `feed_id`. Treat the publisher's IDs as opaque strings. Compare them for equality without interpreting their contents.
+- The core returns RFC 3339 timestamps with the local UTC offset at each stop, for example `2027-01-12T08:06:00+01:00`. Display the local time as supplied. Offsets can differ within an itinerary.
 - Durations are in seconds (`_s`) and distances in metres (`_m`).
-- In JSON, as `grpcurl` writes it, the fields of gRPC have names like `feedId`, and fields with a default value are left out.
-- The geometry of a leg is an encoded polyline with precision 5.
+- The JSON output of `grpcurl` uses lower camel case for field names such as `feedId` and normally omits fields with default values.
+- Each leg's geometry is an encoded polyline with precision 5.
 
-## Pages
+## Pagination
 
-A list comes in pages. Send the `next_page_token` of an answer as `page_token` of the next request, with the other fields unchanged, until it comes back empty. A token usually stays valid when a network changes. `ListRouteTrips` can refuse one with `INVALID_ARGUMENT` when the line has other trips now: start again from the first page. The [contract](contracts.md#36-grpc-api) has the rule.
+For paginated methods, copy `next_page_token` from the response into `page_token` in the next request. Keep the other fields unchanged. Stop when the response token is empty or absent.
+
+Treat tokens as opaque. They remain valid across planner rebuilds. If a feed update removes the previous page's last trip from the route, `ListRouteTrips` can reject the token with `INVALID_ARGUMENT`. Restart from the first page. See the [pagination rules](contracts.md#36-grpc-api).
 
 ## Errors
 
-A call that fails has a gRPC status, and in the trailer `tm-error-code` the [code of the error](contracts.md#11-errors), which says more. An error of gRPC itself has only the status: a call that takes longer than its own `grpc-timeout`, a message that is too large or cannot be decoded, a method that does not exist ([contract](contracts.md#36-grpc-api)).
+An application error includes a gRPC status and a more specific [API error code](contracts.md#11-errors) in the `tm-error-code` trailer. Errors from the gRPC layer itself carry only the status. Examples include an expired `grpc-timeout`, an oversized or malformed message and an unknown method. See the [gRPC contract](contracts.md#36-grpc-api) for details.
 
-- `INVALID_ARGUMENT`, `invalid_request`: a field is missing, malformed or out of range.
-- `NOT_FOUND`, `not_found`: there is no such stop, line or trip. An unknown network is `NOT_FOUND` only in `GetStop`, `GetTrip` and `ListRouteTrips`. Other calls answer `INVALID_ARGUMENT`, and those that take a list of stops go on without it ([contract](contracts.md#36-grpc-api)).
-- `FAILED_PRECONDITION`, `outside_coverage`: an end of the journey is off the street map.
-- `FAILED_PRECONDITION`, `date_out_of_range`: no timetable near one of the ends covers the date. The message has the dates.
-- `RESOURCE_EXHAUSTED`, `too_many_requests`: too many searches at once. The trailer `retry-after` has the seconds to wait.
-- `UNAVAILABLE`, `not_ready`: the core is loading.
-- `UNAVAILABLE`, `graph_unavailable`: no network that the call needs has answered. Try again later.
-- `DEADLINE_EXCEEDED`, `timeout`: a search took longer than 30 seconds.
-- `INTERNAL`, `internal`: anything else.
+| gRPC status | API error code | Meaning |
+| --- | --- | --- |
+| `INVALID_ARGUMENT` | `invalid_request` | A required field is missing or a value is malformed or out of range. |
+| `NOT_FOUND` | `not_found` | The requested stop, route or trip is unknown. |
+| `FAILED_PRECONDITION` | `outside_coverage` | The core cannot link the origin or destination to the street network. |
+| `FAILED_PRECONDITION` | `date_out_of_range` | No feed covers the date, or no itinerary was found and the date is outside the validity of all feeds serving either the origin or the destination. The message includes the validity dates. |
+| `RESOURCE_EXHAUSTED` | `too_many_requests` | The search queue is full. The `retry-after` trailer gives the wait in seconds. |
+| `UNAVAILABLE` | `not_ready` | The core is still loading. |
+| `UNAVAILABLE` | `graph_unavailable` | A required graph failed to respond and the core could not complete the request. Retry later. |
+| `DEADLINE_EXCEEDED` | `timeout` | The planning request exceeded the 30-second limit, including queue time. |
+| `INTERNAL` | `internal` | The server encountered an internal error. |
 
-A journey that cannot be found is no error: the list is empty. When one network does not answer, `Plan` and `ListDepartures` go on without it and say so in `warnings`.
+An unknown feed returns `NOT_FOUND` in `GetStop`, `GetTrip` and `ListRouteTrips`. Other methods generally reject an unknown feed filter with `INVALID_ARGUMENT`. Methods that accept a list of stops tolerate unknown feeds and stops. When refreshing an itinerary, the core marks rides from an unavailable feed individually. See [feed and stop lookup rules](contracts.md#36-grpc-api).
 
-## Show the credits
+A successful search can return an empty list of itineraries. If a graph fails, `Plan` can still return results from the remaining graphs. Both planning and `ListDepartures` report partial failures in `warnings`.
 
-`GetInfo` has the texts that the publishers of the data want to be shown, in `attributions`. Put them where people see the map or the results.
+## Display data credits
+
+Read `attributions` from `GetInfo` and display the publishers' credits alongside the map or search results.
