@@ -333,12 +333,12 @@ impl Parkings {
             }
             if place.kind == ParkingKind::BicycleParking {
                 let is_station = |walk: &StopWalk| {
-                    has(walk.stop, &STATIONS) && walk.distance_m <= MAX_STATION_WALK_M
+                    has(walk.stop, &STATIONS) && walk.distance_m() <= MAX_STATION_WALK_M
                 };
                 let stations = near.iter().filter(|walk| is_station(walk));
                 let stations: Vec<_> = stations.filter_map(|w| station_of(w.stop)).collect();
                 near.retain(|walk| {
-                    walk.distance_m <= MAX_BICYCLE_WALK_M
+                    walk.distance_m() <= MAX_BICYCLE_WALK_M
                         || is_station(walk)
                         || station_of(walk.stop).is_some_and(|s| stations.contains(&s))
                 });

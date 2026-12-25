@@ -297,6 +297,9 @@ pub struct Params {
     pub max_transfers: u32,
     /// Time to change vehicles, on top of the walk between the two stops.
     pub min_transfer_s: u32,
+    /// A search that made this many labels is large: what it saw serves the later
+    /// departures too, because another one like it would take longer than that.
+    pub large_search: usize,
     /// A walk-only itinerary is always offered up to this distance.
     pub walk_itinerary_max_m: f64,
     /// Bridge graph selection: a stop is in the origin-destination corridor
@@ -327,6 +330,7 @@ impl Default for Params {
             max_direct_walk_m: 5_000.0,
             max_transfers: 10,
             min_transfer_s: 60,
+            large_search: 50_000,
             walk_itinerary_max_m: 2000.0,
             corridor_detour: 1.5,
             corridor_margin_m: 2000.0,

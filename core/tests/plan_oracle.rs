@@ -850,6 +850,10 @@ async fn serve(net: &Network) -> (Vec<MockGraph>, axum::Router) {
     let mut config = config(&graphs, fixture_path());
     config.params.max_transfer_m = TRANSFER_M;
     config.params.max_cross_transfer_m = CROSS_TRANSFER_M;
+    if net.trips.len() % 2 == 0 {
+        // Later departures as after a search over a whole country.
+        config.params.large_search = 0;
+    }
     (mocks, tm_core::app(start_core(config).await))
 }
 
