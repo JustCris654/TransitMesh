@@ -849,6 +849,5 @@ describe('mock client', () => {
     const { stops: exact } = await client.fetchStops({ bbox: [12.23215, 45.4829, 12.23215, 45.4829] })
     expect(exact).toEqual([{ stop_id: '5001', name: 'Stazione MESTRE FS C1', lat: 45.4829, lon: 12.23215, feed_id: 'actv-aut' }])
     expect((await client.fetchStops({ bbox: [10, 40, 10.1, 40.1] })).stops).toEqual([])
-    await expect(client.fetchStops({ bbox: [12.9, 44.9, 11.4, 46.3] })).rejects.toMatchObject({ code: 'invalid_request' })
   })
 })

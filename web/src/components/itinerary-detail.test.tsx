@@ -209,7 +209,7 @@ describe('ItineraryDetail, own vehicle', () => {
     expect(text).toMatch(/di cui 1 min per salire · \d+ m con la bici a mano/)
     // Ridden, then pushed to the platform.
     const [ridden, pushed] = toItineraryFeatures(toPadova).legs.features
-    expect([ridden, pushed].map(({ properties }) => [properties.legIndex, properties.isWalk])).toEqual([[0, false], [0, true]])
+    expect([ridden, pushed].map(({ properties }) => [properties.mode, properties.isWalk])).toEqual([['bicycle', false], ['bicycle', true]])
     expect(pushed.geometry.coordinates[0]).toEqual(ridden.geometry.coordinates.at(-1))
 
     expect(renderText(find({ mode: 'bicycle', uses: ['park'] }, { to: treviso })).text).not.toMatch(/ammessa/)
