@@ -66,6 +66,15 @@ async fn stack() -> (Channel, [tm_graph::AppState; 2], tm_core::AppState) {
             ),
             ("R,ALL,N9,C,109,", &[("E", "09:30:00"), ("C", "09:48:00")]),
             ("R,ALL,N11,C,111,", &[("E", "10:00:00"), ("C", "10:18:00")]),
+            (
+                "R,ALL,N13,C,113,",
+                &[
+                    ("A", "22:00:00"),
+                    ("D", "22:10:00"),
+                    ("A", "22:20:00"),
+                    ("C", "22:30:00"),
+                ],
+            ),
         ],
     );
     let local = load_feed(
@@ -77,6 +86,10 @@ async fn stack() -> (Channel, [tm_graph::AppState; 2], tm_core::AppState) {
             // A number used again, for a train that goes elsewhere.
             ("M,ALL,L3,C,103,", &[("A", "08:30:00"), ("B", "08:35:00")]),
             ("L,ALL,L7,C,107,", &[("E", "09:00:00"), ("B", "09:10:00")]),
+            (
+                "L,ALL,L13,A,113,",
+                &[("A", "22:00:00"), ("D", "22:10:00"), ("A", "22:20:00")],
+            ),
         ],
     );
     let graphs = [national, local].map(tm_graph::AppState::ready);
@@ -226,12 +239,12 @@ async fn nobody_changes_from_a_train_to_itself() {
 #[tokio::test]
 async fn a_train_goes_on_in_another_feed() {
     let (channel, [_, local], _) = stack().await;
-    let ride_on = |trip_id: &str, time: &str, [lon, lat]: [f64; 2]| {
+    let on_board = |trip_id: &str, next_index, time: &str, [lon, lat]: [f64; 2]| {
         let on_board = OnBoard {
             feed_id: "local-rail".into(),
             trip_id: trip_id.into(),
             service_date: DAY.into(),
-            next_index: 1,
+            next_index,
         };
         let request = PlanRequest {
             on_board: Some(on_board),
@@ -251,6 +264,12 @@ async fn a_train_goes_on_in_another_feed() {
         }
     };
     let one = |ride: &str| vec![(0, vec![ride.to_string()])];
+    // The local timetable ends at the second visit to A.
+    assert_eq!(
+        on_board("L13", 2, "22:15", town(0, 6)).await,
+        one("N13 22:15 22:30")
+    );
+    let ride_on = |id, time, to| on_board(id, 1, time, to);
     // To B with its own trip, to C with one of `national-rail`.
     assert_eq!(ride_on("L1", "08:12", town(0, 3)).await, one("L1 08:12 08:15"));
     assert_eq!(ride_on("L1", "08:12", town(0, 6)).await, one("N1 08:12 08:20"));
