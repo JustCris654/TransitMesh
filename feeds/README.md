@@ -68,7 +68,7 @@ A journey with a bicycle on board uses only the trips of which the timetable say
 ]
 ```
 
-When `scripts/feeds.py` prepares the feed, it writes them into `bikes_allowed` of `trips.txt`, also where the publisher says something else. `routes` are short names or ids of lines. Everything else in the feed stays as it is, and the file as published is kept too: `x_published.zip` next to `x.zip`, or the `source_file` of a cut.
+When `scripts/feeds.py` prepares the feed, it writes them into `bikes_allowed` of `trips.txt`, also where the publisher says something else. `routes` are short names or ids of lines. If two rules disagree about one line, preparation fails and the file in use stays in place. Everything else in the feed stays as it is, and the file as published is kept too: `x_published.zip` next to `x.zip`, or the `source_file` of a cut.
 
 There is a rule only where the page clearly says yes or no for a bicycle that is not folded. A ticket, a reservation or few places are still a yes. "Only on some vehicles" or "only at some hours" is no rule, because the timetable does not tell these trips apart: this is why the regional trains of Trenitalia and Trenord have none. A NeTEx feed takes no rules.
 

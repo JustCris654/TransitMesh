@@ -457,27 +457,35 @@ def check_file(feed, path):
 def set_bicycles(source, target, rules):
     """Copies a GTFS zip and writes into bikes_allowed of trips.txt what the rules say of
     a route; returns a note."""
-    allowed = {name: "1" if rule["allowed"] else "2" for rule in rules for name in rule["routes"]}
-    with zipfile.ZipFile(source) as z, zipfile.ZipFile(target + ".part", "w", zipfile.ZIP_DEFLATED) as out:
+    def assign(table, key, value):
+        if table.setdefault(key, value) != value:
+            raise FeedError(f"conflicting bicycle rules for route {key}")
+
+    allowed = {}
+    for rule in rules:
+        for name in rule["routes"]:
+            assign(allowed, name, "1" if rule["allowed"] else "2")
+    with zipfile.ZipFile(source) as z:
         by_route, found = {}, set()
         for route in read_csv(z, "routes.txt"):
             for name in {route["route_id"], route.get("route_short_name")} & allowed.keys():
-                by_route[route["route_id"]] = allowed[name]
+                assign(by_route, route["route_id"], allowed[name])
                 found.add(name)
         trips = read_csv(z, "trips.txt")
         before = sum(t.get("bikes_allowed") == "1" for t in trips)
         for t in trips:
             t["bikes_allowed"] = by_route.get(t["route_id"], t.get("bikes_allowed"))
-        for name in z.namelist():
-            if name == "trips.txt" and trips:
-                text = io.StringIO()
-                writer = csv.DictWriter(text, list(trips[0]), lineterminator="\n")
-                writer.writeheader()
-                writer.writerows(trips)
-                out.writestr(name, text.getvalue())
-            else:
-                with z.open(name) as a, out.open(name, "w") as b:
-                    shutil.copyfileobj(a, b, 1 << 20)
+        with zipfile.ZipFile(target + ".part", "w", zipfile.ZIP_DEFLATED) as out:
+            for name in z.namelist():
+                if name == "trips.txt" and trips:
+                    text = io.StringIO()
+                    writer = csv.DictWriter(text, list(trips[0]), lineterminator="\n")
+                    writer.writeheader()
+                    writer.writerows(trips)
+                    out.writestr(name, text.getvalue())
+                else:
+                    with z.open(name) as a, out.open(name, "w") as b:
+                        shutil.copyfileobj(a, b, 1 << 20)
     os.replace(target + ".part", target)
     after = sum(t["bikes_allowed"] == "1" for t in trips)
     note = f"bicycles on {after} of {len(trips)} trips (published: {before})"

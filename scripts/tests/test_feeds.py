@@ -247,6 +247,17 @@ class BicyclesTest(unittest.TestCase):
             self.assertEqual(bicycles(bicycles=[rule(["IC"], True)])[0], ["", "1", "1", "1"], "other rules")
             self.assertEqual(bicycles()[0], ["", "", "1", "1"], "no rules any more")
 
+    def test_the_id_and_name_of_a_route_cannot_disagree_about_bicycles(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, used = os.path.join(tmp, "source.zip"), os.path.join(tmp, "used.zip")
+            with zipfile.ZipFile(source, "w") as z:
+                for name, text in self.FILES.items():
+                    z.writestr(name, text)
+            rules = [rule(["r2"], False), rule(["IC"], True)]
+            with self.assertRaisesRegex(feeds.FeedError, "r2"):
+                feeds.set_bicycles(source, used, rules)
+            self.assertFalse(os.path.exists(used))
+
     def test_rules_go_into_the_file_in_use(self):
         self.check()
 
