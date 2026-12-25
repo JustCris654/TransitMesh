@@ -598,13 +598,16 @@ message RideUpdate {
   // Whether the traveller gets on in time. Not set when on board already, or
   // when this ride or the one before cannot be taken or is not known.
   Change change = 9;
-  // Other departures between the two places, up to two hours after the end of the
-  // last ride of the request, as in `Leg.alternatives`: those that the traveller can
-  // still catch, by `LegAlternative.walk_before_s`. For a ride that has not begun,
-  // also a canceled one. None when the ride before cannot be taken or is not known:
-  // when the traveller is there depends on what they take instead of that one. When
-  // its change is VERDICT_LOST, those here are for who gets on it all the same: ask
-  // again with what the traveller takes instead.
+  // Other departures the traveller can still catch between the two places,
+  // as in `Leg.alternatives`. The search ends two hours after the last ride
+  // for which the core looks for alternatives has arrived, or after the
+  // traveller can be at its stop if that is later.
+  // A canceled or missed ride can have alternatives. There are none if the
+  // traveller is already on board, this ride or the preceding one is not known,
+  // the preceding ride cannot be taken, or this ride leaves more than 24 hours
+  // before or after the traveller can be at its stop.
+  // After a lost connection, the next ride's alternatives assume the traveller
+  // still caught this ride. Ask again with the ride they actually took.
   repeated LegAlternative alternatives = 10;
 }
 

@@ -344,3 +344,65 @@ async fn alerts_and_vehicles_come_from_every_graph_that_answers() {
     assert_eq!(code(vehicles("nope", "", None).await), Code::InvalidArgument);
     assert_eq!(code(vehicles("quiet", "", None).await), Code::Unavailable);
 }
+
+#[tokio::test]
+async fn the_next_page_uses_the_new_timetable_at_the_same_url() {
+    use std::time::Duration;
+    use tower::ServiceExt;
+
+    let timetable = |version: &str| {
+        let mut feed = load_feed(
+            "bus",
+            &[("A", 45.49, 12.24), ("B", 45.49, 12.2414)],
+            &["R"],
+            &[("R,ALL,B1,,,", &[("A", "08:00:00"), ("B", "08:10:00")])],
+        );
+        feed.info.feed_version = version.into();
+        let state = tm_graph::AppState::ready(feed);
+        let alerts = ["first", version].map(|id| alert(id, 0, AlertTarget::default()));
+        set_realtime(
+            &state,
+            Snapshot {
+                alerts: alerts.into(),
+                ..Snapshot::default()
+            },
+        );
+        tm_graph::app(state)
+    };
+    let (old, new) = (timetable("old"), timetable("new"));
+    let changed = Arc::new(AtomicBool::new(false));
+    let switch = changed.clone();
+    let service = axum::Router::new().fallback(move |request: axum::extract::Request| {
+        let app = if switch.load(Ordering::Relaxed) {
+            &new
+        } else {
+            &old
+        };
+        app.clone().oneshot(request)
+    });
+    let mut config = config(&[("bus", serve(service).await)], fixture_path());
+    config.params.graph_check = Duration::from_millis(30);
+    let core = start_core(config).await;
+    let mut client = RealtimeServiceClient::new(connect(tm_core::app(core.clone())).await);
+    let mut request = ListAlertsRequest {
+        page_size: 1,
+        ..Default::default()
+    };
+    let first = client
+        .list_alerts(request.clone())
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(first.alerts[0].alert_id, "first");
+    request.page_token = first.next_page_token;
+    changed.store(true, Ordering::Relaxed);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while core.current_planner().unwrap().graphs[0].feed.feed_version != "new" {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let second = client.list_alerts(request).await.unwrap().into_inner();
+    assert_eq!(second.alerts[0].alert_id, "new");
+}

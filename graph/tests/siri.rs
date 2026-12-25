@@ -297,6 +297,50 @@ fn changes_add_up_until_the_journeys_are_over() {
     server.sends(&second, "07:53:00").unwrap();
     assert_eq!(server.trips("07:53:00").len(), 1);
     assert!(server.sends(&part, "07:53:00").is_err());
+    // A full answer can also have an older report for the same journey.
+    server.sends(&late, "07:54:00").unwrap();
+    assert_eq!(server.trips("07:54:00")[0].calls, trips[0].calls);
+    // With no report time, either report can replace the other.
+    let stamp = format!("<RecordedAtTime>{DAY}T07:51:00+01:00</RecordedAtTime>");
+    server.sends(&late.replace(&stamp, ""), "07:54:00").unwrap();
+    assert_eq!(
+        server.trips("07:54:00")[0].calls[0].departure,
+        Some(Prediction::At(at("08:13:00")))
+    );
+    server.sends(&second, "07:54:30").unwrap();
+    assert_eq!(server.trips("07:54:30")[0].calls, trips[0].calls);
+    // Two reports in the same delivery arrived together. An old call
+    // without predictions cannot displace the untimed report.
+    let untimed = journey("R1_0800", 51, &at_bravo("08:13:00")).replace(&stamp, "");
+    let older = journey("R1_0800", 40, "");
+    server
+        .sends(&timetable(&(untimed + &older)), "07:55:00")
+        .unwrap();
+    assert_eq!(
+        server.trips("07:55:00")[0].calls[0].departure,
+        Some(Prediction::At(at("08:13:00")))
+    );
+    // A fast clock does not block the rest of the morning's reports.
+    server
+        .sends(&late.replace("T07:51:", "T08:51:"), "07:55:00")
+        .unwrap();
+    server
+        .sends(&second.replace("T07:52:", "T07:56:"), "07:57:00")
+        .unwrap();
+    assert_eq!(server.trips("07:57:00")[0].calls, trips[0].calls);
+
+    // A cache keeps returning an old delivery with an empty timetable.
+    let old = timetable("").replace(
+        "<s:ServiceDelivery>",
+        &format!(
+            "<s:ServiceDelivery><s:ResponseTimestamp>{DAY}T07:48:00+01:00</s:ResponseTimestamp>"
+        ),
+    );
+    assert!(server.sends(&old, "07:54:00").is_err());
+    // A failed delivery does not withdraw the last answer.
+    let failed = delivery("EstimatedTimetable", "<Status>0</Status>");
+    assert!(server.sends(&failed, "07:54:00").is_err());
+    assert_eq!(server.trips("07:54:00").len(), 1);
 }
 
 #[test]
@@ -338,6 +382,13 @@ fn vehicles_in_json_on_a_journey_known_from_its_timetable() {
     let on_line = vehicles[1].trip.as_ref().unwrap();
     assert_eq!(on_line.route_id.as_deref(), Some("X9"));
     assert_eq!(on_line.trip_id.as_deref(), Some("9999"));
+    let missing = body.replace(&format!(r#""RecordedAtTime": "{DAY}T08:05:00+01:00","#), "");
+    server.sends(&missing, "08:05:20").unwrap();
+    server.sends(&body, "08:05:30").unwrap();
+    assert_eq!(
+        server.snapshot("08:05:30").vehicles[0].measured_at,
+        at("08:05:00")
+    );
     assert_eq!(server.snapshot("08:15:01").vehicles, []);
 }
 

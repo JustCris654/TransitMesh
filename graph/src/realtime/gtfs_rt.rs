@@ -114,13 +114,13 @@ fn call_update(call: &StopTimeUpdate) -> CallUpdate {
         time.or(event.delay.map(Prediction::Delay))
     };
     let assigned = call.stop_time_properties.as_ref();
+    // An assigned stop alone does not tell where in the trip it is.
+    let assigned = assigned.filter(|_| call.stop_sequence.is_some());
     let assigned = assigned.and_then(|p| p.assigned_stop_id.clone());
     CallUpdate {
         stop_sequence: call.stop_sequence,
-        // The assigned stop alone does not tell where in the trip it is.
-        stop_id: assigned
-            .filter(|_| call.stop_sequence.is_some())
-            .or_else(|| call.stop_id.clone()),
+        is_assigned: assigned.is_some(),
+        stop_id: assigned.or_else(|| call.stop_id.clone()),
         arrival: prediction(&call.arrival),
         departure: prediction(&call.departure),
         skipped: call.schedule_relationship() == StopRelationship::Skipped,
