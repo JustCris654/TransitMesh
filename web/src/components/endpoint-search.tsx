@@ -128,12 +128,12 @@ export function EndpointSearch({
 function PlaceGroup({ title, note, children }: { title: string | null; note: string | null; children: ReactNode }) {
   if (title === null) return children
   return (
-    <li role="group" aria-label={title} className="places__group">
-      <p className="places__title" aria-hidden="true">
-        {title}
-      </p>
-      {note && <p className="places__note">{note}</p>}
-      <ul role="presentation">{children}</ul>
+    <li role="presentation" className="places__group">
+      <div role="group" aria-label={title}>
+        <p className="places__title" aria-hidden="true">{title}</p>
+        {note && <p className="places__note">{note}</p>}
+        <ul role="presentation">{children}</ul>
+      </div>
     </li>
   )
 }

@@ -36,7 +36,7 @@ export function usePlan({ onSuccess }: { onSuccess?: (response: PlanResponse) =>
       }
     } catch (error) {
       if (isAbortError(error) || controller.signal.aborted) return
-      console.error('Plan failed', error)
+      console.error('Plan failed', isApiError(error) ? error.code : 'unknown')
       setState({ status: 'error', request, error })
     }
   }, [])
@@ -69,7 +69,7 @@ export function usePlan({ onSuccess }: { onSuccess?: (response: PlanResponse) =>
       onSuccessRef.current?.(response)
     } catch (error) {
       if (isAbortError(error) || controller.signal.aborted) return
-      console.error('Plan failed', error)
+      console.error('Plan failed', isApiError(error) ? error.code : 'unknown')
       setState({ ...current, more: { direction, status: 'error' } })
     }
   }, [])

@@ -1,8 +1,8 @@
-import { useRef, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { FeedSummary, Mode, OwnVehicleUses, SharingMode, TransitMode } from '../api/contract.ts'
 import { geocoder } from '../api/geocoder.ts'
 import type { SearchScope } from '../hooks/use-place-search.ts'
-import type { Endpoint, EndpointRole } from '../lib/endpoints.ts'
+import type { Board, Endpoint, EndpointRole } from '../lib/endpoints.ts'
 import { getFeedsWithoutTimetable, isDateInValidity, type Validity } from '../lib/feeds.ts'
 import { formatDate } from '../lib/format.ts'
 import { MODE_LABELS } from '../lib/legs.ts'
@@ -40,6 +40,7 @@ export interface PlannerFormProps {
   /** Name the networks without a timetable on the chosen date. */
   showMissingNetworks: boolean
   getSearchScope: () => SearchScope
+  onDepartures: (stop: Board) => void
   onPickPlace: (options: { role: EndpointRole; endpoint: Endpoint }) => void
   onPickTrip: (trip: SampleTrip) => void
   onClear: (role: EndpointRole | 'all') => void
@@ -77,6 +78,7 @@ export function PlannerForm({
   validity,
   showMissingNetworks,
   getSearchScope,
+  onDepartures,
   onPickPlace,
   onPickTrip,
   onClear,
@@ -113,9 +115,9 @@ export function PlannerForm({
     })
   }
 
-  function handlePickPlace(options: { role: EndpointRole; endpoint: Endpoint }) {
+  function handlePickPlace(options: { role: EndpointRole; endpoint: Endpoint }, advance = true) {
     onPickPlace(options)
-    focusNext()
+    if (advance) focusNext()
   }
 
   function handleClear(options: { role: EndpointRole; isKeyboard: boolean }) {
@@ -126,8 +128,8 @@ export function PlannerForm({
   return (
     <form id="planner" ref={formRef} className="planner" onSubmit={handleSubmit} aria-label="Cerca un itinerario">
       <div className="endpoints">
-        <EndpointRow role="origin" endpoint={origin} isNext={nextRole === 'origin' && !origin} getSearchScope={getSearchScope} onPick={handlePickPlace} onClear={handleClear} />
-        <EndpointRow role="destination" endpoint={destination} isNext={nextRole === 'destination'} getSearchScope={getSearchScope} onPick={handlePickPlace} onClear={handleClear} />
+        <EndpointRow role="origin" endpoint={origin} isNext={nextRole === 'origin' && !origin} getSearchScope={getSearchScope} onPick={handlePickPlace} onDepartures={onDepartures} onClear={handleClear} />
+        <EndpointRow role="destination" endpoint={destination} isNext={nextRole === 'destination'} getSearchScope={getSearchScope} onPick={handlePickPlace} onDepartures={onDepartures} onClear={handleClear} />
         <button
           type="button"
           className="icon-button endpoints__swap"
@@ -279,15 +281,18 @@ function EndpointRow({
   isNext,
   getSearchScope,
   onPick,
+  onDepartures,
   onClear,
 }: {
   role: EndpointRole
   endpoint: Endpoint | null
   isNext: boolean
   getSearchScope: () => SearchScope
-  onPick: (options: { role: EndpointRole; endpoint: Endpoint }) => void
+  onDepartures: (stop: Board) => void
+  onPick: (options: { role: EndpointRole; endpoint: Endpoint }, advance?: boolean) => void
   onClear: (options: { role: EndpointRole; isKeyboard: boolean }) => void
 }) {
+  const stop = endpoint?.place
   const title = role === 'origin' ? 'Partenza' : 'Arrivo'
   return (
     <div className={`endpoint${isNext ? ' is-next' : ''}`}>
@@ -295,7 +300,15 @@ function EndpointRow({
         {role === 'origin' ? 'A' : 'B'}
       </span>
       <div className="endpoint__text">
-        <span className="endpoint__title">{title}</span>
+        <div className="endpoint__heading">
+          <span className="endpoint__title">{title}</span>
+          {role === 'origin' && !endpoint && <CurrentPosition onPick={(origin, advance) => onPick({ role, endpoint: origin }, advance)} />}
+          {stop && (
+            <button type="button" className="button button--ghost button--small" aria-label={`Tabellone delle partenze da ${stop.name}`} onClick={() => onDepartures(stop)}>
+              Tabellone
+            </button>
+          )}
+        </div>
         {endpoint ? (
           <span className="endpoint__value">
             <span className="endpoint__label">{endpoint.label}</span>
@@ -316,5 +329,46 @@ function EndpointRow({
         </button>
       )}
     </div>
+  )
+}
+
+function CurrentPosition({ onPick }: { onPick: (origin: Endpoint, advance: boolean) => void }) {
+  const [message, setMessage] = useState('')
+  const pick = useRef(onPick)
+  useEffect(() => {
+    pick.current = onPick
+  }, [onPick])
+
+  const pending = 'Cerco la posizione…'
+  function locate(button: HTMLButtonElement) {
+    if (message === pending) return
+    const unavailable = () => setMessage('Posizione non disponibile, usa la ricerca o la mappa.')
+    if (!navigator.geolocation) return unavailable()
+    setMessage(pending)
+    // A one-shot fix cannot be canceled. Ignore it if the traveller starts typing.
+    const field = button.closest('.endpoint')
+    let canceled = false
+    const cancel = () => {
+      canceled = true
+      setMessage('')
+    }
+    field?.addEventListener('input', cancel, { once: true })
+    const finish = (position?: GeolocationPosition) => {
+      field?.removeEventListener('input', cancel)
+      if (canceled || !button.isConnected) return
+      if (!position) return unavailable()
+      const { latitude: lat, longitude: lon } = position.coords
+      pick.current({ label: 'La mia posizione', detail: '', isNamed: true, point: { lat, lon } }, document.activeElement === button)
+    }
+    navigator.geolocation.getCurrentPosition(finish, () => finish(), { timeout: 10_000 })
+  }
+
+  return (
+    <>
+      <button type="button" className="button button--ghost button--small" aria-disabled={message === pending} onClick={(event) => locate(event.currentTarget)}>
+        La mia posizione
+      </button>
+      <span role="status" className="endpoint__message">{message}</span>
+    </>
   )
 }

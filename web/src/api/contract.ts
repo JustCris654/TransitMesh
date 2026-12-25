@@ -363,8 +363,9 @@ export interface MapStop {
   feed_id: string
 }
 
-/** What `GetStop` says about one service day of a stop. */
+/** One stop's service day or a place's next departures. */
 export interface StopTimetable {
+  incomplete?: boolean
   /** In time order; canceled ones included, with their timetable times. */
   departures: StopDeparture[]
   /** In force for the stop. */

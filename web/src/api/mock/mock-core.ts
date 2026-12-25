@@ -234,6 +234,15 @@ export function toWords(text: string) {
   return words.map((word) => (word === 's' ? 'santa' : word))
 }
 
+export function buildMockPlaceTimetable({ stops, count, nowMs }: { stops: StopRef[]; count: number; nowMs: number }): StopTimetable {
+  const nowS = Math.floor(nowMs / 1000)
+  const departures = stops.flatMap(({ feed_id, stop_id }) => Object.values(MOCK_PATTERNS)
+    .filter((pattern) => pattern.feed_id === feed_id)
+    .flatMap((pattern) => [0, 1].flatMap((direction) => listDepartures({ pattern, direction, stopId: stop_id, fromS: nowS, untilS: nowS + 86_400, nowS }))))
+  const alerts = stops.flatMap(({ feed_id, stop_id }) => findMockAlerts({ feedId: feed_id, routeId: null, stopIds: [stop_id], nowS }))
+  return { departures: departures.sort((a, b) => Date.parse(a.departure) - Date.parse(b.departure)).slice(0, count), alerts: [...new Set(alerts)] }
+}
+
 /** `GetStop`: every trip of the day through the stop, both ways, but for those that end there. */
 export function buildMockStopTimetable({ feedId, stopId, date, nowMs }: { feedId: string; stopId: string; date: string; nowMs: number }): StopTimetable {
   const nowS = Math.floor(nowMs / 1000)

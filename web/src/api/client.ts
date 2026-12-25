@@ -34,6 +34,7 @@ import type {
   SharingArea,
   SharingMode,
   SharingSystem,
+  StopDeparture,
   StopPlace,
   StopRef,
   StopTimetable,
@@ -48,7 +49,7 @@ import type {
 } from './contract.ts'
 import { createApiError, isErrorCode, type ClientErrorCode } from './errors.ts'
 import * as common from './gen/transitmesh/v1/common_pb.ts'
-import { MobilityService } from './gen/transitmesh/v1/mobility_pb.ts'
+import { MobilityService, type StopDeparture as WireDeparture } from './gen/transitmesh/v1/mobility_pb.ts'
 import * as planner from './gen/transitmesh/v1/planner_pb.ts'
 import * as realtime from './gen/transitmesh/v1/realtime_pb.ts'
 import * as sharing from './gen/transitmesh/v1/sharing_pb.ts'
@@ -68,6 +69,8 @@ export interface ApiClient {
   searchStops: (options: { query: string; near: LatLon | null; limit: number; signal?: AbortSignal }) => Promise<StopPlace[]>
   /** `MobilityService.GetStop`: the departures of one service day (`YYYY-MM-DD`). */
   fetchStopTimetable: (options: { feedId: string; stopId: string; date: string; signal?: AbortSignal }) => Promise<StopTimetable>
+  /** `MobilityService.ListDepartures`: upcoming departures of all the stops of a place. */
+  fetchPlaceTimetable: (options: { stops: StopRef[]; count: number; signal?: AbortSignal }) => Promise<StopTimetable>
   /** `MobilityService.GetTrip` on one service day; `not_found` when the trip does not run on it. */
   fetchTrip: (options: { feedId: string; tripId: string; date: string; signal?: AbortSignal }) => Promise<TripDetail>
   /** `SharingService.ListSharingSystems`; `not_found` when the core has no such service. */
@@ -200,16 +203,31 @@ export function createApiClient({
     const answer = await call({ request: mobilityClient.getStop({ feedId, stopId, date }, { signal }), signal })
     const routes = new Map(answer.routes.map((route) => [route.routeId, toTransitRoute(route)]))
     return {
-      departures: answer.departures.map((departure) => ({
-        trip_id: departure.tripId,
-        feed_id: feedId,
-        route: routes.get(departure.routeId) ?? null,
-        headsign: departure.headsign ?? null,
-        departure: departure.departure,
-        scheduled_departure: departure.scheduledDeparture ?? null,
-        realtime_state: REALTIME_STATES[departure.realtimeState] ?? null,
-      })),
+      departures: answer.departures.map((departure) => toDeparture(departure, feedId, routes.get(departure.routeId))),
       alerts: answer.alerts.map(toAlert),
+    }
+  }
+
+  async function fetchPlaceTimetable({ stops, count, signal }: { stops: StopRef[]; count: number; signal?: AbortSignal }): Promise<StopTimetable> {
+    if (config.isMockEnabled) return (await loadMock(signal)).buildMockPlaceTimetable({ stops, count, nowMs: Date.now() })
+    // Keep a place together for the core's train deduplication, up to the RPC limit.
+    const batches = []
+    for (let i = 0; i < stops.length; i += 200) {
+      const request = mobilityClient.listDepartures({ stops: stops.slice(i, i + 200).map(toStopRef), windowS: 86_400, maxPerLine: count }, { signal })
+      batches.push(call({ request, signal }))
+    }
+    const answers = await Promise.all(batches)
+    const departures = answers.flatMap((answer) => {
+      const routes = new Map(answer.routes.map((route) => [`${route.feedId}\0${route.routeId}`, toTransitRoute(route)]))
+      return answer.stops.flatMap((group) => {
+        const { feedId } = required(group.stop, 'stop')
+        return group.departures.map((ride) => toDeparture(ride, feedId, routes.get(`${feedId}\0${ride.routeId}`)))
+      })
+    })
+    return {
+      departures: departures.sort((a, b) => Date.parse(a.departure) - Date.parse(b.departure)).slice(0, count),
+      alerts: answers.flatMap((answer) => answer.alerts.map(toAlert)),
+      incomplete: answers.some((answer) => answer.warnings.length > 0),
     }
   }
 
@@ -303,7 +321,7 @@ export function createApiClient({
     )
   }
 
-  return { config, fetchInfo, fetchPlan, refreshItinerary, fetchStops, searchStops, fetchStopTimetable, fetchTrip, fetchSharingSystems, fetchSharingArea, fetchVehiclePositions, fetchRoutes }
+  return { config, fetchInfo, fetchPlan, refreshItinerary, fetchStops, searchStops, fetchStopTimetable, fetchPlaceTimetable, fetchTrip, fetchSharingSystems, fetchSharingArea, fetchVehiclePositions, fetchRoutes }
 }
 
 export const apiClient = createApiClient({ config: readApiConfig(import.meta.env) })
@@ -702,6 +720,18 @@ function toLegRoute(route: common.Route): LegRoute {
     long_name: route.longName ?? null,
     color: route.color ?? null,
     text_color: route.textColor ?? null,
+  }
+}
+
+function toDeparture(ride: WireDeparture, feedId: string, route?: TransitRoute): StopDeparture {
+  return {
+    trip_id: ride.tripId,
+    feed_id: feedId,
+    route: route ?? null,
+    headsign: ride.headsign ?? null,
+    departure: ride.departure,
+    scheduled_departure: ride.scheduledDeparture ?? null,
+    realtime_state: REALTIME_STATES[ride.realtimeState] ?? null,
   }
 }
 
