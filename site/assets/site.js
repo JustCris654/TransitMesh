@@ -106,7 +106,8 @@ if (index?.classList.contains('big')) {
     dialog.append(index, close)
     dialog.showModal()
   }
-  dialog.addEventListener('close', () => slot.after(index))
+  // The event comes later: by then the index may be open again.
+  dialog.addEventListener('close', () => dialog.open || slot.after(index))
   isSmall.addEventListener('change', () => dialog.close())
   index.addEventListener('click', (event) => event.target.closest('a') && dialog.close())
   addEventListener('keydown', (event) => {
