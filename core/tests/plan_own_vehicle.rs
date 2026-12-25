@@ -623,6 +623,13 @@ async fn walks_to_a_vehicle_that_is_near() {
         assert_eq!(!stack.plan(way).await.is_empty(), is_there);
     }
 
+    // The destination is the vehicle itself, a few metres off the street.
+    let waiting = parked(Mode::Bicycle, &[Park], PARKING);
+    let at_stand = request(town(0.0, 0.0), PARKING, "15:20", waiting);
+    let found = stack.used(at_stand).await;
+    let last = found[0].legs.last().unwrap();
+    assert_eq!((last.distance_m, last.duration_s), (0, 60));
+
     // Once, whatever was asked for.
     for (uses, vehicle_use) in [(&[Park][..], "park"), (&[Park, WholeWay], "whole_way")] {
         let bicycle = parked(Mode::Bicycle, uses, town(2.0, 7.0));
