@@ -5,11 +5,15 @@ use hyper_util::{
     client::legacy::{connect::HttpConnector, Client},
     rt::TokioExecutor,
 };
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+use std::{error::Error, time::Duration};
 use tm_contract::{
     admin::{RegisterRequest, RegisterResponse},
     ErrorBody,
 };
-use std::{error::Error, time::Duration};
 use tokio::{
     task::JoinSet,
     time::{sleep, timeout},
@@ -20,6 +24,8 @@ struct Core {
     client: Client<HttpConnector, Full<Bytes>>,
     endpoint: String,
     token: Option<String>,
+    /// Whether this core accepted the graph and has not since rejected it.
+    registered: Arc<AtomicBool>,
 }
 
 impl Core {
@@ -53,7 +59,6 @@ impl Core {
 
     async fn heartbeat(self, body: Bytes, period: Duration, initial: Duration) {
         let mut backoff = initial;
-        let mut registered = false;
         loop {
             let result = timeout(
                 Duration::from_secs(30),
@@ -63,7 +68,7 @@ impl Core {
             let transient = match result {
                 Ok(Ok((status, bytes))) if status.is_success() => {
                     match serde_json::from_slice::<RegisterResponse>(&bytes) {
-                        Ok(reply) if !registered => {
+                        Ok(reply) if !self.registered.swap(true, Ordering::Relaxed) => {
                             tracing::info!(core=%self.endpoint, %status, state=?reply.status, graphs_version=reply.graphs_version, "graph registered")
                         }
                         Ok(reply) => {
@@ -73,10 +78,11 @@ impl Core {
                             tracing::warn!(core=%self.endpoint, %status, %error, "invalid registration response")
                         }
                     }
-                    registered = true;
                     false
                 }
                 Ok(Ok((status, bytes))) if status.is_client_error() => {
+                    // A timeout or server error can leave the registration in place.
+                    self.registered.store(false, Ordering::Relaxed);
                     let message = serde_json::from_slice::<ErrorBody>(&bytes)
                         .map(|e| e.error.message)
                         .unwrap_or_else(|_| String::from_utf8_lossy(&bytes).into_owned());
@@ -130,6 +136,7 @@ impl Registration {
                 client: client.clone(),
                 endpoint: format!("{url}/admin/graphs"),
                 token: token.clone(),
+                registered: Arc::default(),
             };
             tasks.spawn(
                 core.clone()
@@ -156,6 +163,9 @@ impl Registration {
     pub async fn shutdown(mut self) {
         self.tasks.shutdown().await;
         for core in self.cores {
+            if !core.registered.load(Ordering::Relaxed) {
+                continue;
+            }
             let suffix = self.suffix.clone();
             self.tasks.spawn(async move {
                 match timeout(
@@ -182,10 +192,7 @@ impl Registration {
 mod tests {
     use super::*;
     use axum::{extract::Request as ServerRequest, Router};
-    use std::sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
-    };
+    use std::sync::atomic::AtomicUsize;
     use tokio::time::Instant;
 
     fn request() -> RegisterRequest {
@@ -215,15 +222,38 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let count = Arc::new(AtomicUsize::new(0));
+        // Another core accepts the first request, then rejects the heartbeats.
+        let removals = Arc::new(AtomicUsize::new(0));
+        let removed = removals.clone();
+        let other = Arc::new(AtomicUsize::new(0));
         let router = Router::new().fallback(move |req: ServerRequest| {
             let tx = tx.clone();
-            let n = count.fetch_add(1, Ordering::Relaxed);
+            let second = req.uri().path().starts_with("/other/");
+            let n = if second {
+                other.fetch_add(1, Ordering::Relaxed)
+            } else {
+                count.fetch_add(1, Ordering::Relaxed)
+            };
+            let removed = removed.clone();
             async move {
+                if second {
+                    if req.method() == Method::DELETE {
+                        removed.fetch_add(1, Ordering::Relaxed);
+                    }
+                    return if n == 0 {
+                        (
+                            StatusCode::ACCEPTED,
+                            r#"{"feed_id":"one/two","status":"pending","graphs_version":0}"#,
+                        )
+                    } else {
+                        (StatusCode::CONFLICT, "")
+                    };
+                }
                 let (parts, body) = req.into_parts();
                 let body = body.collect().await.unwrap().to_bytes();
                 tx.send((Instant::now(), parts, body)).unwrap();
                 match n {
-                    0 | 1 => (StatusCode::SERVICE_UNAVAILABLE, ""),
+                    0 | 1 | 5.. => (StatusCode::SERVICE_UNAVAILABLE, ""),
                     2 => (
                         StatusCode::UNAUTHORIZED,
                         r#"{"error":{"code":"unauthorized","message":"bad token"}}"#,
@@ -243,14 +273,15 @@ mod tests {
         let period = Duration::from_millis(250);
         let initial = Duration::from_millis(10);
         let registration = Registration::start(
-            vec![format!("http://{addr}")],
+            vec![format!("http://{addr}"), format!("http://{addr}/other")],
             Some("abc".into()),
             request(),
             period,
             initial,
         );
         let mut times = Vec::new();
-        for _ in 0..5 {
+        // The retry proves the last heartbeat failed before shutdown.
+        for _ in 0..7 {
             let (time, parts, body) = timeout(Duration::from_secs(2), rx.recv())
                 .await
                 .unwrap()
@@ -272,7 +303,10 @@ mod tests {
             }
         }
         registration.shutdown().await;
-        let (_, parts, _) = rx.recv().await.unwrap();
+        assert_eq!(removals.load(Ordering::Relaxed), 0);
+        let (_, parts, _) = std::iter::from_fn(|| rx.try_recv().ok())
+            .find(|(_, parts, _)| parts.method == Method::DELETE)
+            .expect("a failed heartbeat does not withdraw a registration");
         assert_eq!(parts.method, Method::DELETE);
         assert_eq!(parts.uri.path(), "/admin/graphs/one%2Ftwo");
         assert_eq!(parts.headers["authorization"], "Bearer abc");
