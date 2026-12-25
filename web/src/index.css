@@ -368,7 +368,7 @@ select {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--ink-faint);
+  color: var(--ink-soft);
 }
 
 .endpoint__value {
@@ -807,7 +807,7 @@ select {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--ink-faint);
+  color: var(--ink-soft);
 }
 
 .results__loading {
@@ -896,7 +896,7 @@ select {
 .timing {
   margin: 0;
   font-size: 0.72rem;
-  color: var(--ink-faint);
+  color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1071,7 +1071,7 @@ select {
 }
 
 .leg-chips__separator {
-  color: var(--ink-faint);
+  color: var(--ink-soft);
   font-size: 0.85rem;
 }
 
@@ -1764,7 +1764,7 @@ select {
   margin-top: auto;
   font-size: 0.68rem;
   line-height: 1.35;
-  color: var(--ink-faint);
+  color: var(--ink-soft);
 }
 
 .panel__credits summary {
