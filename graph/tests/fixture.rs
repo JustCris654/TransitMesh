@@ -214,9 +214,6 @@ async fn stops_skip_stations_and_filter_by_bbox() {
 
 #[tokio::test]
 async fn stops_say_where_their_timezone_is_not_that_of_the_feed() {
-    let dir = copy_fixture("stop-timezones");
-    let path = dir.join("stops.txt");
-    let text = std::fs::read_to_string(&path).unwrap();
     // `A` is in the station `STA`; the feed is in Europe/Rome.
     let zone = |line: &str| match line.split(',').next().unwrap() {
         "STA" | "E" => "Europe/Zurich",
@@ -226,10 +223,10 @@ async fn stops_say_where_their_timezone_is_not_that_of_the_feed() {
         "F" | "A" => "",
         _ => "stop_timezone",
     };
-    let rows = text.lines().map(|line| format!("{line},{}\n", zone(line)));
-    std::fs::write(&path, rows.collect::<String>()).unwrap();
-    let app = app(AppState::ready(Feed::load(&dir, FeedMeta::new("tiny")).unwrap()));
-    std::fs::remove_dir_all(&dir).unwrap();
+    let edit = |text: String| -> String {
+        text.lines().map(|line| format!("{line},{}\n", zone(line))).collect()
+    };
+    let app = app(AppState::ready(load_edited(&[("stops.txt", &edit)])));
     let (_, body) = get(&app, "/v1/stops").await;
     assert_eq!(
         body["stop_timezones"],
@@ -930,12 +927,7 @@ fn reports_missing_files_and_columns() {
     assert!(missing.starts_with("cannot read GTFS /nonexistent/gtfs.zip: "));
     assert!(missing.contains("scripts/fetch-data.sh"), "{missing}");
 
-    let dir = std::env::temp_dir().join(format!("tm-graph-broken-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    for entry in std::fs::read_dir(fixture_dir()).unwrap() {
-        let entry = entry.unwrap();
-        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
-    }
+    let dir = copy_fixture();
     std::fs::write(dir.join("routes.txt"), "route_id,route_short_name\nR1,1\n").unwrap();
     let message = error(&dir);
     std::fs::remove_dir_all(&dir).unwrap();
@@ -946,14 +938,8 @@ fn reports_missing_files_and_columns() {
 /// exceptions alone, and the validity from the added dates.
 #[test]
 fn loads_a_feed_with_only_calendar_dates() {
-    let dir = std::env::temp_dir().join(format!("tm-graph-dates-only-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    for entry in std::fs::read_dir(fixture_dir()).unwrap() {
-        let entry = entry.unwrap();
-        if entry.file_name() != "calendar.txt" {
-            std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
-        }
-    }
+    let dir = copy_fixture();
+    std::fs::remove_file(dir.join("calendar.txt")).unwrap();
     std::fs::write(
         dir.join("calendar_dates.txt"),
         "service_id,date,exception_type\nWK,20261130,1\nWK,20261201,1\nSA,20261205,1\nHOL,19700101,1\n",

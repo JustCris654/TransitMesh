@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use axum::{
     body::Body,
@@ -21,14 +22,33 @@ pub fn load_fixture() -> Feed {
 }
 
 /// A copy of the fixture to change; the test removes it.
-pub fn copy_fixture(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("tm-graph-{name}-{}", std::process::id()));
+pub fn copy_fixture() -> PathBuf {
+    static COPIES: AtomicU32 = AtomicU32::new(0);
+    let n = COPIES.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("tm-graph-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for entry in std::fs::read_dir(fixture_dir()).unwrap() {
         let entry = entry.unwrap();
         std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
     }
     dir
+}
+
+/// New text of a file of the fixture, from the old one.
+pub type Edit<'a> = (&'a str, &'a dyn Fn(String) -> String);
+
+/// The fixture with some of its files changed.
+pub fn load_edited(edits: &[Edit]) -> Feed {
+    let dir = copy_fixture();
+    for (file, edit) in edits {
+        let old = std::fs::read_to_string(dir.join(file)).unwrap();
+        let new = edit(old.clone());
+        assert_ne!(old, new, "{file}");
+        std::fs::write(dir.join(file), new).unwrap();
+    }
+    let feed = Feed::load(&dir, FeedMeta::new("tiny"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    feed.unwrap()
 }
 
 pub fn fixture_app() -> Router {

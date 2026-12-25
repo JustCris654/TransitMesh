@@ -18,33 +18,20 @@ use tm_graph::realtime::{
     siri::{Index, Siri},
     AlertTarget, CallUpdate, Effect, Prediction, Snapshot, TripChange, TripRef, TripUpdate,
 };
-use tm_graph::{app, AppState, Feed, FeedMeta};
+use tm_graph::{app, AppState, Feed};
 
 /// Wednesday, service `WK`. The poller forgets what is over, so the day is one
 /// that will not be over soon.
 const DAY: &str = "2099-01-07";
 
 /// The fixture, in service on [`DAY`] and with another platform of the station.
-fn load_feed(name: &str) -> Feed {
-    let dir = std::env::temp_dir().join(format!("tm-graph-siri-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    for file in std::fs::read_dir(fixture_dir()).unwrap() {
-        let file = file.unwrap();
-        let mut text = std::fs::read_to_string(file.path()).unwrap();
-        if file.file_name() == "calendar.txt" {
-            text = text.replace(",20261231", ",20991231");
-        }
-        if file.file_name() == "stops.txt" {
-            text = format!(
-                "{}\nA2,Station A2,45.4827,12.2317,,0,STA\n",
-                text.trim_end()
-            );
-        }
-        std::fs::write(dir.join(file.file_name()), text).unwrap();
-    }
-    let feed = Feed::load(&dir, FeedMeta::new("tiny"));
-    std::fs::remove_dir_all(&dir).unwrap();
-    feed.unwrap()
+fn load_feed() -> Feed {
+    load_edited(&[
+        ("calendar.txt", &|text| text.replace(",20261231", ",20991231")),
+        ("stops.txt", &|text| {
+            format!("{}\nA2,Station A2,45.4827,12.2317,,0,STA\n", text.trim_end())
+        }),
+    ])
 }
 
 /// Unix time of a time of day on [`DAY`] in Rome.
@@ -130,8 +117,8 @@ struct Server {
 
 impl Server {
     /// `query`: `""`, or `"?requestorId="` for a server that sends changes.
-    fn new(name: &str, query: &str) -> Server {
-        let feed = load_feed(name);
+    fn new(query: &str) -> Server {
+        let feed = load_feed();
         Server {
             index: Index::new(&feed),
             siri: Siri::new(format!("http://siri.example/lite{query}").parse().unwrap()),
@@ -208,7 +195,7 @@ fn a_timetable_with_every_kind_of_change() {
     );
     let unknown = journey("nobody", 55, &at_bravo("08:11:00")).replace("R1<", "Z9<");
 
-    let mut server = Server::new("kinds", "");
+    let mut server = Server::new("");
     let body = timetable(&[late, cancelled, foreign, extra, unknown].concat());
     assert_eq!(server.sends(&body, "07:56:00"), Ok(false));
     let skipped = CallUpdate {
@@ -257,7 +244,7 @@ fn a_timetable_with_every_kind_of_change() {
 
 #[test]
 fn changes_add_up_until_the_journeys_are_over() {
-    let mut server = Server::new("changes", "?requestorId=me&maxSize=9");
+    let mut server = Server::new("?requestorId=me&maxSize=9");
     let first = timetable(
         &[
             journey("R1_0800", 50, &at_bravo("08:12:00")),
@@ -305,7 +292,7 @@ fn changes_add_up_until_the_journeys_are_over() {
     assert_eq!(server.trips("07:55:00").len(), 1);
 
     // Every answer of a server that does not know its clients is whole.
-    let mut server = Server::new("whole", "");
+    let mut server = Server::new("");
     server.sends(&first, "07:51:00").unwrap();
     server.sends(&second, "07:53:00").unwrap();
     assert_eq!(server.trips("07:53:00").len(), 1);
@@ -314,7 +301,7 @@ fn changes_add_up_until_the_journeys_are_over() {
 
 #[test]
 fn vehicles_in_json_on_a_journey_known_from_its_timetable() {
-    let mut server = Server::new("vehicles", "");
+    let mut server = Server::new("");
     let journey = timetable(&journey("8842", 55, &at_bravo("08:12:00")));
     server.sends(&journey, "07:56:00").unwrap();
     let vehicle = |vehicle: &str, line: &str, journey: &str| {
@@ -430,7 +417,7 @@ fn situations_become_alerts_on_what_they_affect() {
         &format!("<Summary>Strike</Summary>{}", affects_line("R1", ""))
             .replace("AffectedLine>", "Ignored>"),
     );
-    let mut server = Server::new("situations", "?requestorId=");
+    let mut server = Server::new("?requestorId=");
     let body = [&detour, &closed_station, &elsewhere, &strike].map(String::as_str);
     let body = delivery(
         "SituationExchange",
@@ -495,7 +482,7 @@ fn a_journey_without_a_day_is_the_run_of_its_times() {
     let undated = |trip: &str, minute, rest: &str| {
         journey(trip, minute, rest).replace(&format!("<DataFrameRef>{DAY}</DataFrameRef>"), "")
     };
-    let mut server = Server::new("undated", "?requestorId=");
+    let mut server = Server::new("?requestorId=");
     // The source uses the id again an hour later, for R1_0900.
     let first = undated("8842", 50, &at_bravo("08:12:00"));
     server.sends(&timetable(&first), "07:51:00").unwrap();
@@ -559,7 +546,7 @@ fn a_journey_without_a_day_is_the_run_of_its_times() {
     // The last one of the week, cancelled after midnight without any time.
     let friday = undated("R1_LATE", 58, "<Cancellation>true</Cancellation>");
     let saturday = at("00:10:00") + 2 * 24 * 3600;
-    let Server { feed, index, siri } = &mut Server::new("night", "");
+    let Server { feed, index, siri } = &mut Server::new("");
     siri.read(feed, index, timetable(&friday).as_bytes(), saturday)
         .unwrap();
     let trips = siri.snapshot(feed, index, saturday).trips;
@@ -570,7 +557,7 @@ fn a_journey_without_a_day_is_the_run_of_its_times() {
 /// Real time says nothing about a run or a stop that is only like the one meant.
 #[test]
 fn what_the_feed_does_not_have_is_left_out() {
-    let mut server = Server::new("absent", "?requestorId=");
+    let mut server = Server::new("?requestorId=");
     // 8842 is a journey that the timetable service explains only later.
     let journeys = "<VehicleJourneys><AffectedVehicleJourney>
         <VehicleJourneyRef>R1_0810_FAST</VehicleJourneyRef>
@@ -693,7 +680,7 @@ async fn a_graph_polls_all_three_services() {
         }
     };
 
-    let state = AppState::ready(load_feed("poll"));
+    let state = AppState::ready(load_feed());
     let app = app(state.clone());
     let sources = [
         "siri-et=http://{}/et?requestorId=",
