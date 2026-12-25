@@ -2677,57 +2677,64 @@ the `tm-error-code` metadata.
 Errors from the gRPC layer itself carry no `tm-error-code`. Examples include
 `UNIMPLEMENTED`, an expired `grpc-timeout` and oversized or undecodable messages.
 
-## 4. How the core uses the graph (non-normative)
+## 4. How the core queries graphs (non-normative)
 
-With several graphs each step below happens per graph, in parallel:
-startup fetches every graph; per plan, only the graphs selected for it are
-called, with at most one `patterns-by-stops` per graph and round and one
-`trip-segments` per graph. Details in [The search](internals/search.md).
+The core queries graphs in parallel at each stage. At startup it contacts all configured
+graphs. For a plan it contacts only the selected graphs. The usual search requires at most
+one `patterns-by-stops` call per graph per round, followed by one `trip-segments` batch per
+graph. See [Journey search](internals/search.md) for details.
 
-Startup:
+**Startup.** The core loads the street network and graph snapshots in parallel.
 
-1. `GET /v1/feed` (timezone, validity, `feed_version`), `GET /v1/stops`
-   (all), `GET /v1/routes`.
-2. Load `data/osm/actv-walk.osm.pbf`, build the walk graph, snap every stop to
-   it, precompute stop-to-stop walking transfers (core-side; the graph has no
-   transfers).
+- Fetch `GET /v1/feed` for the time zone, validity period and `feed_version`,
+  `GET /v1/stops` for the full stop list and `GET /v1/routes` for route metadata.
+- Load the configured OSM extract (for example, `data/osm/actv-walk.osm.pbf`) and build the
+  walking network. The core links stops to streets and precomputes walking transfers
+  between stops. Graphs store no transfers.
 
-Per `POST /plan` (departure resolved to local service date `D` and time `t`):
+**Journey planning.** For `POST /plan`, the core resolves the departure to a local service
+date `D` and time `t`.
 
-1. Walk from origin and destination over OSM to find access and egress stops
-   (up to the request's `max_access_m`, default 1 000 m). Those of a `from_place` or
-   `to_place` are among them, without a walk.
-   With `on_board` there are only egress stops: one `GET /v1/trips/{trip_id}`
-   tells the stops of the vehicle, and round 1 is the ride on it.
-2. Round 1: `POST /v1/patterns-by-stops` with the access stops, `date = D`,
-   and a window from `t` that covers a trip of this distance (3 h plus the
-   distance at 30 km/h).
-3. Round k > 1: one more `POST /v1/patterns-by-stops` with the stops marked in
-   round k-1 whose patterns are not yet known in this search, passing the
-   known ones as `exclude_pattern_ids`. Stop when nothing is marked or after
-   the transfer limit. The searches for later departures do the same. Every
-   call after the first answer of a graph has its `realtime_version` (2.11).
-   When the best arrival is after the window, or there is none, one more call
-   asks for the following hours of all these stops, without exclusions, and
-   the search starts again from round 1.
-   With `arrive_by` rounds go back from the egress stops, with `alighting`.
-   Journeys with an own vehicle are another search at the same time, with patterns of its
-   own, so that the others are those of a plan without it: from the stops near a parking
-   place, or for a bicycle on board with `bicycles` in every call, only to the graphs with
-   a route that has `bicycles`.
-4. One `POST /v1/trip-segments` for all transit legs of the chosen
-   itineraries, and with `leg_alternatives` for the other departures listed.
+1. Find access and egress stops by walking the street network from the origin and
+   destination up to `max_access_m` (default 1 000 m). Include stops in `from_place` or
+   `to_place` without a walk. With `on_board`, find only egress stops. One
+   `GET /v1/trips/{trip_id}` request supplies the vehicle's stop sequence. Round 1 starts
+   with the ride on that vehicle.
+   Select the relevant graphs and check their service calendars, reusing cached dates.
+2. For a standard departure search, send `POST /v1/patterns-by-stops` in round 1 with the
+   access stops, `date = D` and an initial schedule window starting at `t`. The core
+   estimates the window length as 3 h plus the time to cover the straight-line distance at
+   30 km/h.
+3. In each round k > 1, send `POST /v1/patterns-by-stops` for stops marked in round k-1
+   whose patterns the search has yet to fetch. Pass previously retrieved pattern IDs in
+   `exclude_pattern_ids`. Stop when no stops are marked or the search reaches its transfer
+   limit. Repeat this process for later departures. After the first response from each
+   graph, reuse its `realtime_version` (2.11). If the best arrival falls outside the
+   available window or the search finds no arrival, fetch the additional interval for the
+   known stops without exclusions and restart at round 1, subject to the search horizon.
+4. Batch `POST /v1/trip-segments` requests by graph for all transit legs in the selected
+   itineraries and, with `leg_alternatives`, for the listed alternative departures. Split
+   large batches at the request limit in 2.7.
 
-So `graph_calls` is about rounds + 1 (typically 4 to 7). Caching patterns
-across requests is allowed (keyed by `feed_version`, `date`, window) but cache
-hits must not be counted in `timing`.
+With `arrive_by`, the search runs backwards from egress stops with `alighting` enabled.
+Parking and bicycle carriage use separate, concurrent searches with their own pattern
+stores, preserving the results of a request without the traveller's vehicle. Parking
+searches use stops near parking facilities. Bicycle carriage searches set `bicycles` in each
+pattern request and query only graphs with at least one route flagged for `bicycles`.
 
-Per `RefreshItinerary`: one `GET /v1/trips/{trip_id}` per ride, all at once,
-next to the answers of `/v1/vehicles` and `/v1/alerts` that the core keeps for 10
-seconds. Only when `alternatives` are asked for, or when a change has little time
-to spare, one `POST /v1/patterns-by-stops` per graph with the stops where these
-rides start; for the `alternatives` found, then one `POST /v1/trip-segments` per
-graph.
+For a single graph, a rough estimate of `graph_calls` is the number of rounds + 1. The
+estimate of 4 to 7 calls published on 16 December 2026 in commit 892bf70d has no recorded
+dataset, hardware or measured build. The core may cache patterns across requests using
+`feed_version`, `date` and the schedule window as keys. Cache hits must never contribute to
+`timing` call counts.
+
+**Itinerary refresh.** For `RefreshItinerary`, the core sends one `GET /v1/trips/{trip_id}`
+request per ride whose graph is available. These calls run in parallel with requests for
+`/v1/vehicles` and `/v1/alerts`, whose responses the core caches for up to 10 seconds.
+If the client requests `alternatives` or the core needs to assess a potentially tight
+connection, the core sends `POST /v1/patterns-by-stops` to each relevant graph for the
+boarding stops. For the selected `alternatives` it then batches
+`POST /v1/trip-segments` requests by graph.
 
 ## 5. Defaults (non-normative, core tunables)
 
