@@ -894,8 +894,9 @@ def decide(old, new, today):
     if new.stops < KEPT_SHARE * old.stops:
         return "refused", f"stops {old.stops} -> {new.stops}"
     both = sorted(day for day in old.trips.keys() & new.trips.keys() if day_of(day).weekday() < 5)
-    if both:
-        # The day on which both run the most: no holiday, and in the period of both.
+    if both and both[-1] >= today:
+        # The day on which both run the most: no holiday, and in the period of both. It
+        # may be over: a new edition often has fewer trips in the holidays to come.
         day = max(both, key=lambda day: min(old.trips[day], new.trips[day]))
         trips = f"trips on {iso(day)} {old.trips[day]} -> {new.trips[day]}"
         if new.trips[day] < KEPT_SHARE * old.trips[day]:

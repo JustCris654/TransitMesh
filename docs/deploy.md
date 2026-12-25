@@ -129,7 +129,7 @@ unchanged: 2
 When a publisher has a new file, its line says until when it holds, such as `renewed: longwy: until 2027-07-03, 410 stops`. Then let cron run the same line every night. The user needs to write in the data directory, cron to find `docker` in its `PATH`, and Compose to know the secret, for example from a file `.env` next to `compose.yml`. For each network the script:
 
 1. asks the publisher for the file, only if it changed;
-2. refuses it when it cannot be read, when it ends before the one in use, or when more than 30% of the stops are missing, or of the trips of a working day. It also has to load in `tm-graph`. Without that program a new NeTEx file is always refused, because nothing else can read it, and a GTFS file is only compared. A timetable that is over gives way to any that is not;
+2. refuses it when it cannot be read, when it ends before the one in use, or when more than 30% of the stops are missing, or of the trips on the busiest weekday that both timetables cover, as long as both still run together. It also has to load in `tm-graph`. Without that program a new NeTEx file is always refused, because nothing else can read it, and a GTFS file is only compared. A timetable that is over gives way to any that is not;
 3. keeps it aside until its first day, if that is still to come;
 4. puts it in the place of the old one, which goes to `previous/`, and restarts that graph alone. The network is missing from the plans while its graph starts, from less than a second to a few seconds;
 5. waits until the graph is ready. After 5 minutes without that the old file comes back.
