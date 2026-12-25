@@ -231,6 +231,11 @@ export function App() {
     setIsDetailOpen(true)
   }
 
+  function handleBack() {
+    setIsDetailOpen(false)
+    requestAnimationFrame(() => resultsRef.current?.querySelector<HTMLElement>('.itinerary-card[aria-current]')?.focus())
+  }
+
   function formRequest(): PlanRequest | null {
     const { origin, destination } = endpoints
     if (!origin || !destination || !departureInput) return null
@@ -273,6 +278,15 @@ export function App() {
     // Who is guided left without their vehicle, and new searches start from where they are.
     if (planState.status === 'success') guidance.start({ itinerary, request: { ...planState.request, own_vehicle: undefined }, timeZone, isResumed: false })
   }
+
+  const guidanceError = guidance.hasFailed && (
+    <div className="panel__warning panel__warning--action" role="alert">
+      <p>La guida non si è avviata. Ricarica la pagina e riprova.</p>
+      <button type="button" className="button button--chip" onClick={guidance.reload}>
+        Ricarica
+      </button>
+    </div>
+  )
 
   return (
     <div className="app">
@@ -343,14 +357,7 @@ export function App() {
               </span>
               {apiClient.config.isMockEnabled && <span className="badge">mock</span>}
             </header>
-            {guidance.hasFailed && (
-              <div className="panel__warning panel__warning--action" role="alert">
-                <p>La guida non si è avviata. Ricarica la pagina e riprova.</p>
-                <button type="button" className="button button--chip" onClick={guidance.reload}>
-                  Ricarica
-                </button>
-              </div>
-            )}
+            {!isDetailOpen && guidanceError}
             {infoError !== null && <p className="panel__warning">Il server non risponde ancora: riprovo ogni pochi secondi.</p>}
             <PlannerForm
               origin={endpoints.origin}
@@ -399,7 +406,8 @@ export function App() {
                   ? parseDeparture({ value: planState.request.departure, timeZone }) : null}
                 isMock={apiClient.config.isMockEnabled}
                 onOpen={handleOpenItinerary}
-                onBack={() => setIsDetailOpen(false)}
+                onBack={handleBack}
+                guidanceError={guidanceError}
                 onStart={handleStart}
                 onGoBack={handleGoBack}
                 onMore={(direction) => void searchMore({ current: planState, direction, timeZone })}
