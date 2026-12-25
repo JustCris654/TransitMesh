@@ -228,6 +228,9 @@ async fn register_use_and_remove_a_graph() {
     assert_eq!(status, StatusCode::OK, "{json}");
     assert_eq!(json["status"], "active");
     assert_eq!(json["graphs_version"], 2);
+    let beat = entry(&registry(&router).await, "rail-b").unwrap().clone();
+    assert_eq!(beat.registered_at, e.registered_at);
+    assert!(beat.last_seen > e.last_seen);
 
     // Removal.
     let (status, json) = delete(&router, "rail-b").await;
@@ -365,7 +368,7 @@ async fn wrong_or_missing_token_is_401() {
     let bus = spawn(bus).await;
     bus.set_down(true);
     let router = core(config(&[("bus-a", &bus)]));
-    for token in [Some("wrong"), Some("s3cre"), None] {
+    for token in [Some("wrong"), Some("s3cre"), Some("s3crte"), Some(""), None] {
         for request in [
             admin("GET", "/admin/graphs", token, None),
             // The token is checked before the body.
@@ -377,11 +380,14 @@ async fn wrong_or_missing_token_is_401() {
             assert_eq!(error_code(json), ErrorCode::Unauthorized);
         }
     }
-    let basic = Request::get("/admin/graphs")
-        .header("authorization", format!("Basic {TOKEN}"))
-        .body(Body::empty())
-        .unwrap();
-    assert_eq!(send(&router, basic).await.0, StatusCode::UNAUTHORIZED);
+    let list = |header: &str| {
+        let request = Request::get("/admin/graphs").header("authorization", header);
+        send(&router, request.body(Body::empty()).unwrap())
+    };
+    for header in [format!("Basic {TOKEN}"), "Bearer".into(), TOKEN.into()] {
+        assert_eq!(list(&header).await.0, StatusCode::UNAUTHORIZED, "{header}");
+    }
+    assert_eq!(list(&format!("bearer  {TOKEN} ")).await.0, StatusCode::OK);
     // Answers while loading (no 503).
     assert_eq!(registry(&router).await.graphs_version, 0);
 }
@@ -400,6 +406,8 @@ async fn synchronous_checks() {
         registration("", &rail.url(), VERSION),
         registration("rail-b", "ftp://127.0.0.1:1", VERSION),
         registration("rail-b", "http://", VERSION),
+        registration("rail-b", "http:///x", VERSION),
+        registration("rail-b", "http://a b", VERSION),
     ] {
         let (status, _, json) = send(&router, post(body.clone())).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}: {json}");
@@ -416,10 +424,12 @@ async fn synchronous_checks() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.local_addr().unwrap()
     };
-    let body = registration("rail-b", &format!("http://{closed}"), VERSION);
-    let (status, _, json) = send(&router, post(body)).await;
-    assert_eq!(status, StatusCode::BAD_GATEWAY, "{json}");
-    assert_eq!(error_code(json), ErrorCode::GraphUnavailable);
+    for url in ["http://{}", "https://{}", "http://{}/x"] {
+        let url = url.replace("{}", &closed.to_string());
+        let (status, _, json) = send(&router, post(registration("rail-b", &url, VERSION))).await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY, "{url}: {json}");
+        assert_eq!(error_code(json), ErrorCode::GraphUnavailable);
+    }
     // Non-2xx from the graph: 502.
     rail.set_down(true);
     let (status, _, _) = send(&router, post(registration("rail-b", &rail.url(), VERSION))).await;
@@ -462,6 +472,7 @@ async fn url_conflict_and_takeover() {
     // Another live process claims rail-b: 409, nothing changes.
     let (status, json) = register(&router, "rail-b", &rail_b.url()).await;
     assert_eq!(status, StatusCode::CONFLICT, "{json}");
+    assert!(json["error"]["message"].as_str().unwrap().contains(&rail_a.url()));
     assert_eq!(error_code(json), ErrorCode::Conflict);
     assert_eq!(
         entry(&registry(&router).await, "rail-b").unwrap().url,

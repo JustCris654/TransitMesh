@@ -12,7 +12,7 @@ use chrono::Utc;
 use tm_contract::admin::{RegisterRequest, RegisterResponse, RegisterStatus, RegistryResponse};
 use tm_contract::ErrorCode;
 
-use crate::config::{is_graph_id, is_graph_url, RegisterToken};
+use crate::config::{is_graph_id, is_graph_url};
 use crate::graph_client::{CallStats, GraphClient};
 use crate::registry::{normalize_url, Decision, OldUrlProbe, RemoveError};
 use crate::{ApiError, AppState};
@@ -20,7 +20,7 @@ use crate::{ApiError, AppState};
 /// Byte comparison whose time does not depend on where the inputs differ
 /// (only on their lengths), so a wrong token reveals nothing about the
 /// right one.
-pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
     }
@@ -39,26 +39,19 @@ fn bearer(value: &str) -> Option<&str> {
 
 /// 401 `unauthorized` unless the request carries the configured token.
 fn authorize(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
-    let Some(expected) = state.token() else {
-        // Unreachable: the routes exist only with a token.
-        return Err(ApiError::new(ErrorCode::NotFound, "no such endpoint"));
-    };
+    let expected = state.token().expect("the routes exist only with a token");
     let given = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(bearer);
     match given {
-        Some(token) if token_matches(expected, token) => Ok(()),
+        Some(token) if constant_time_eq(expected.as_str().as_bytes(), token.as_bytes()) => Ok(()),
         Some(_) => Err(ApiError::new(ErrorCode::Unauthorized, "wrong bearer token")),
         None => Err(ApiError::new(
             ErrorCode::Unauthorized,
             "missing Authorization: Bearer <token> header",
         )),
     }
-}
-
-fn token_matches(expected: &RegisterToken, given: &str) -> bool {
-    constant_time_eq(expected.as_str().as_bytes(), given.as_bytes())
 }
 
 /// A base URL with a host after the scheme and no whitespace.
@@ -76,13 +69,6 @@ fn response(feed_id: &str, status: RegisterStatus, graphs_version: u64) -> Json<
         status,
         graphs_version,
     })
-}
-
-fn status_code(status: RegisterStatus) -> StatusCode {
-    match status {
-        RegisterStatus::Pending => StatusCode::ACCEPTED,
-        RegisterStatus::Active => StatusCode::OK,
-    }
 }
 
 /// `GET {url}/v1/feed` still answers with `feed_id`.
@@ -146,8 +132,7 @@ pub async fn register_graph(
         match decision {
             Decision::Queued => {
                 state.wake_worker();
-                let status = RegisterStatus::Pending;
-                return Ok((status_code(status), response(&req.feed_id, status, version)));
+                return Ok((StatusCode::ACCEPTED, response(&req.feed_id, RegisterStatus::Pending, version)));
             }
             Decision::Unchanged(status) => {
                 return Ok((StatusCode::OK, response(&req.feed_id, status, version)));
@@ -210,43 +195,5 @@ pub async fn remove_graph(
                 "graph {feed_id} is static (configuration): change the configuration and restart the core to remove it"
             ),
         )),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn compares_tokens() {
-        assert!(constant_time_eq(b"secret", b"secret"));
-        assert!(!constant_time_eq(b"secret", b"secreT"));
-        assert!(!constant_time_eq(b"secret", b"secret2"));
-        assert!(!constant_time_eq(b"", b"x"));
-        assert!(constant_time_eq(b"", b""));
-    }
-
-    #[test]
-    fn parses_bearer_header() {
-        assert_eq!(bearer("Bearer abc"), Some("abc"));
-        assert_eq!(bearer("bearer  abc "), Some("abc"));
-        assert_eq!(bearer("Basic abc"), None);
-        assert_eq!(bearer("Bearer"), None);
-        assert_eq!(bearer("Bearer "), None);
-        assert_eq!(bearer("abc"), None);
-    }
-
-    #[test]
-    fn checks_base_urls() {
-        for ok in [
-            "http://127.0.0.1:8082",
-            "https://graph-mom:8082",
-            "http://g/x",
-        ] {
-            assert!(valid_base_url(ok), "{ok}");
-        }
-        for bad in ["ftp://g", "http://", "http:///x", "g:8082", "http://a b"] {
-            assert!(!valid_base_url(bad), "{bad}");
-        }
     }
 }

@@ -3,17 +3,19 @@
 //! planner.
 
 use chrono::SecondsFormat;
-use tm_contract::check_bbox;
+use tm_contract::Bbox;
 use tm_proto::v1;
 use tm_proto::v1::sharing_service_server::SharingService;
 use tonic::{Request, Response, Status};
 
 use super::convert;
-use super::mobility::{page, page_size, PageToken};
-use crate::sharing::{Area, Modes, RentalMode, Snapshot, Station, System};
+use super::mobility::{bbox, page, page_size, PageToken};
+use crate::geo::contains;
+use crate::sharing::{Modes, RentalMode, Snapshot, Station, System, Vehicle};
 use crate::{ApiError, AppState};
 
 const MAX_PER_PAGE: usize = 5000;
+const EVERYWHERE: Bbox = [-180.0, -90.0, 180.0, 90.0];
 
 pub struct SharedVehicles(pub AppState);
 
@@ -36,13 +38,16 @@ impl SharingService for SharedVehicles {
         let r = request.into_inner();
         let size = page_size(r.page_size, MAX_PER_PAGE)?;
         let token = PageToken::decode(&r.page_token)?;
-        let (area, modes) = (area(r.bbox)?, modes(&r.modes)?);
+        let (bbox, modes) = (bbox(r.bbox)?.unwrap_or(EVERYWHERE), modes(&r.modes)?);
         let snapshot = self.0.sharing().snapshot();
         let systems = systems_from(&snapshot, &r.system_id, token.as_ref())?;
         let listed = systems.into_iter().flat_map(|(system, after)| {
             let first = after.map_or(0, |id| system.vehicles.partition_point(|v| v.id.as_str() <= id));
-            let listed = in_order(system.vehicles_in(area, modes), first);
-            listed.into_iter().map(move |v| (system, v))
+            let is_listed = move |v: &Vehicle| {
+                contains(bbox, [v.lon, v.lat]) && modes.contains(system.types[v.type_idx].mode)
+            };
+            let vehicles = first..system.vehicles.len();
+            vehicles.filter(move |&v| is_listed(&system.vehicles[v])).map(move |v| (system, v))
         });
         let token = |&(s, v): &(&System, usize)| PageToken::encode(&s.id, &s.vehicles[v].id);
         let (vehicles, next_page_token) = page(listed, size, token);
@@ -59,13 +64,14 @@ impl SharingService for SharedVehicles {
         let r = request.into_inner();
         let size = page_size(r.page_size, MAX_PER_PAGE)?;
         let token = PageToken::decode(&r.page_token)?;
-        let (area, modes) = (area(r.bbox)?, modes(&r.modes)?);
+        let (bbox, modes) = (bbox(r.bbox)?.unwrap_or(EVERYWHERE), modes(&r.modes)?);
         let snapshot = self.0.sharing().snapshot();
         let systems = systems_from(&snapshot, &r.system_id, token.as_ref())?;
         let listed = systems.into_iter().flat_map(|(system, after)| {
             let first = after.map_or(0, |id| system.stations.partition_point(|s| s.id.as_str() <= id));
-            let listed = in_order(system.stations_in(area, modes), first);
-            listed.into_iter().map(move |s| (system, &system.stations[s]))
+            let is_listed =
+                move |s: &&Station| contains(bbox, [s.lon, s.lat]) && modes.intersects(s.modes);
+            system.stations[first..].iter().filter(is_listed).map(move |s| (system, s))
         });
         let token = |(s, st): &(&System, &Station)| PageToken::encode(&s.id, &st.id);
         let (stations, next_page_token) = page(listed, size, token);
@@ -74,24 +80,6 @@ impl SharingService for SharedVehicles {
             next_page_token,
         }))
     }
-}
-
-/// `items` from `first` on. Vehicles and stations are kept by id, so the order
-/// of their indices is that of the pages.
-fn in_order(items: impl Iterator<Item = usize>, first: usize) -> Vec<usize> {
-    let mut items: Vec<usize> = items.filter(|&i| i >= first).collect();
-    items.sort_unstable();
-    items
-}
-
-/// Without a box: everywhere.
-fn area(bbox: Option<v1::BoundingBox>) -> Result<Area, ApiError> {
-    let Some(b) = bbox else {
-        return Ok(Area::EVERYWHERE);
-    };
-    check_bbox([b.min_lon, b.min_lat, b.max_lon, b.max_lat])
-        .map(Area::Box)
-        .map_err(ApiError::invalid_request)
 }
 
 /// Without modes: all.
