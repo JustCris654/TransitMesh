@@ -184,16 +184,20 @@ fn base_url(value: &str, core: bool) -> Result<String, String> {
 mod tests {
     use super::*;
 
-    fn run(args: &[&str], env: &[(&str, &str)]) -> Result<Command, String> {
+    /// The configuration of `args` and `env`, with a timetable and an id in the environment.
+    fn run(args: &[&str], env: &[(&str, &str)]) -> Result<Config, String> {
         let feed = [("TM_FEED_PATH", "a.zip"), ("TM_FEED_ID", "a")];
         let env = [env, &feed].concat();
-        parse_config(args.iter().map(|a| a.to_string()), |key| {
-            env.iter().find(|(k, _)| *k == key).map(|(_, v)| v.to_string())
-        })
+        let args = args.iter().map(|a| a.to_string());
+        let env = |key: &str| env.iter().find(|(k, _)| *k == key).map(|(_, v)| v.to_string());
+        match parse_config(args, env)? {
+            Command::Run(config) => Ok(*config),
+            Command::Help => Err("help".into()),
+        }
     }
 
-    fn config(addr: &str, feed_path: &str, feed_id: &str) -> Command {
-        Command::Run(Box::new(Config {
+    fn config(addr: &str, feed_path: &str, feed_id: &str) -> Config {
+        Config {
             register_urls: vec![],
             advertise_url: default_advertise(addr),
             register_interval_s: 30,
@@ -203,105 +207,83 @@ mod tests {
             meta: FeedMeta::new(feed_id),
             realtime: vec![],
             realtime_interval_s: 30,
-        }))
-    }
-
-    #[test]
-    fn uses_defaults() {
-        assert_eq!(run(&[], &[]), Ok(config("0.0.0.0:8081", "a.zip", "a")));
-        for missing in ["TM_FEED_PATH", "TM_FEED_ID"] {
-            assert!(run(&[], &[(missing, "")]).is_err(), "{missing}");
         }
     }
 
     #[test]
-    fn cli_overrides_env() {
+    fn arguments_come_before_the_environment_and_that_before_the_defaults() {
+        assert_eq!(run(&[], &[]), Ok(config("0.0.0.0:8081", "a.zip", "a")));
         let env = [("TM_GRAPH_ADDR", "127.0.0.1:9000")];
         assert_eq!(run(&[], &env), Ok(config("127.0.0.1:9000", "a.zip", "a")));
         assert_eq!(
             run(&["--port", "9100", "--gtfs=b.zip", "--feed-id", "x"], &env),
             Ok(config("127.0.0.1:9100", "b.zip", "x"))
         );
-        assert_eq!(
-            run(&["--feed", "c.xml"], &env),
-            Ok(config("127.0.0.1:9000", "c.xml", "a"))
-        );
-        assert_eq!(
-            run(&["--addr", "[::1]:1", "--port=2"], &[]),
-            Ok(config("[::1]:2", "a.zip", "a"))
-        );
-    }
+        assert_eq!(run(&["--feed", "c.xml"], &env), Ok(config("127.0.0.1:9000", "c.xml", "a")));
+        assert_eq!(run(&["--addr", "[::1]:1", "--port=2"], &env), Ok(config("[::1]:2", "a.zip", "a")));
 
-    #[test]
-    fn texts_of_the_feed() {
         let env = [("TM_FEED_ATTRIBUTION", "Data: X"), ("TM_FEED_NAME", "Buses")];
-        let Ok(Command::Run(c)) = run(&["--name", "Rail"], &env) else {
-            panic!()
-        };
-        let texts = [&c.meta.name, &c.meta.attribution, &c.meta.licence_name];
+        let meta = run(&["--name", "Rail"], &env).unwrap().meta;
+        let texts = [&meta.name, &meta.attribution, &meta.licence_name];
         assert_eq!(texts.map(Option::as_deref), [Some("Rail"), Some("Data: X"), None]);
     }
 
     #[test]
     fn registration_configuration() {
-        let Ok(Command::Run(c)) = run(
-            &[
-                "--register-url=http://a/, http://b",
-                "--register-interval-s=1",
-                "--addr=[::]:123",
-            ],
+        let c = run(
+            &["--register-url=http://a/, http://b", "--register-interval-s=1", "--addr=[::]:123"],
             &[
                 ("TM_REGISTER_URL", "bad"),
                 ("TM_REGISTER_INTERVAL_S", "invalid"),
                 ("TM_REGISTER_TOKEN", "secret"),
             ],
-        ) else {
-            panic!()
-        };
+        )
+        .unwrap();
         assert_eq!(c.register_urls, ["http://a", "http://b"]);
         assert_eq!(c.advertise_url, "http://127.0.0.1:123");
         assert_eq!(c.register_interval_s, 1);
         assert_eq!(c.register_token.as_deref(), Some("secret"));
-        let Ok(Command::Run(c)) = run(
+        let c = run(
             &["--register-url=", "--advertise-url=https://graph/"],
             &[("TM_REGISTER_URL", "http://a"), ("TM_REGISTER_TOKEN", "")],
-        ) else {
-            panic!()
-        };
+        )
+        .unwrap();
         assert!(c.register_urls.is_empty());
         assert_eq!(c.register_token, None);
         assert_eq!(c.advertise_url, "https://graph");
-        for flag in [
-            "--register-url=https://core",
-            "--advertise-url=ftp://a",
-            "--register-interval-s=0",
-            "--register-interval-s=3601",
-        ] {
-            assert!(run(&[flag], &[]).is_err());
-        }
     }
 
     #[test]
     fn realtime_sources() {
-        let sources = |args: &[&str], env: &[(&str, &str)]| match run(args, env) {
-            Ok(Command::Run(c)) => c.realtime.iter().map(|s| s.uri.to_string()).collect(),
-            other => vec![format!("{other:?}")],
+        let sources = |args: &[&str]| -> Vec<String> {
+            let env = [("TM_REALTIME", "gtfs-rt=http://a/tu?k=1, gtfs-rt=https://a/vp")];
+            run(args, &env).unwrap().realtime.iter().map(|s| s.uri.to_string()).collect()
         };
-        let env = [("TM_REALTIME", "gtfs-rt=http://a/tu?k=1, gtfs-rt=https://a/vp")];
-        assert_eq!(sources(&[], &env), ["http://a/tu?k=1", "https://a/vp"]);
+        assert_eq!(sources(&[]), ["http://a/tu?k=1", "https://a/vp"]);
         let args = ["--realtime", "gtfs-rt=http://b/?x=y", "--realtime=siri-et=http://c/"];
-        assert_eq!(sources(&args, &env), ["http://b/?x=y", "http://c/"]);
-        for bad in ["http://a", "nope=http://a", "gtfs-rt=ftp://a", "gtfs-rt=a.pb"] {
-            assert!(run(&["--realtime", bad], &[]).is_err(), "{bad}");
-        }
-        assert!(run(&["--realtime-interval-s=0"], &[]).is_err());
+        assert_eq!(sources(&args), ["http://b/?x=y", "http://c/"]);
     }
 
     #[test]
     fn rejects_bad_arguments() {
-        assert!(run(&["--port", "x"], &[]).is_err());
-        assert!(run(&["--gtfs"], &[]).is_err());
-        assert!(run(&["--nope"], &[]).is_err());
-        assert_eq!(run(&["--help"], &[]), Ok(Command::Help));
+        for bad in [
+            &["--port", "x"][..],
+            &["--gtfs"],
+            &["--feed="],
+            &["--feed-id="],
+            &["--nope"],
+            &["--register-url=https://core"],
+            &["--advertise-url=ftp://a"],
+            &["--register-interval-s=0"],
+            &["--register-interval-s=3601"],
+            &["--realtime=http://a"],
+            &["--realtime=nope=http://a"],
+            &["--realtime=gtfs-rt=ftp://a"],
+            &["--realtime=gtfs-rt=a.pb"],
+            &["--realtime-interval-s=0"],
+        ] {
+            assert!(run(bad, &[]).is_err_and(|e| e != "help"), "{bad:?}");
+        }
+        assert_eq!(run(&["--help"], &[]), Err("help".into()));
     }
 }

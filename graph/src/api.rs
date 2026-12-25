@@ -8,7 +8,7 @@ use std::{
 use axum::{
     extract::{rejection::QueryRejection, MatchedPath, Query, Request, State},
     middleware::{self, Next},
-    response::{IntoResponse, Response},
+    response::Response,
     routing::{get, post},
     Json, Router,
 };
@@ -25,7 +25,7 @@ use tm_contract::{
 use crate::{
     feed::Feed,
     metrics, mobility,
-    query::{self, invalid_request, QueryError},
+    query::{self, invalid_request},
     realtime::{overlay::Overlay, poll::SourceStatus, Snapshot},
     SERVICE_NAME,
 };
@@ -57,23 +57,20 @@ impl AppState {
         let _ = self.feed.set(Arc::new(feed));
     }
 
-    pub(crate) fn feed(&self) -> Result<&Feed, QueryError> {
-        self.feed.get().map(|f| f.as_ref()).ok_or(QueryError {
-            code: ErrorCode::NotReady,
-            message: "the GTFS feed is still loading".into(),
-        })
+    pub(crate) fn feed(&self) -> Result<&Feed, ErrorBody> {
+        let is_loading = || ErrorBody::new(ErrorCode::NotReady, "the GTFS feed is still loading");
+        self.feed.get().map(|f| f.as_ref()).ok_or_else(is_loading)
     }
 
     /// Lays the state of all sources over the timetable, for the requests that
     /// arrive from now on. `now` tells which run an update without a date means.
     pub fn set_realtime(&self, snapshots: &[Arc<Snapshot>], now: DateTime<Utc>) {
         let Ok(feed) = self.feed() else { return };
-        let before = self.overlays.read().expect("overlays lock").clone();
-        let version = before.first().map_or(1, |o| o.version.wrapping_add(1));
-        let overlay = Arc::new(Overlay::build(feed, snapshots, &before, version, now));
-        drop(before);
+        let before = self.overlays.read().expect("overlays lock").first().cloned();
+        let version = before.as_ref().map_or(1, |o| o.version.wrapping_add(1));
+        let overlay = Overlay::build(feed, snapshots, before.as_deref(), version, now);
         let mut kept = self.overlays.write().expect("overlays lock");
-        kept.insert(0, overlay);
+        kept.insert(0, Arc::new(overlay));
         // Freed after the lock.
         let count = kept.len().min(2);
         let outdated = kept.split_off(count);
@@ -98,24 +95,8 @@ impl AppState {
     }
 }
 
-impl IntoResponse for QueryError {
-    fn into_response(self) -> Response {
-        ErrorBody::new(self.code, self.message).into_response()
-    }
-}
-
-/// A request body that could not be read.
-impl From<ErrorBody> for QueryError {
-    fn from(body: ErrorBody) -> QueryError {
-        QueryError {
-            code: body.error.code,
-            message: body.error.message,
-        }
-    }
-}
-
 /// JSON or rkyv, as the client asked (contract 1.3); errors are always JSON.
-pub(crate) type ApiResult<T> = Result<WireResponse<T>, QueryError>;
+pub(crate) type ApiResult<T> = Result<WireResponse<T>, ErrorBody>;
 
 /// Builds the HTTP router.
 pub fn app(state: AppState) -> Router {
@@ -221,9 +202,6 @@ async fn trip_segments(
     query::trip_segments(feed, overlay.as_deref(), &request).map(|found| WireResponse(format, found))
 }
 
-async fn not_found() -> QueryError {
-    QueryError {
-        code: ErrorCode::NotFound,
-        message: "no such endpoint".into(),
-    }
+async fn not_found() -> ErrorBody {
+    ErrorBody::new(ErrorCode::NotFound, "no such endpoint")
 }

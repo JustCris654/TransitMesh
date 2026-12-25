@@ -28,8 +28,8 @@ use crate::{
     feed::{Feed, TripRec, DAY},
     geometry::segment_geometry,
     query::{
-        invalid_request, is_copy, query_error, routes_at, rows_departing_by, stop_and_station,
-        QueryError, Ride,
+        invalid_request, is_copy, routes_at, rows_departing_by, sorted_routes, stop_and_station,
+        Ride,
     },
     realtime::{
         alerts::Subject,
@@ -117,7 +117,7 @@ async fn vehicles(
 }
 
 /// `GET /v1/trips`: by `trip_id`, or by start time then `trip_id` for a route.
-fn list_trips(feed: &Feed, query: &TripsQuery) -> Result<TripsResponse, QueryError> {
+fn list_trips(feed: &Feed, query: &TripsQuery) -> Result<TripsResponse, ErrorBody> {
     if !(1..=MAX_TRIPS_PER_REQUEST).contains(&query.limit) {
         return Err(invalid_request(format!(
             "limit must be between 1 and {MAX_TRIPS_PER_REQUEST}"
@@ -145,21 +145,19 @@ fn list_trips(feed: &Feed, query: &TripsQuery) -> Result<TripsResponse, QueryErr
             collect(&mut feed.trips[start..].iter())
         }
         Some(route_id) => {
-            let route = feed
-                .routes
-                .binary_search_by(|r| r.route_id.cmp(route_id))
-                .map_err(|_| not_found("route_id", route_id))?;
-            let list = &feed.route_trips[route];
+            let route =
+                feed.route_index(route_id).ok_or_else(|| not_found("route_id", route_id))?;
+            let list = &feed.route_trips[route as usize];
             let start = match after {
                 None => 0,
                 Some(id) => {
-                    let after = find_trip(feed, id)
-                        .filter(|t| t.route as usize == route)
-                        .ok_or_else(|| {
-                            invalid_request(format!("after: no trip {id:?} on route {route_id:?}"))
-                        })?;
-                    let key = |t: &TripRec| (start_time(feed, t), t.id_rank);
-                    list.partition_point(|&t| key(&feed.trips[t as usize]) <= key(after))
+                    let after = feed.trip_by_id.get(id).copied();
+                    let after = after.filter(|&t| feed.trips[t as usize].route == route);
+                    let after = after.ok_or_else(|| {
+                        invalid_request(format!("after: no trip {id:?} on route {route_id:?}"))
+                    })?;
+                    let key = |t: u32| (start_time(feed, &feed.trips[t as usize]), t);
+                    list.partition_point(|&t| key(t) <= key(after))
                 }
             };
             collect(&mut list[start..].iter().map(|&t| &feed.trips[t as usize]))
@@ -174,11 +172,11 @@ fn trip_detail(
     overlay: Option<&Overlay>,
     trip_id: &str,
     date: Option<NaiveDate>,
-) -> Result<TripDetail, QueryError> {
+) -> Result<TripDetail, ErrorBody> {
     let ride = Ride::find(feed, overlay, trip_id, date)?;
     if let (None, Some(trip), Some(date)) = (ride.run, ride.trip, date) {
         if !feed.calendar.runs_on(trip.service, date) {
-            return Err(query_error(
+            return Err(ErrorBody::new(
                 ErrorCode::NotFound,
                 format!("trip {trip_id:?} does not run on {date}"),
             ));
@@ -251,7 +249,7 @@ fn stop_detail(
     overlay: Option<&Overlay>,
     stop_id: &str,
     date: NaiveDate,
-) -> Result<StopDetail, QueryError> {
+) -> Result<StopDetail, ErrorBody> {
     let stop = feed
         .stop_by_id
         .get(stop_id)
@@ -345,13 +343,13 @@ fn next_departures(
     feed: &Feed,
     overlay: Option<&Overlay>,
     request: &DeparturesRequest,
-) -> Result<DeparturesResponse, QueryError> {
+) -> Result<DeparturesResponse, ErrorBody> {
     let &DeparturesRequest { from, to, max_per_line, .. } = request;
     if request.stop_ids.is_empty() {
         return Err(invalid_request("stop_ids must not be empty"));
     }
     if request.stop_ids.len() > MAX_STOPS_PER_DEPARTURES {
-        return Err(query_error(
+        return Err(ErrorBody::new(
             ErrorCode::PayloadTooLarge,
             format!("at most {MAX_STOPS_PER_DEPARTURES} stop_ids per request"),
         ));
@@ -484,20 +482,8 @@ fn calls_between<'a>(
     Some(calls)
 }
 
-/// The routes with these indices, each once, by `route_id`.
-fn sorted_routes(feed: &Feed, mut routes: Vec<u32>) -> Vec<Route> {
-    routes.sort_unstable();
-    routes.dedup();
-    routes.into_iter().map(|r| feed.routes[r as usize].clone()).collect()
-}
-
 fn agencies(routes: &[Route]) -> Vec<&str> {
     routes.iter().filter_map(|r| r.agency_name.as_deref()).collect()
-}
-
-fn find_trip<'a>(feed: &'a Feed, trip_id: &str) -> Option<&'a TripRec> {
-    let &index = feed.trip_by_id.get(trip_id)?;
-    Some(&feed.trips[index as usize])
 }
 
 fn start_time(feed: &Feed, trip: &TripRec) -> i32 {
@@ -517,6 +503,6 @@ fn trip_summary(feed: &Feed, trip: &TripRec) -> Trip {
     }
 }
 
-fn not_found(field: &str, id: &str) -> QueryError {
-    query_error(ErrorCode::NotFound, format!("unknown {field} {id:?}"))
+fn not_found(field: &str, id: &str) -> ErrorBody {
+    ErrorBody::new(ErrorCode::NotFound, format!("unknown {field} {id:?}"))
 }

@@ -2,7 +2,7 @@
 //! from them.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::Path,
     time::Instant,
 };
@@ -70,9 +70,6 @@ pub struct TripRec {
     pub pattern: u32,
     /// Row of this trip in its pattern's time tables.
     pub row: u32,
-    /// Position of `trip_id` in the sorted list of all trip ids; used as the
-    /// contract's `trip_id` tie-breaker without string comparisons.
-    pub id_rank: u32,
     /// `shape_dist_traveled` per stop, only when every stop has one.
     pub stop_dists: Option<Box<[f32]>>,
     /// GTFS `stop_sequence` of the first stop.
@@ -240,7 +237,7 @@ pub struct Feed {
     pub services: Vec<String>,
     pub calendar: Calendar,
     pub trips_per_service: Vec<u32>,
-    /// Sorted by `trip_id`.
+    /// Sorted by `trip_id`: whoever sorts by it, as the contract says, compares indices.
     pub trips: Vec<TripRec>,
     /// Trips of each route, by start time, then `trip_id`.
     pub route_trips: Vec<Vec<u32>>,
@@ -273,6 +270,17 @@ impl Feed {
 
     pub fn stop_id(&self, stop: u32) -> &str {
         &self.stops[stop as usize].stop.stop_id
+    }
+
+    pub fn route_index(&self, route_id: &str) -> Option<u32> {
+        let found = self.routes.binary_search_by(|r| r.route_id.as_str().cmp(route_id));
+        found.ok().map(|r| r as u32)
+    }
+
+    /// The pattern of a trip and its row there.
+    pub fn timetable(&self, trip: u32) -> (&PatternRec, usize) {
+        let trip = &self.trips[trip as usize];
+        (&self.patterns[trip.pattern as usize], trip.row as usize)
     }
 
     pub fn tz(&self) -> Tz {
@@ -426,7 +434,7 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
             ("shape_id", false),
             ("bikes_allowed", false),
         ],
-        |_, [route_id, service_id, trip_id, headsign, short_name, direction_id, shape_id, bikes]| {
+        |[route_id, service_id, trip_id, headsign, short_name, direction_id, shape_id, bikes]| {
             let (Some(&route), Some(&service)) =
                 (route_by_id.get(route_id), service_by_id.get(service_id))
             else {
@@ -471,7 +479,7 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
             ("drop_off_type", false),
             ("stop_headsign", false),
         ],
-        |_, [trip_id, arrival, departure, stop_id, sequence, dist, pickup, drop_off, headsign]| {
+        |[trip_id, arrival, departure, stop_id, sequence, dist, pickup, drop_off, headsign]| {
             let (Some(&trip), Some(&stop)) = (trip_by_id.get(trip_id), stop_by_id.get(stop_id))
             else {
                 stats.skip("stop_times.txt: unknown trip_id or stop_id");
@@ -523,7 +531,7 @@ fn read_tables(source: &Source) -> Result<Tables, LoadError> {
 fn read_agency(source: &Source) -> Result<Agency, LoadError> {
     let mut agency: Option<Agency> = None;
     let mut names = HashMap::new();
-    let has_agency = read_csv(
+    read_csv(
         source,
         "agency.txt",
         [
@@ -533,7 +541,7 @@ fn read_agency(source: &Source) -> Result<Agency, LoadError> {
             ("agency_timezone", true),
             ("agency_lang", false),
         ],
-        |_, [id, name, url, timezone, lang]| {
+        |[id, name, url, timezone, lang]| {
             names.insert(id.to_string(), name.to_string());
             if agency.is_none() {
                 agency = Some(Agency {
@@ -548,7 +556,6 @@ fn read_agency(source: &Source) -> Result<Agency, LoadError> {
         },
     )?;
     let mut agency = agency
-        .filter(|_| has_agency)
         .filter(|a| !a.timezone.is_empty())
         .ok_or_else(|| load_error("agency.txt is missing or has no agency_timezone"))?;
     agency.names = names;
@@ -566,7 +573,7 @@ fn read_feed_info(source: &Source) -> Result<Option<Publisher>, LoadError> {
             ("feed_lang", false),
             ("feed_start_date", false),
         ],
-        |_, [name, url, lang, start_date]| {
+        |[name, url, lang, start_date]| {
             if info.is_none() && !name.is_empty() {
                 info = Some(Publisher {
                     name: name.to_string(),
@@ -600,7 +607,7 @@ fn read_stops(
             ("parent_station", false),
             ("stop_timezone", false),
         ],
-        |_, [stop_id, name, lat, lon, code, location_type, parent, timezone]| {
+        |[stop_id, name, lat, lon, code, location_type, parent, timezone]| {
             let is_boarding = matches!(location_type, "" | "0");
             // Generic nodes and boarding areas may lack coordinates; boarding stops may not.
             let (lat, lon) = match (parse_f64(lat, "stop_lat"), parse_f64(lon, "stop_lon")) {
@@ -653,7 +660,7 @@ fn read_routes(source: &Source) -> Result<Vec<Route>, LoadError> {
             ("route_color", false),
             ("route_text_color", false),
         ],
-        |_, [route_id, agency_id, short_name, long_name, route_type, color, text_color]| {
+        |[route_id, agency_id, short_name, long_name, route_type, color, text_color]| {
             let route_type: i32 = route_type
                 .parse()
                 .map_err(|_| load_error(format!("invalid route_type {route_type:?}")))?;
@@ -686,7 +693,7 @@ fn read_routes(source: &Source) -> Result<Vec<Route>, LoadError> {
 }
 
 fn read_calendar(source: &Source) -> Result<(Vec<String>, Calendar), LoadError> {
-    let mut service_by_id: BTreeMap<String, ()> = BTreeMap::new();
+    let mut services: BTreeSet<String> = BTreeSet::new();
     let mut weekly = Vec::new();
     let has_calendar = read_csv(
         source,
@@ -703,14 +710,14 @@ fn read_calendar(source: &Source) -> Result<(Vec<String>, Calendar), LoadError> 
             ("start_date", true),
             ("end_date", true),
         ],
-        |_, [service_id, mon, tue, wed, thu, fri, sat, sun, start, end]| {
+        |[service_id, mon, tue, wed, thu, fri, sat, sun, start, end]| {
             let weekdays = [mon, tue, wed, thu, fri, sat, sun].map(|d| d == "1");
             let rule = WeeklyRule {
                 weekdays,
                 start: parse_date(start)?,
                 end: parse_date(end)?,
             };
-            service_by_id.insert(service_id.to_string(), ());
+            services.insert(service_id.to_string());
             weekly.push((service_id.to_string(), rule));
             Ok(())
         },
@@ -724,13 +731,13 @@ fn read_calendar(source: &Source) -> Result<(Vec<String>, Calendar), LoadError> 
             ("date", true),
             ("exception_type", true),
         ],
-        |_, [service_id, date, exception_type]| {
+        |[service_id, date, exception_type]| {
             let is_added = match exception_type {
                 "1" => true,
                 "2" => false,
                 other => return Err(load_error(format!("invalid exception_type {other:?}"))),
             };
-            service_by_id.insert(service_id.to_string(), ());
+            services.insert(service_id.to_string());
             exceptions.push((service_id.to_string(), parse_date(date)?, is_added));
             Ok(())
         },
@@ -740,7 +747,7 @@ fn read_calendar(source: &Source) -> Result<(Vec<String>, Calendar), LoadError> 
             "neither calendar.txt nor calendar_dates.txt exists",
         ));
     }
-    let services: Vec<String> = service_by_id.into_keys().collect();
+    let services: Vec<String> = services.into_iter().collect();
     let index = |id: &str| services.binary_search_by(|s| s.as_str().cmp(id)).unwrap() as u32;
     let mut calendar = Calendar::new(services.len());
     for (service_id, rule) in weekly {
@@ -764,7 +771,7 @@ fn read_shapes(source: &Source) -> Result<BTreeMap<String, Shape>, LoadError> {
             ("shape_pt_sequence", true),
             ("shape_dist_traveled", false),
         ],
-        |_, [shape_id, lat, lon, sequence, dist]| {
+        |[shape_id, lat, lon, sequence, dist]| {
             let lat = parse_f64(lat, "shape_pt_lat")?;
             let lon = parse_f64(lon, "shape_pt_lon")?;
             let sequence = sequence
@@ -894,29 +901,26 @@ fn precedes(a: &TripTimes, shift_a: i32, b: &TripTimes, shift_b: i32) -> bool {
 /// Splits trips with one stop sequence (sorted by first departure, then
 /// `trip_id`) into the fewest greedy lanes in which no trip overtakes
 /// another, also across the date ± 1 shift.
-fn split_overtaking(group: &[u32], times: &[TripTimes], id_rank: &[u32]) -> Vec<Vec<u32>> {
+fn split_overtaking(group: &[u32], times: &[TripTimes]) -> Vec<Vec<u32>> {
     struct Lane {
-        /// `(first departure + shift, id rank, shift, trip)`, sorted.
-        keys: Vec<(i32, u32, i32, u32)>,
+        /// `(first departure + shift, trip, shift)`, sorted.
+        keys: Vec<(i32, u32, i32)>,
         trips: Vec<u32>,
     }
+    let key = |trip: u32, shift: i32| (times[trip as usize].departures[0] + shift, trip, shift);
     let key_position = |lane: &Lane, trip: u32, shift: i32| {
-        let key = (
-            times[trip as usize].departures[0] + shift,
-            id_rank[trip as usize],
-        );
-        lane.keys.partition_point(|k| (k.0, k.1) < key)
+        lane.keys.partition_point(|&k| k < key(trip, shift))
     };
     let fits = |lane: &Lane, trip: u32| {
         let t = &times[trip as usize];
         DAY_SHIFTS.iter().all(|&shift| {
             let pos = key_position(lane, trip, shift);
             let is_after_previous = pos == 0 || {
-                let (_, _, s, other) = lane.keys[pos - 1];
+                let (_, other, s) = lane.keys[pos - 1];
                 precedes(&times[other as usize], s, t, shift)
             };
             let is_before_next = pos == lane.keys.len() || {
-                let (_, _, s, other) = lane.keys[pos];
+                let (_, other, s) = lane.keys[pos];
                 precedes(t, shift, &times[other as usize], s)
             };
             is_after_previous && is_before_next
@@ -937,9 +941,7 @@ fn split_overtaking(group: &[u32], times: &[TripTimes], id_rank: &[u32]) -> Vec<
         let lane = &mut lanes[index];
         for shift in DAY_SHIFTS {
             let pos = key_position(lane, trip, shift);
-            let first_departure = times[trip as usize].departures[0] + shift;
-            lane.keys
-                .insert(pos, (first_departure, id_rank[trip as usize], shift, trip));
+            lane.keys.insert(pos, key(trip, shift));
         }
         lane.trips.push(trip);
     }
@@ -992,7 +994,6 @@ fn build_feed(
     }
     kept.sort_by(|a, b| a.0.trip_id.cmp(&b.0.trip_id));
     let (trip_meta, times): (Vec<RawTrip>, Vec<TripTimes>) = kept.into_iter().unzip();
-    let id_rank: Vec<u32> = (0..trip_meta.len() as u32).collect();
 
     // Group by (route, exact stop sequence, restrictions).
     let mut groups: HashMap<(u32, [&[u32]; 3]), Vec<u32>> = HashMap::new();
@@ -1005,7 +1006,7 @@ fn build_feed(
     let mut groups: Vec<(u32, Vec<u32>)> = groups
         .into_iter()
         .map(|((route, _), mut members)| {
-            members.sort_by_key(|&t| (times[t as usize].departures[0], id_rank[t as usize]));
+            members.sort_by_key(|&t| (times[t as usize].departures[0], t));
             (route, members)
         })
         .collect();
@@ -1018,12 +1019,12 @@ fn build_feed(
             .flatten()
     };
     groups.sort_by_key(|(route, members)| {
-        let first = members[0] as usize;
+        let first = members[0];
         (
             *route,
             direction_of(members).map_or(2, u8::from),
-            times[first].departures[0],
-            id_rank[first],
+            times[first as usize].departures[0],
+            first,
         )
     });
 
@@ -1033,7 +1034,7 @@ fn build_feed(
     let mut per_route_count = vec![0u32; routes.len()];
     for (route, members) in &groups {
         let direction_id = direction_of(members);
-        for lane in split_overtaking(members, &times, &id_rank) {
+        for lane in split_overtaking(members, &times) {
             let pattern = patterns.len() as u32;
             let number = &mut per_route_count[*route as usize];
             let pattern_id = format!("{}:{number}", routes[*route as usize].route_id);
@@ -1087,7 +1088,6 @@ fn build_feed(
                 shape,
                 pattern,
                 row,
-                id_rank: id_rank[i],
                 stop_dists: t.dists,
                 first_sequence: t.first_sequence,
                 stop_sequences: t.sequences,
@@ -1105,7 +1105,7 @@ fn build_feed(
         list.sort_by_key(|&t| {
             let trip = &trips[t as usize];
             let start = patterns[trip.pattern as usize].first_departure(trip.row as usize);
-            (start, trip.id_rank)
+            (start, t)
         });
     }
     let trip_by_id = trips
@@ -1252,36 +1252,27 @@ fn validity(
 mod tests {
     use super::*;
 
-    fn trip(departures: &[i32]) -> TripTimes {
-        TripTimes {
+    /// Once is enough, by the arrival or by the departure.
+    #[test]
+    fn a_trip_that_overtakes_at_one_stop_is_apart() {
+        let trip = |arrivals: [i32; 3], departures: [i32; 3]| TripTimes {
             first_sequence: 1,
             sequences: None,
-            stops: (0..departures.len() as u32).collect(),
-            arrivals: departures.to_vec(),
+            stops: vec![0, 1, 2],
+            arrivals: arrivals.to_vec(),
             departures: departures.to_vec(),
             dists: None,
             no_pickup: vec![],
             no_drop_off: vec![],
-        }
-    }
-
-    #[test]
-    fn splits_overtaking_trips_into_lanes() {
-        let times = vec![
-            trip(&[100, 200, 300]),
-            trip(&[150, 220, 260]), // overtakes trip 0 at the last stop
-            trip(&[400, 500, 600]),
-        ];
-        let lanes = split_overtaking(&[0, 1, 2], &times, &[0, 1, 2]);
-        assert_eq!(lanes, vec![vec![0, 2], vec![1]]);
-    }
-
-    #[test]
-    fn splits_trips_that_overtake_across_midnight() {
-        // The 24:00 slow trip of the previous service date is overtaken by the 00:05 fast one.
-        let times = vec![trip(&[300, 600, 900]), trip(&[86_400, 87_600, 88_800])];
-        let lanes = split_overtaking(&[0, 1], &times, &[0, 1]);
-        assert_eq!(lanes, vec![vec![0], vec![1]]);
+        };
+        let lanes = |arrivals, departures| {
+            let times = [trip([100, 200, 300], [100, 230, 300]), trip(arrivals, departures)];
+            split_overtaking(&[0, 1], &times).len()
+        };
+        assert_eq!(lanes([110, 200, 300], [110, 230, 300]), 1, "together is not before");
+        assert_eq!(lanes([110, 240, 290], [110, 240, 290]), 2);
+        assert_eq!(lanes([110, 190, 310], [110, 240, 310]), 2);
+        assert_eq!(lanes([110, 210, 310], [110, 220, 310]), 2);
     }
 
     #[test]

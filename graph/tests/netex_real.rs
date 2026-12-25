@@ -17,8 +17,7 @@ mod common;
 
 use std::path::Path;
 
-use common::assert_pattern_invariants;
-use tm_contract::graph::PatternsByStopsRequest;
+use common::{hm, patterns_of};
 use tm_graph::{query, Feed, FeedMeta};
 
 #[test]
@@ -60,23 +59,10 @@ fn answers_as_the_gtfs_of_the_same_operator() {
 
         // A week, from every stop: what a search can ever ask for.
         for date in first.iter_days().take(7) {
-            let request = PatternsByStopsRequest {
-                stop_ids: gtfs
-                    .boarding_stops
-                    .iter()
-                    .map(|&s| gtfs.stop_id(s).into())
-                    .collect(),
-                date,
-                from_time: 0,
-                to_time: 26 * 3600,
-                exclude_pattern_ids: Vec::new(),
-                alighting: false,
-                realtime_version: None,
-                bicycles: false,
-            };
+            let stops = gtfs.boarding_stops.iter().map(|&s| gtfs.stop_id(s).to_string());
+            let stops: Vec<_> = stops.collect();
             let [netex, gtfs] = [&netex, &gtfs].map(|feed| {
-                let mut answer = query::patterns_by_stops(feed, None, &request).unwrap();
-                assert_pattern_invariants(&answer);
+                let mut answer = patterns_of(feed, stops.clone(), date, (0, hm(26, 0)));
                 for pattern in &mut answer.patterns {
                     // Entur writes 0 where the NeTEx gives no direction.
                     pattern.direction_id = pattern.direction_id.or(Some(0));

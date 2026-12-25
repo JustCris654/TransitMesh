@@ -194,12 +194,12 @@ impl Dataset {
     ) -> Result<Records, LoadError> {
         let file = &self.files[document.file];
         let path = file.path.display();
+        let in_file = |e: LoadError| load_error(format!("{path}: {}", e.0));
         match &document.format {
-            Format::Xml => Records::read(buffered(file.open()?))
-                .map_err(|e| load_error(format!("{path}: {}", e.0))),
+            Format::Xml => Records::read(buffered(file.open()?)).map_err(in_file),
             Format::Gzip => {
                 let content = MultiGzDecoder::new(buffered(file.open()?));
-                Records::read(buffered(content)).map_err(|e| load_error(format!("{path}: {}", e.0)))
+                Records::read(buffered(content)).map_err(in_file)
             }
             Format::Zip(name) => {
                 if archive.as_ref().map(|(index, _)| *index) != Some(document.file) {
@@ -210,7 +210,8 @@ impl Dataset {
                     .by_name(name)
                     .map_err(|e| load_error(format!("cannot open: {e}")))
                     .and_then(|entry| Records::read(buffered(entry)))
-                    .map_err(|e| load_error(format!("{path}: {name}: {}", e.0)))
+                    .map_err(|e| load_error(format!("{name}: {}", e.0)))
+                    .map_err(in_file)
             }
         }
     }

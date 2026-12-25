@@ -8,7 +8,7 @@ use tm_contract::{
     Mode,
 };
 
-use super::records::{Dates, Day, Facilities, Line, Link, Pattern, Place, Records};
+use super::records::{find, Dates, Day, Facilities, Line, Link, Pattern, Place, Records};
 use crate::{
     calendar::Calendar,
     feed::{Agency, LoadStats, RawStopTime, RawTrip, Shape, StopRec, Tables, DAY},
@@ -61,9 +61,8 @@ pub fn link(mut records: Records) -> Result<(Tables, BTreeMap<String, Shape>), L
             continue;
         };
         let line = journey.line.as_deref().or(pattern.line);
-        let Some((&route, (_, line))) =
-            line.and_then(|id| route_by_id.get(id).zip(records.lines.get(id)))
-        else {
+        let line = line.and_then(|id| route_by_id.get(id).zip(find(&records.lines, id)));
+        let Some((&route, line)) = line else {
             linker.stats.skip("ServiceJourney: unknown Line");
             continue;
         };
@@ -167,7 +166,7 @@ pub fn link(mut records: Records) -> Result<(Tables, BTreeMap<String, Shape>), L
     }
     let main_agency = line_counts
         .iter()
-        .filter_map(|(id, count)| Some((count, &records.organisations.get(*id)?.1)))
+        .filter_map(|(id, count)| Some((count, find(&records.organisations, id)?)))
         .max_by_key(|(count, _)| *count);
     let tables = Tables {
         agency: Agency {
@@ -241,12 +240,12 @@ impl<'a> Linker<'a> {
     }
 
     fn display(&self, id: &str) -> Option<String> {
-        self.records.displays.get(id).map(|(_, text)| text.clone())
+        find(&self.records.displays, id).cloned()
     }
 
     /// What the first of these facilities that names bicycles says of them.
     fn bicycles(&self, Facilities { bicycles, sets }: &Facilities) -> Option<bool> {
-        let of_set = |id| self.records.facility_sets.get(id).and_then(|(_, bicycles)| *bicycles);
+        let of_set = |id: &String| *find(&self.records.facility_sets, id)?;
         bicycles.or_else(|| sets.iter().find_map(of_set))
     }
 
@@ -256,17 +255,13 @@ impl<'a> Linker<'a> {
         lines.sort_by_key(|(id, _)| *id);
         let route = |(id, (_, line)): (&String, &(u64, Line))| {
             let group = line.group.as_ref();
-            let network = group.and_then(|id| self.records.networks.get(id));
-            let agency_id = line
-                .authority
-                .as_ref()
-                .or(network.map(|(_, authority)| authority))
-                .or(line.operator.as_ref());
-            let agency = agency_id.and_then(|id| self.records.organisations.get(id));
+            let of_network = group.and_then(|id| find(&self.records.networks, id));
+            let agency_id = line.authority.as_ref().or(of_network).or(line.operator.as_ref());
+            let agency = agency_id.and_then(|id| find(&self.records.organisations, id));
             Route {
                 route_id: id.clone(),
                 agency_id: agency_id.cloned(),
-                agency_name: agency.map(|(_, agency)| agency.name.clone()),
+                agency_name: agency.map(|agency| agency.name.clone()),
                 short_name: line.code.clone(),
                 long_name: line.name.clone().filter(|_| line.name != line.code),
                 route_type: line.route_type,
@@ -282,7 +277,7 @@ impl<'a> Linker<'a> {
     fn date(&self, day: &Day) -> Option<NaiveDate> {
         match day {
             Day::Date(date) => Some(*date),
-            Day::OperatingDay(id) => Some(self.records.operating_days.get(id)?.1),
+            Day::OperatingDay(id) => find(&self.records.operating_days, id).copied(),
         }
     }
 
@@ -347,7 +342,7 @@ impl<'a> Linker<'a> {
     /// The dates of a day type in a period. `ValidDayBits` already names the
     /// days, so the weekdays count only without them.
     fn period(&mut self, id: &str, day_type: &str) -> Option<Vec<NaiveDate>> {
-        let (_, period) = self.records.periods.get(id)?;
+        let period = find(&self.records.periods, id)?;
         let (mut from, mut to) = (self.date(&period.from)?, self.date(&period.to)?);
         if period.bits.is_none() && to - from > MAX_PERIOD {
             self.stats
@@ -366,8 +361,7 @@ impl<'a> Linker<'a> {
                 .map(|(d, _)| d)
                 .collect(),
             None => {
-                let day_type = self.records.day_types.get(day_type);
-                let weekdays = day_type.map_or([true; 7], |(_, weekdays)| *weekdays);
+                let weekdays = find(&self.records.day_types, day_type).unwrap_or(&[true; 7]);
                 let is_served =
                     |d: &NaiveDate| weekdays[d.weekday().num_days_from_monday() as usize];
                 days.filter(is_served).collect()
@@ -379,16 +373,13 @@ impl<'a> Linker<'a> {
     fn dated_journeys(&mut self) -> HashMap<&'a str, Vec<(NaiveDate, bool)>> {
         let mut dates: HashMap<&str, Vec<(NaiveDate, bool)>> = HashMap::new();
         for file in &self.records.dated_journeys {
-            let days: Vec<Option<NaiveDate>> = file
-                .days
-                .iter()
-                .map(|id| self.records.operating_days.get(id).map(|(_, date)| *date))
-                .collect();
+            let days = file.days.iter().map(|id| find(&self.records.operating_days, id));
+            let days: Vec<Option<&NaiveDate>> = days.collect();
             for (journey, runs) in &file.runs {
                 let list = dates.entry(journey).or_default();
                 for &(day, is_running) in runs {
                     match days[day as usize] {
-                        Some(date) => list.push((date, is_running)),
+                        Some(&date) => list.push((date, is_running)),
                         None => self.stats.skip("DatedServiceJourney: unknown OperatingDay"),
                     }
                 }
@@ -398,7 +389,7 @@ impl<'a> Linker<'a> {
     }
 
     fn pattern(&mut self, id: &str) -> Option<LinkedPattern<'a>> {
-        let (_, pattern) = self.records.patterns.get(id)?;
+        let pattern = find(&self.records.patterns, id)?;
         let stops: Vec<Option<u32>> = pattern
             .points
             .iter()
@@ -406,9 +397,7 @@ impl<'a> Linker<'a> {
             .collect();
         let dists = self.shape(id, pattern, &stops);
         let route = pattern.route.as_ref();
-        let route = route
-            .and_then(|id| self.records.routes.get(id))
-            .map(|(_, r)| r);
+        let route = route.and_then(|id| find(&self.records.routes, id));
         let display = pattern
             .points
             .first()
@@ -472,8 +461,7 @@ impl<'a> Linker<'a> {
             let reference = reference.or(links_by_position.map(|links| &links[i]));
             let ends = (pair[0].stop_point.as_str(), pair[1].stop_point.as_str());
             let link = reference
-                .and_then(|id| records.links.get(id))
-                .map(|(_, link)| link)
+                .and_then(|id| find(&records.links, id))
                 .or_else(|| self.links.get(&ends).copied())
                 .filter(|link| link.points.len() > 1);
             has_geometry |= link.is_some();
@@ -507,15 +495,14 @@ impl<'a> Linker<'a> {
             return *stop;
         }
         let records = self.records;
-        let assignment = records.assignments.get(point_id).map(|(_, a)| a);
+        let assignment = find(&records.assignments, point_id);
         let quay_id = assignment.and_then(|a| a.quay.as_ref());
-        let quay = quay_id.and_then(|id| records.quays.get(id)).map(|(_, p)| p);
+        let quay = quay_id.and_then(|id| find(&records.quays, id));
         let stop_place_id = assignment
             .and_then(|a| a.stop_place.as_ref())
             .or_else(|| quay.and_then(|quay| quay.parent.as_ref()));
-        let stop_place = stop_place_id.and_then(|id| records.stop_places.get(id));
-        let stop_place = stop_place.map(|(_, p)| p);
-        let point = records.stop_points.get(point_id).map(|(_, p)| p);
+        let stop_place = stop_place_id.and_then(|id| find(&records.stop_places, id));
+        let point = find(&records.stop_points, point_id);
 
         let places = [quay, stop_place, point];
         let id = quay_id.or(stop_place_id).map_or(point_id, String::as_str);
