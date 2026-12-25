@@ -104,7 +104,7 @@ fi
 graphs=() waits=()
 for line in "${feed_lines[@]}"; do
   IFS=$'\t' read -r id port file optional name lic_name lic_url attribution realtime <<<"$line"
-  TM_FEED_ID="$id" TM_GRAPH_ADDR="127.0.0.1:$port" TM_GTFS_PATH="$file" \
+  TM_FEED_ID="$id" TM_GRAPH_ADDR="127.0.0.1:$port" TM_FEED_PATH="$file" \
     TM_FEED_NAME="$name" TM_FEED_LICENCE_NAME="$lic_name" TM_FEED_LICENCE_URL="$lic_url" \
     TM_FEED_ATTRIBUTION="$attribution" TM_REALTIME="$realtime" target/release/tm-graph &
   pids+=($!)
