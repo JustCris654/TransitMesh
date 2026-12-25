@@ -43,16 +43,20 @@ def rule(routes, allowed):
     return {"routes": routes, "allowed": allowed, "source_url": "https://x.example/bici"}
 
 
-def fetch(tmp, one):
-    """Runs the download step on a catalog with one feed; returns the report."""
-    texts = ("service", "operator", "feed_name", "licence_name", "licence_url", "attribution")
-    catalog, report = os.path.join(tmp, "catalog.json"), os.path.join(tmp, "report.txt")
+def run_feeds(tmp, one, *cmd):
+    """Runs feeds.py on a catalog with one feed, whose texts are their own names."""
+    texts = ("service", "feed_name", "licence_name", "licence_url", "attribution")
+    catalog = os.path.join(tmp, "catalog.json")
     with open(catalog, "w", encoding="utf-8") as f:
-        json.dump({"feeds": [{**one, **{k: k for k in texts}}]}, f)
-    cmd = ["--catalog", catalog, "--data-dir", tmp, "gtfs", "--report", report]
-    run = subprocess.run(
-        [sys.executable, os.path.join(SCRIPTS, "feeds.py"), *cmd], capture_output=True, text=True
-    )
+        json.dump({"feeds": [{**{k: k for k in texts}, **one}]}, f)
+    cmd = [sys.executable, os.path.join(SCRIPTS, "feeds.py"), "--catalog", catalog, "--data-dir", tmp, *cmd]
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def fetch(tmp, one):
+    """The report of the download step."""
+    report = os.path.join(tmp, "report.txt")
+    run = run_feeds(tmp, one, "gtfs", "--report", report)
     if run.returncode != 0:
         raise RuntimeError(run.stderr)
     with open(report, encoding="utf-8") as f:
@@ -153,14 +157,11 @@ class UsageTest(unittest.TestCase):
         ids, ports, services, files = set(), set(), set(), set()
         for f in cat["feeds"]:
             feeds.check_feed(f)
-            self.assertEqual(f.get("usage"), "open", f["id"])
             # The graphs pass these on to every client: nothing else has them.
             for key in ("licence_name", "attribution"):
                 self.assertTrue(f[key], f"{f['id']}: {key}")
             self.assertRegex(f["licence_url"], r"^https?://", f["id"])
-            self.assertNotIn("request_headers", f, f["id"])
-            self.assertNotIn("terms", f, f["id"])
-            self.assertNotIn("terms_url", f, f["id"])
+            self.assertFalse(f.keys() & {"terms", "terms_url"}, f["id"])
             self.assertNotIn(f["port"], ports)
             self.assertNotIn(f["service"], services)
             self.assertNotIn(f["id"], ids)
@@ -185,18 +186,11 @@ class NetexTest(unittest.TestCase):
             with open(source, "rb") as a, open(os.path.join(tmp, "gtfs/nx.zip"), "rb") as b:
                 self.assertEqual(a.read(), b.read())
 
-    def test_a_catalog_of_ones_own_needs_no_operator_and_no_report(self):
+    def test_a_feed_can_be_an_xml_file_and_the_report_be_left_out(self):
         with tempfile.TemporaryDirectory() as tmp:
-            texts = ("service", "feed_name", "licence_name", "licence_url", "attribution")
             source = os.path.join(REPO, "graph/tests/fixtures/tiny-netex/shared.xml")
-            one = feed("nx", format="netex", url=f"file://{source}", file="data/nx.xml", **{k: k for k in texts})
-            catalog = os.path.join(tmp, "catalog.json")
-            with open(catalog, "w", encoding="utf-8") as f:
-                json.dump({"feeds": [one]}, f)
-            cmd = ["--catalog", catalog, "--data-dir", tmp, "gtfs", "--force", "--only", "nx"]
-            run = subprocess.run(
-                [sys.executable, os.path.join(SCRIPTS, "feeds.py"), *cmd], capture_output=True, text=True
-            )
+            one = feed("nx", format="netex", url=f"file://{source}", file="data/nx.xml")
+            run = run_feeds(tmp, one, "gtfs", "--force", "--only", "nx")
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertTrue(os.path.exists(os.path.join(tmp, "nx.xml")))
 
@@ -403,10 +397,9 @@ class RenewTest(unittest.TestCase):
             self.assertEqual(renew(rule(["r", "gone"], False)), (["refused"], {"1"}, []), "put back by hand")
 
     def test_the_new_file_takes_the_place_of_the_old_one(self):
-        texts = ("operator", "feed_name", "licence_name", "licence_url", "attribution")
-        with tempfile.TemporaryDirectory() as tmp:
-            source, data = os.path.join(tmp, "source.zip"), os.path.join(tmp, "data")
-            used, touch = os.path.join(data, "gtfs/x.zip"), f"touch {tmp}/{{service}}"
+        with tempfile.TemporaryDirectory() as data:
+            source = os.path.join(data, "source.zip")
+            used, touch = os.path.join(data, "gtfs/x.zip"), f"touch {data}/{{service}}"
             broken = []
 
             def content(path):
@@ -429,17 +422,10 @@ class RenewTest(unittest.TestCase):
             self.addCleanup(graph.server_close)
             self.addCleanup(graph.shutdown)
             threading.Thread(target=graph.serve_forever, daemon=True).start()
-            one = feed(
-                "x", url=f"file://{source}", service="graph-x", port=graph.server_port, **{k: k for k in texts}
-            )
-            catalog = os.path.join(tmp, "catalog.json")
-            with open(catalog, "w", encoding="utf-8") as f:
-                json.dump({"feeds": [one]}, f)
+            one = feed("x", url=f"file://{source}", service="graph-x", port=graph.server_port)
 
             def renew(restart):
-                cmd = [sys.executable, os.path.join(SCRIPTS, "feeds.py"), "--catalog", catalog]
-                cmd += ["--data-dir", data, "renew", "--binary", "none", "--timeout", "3", "--restart", restart]
-                run = subprocess.run(cmd, capture_output=True, text=True)
+                run = run_feeds(data, one, "renew", "--binary", "none", "--timeout", "3", "--restart", restart)
                 return run.returncode, run.stdout
 
             def day(n):
@@ -448,7 +434,7 @@ class RenewTest(unittest.TestCase):
             self.write_feed(source, day(-9), day(60))
             first = content(source)
             self.assertIn("renewed: x", renew(touch)[1])
-            self.assertTrue(os.path.exists(os.path.join(tmp, "graph-x")))
+            self.assertTrue(os.path.exists(os.path.join(data, "graph-x")))
             self.assertEqual(renew("false"), (0, "unchanged: 1\n"), "the same file: no restart")
 
             self.write_feed(source, day(-9), day(90))

@@ -22,13 +22,8 @@ spec.loader.exec_module(feeds)
 CATALOGS = ("feeds/catalog.json", "feeds/italy.json")
 
 
-def load_catalog(rel="feeds/catalog.json"):
+def load_catalog(rel):
     return feeds.load_catalog(os.path.join(REPO, rel))
-
-
-def compose_file(rel):
-    """Compose file name generated from the catalog at rel."""
-    return feeds.compose_settings(load_catalog(rel))["file"]
 
 
 def feed(id_, port, **kw):
@@ -52,17 +47,16 @@ class ComposeTest(unittest.TestCase):
     def test_committed_files_are_up_to_date(self):
         for rel in CATALOGS:
             cat = load_catalog(rel)
-            name = compose_file(rel)
+            name = feeds.compose_settings(cat)["file"]
             with open(os.path.join(REPO, name), encoding="utf-8") as f:
                 self.assertEqual(
                     f.read(),
                     feeds.compose_text(cat, name, rel),
                     f"{name} is stale: run scripts/feeds.py --catalog {rel} compose",
                 )
-
-    def test_default_catalog_keeps_default_names(self):
-        cs = feeds.compose_settings(load_catalog())
-        self.assertEqual((cs["file"], cs["data_dir"]), (feeds.COMPOSE_FILE, "data"))
+        # scripts/dev.sh and docs/ name these.
+        default = feeds.compose_settings(load_catalog("feeds/catalog.json"))
+        self.assertEqual((default["file"], default["data_dir"]), ("docker-compose.yml", "data"))
 
     def test_other_catalog_names_its_file_and_data_dir(self):
         cat = {
@@ -138,10 +132,9 @@ class ComposeTest(unittest.TestCase):
 
     def check_docker_compose(self, rel):
         cat = load_catalog(rel)
-        data_dir = feeds.compose_settings(cat)["data_dir"]
-        name = compose_file(rel)
+        settings = feeds.compose_settings(cat)
         p = subprocess.run(
-            ["docker", "compose", "-f", os.path.join(REPO, name), "config", "--format", "json"],
+            ["docker", "compose", "-f", os.path.join(REPO, settings["file"]), "config", "--format", "json"],
             capture_output=True,
             text=True,
             cwd=REPO,
@@ -163,7 +156,7 @@ class ComposeTest(unittest.TestCase):
             self.assertEqual(env["TM_FEED_ATTRIBUTION"], feeds.credit(f))
             self.assertEqual(env.get("TM_REALTIME", ""), ",".join(f.get("realtime", [])))
             mounts = [v["source"] for v in services[f["service"]]["volumes"]]
-            self.assertEqual(mounts, [os.path.join(REPO, data_dir)])
+            self.assertEqual(mounts, [os.path.join(REPO, settings["data_dir"])])
         core = services["core"]
         self.assertEqual(set(core["depends_on"]), {f["service"] for f in wanted})
         graphs = [e.strip() for e in core["environment"]["TM_GRAPHS"].split(",")]
