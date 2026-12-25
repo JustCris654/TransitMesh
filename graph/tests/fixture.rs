@@ -431,6 +431,21 @@ async fn overnight_trips_shift_between_service_dates() {
     );
 }
 
+#[test]
+fn the_previous_and_next_service_dates_can_have_the_same_departure() {
+    let extra = |s: String| s + "R1,WK,EARLIER,Charlie,0,,\n";
+    let times = |s: String| {
+        s + "EARLIER,56:00:00,56:00:00,A,1\nEARLIER,56:10:00,56:10:00,B,2\n\
+             EARLIER,56:20:00,56:20:00,C,3\n"
+    };
+    let feed = load_edited(&[("trips.txt", &extra), ("stop_times.txt", &times)]);
+    let at = hm(32, 0);
+    let response = patterns_of(&feed, vec!["A".into()], date("2026-12-01"), (at, at));
+    let runs = response.patterns.iter().flat_map(|p| &p.trips);
+    let ids: Vec<_> = runs.map(|t| t.trip_id.as_str()).collect();
+    assert_eq!(ids, ["EARLIER"]);
+}
+
 #[tokio::test]
 async fn one_trip_can_appear_once_per_service_date() {
     // A 36 h window on Tuesday sees R1_0800 of Monday (shifted), Tuesday and Wednesday.
@@ -707,6 +722,33 @@ async fn trip_segments_cut_shapes_between_stops() {
 
     let (status, body) = post(&app, "/v1/trip-segments", json!({"segments": []})).await;
     assert_eq!((status.as_u16(), body), (200, json!({"segments": []})));
+}
+
+#[tokio::test]
+async fn a_later_stop_can_show_that_the_shape_uses_other_units() {
+    // At B the wrong cut is still within 500 m. At C it is far away.
+    let near = |s: String| {
+        s.replace("45.4900,12.2400", "45.4850,12.2330")
+            .replace("45.4860,12.2350", "45.4835,12.2322")
+    };
+    let feed = load_edited(&[("stops.txt", &near), ("shapes.txt", &near)]);
+    let request = json!({"segments": [{"trip_id": "X9_0800", "from_index": 0, "to_index": 1}]});
+    let (_, body) = post(&app(AppState::ready(feed)), "/v1/trip-segments", request).await;
+    assert_eq!(
+        body["segments"][0]["geometry"]["coordinates"][1],
+        json!([12.2322, 45.4835])
+    );
+}
+
+#[tokio::test]
+async fn a_shape_that_misses_an_intermediate_stop_cannot_describe_the_ride() {
+    let move_b = |s: String| s.replace("B,Bravo,45.4900", "B,Bravo,45.5900");
+    let feed = load_edited(&[("stops.txt", &move_b)]);
+    let request = json!({"segments": [{"trip_id": "R1_0800", "from_index": 0, "to_index": 2}]});
+    let (_, body) = post(&app(AppState::ready(feed)), "/v1/trip-segments", request).await;
+    let ride = &body["segments"][0];
+    assert_eq!(ride["from_shape"], false);
+    assert_eq!(ride["geometry"]["coordinates"][1], json!([12.24, 45.59]));
 }
 
 #[tokio::test]

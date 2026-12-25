@@ -247,6 +247,17 @@ class BicyclesTest(unittest.TestCase):
             self.assertEqual(bicycles(bicycles=[rule(["IC"], True)])[0], ["", "1", "1", "1"], "other rules")
             self.assertEqual(bicycles()[0], ["", "", "1", "1"], "no rules any more")
 
+    def test_the_id_and_name_of_a_route_cannot_disagree_about_bicycles(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, used = os.path.join(tmp, "source.zip"), os.path.join(tmp, "used.zip")
+            with zipfile.ZipFile(source, "w") as z:
+                for name, text in self.FILES.items():
+                    z.writestr(name, text)
+            rules = [rule(["r2"], False), rule(["IC"], True)]
+            with self.assertRaisesRegex(feeds.FeedError, "r2"):
+                feeds.set_bicycles(source, used, rules)
+            self.assertFalse(os.path.exists(used))
+
     def test_rules_go_into_the_file_in_use(self):
         self.check()
 
@@ -269,6 +280,10 @@ class RenewTest(unittest.TestCase):
         over = edition("20261001", "20261212")
         low = edition("20261001", "20261212")
         low.trips.update({"20261224": 4, "20270331": 4})
+        holidays = edition("20261201", "20270201", trips=60)
+        holidays.trips["20261223"] = 100
+        stray = edition("20270118", "20270601")
+        stray.trips["20261223"] = 5
         cases = [
             # The one in use, the new one, what happens, a part of the reason.
             ("longer", old, edition("20261220", "20270601"), "renewed", "until 2027-06-01 (was 2027-01-15)"),
@@ -283,6 +298,8 @@ class RenewTest(unittest.TestCase):
             ("over as well", over, edition("20261101", "20261220"), "refused", "ended on 2026-12-20"),
             ("ends earlier", old, edition("20261220", "20270114"), "refused", "ends on 2027-01-14"),
             ("lost stops", old, edition("20261220", "20270601", stops=60), "refused", "stops 100 -> 60"),
+            ("fewer in the holidays", old, holidays, "renewed", "100 -> 100"),
+            ("a few trips before today", old, stray, "waiting", "starts on 2027-01-18"),
             ("lost trips", old, edition("20270107", "20270601", trips=60), "refused", "100 -> 60"),
         ]
         for name, current, new, verdict, reason in cases:
@@ -320,6 +337,27 @@ class RenewTest(unittest.TestCase):
             with open(loaded, encoding="utf-8") as f:
                 self.assertEqual(f.read(), used)
 
+    def test_renew_compares_the_trips_that_the_graph_can_use(self):
+        def answer(url):
+            if "/health" in url:
+                return {"status": "ok"}
+            if "/calendar" in url:
+                return {"days": [{"date": "2026-12-24", "trip_count": 3}]}
+            return {"feed_id": "x", "licence": {"name": "licence_name"}, "counts": {"stops": 1},
+                    "valid_from": "2026-12-24", "valid_to": "2026-12-24"}
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(feeds, "http_json", answer):
+            args = argparse.Namespace(port=23073, binary=sys.executable, timeout=5)
+            one = feed("x", **{k: k for k in ("feed_name", "licence_name", "licence_url", "attribution")})
+            os.mkdir(os.path.join(tmp, "gtfs"))
+            self.write_feed(os.path.join(tmp, "gtfs/x.zip"), self.TODAY, self.TODAY)
+            with mock.patch.object(feeds.subprocess, "Popen") as process:
+                process.return_value.poll.return_value = None
+                process.return_value.communicate.return_value = ("", "")
+                for fmt in ("gtfs", "netex"):
+                    new = feeds.edition(dict(one, format=fmt), tmp, args)
+                    self.assertEqual(new.trips, {self.TODAY: 3})
+
     def test_a_few_trips_do_not_move_the_last_day(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "x.zip")
@@ -355,7 +393,10 @@ class RenewTest(unittest.TestCase):
             self.assertEqual(renew("20261226"), ["failed", "waiting", "waiting"])
             self.write_feed(source, "20261201", "20261202")
             self.assertEqual(renew("20261227"), ["refused", "waiting"])
-            self.assertEqual(renew("20261230"), ["refused", "renewed"])
+            with zipfile.ZipFile(source, "w") as z:
+                z.writestr("stops.txt", b"stop_id,stop_lat,stop_lon\n\xff,45,12\n")
+            self.assertEqual(renew("20261230"), ["failed", "refused", "renewed"])
+            self.assertFalse(os.path.exists(os.path.join(data, "next/gtfs/x.zip.part")))
             used = os.path.join(data, "gtfs/x.zip")
             self.assertEqual(content(used), good)
             with open(source, "wb") as f:

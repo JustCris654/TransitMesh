@@ -66,6 +66,8 @@ fn answers_as_the_gtfs_of_the_same_operator() {
                 for pattern in &mut answer.patterns {
                     // Entur writes 0 where the NeTEx gives no direction.
                     pattern.direction_id = pattern.direction_id.or(Some(0));
+                    // And no number of a train.
+                    pattern.trips.iter_mut().for_each(|trip| trip.trip_short_name = None);
                 }
                 answer
             });

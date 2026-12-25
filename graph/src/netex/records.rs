@@ -306,19 +306,25 @@ impl<R: BufRead> File<R> {
         let depth = self.xml.depth();
         while let Some(tag) = self.xml.child(depth)? {
             match tag {
-                Tag::TimeZone if self.records.timezone.is_none() => {
-                    self.records.timezone = self.text()?;
-                }
-                Tag::DefaultLanguage if self.records.language.is_none() => {
-                    self.records.language = self.text()?;
-                }
+                Tag::FrameDefaults => self.each(Tag::DefaultLocale, |file| {
+                    let depth = file.xml.depth();
+                    while let Some(tag) = file.xml.child(depth)? {
+                        match tag {
+                            Tag::TimeZone if file.records.timezone.is_none() => {
+                                file.records.timezone = file.text()?;
+                            }
+                            Tag::DefaultLanguage if file.records.language.is_none() => {
+                                file.records.language = file.text()?;
+                            }
+                            _ => {}
+                        }
+                    }
+                    Ok(())
+                })?,
                 Tag::Operator | Tag::Authority => self.organisation()?,
                 Tag::Network => self.network()?,
                 Tag::ServiceFacilitySet => {
-                    let (id, version) = self.key();
-                    let mut bicycles = None;
-                    self.facility_set(&mut bicycles)?;
-                    put(&mut self.records.facility_sets, id, version, bicycles);
+                    self.named_facility_set()?;
                 }
                 Tag::Line => self.line()?,
                 Tag::Route => self.route()?,
@@ -370,8 +376,10 @@ impl<R: BufRead> File<R> {
         Ok(non_empty(self.xml.text()?))
     }
 
+    /// ForBoarding, ForAlighting and isAvailable all default to true,
+    /// including when the element is present but empty.
     fn is_true(&mut self) -> Result<bool, LoadError> {
-        Ok(matches!(self.xml.text()?, "true" | "1"))
+        Ok(matches!(self.xml.text()?, "" | "true" | "1"))
     }
 
     /// The date of an `xsd:date` or `xsd:dateTime`, as written.
@@ -459,11 +467,26 @@ impl<R: BufRead> File<R> {
         while let Some(tag) = self.xml.child(depth)? {
             match tag {
                 Tag::ServiceFacilitySetRef => facilities.sets.extend(self.reference()),
-                Tag::ServiceFacilitySet => self.facility_set(&mut facilities.bicycles)?,
+                Tag::ServiceFacilitySet => {
+                    let said = self.named_facility_set()?;
+                    facilities.bicycles = said.or(facilities.bicycles);
+                }
                 _ => {}
             }
         }
         Ok(facilities)
+    }
+
+    /// What a set says of bicycles. One inside a journey or line can also be named by
+    /// another one.
+    fn named_facility_set(&mut self) -> Result<Option<bool>, LoadError> {
+        let (id, version) = self.key();
+        let mut bicycles = None;
+        self.facility_set(&mut bicycles)?;
+        if !id.is_empty() {
+            put(&mut self.records.facility_sets, id, version, bicycles);
+        }
+        Ok(bicycles)
     }
 
     /// Changes `bicycles` when a `ServiceFacilitySet` says something of them.
