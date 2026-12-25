@@ -415,7 +415,8 @@ timetable of the evening before (28:36) and again in that of the day (04:36), an
 some have two vehicles of a line that go together. It is the one that real time
 knows, then the one of the earliest service date, then the first by `trip_id`. Two
 trains with different numbers stay two, and so do two runs of one service date of
-which one is canceled or skips a stop. Trip selection is
+which one is canceled or skips a stop. When both runs have predictions, they
+remain one departure only if their times, stops and restrictions agree. Trip selection is
 per pattern, not per requested stop, so a pattern fetched in round 1 is valid
 for every later round of the same search. Patterns with no selected trips are
 omitted. Each pattern lists its full stop sequence; `arrivals` and

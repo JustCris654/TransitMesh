@@ -1150,6 +1150,34 @@ async fn a_run_that_two_trips_have_is_listed_once() {
         times.sort();
         assert_eq!(times, [hm(4, 39), hm(28, 36)]);
     }
+    // Both editions report the same delay for the same departure.
+    let trips = vec![late("NIGHT", "2026-12-01"), late("MORNING", DATE)];
+    apply(
+        &state,
+        hm(4, 30),
+        Snapshot {
+            trips,
+            ..Snapshot::default()
+        },
+    );
+    let response = patterns(&app, all_day()).await;
+    assert!(runs(&response, "MORNING").is_empty());
+    assert_eq!(from_a(night(0)).await, ["NIGHT updated"]);
+
+    // Once their predictions differ, both departures belong on the board.
+    let mut later = late("MORNING", DATE);
+    later.calls[0].arrival = Some(Prediction::Delay(240));
+    let trips = vec![late("NIGHT", "2026-12-01"), later];
+    apply(
+        &state,
+        hm(4, 30),
+        Snapshot {
+            trips,
+            ..Snapshot::default()
+        },
+    );
+    assert_eq!(from_a(night(0)).await, ["NIGHT updated", "MORNING updated"]);
+
     // One bus of a day may run without the other.
     let canceled = |trip_id, date| TripUpdate {
         change: TripChange::Canceled,
