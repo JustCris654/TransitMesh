@@ -206,12 +206,17 @@ impl Overlay {
         // Sources lose a run for some minutes, with its vehicle on its way all the time. When
         // all of them are silent its trip has the timetable again. A canceled or added one does
         // not get old: only its own source takes it back, with an answer without it.
-        let is_answered = snapshots.iter().any(|s| s.at > 0);
         let max_age = MAX_AGE.as_secs() as i64;
         // A source that has stopped can still answer, with an old message without anything.
         let is_silent = |s: &Arc<Snapshot>| {
-            s.trips.is_empty() && now.timestamp() - s.renewed_at > max_age
+            let renewed = if s.renewed_at == 0 {
+                s.at
+            } else {
+                s.renewed_at
+            };
+            s.trips.is_empty() && now.timestamp() - renewed > max_age
         };
+        let is_answered = snapshots.iter().any(|s| s.at > 0 && !is_silent(s));
         let mut left_out = Vec::new();
         for run in before.iter().flat_map(|b| b.runs.iter().chain(&b.left_out)) {
             let Some(source) = run.source else { continue };

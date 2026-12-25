@@ -814,8 +814,9 @@ of a station or entrance: 404.
 ### 2.11 Real-time data
 
 A graph started with `--realtime` reads one or more sources and lays what they
-say over the timetable. The timetable itself never changes, and without a
-source, or while no source answers, every endpoint answers from it alone.
+say over the timetable. The timetable itself never changes. With no source,
+every endpoint answers from the timetable alone. When sources go silent,
+the rules under **Age** below say which changes still hold.
 
 - **Runs.** Real-time data is about one run: a trip on one service date. A run
   whose times or stops differ from the timetable is left out of its pattern and
@@ -904,6 +905,7 @@ source, or while no source answers, every endpoint answers from it alone.
 - **Age.** A source that stops answering, or whose data is old, counts for 5
   more minutes. After that its predictions are those of runs left out, and when
   no source of the graph answers any more these trips have the timetable again.
+  An empty GTFS Realtime message older than 5 minutes counts as silence.
   Its added runs and cancellations hold until the run is over: they do not get
   old. The stops that a run skips do not hold: they go together with its
   predictions.
