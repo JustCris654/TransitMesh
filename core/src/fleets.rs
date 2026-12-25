@@ -717,7 +717,13 @@ impl StreetRules {
             };
             let rules = zones.map_or((Vec::new(), RideRules::UNRESTRICTED), zone_rules);
             let class = known.iter().position(|k| *k == rules).unwrap_or_else(|| {
-                closed.push(Closed::new(graph, zones, &kind.id, rules.1, area));
+                closed.push(Closed::new(
+                    graph,
+                    system.zones.as_ref(),
+                    &kind.id,
+                    rules.1,
+                    area,
+                ));
                 known.push(rules);
                 known.len() - 1
             });
@@ -747,7 +753,7 @@ impl Closed {
     /// counts when no zone says so: else a ride could end in the next town.
     fn new(
         graph: &StreetGraph,
-        zones: Option<&Zones>,
+        zones: Option<&Arc<Zones>>,
         type_id: &str,
         elsewhere: RideRules,
         area: Bbox,
@@ -771,9 +777,13 @@ impl Closed {
                 no_return.push(v);
             }
         }
+        let mut no_return: VertexSet = no_return.into_iter().collect();
+        if let Some(zones) = zones {
+            no_return.set_return_zones(zones, type_id);
+        }
         Closed {
             no_ride: Arc::new(no_ride.into_iter().collect()),
-            no_return: Arc::new(no_return.into_iter().collect()),
+            no_return: Arc::new(no_return),
             open,
         }
     }
