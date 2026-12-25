@@ -1,5 +1,5 @@
-import type { MapStop, RentalVehicle, SharingStation, StopDeparture, StopTimetable, VehiclePosition } from '../api/contract.ts'
-import type { EndpointRole } from '../lib/endpoints.ts'
+import type { RentalVehicle, SharingStation, StopDeparture, StopTimetable, VehiclePosition } from '../api/contract.ts'
+import type { Board, EndpointRole } from '../lib/endpoints.ts'
 import { formatWeekdayDate, getDayOffset } from '../lib/format.ts'
 import { getLineLabel, MODE_LABELS, resolveLineColors, type Line } from '../lib/legs.ts'
 import { getStopOperator } from '../lib/network-stops.ts'
@@ -74,38 +74,41 @@ export function SharingStationPopup({ station, operator }: { station: SharingSta
 }
 
 /** `now` is an RFC 3339 time: departures of a later day show their date. */
-export function StopPopup({ stop, timetable, status, now, onUse }: { stop: MapStop; status?: string; timetable: StopTimetable | null; now: string; onUse: (role: EndpointRole) => void }) {
+export function StopPopup({ stop, timetable, status, now, onUse }: { stop: Board; status?: string; timetable: StopTimetable | null; now: string; onUse: (role: EndpointRole) => void }) {
+  const place = 'stops' in stop
+  const severalFeeds = place && stop.stops.some((other) => other.feed_id !== stop.stops[0].feed_id)
   return (
     <div className="network-stop-popup__body">
       <strong className="network-stop-popup__name">{stop.name || 'Fermata senza nome'}</strong>
-      <dl className="network-stop-popup__meta">
-        <dt>Rete</dt>
-        <dd>{getStopOperator(stop)}</dd>
-        <dt>Fermata</dt>
-        <dd>{stop.stop_id}</dd>
-      </dl>
+      {!severalFeeds && (
+        <dl className="network-stop-popup__meta">
+          <dt>Rete</dt>
+          <dd>{getStopOperator(place ? stop.stops[0] : stop)}</dd>
+          {!place && <><dt>Fermata</dt><dd>{stop.stop_id}</dd></>}
+        </dl>
+      )}
       <EndpointActions onUse={onUse} />
       {status && <p className="map-popup__muted" role="status">{status}</p>}
       {timetable && (
         <section className="departures" tabIndex={0} aria-label="Prossime partenze">
           <h3>Prossime partenze</h3>
-          <AlertList alerts={timetable.alerts} />
           {timetable.departures.length === 0 ? (
-            <p className="map-popup__muted">Nessuna partenza fino a domani</p>
+            <p className="map-popup__muted">{place ? 'Nessuna partenza nelle prossime 24 ore' : 'Nessuna partenza fino a domani'}</p>
           ) : (
             <ul>
-              {timetable.departures.map((departure) => (
-                <DepartureRow key={`${departure.trip_id} ${departure.scheduled_departure ?? departure.departure}`} departure={departure} now={now} />
+              {timetable.departures.map((departure, index) => (
+                <DepartureRow key={`${departure.feed_id} ${departure.trip_id} ${index}`} departure={departure} now={now} showNetwork={severalFeeds} />
               ))}
             </ul>
           )}
+          <AlertList alerts={timetable.alerts} />
         </section>
       )}
     </div>
   )
 }
 
-function DepartureRow({ departure: { route, feed_id: feedId, headsign, departure, scheduled_departure: scheduled, realtime_state: state }, now }: { departure: StopDeparture; now: string }) {
+function DepartureRow({ departure: { route, feed_id: feedId, headsign, departure, scheduled_departure: scheduled, realtime_state: state }, now, showNetwork }: { departure: StopDeparture; now: string; showNetwork: boolean }) {
   const time: LiveTime = { state, time: departure, scheduled }
   const line = { feedId, mode: route?.mode ?? 'bus', route }
   return (
@@ -116,6 +119,7 @@ function DepartureRow({ departure: { route, feed_id: feedId, headsign, departure
       </span>
       <span className="departures__line">
         <LineChip mode={line.mode} label={getLineLabel(line)} colors={resolveLineColors(line)} />
+        {showNetwork && <strong>{getOperatorName({ feedId, agencyName: route?.agency_name })}</strong>}
         <span>{headsign ?? route?.long_name}</span>
         <LiveBadge status={getLiveStatus(time)} />
       </span>

@@ -656,6 +656,24 @@ describe('searchStops', () => {
   })
 })
 
+it('orders departures across a place and looks up each route in its own feed', async () => {
+  const client = createTestClient(({ service }) => {
+    service(MobilityService, {
+      listDepartures: ({ stops }) => ({
+        stops: stops.map((stop, index) => ({
+          stop,
+          departures: [{ tripId: 'train', routeId: 'R', departure: `2026-12-09T08:0${4 - index}:00+01:00` }],
+        })),
+        routes: stops.map(({ feedId }) => ({ feedId, routeId: 'R', shortName: feedId, mode: Mode.RAIL })),
+      }),
+    })
+  })
+  const stops = ['one', 'two', 'three'].map((feed_id) => ({ feed_id, stop_id: 'station' }))
+  const { departures } = await client.fetchPlaceTimetable({ stops, count: 2 })
+  expect(departures.map((ride) => [ride.feed_id, ride.route?.short_name])).toEqual([['three', 'three'], ['two', 'two']])
+  await expect(createTestClient(() => {}).fetchPlaceTimetable({ stops, count: 2 })).rejects.toMatchObject({ code: 'not_found' })
+})
+
 describe('fetchStopTimetable', () => {
   it('joins each departure with its route', async () => {
     const client = createTestClient(({ service }) => {
