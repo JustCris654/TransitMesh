@@ -1,4 +1,4 @@
-# The timetables
+# Timetable import
 
 One `tm-graph` process holds one feed. It reads the files once, keeps the result in memory unchanged and answers questions about it. The [README of the graph](../../graph/README.md) has the details; this page has the ideas.
 
