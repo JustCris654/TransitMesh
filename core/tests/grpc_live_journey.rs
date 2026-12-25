@@ -494,6 +494,84 @@ async fn a_refresh_survives_what_goes_wrong() {
 }
 
 #[tokio::test]
+async fn a_bus_waiting_at_the_first_stop_has_one_departure_everywhere() {
+    let stack = stack().await;
+    let [lon, lat] = town(0, 0);
+    let measured_at = MIDNIGHT + 8 * 3600 + 20 * 60;
+    let bus = Vehicle {
+        vehicle_id: "7".into(),
+        label: None,
+        lat,
+        lon,
+        bearing: None,
+        trip: Some(late_by("B1", 0).trip),
+        stop_id: Some("A".into()),
+        stop_sequence: None,
+        measured_at,
+    };
+    let snapshot = Snapshot {
+        at: measured_at,
+        vehicles: vec![bus],
+        ..Snapshot::default()
+    };
+    let now = chrono::DateTime::from_timestamp(measured_at, 0).unwrap();
+    stack.city.set_realtime(&[Arc::new(snapshot)], now);
+    let request = PlanRequest {
+        from: point(town(0, 0)),
+        to: point(town(0, 6)),
+        departure: at("08:20"),
+        ..Default::default()
+    };
+    let plan = stack
+        .client
+        .clone()
+        .plan(request)
+        .await
+        .unwrap()
+        .into_inner();
+    let mut legs = plan.itineraries.iter().flat_map(|it| &it.legs);
+    let leg = legs.find(|l| l.trip_id() == "B1").unwrap();
+    assert_eq!(&leg.departure[11..16], "08:21");
+    let answer = stack.ask(asked("08:20", &journey()[..1]), "08:20").await;
+    let bus = &answer.rides[0];
+    assert_eq!(
+        (bus.departure(), bus.arrival()),
+        (leg.departure.as_str(), leg.arrival.as_str())
+    );
+    assert_eq!(change(bus), Some((60, Safe)));
+    assert_eq!(bus.state(), Live);
+    assert_eq!(leg.realtime_state(), RealtimeState::Updated);
+
+    let mut client =
+        mobility_service_client::MobilityServiceClient::new(connect(stack.router).await);
+    let trip = GetTripRequest {
+        feed_id: "city".into(),
+        trip_id: "B1".into(),
+        date: DAY.into(),
+    };
+    let detail = client.get_trip(trip).await.unwrap().into_inner();
+    assert_eq!(detail.stop_times[0].departure(), leg.departure);
+    assert_eq!(detail.stop_times[2].arrival(), leg.arrival);
+    assert_eq!(detail.realtime_state(), RealtimeState::Updated);
+    let board = ListDeparturesRequest {
+        stops: vec![StopRef {
+            feed_id: "city".into(),
+            stop_id: "A".into(),
+        }],
+        from: at("08:20"),
+        ..Default::default()
+    };
+    let listed = client.list_departures(board).await.unwrap().into_inner();
+    let bus = listed.stops[0]
+        .departures
+        .iter()
+        .find(|d| d.trip_id == "B1")
+        .unwrap();
+    assert_eq!(bus.departure, leg.departure);
+    assert_eq!(bus.realtime_state(), RealtimeState::Updated);
+}
+
+#[tokio::test]
 async fn a_refresh_names_the_right_call_run_and_vehicle() {
     let stack = stack().await;
     // The run of the evening before is late, the one of the day is not.

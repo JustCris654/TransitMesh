@@ -259,7 +259,14 @@ impl Overlay {
         }
         // A position alone can show that a departure is over or still to come.
         // It neither brings a canceled run back nor renews an old prediction.
-        for &(trip, date) in places.keys() {
+        for (&(trip, date), &(_, place)) in &places {
+            let (pattern, row) = feed.timetable(trip);
+            let planned = pattern.departures(row);
+            // A vehicle can stay signed on to an old run while it is parked.
+            let given_up = place.seen_at - planned[place.next_stop] > GIVEN_UP_S;
+            if given_up || !place.changes_departure(&planned[..planned.len() - 1]) {
+                continue;
+            }
             let id = &feed.trips[trip as usize].trip_id;
             let key = (date, id.clone());
             if found.contains_key(&key) || mistaken.contains(&(trip, date)) {
@@ -277,6 +284,10 @@ impl Overlay {
             };
             let previous = before.filter(|o| o.run(id, date).is_some_and(|r| r.source.is_none()));
             if let Some(run) = read_run(feed, &clock, &update, &places, previous, &mut mistaken) {
+                let changed = |i| run.departures[i] != planned[i] && pattern.can_board(i);
+                if !(0..planned.len() - 1).any(changed) {
+                    continue;
+                }
                 found.insert(key, run);
             }
         }
@@ -691,6 +702,19 @@ struct Place {
     leaves_at: Option<ServiceTime>,
     /// Before this it is not at the stop that it comes to next.
     comes_at: Option<ServiceTime>,
+}
+
+impl Place {
+    /// The departures are in order. Only the last stop behind the vehicle and the
+    /// next two can force a change. The caller leaves out the terminal.
+    fn changes_departure(self, times: &[ServiceTime]) -> bool {
+        let next = self.next_stop;
+        let ahead = next + usize::from(self.leaves_at.is_some());
+        let earlier = |i, at| times.get(i).is_some_and(|&t| t < at);
+        next > 0 && times[next - 1] > self.seen_at
+            || earlier(next, self.leaves_at.unwrap_or(self.seen_at))
+            || self.comes_at.is_some_and(|at| earlier(ahead, at + STAND_S))
+    }
 }
 
 /// Some sources name the last stop until the vehicle is at the next one or longer, others
