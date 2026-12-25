@@ -17,24 +17,28 @@ export const file_transitmesh_v1_mobility: GenFile = /*@__PURE__*/
   fileDesc("Ch10cmFuc2l0bWVzaC92MS9tb2JpbGl0eS5wcm90bxIOdHJhbnNpdG1lc2gudjEiSgoQTGlzdFN0b3BzUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoBRISCgpwYWdlX3Rva2VuGAMgASgJIlEKEUxpc3RTdG9wc1Jlc3BvbnNlEiMKBXN0b3BzGAEgAygLMhQudHJhbnNpdG1lc2gudjEuU3RvcBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiewoWTGlzdFN0b3BzSW5CYm94UmVxdWVzdBIpCgRiYm94GAEgASgLMhsudHJhbnNpdG1lc2gudjEuQm91bmRpbmdCb3gSDwoHZmVlZF9pZBgCIAEoCRIRCglwYWdlX3NpemUYAyABKAUSEgoKcGFnZV90b2tlbhgEIAEoCSJXChdMaXN0U3RvcHNJbkJib3hSZXNwb25zZRIjCgVzdG9wcxgBIAMoCzIULnRyYW5zaXRtZXNoLnYxLlN0b3ASFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJImYKElNlYXJjaFN0b3BzUmVxdWVzdBINCgVxdWVyeRgBIAEoCRIpCgRuZWFyGAIgASgLMhYudHJhbnNpdG1lc2gudjEuTGF0TG9uSACIAQESDQoFbGltaXQYAyABKAVCBwoFX25lYXIiWwoTU2VhcmNoU3RvcHNSZXNwb25zZRIpCgZwbGFjZXMYASADKAsyGS50cmFuc2l0bWVzaC52MS5TdG9wUGxhY2USGQoRdW5hdmFpbGFibGVfZmVlZHMYAiADKAkixgEKCVN0b3BQbGFjZRIMCgRuYW1lGAEgASgJEigKCHBvc2l0aW9uGAIgASgLMhYudHJhbnNpdG1lc2gudjEuTGF0TG9uEiMKBW1vZGVzGAMgAygOMhQudHJhbnNpdG1lc2gudjEuTW9kZRIjCgVzdG9wcxgEIAMoCzIULnRyYW5zaXRtZXNoLnYxLlN0b3ASEwoLcm91dGVfY291bnQYBSABKA0SFQoIbG9jYWxpdHkYBiABKAlIAIgBAUILCglfbG9jYWxpdHkiKwoHU3RvcFJlZhIPCgdmZWVkX2lkGAEgASgJEg8KB3N0b3BfaWQYAiABKAkiawoXTGlzdFBsYWNlc0luQmJveFJlcXVlc3QSKQoEYmJveBgBIAEoCzIbLnRyYW5zaXRtZXNoLnYxLkJvdW5kaW5nQm94EhEKCXBhZ2Vfc2l6ZRgCIAEoBRISCgpwYWdlX3Rva2VuGAMgASgJInkKGExpc3RQbGFjZXNJbkJib3hSZXNwb25zZRIpCgZwbGFjZXMYASADKAsyGS50cmFuc2l0bWVzaC52MS5TdG9wUGxhY2USFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJEhkKEXVuYXZhaWxhYmxlX2ZlZWRzGAMgAygJIjoKEEdldFBsYWNlc1JlcXVlc3QSJgoFc3RvcHMYASADKAsyFy50cmFuc2l0bWVzaC52MS5TdG9wUmVmIj4KEUdldFBsYWNlc1Jlc3BvbnNlEikKBnBsYWNlcxgBIAMoCzIZLnRyYW5zaXRtZXNoLnYxLlN0b3BQbGFjZSJACg5HZXRTdG9wUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEg8KB3N0b3BfaWQYAiABKAkSDAoEZGF0ZRgDIAEoCSLEAQoPR2V0U3RvcFJlc3BvbnNlEiIKBHN0b3AYASABKAsyFC50cmFuc2l0bWVzaC52MS5TdG9wEiUKBnJvdXRlcxgCIAMoCzIVLnRyYW5zaXRtZXNoLnYxLlJvdXRlEgwKBGRhdGUYAyABKAkSMQoKZGVwYXJ0dXJlcxgEIAMoCzIdLnRyYW5zaXRtZXNoLnYxLlN0b3BEZXBhcnR1cmUSJQoGYWxlcnRzGAUgAygLMhUudHJhbnNpdG1lc2gudjEuQWxlcnQi/wIKDVN0b3BEZXBhcnR1cmUSDwoHdHJpcF9pZBgBIAEoCRIQCghyb3V0ZV9pZBgCIAEoCRIVCghoZWFkc2lnbhgDIAEoCUgAiAEBEg8KB2Fycml2YWwYBCABKAkSEQoJZGVwYXJ0dXJlGAUgASgJEh4KEXNjaGVkdWxlZF9hcnJpdmFsGAYgASgJSAGIAQESIAoTc2NoZWR1bGVkX2RlcGFydHVyZRgHIAEoCUgCiAEBEjUKDnJlYWx0aW1lX3N0YXRlGAggASgOMh0udHJhbnNpdG1lc2gudjEuUmVhbHRpbWVTdGF0ZRIZCgxzZXJ2aWNlX2RhdGUYCSABKAlIA4gBARIcCg90cmlwX3Nob3J0X25hbWUYCiABKAlIBIgBAUILCglfaGVhZHNpZ25CFAoSX3NjaGVkdWxlZF9hcnJpdmFsQhYKFF9zY2hlZHVsZWRfZGVwYXJ0dXJlQg8KDV9zZXJ2aWNlX2RhdGVCEgoQX3RyaXBfc2hvcnRfbmFtZSKdAQoVTGlzdERlcGFydHVyZXNSZXF1ZXN0EiYKBXN0b3BzGAEgAygLMhcudHJhbnNpdG1lc2gudjEuU3RvcFJlZhIMCgRmcm9tGAIgASgJEhUKCHdpbmRvd19zGAMgASgNSACIAQESGQoMbWF4X3Blcl9saW5lGAQgASgNSAGIAQFCCwoJX3dpbmRvd19zQg8KDV9tYXhfcGVyX2xpbmUiygEKFkxpc3REZXBhcnR1cmVzUmVzcG9uc2USLQoFc3RvcHMYASADKAsyHi50cmFuc2l0bWVzaC52MS5TdG9wRGVwYXJ0dXJlcxIlCgZyb3V0ZXMYAiADKAsyFS50cmFuc2l0bWVzaC52MS5Sb3V0ZRIlCgZhbGVydHMYAyADKAsyFS50cmFuc2l0bWVzaC52MS5BbGVydBIzCgh3YXJuaW5ncxgEIAMoCzIhLnRyYW5zaXRtZXNoLnYxLkRlcGFydHVyZXNXYXJuaW5nImoKDlN0b3BEZXBhcnR1cmVzEiUKBHN0b3AYASABKAsyFy50cmFuc2l0bWVzaC52MS5TdG9wUmVmEjEKCmRlcGFydHVyZXMYAiADKAsyHS50cmFuc2l0bWVzaC52MS5TdG9wRGVwYXJ0dXJlItMBChFEZXBhcnR1cmVzV2FybmluZxI0CgRjb2RlGAEgASgOMiYudHJhbnNpdG1lc2gudjEuRGVwYXJ0dXJlc1dhcm5pbmcuQ29kZRIUCgdmZWVkX2lkGAIgASgJSACIAQESDwoHbWVzc2FnZRgDIAEoCSJVCgRDb2RlEhQKEENPREVfVU5TUEVDSUZJRUQQABIaChZDT0RFX0dSQVBIX1VOQVZBSUxBQkxFEAESGwoXQ09ERV9HUkFQSF9PVVRfT0ZfUkFOR0UQAkIKCghfZmVlZF9pZCJLChFMaXN0Um91dGVzUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoBRISCgpwYWdlX3Rva2VuGAMgASgJIlQKEkxpc3RSb3V0ZXNSZXNwb25zZRIlCgZyb3V0ZXMYASADKAsyFS50cmFuc2l0bWVzaC52MS5Sb3V0ZRIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAki8AEKBFRyaXASDwoHZmVlZF9pZBgBIAEoCRIPCgd0cmlwX2lkGAIgASgJEhAKCHJvdXRlX2lkGAMgASgJEhUKCGhlYWRzaWduGAQgASgJSACIAQESFwoKc2hvcnRfbmFtZRgFIAEoCUgBiAEBEhkKDGRpcmVjdGlvbl9pZBgGIAEoDUgCiAEBEhIKCnNlcnZpY2VfaWQYByABKAkSFAoMc3RhcnRfdGltZV9zGAggASgFEhIKCmVuZF90aW1lX3MYCSABKAVCCwoJX2hlYWRzaWduQg0KC19zaG9ydF9uYW1lQg8KDV9kaXJlY3Rpb25faWQiWAoQTGlzdFRyaXBzUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEgwKBGRhdGUYAiABKAkSEQoJcGFnZV9zaXplGAMgASgFEhIKCnBhZ2VfdG9rZW4YBCABKAkiUQoRTGlzdFRyaXBzUmVzcG9uc2USIwoFdHJpcHMYASADKAsyFC50cmFuc2l0bWVzaC52MS5UcmlwEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSJACg5HZXRUcmlwUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEg8KB3RyaXBfaWQYAiABKAkSDAoEZGF0ZRgDIAEoCSKlAgoPR2V0VHJpcFJlc3BvbnNlEiIKBHRyaXAYASABKAsyFC50cmFuc2l0bWVzaC52MS5UcmlwEiQKBXJvdXRlGAIgASgLMhUudHJhbnNpdG1lc2gudjEuUm91dGUSLAoKc3RvcF90aW1lcxgDIAMoCzIYLnRyYW5zaXRtZXNoLnYxLlN0b3BUaW1lEioKCGdlb21ldHJ5GAQgASgLMhgudHJhbnNpdG1lc2gudjEuUG9seWxpbmUSNQoOcmVhbHRpbWVfc3RhdGUYBSABKA4yHS50cmFuc2l0bWVzaC52MS5SZWFsdGltZVN0YXRlEiUKBmFsZXJ0cxgGIAMoCzIVLnRyYW5zaXRtZXNoLnYxLkFsZXJ0EhAKCGJpY3ljbGVzGAcgASgIIsUCCghTdG9wVGltZRIiCgRzdG9wGAEgASgLMhQudHJhbnNpdG1lc2gudjEuU3RvcBIRCglhcnJpdmFsX3MYAiABKAUSEwoLZGVwYXJ0dXJlX3MYAyABKAUSFAoHYXJyaXZhbBgEIAEoCUgAiAEBEhYKCWRlcGFydHVyZRgFIAEoCUgBiAEBEjUKDnJlYWx0aW1lX3N0YXRlGAYgASgOMh0udHJhbnNpdG1lc2gudjEuUmVhbHRpbWVTdGF0ZRIeChFzY2hlZHVsZWRfYXJyaXZhbBgHIAEoCUgCiAEBEiAKE3NjaGVkdWxlZF9kZXBhcnR1cmUYCCABKAlIA4gBAUIKCghfYXJyaXZhbEIMCgpfZGVwYXJ0dXJlQhQKEl9zY2hlZHVsZWRfYXJyaXZhbEIWChRfc2NoZWR1bGVkX2RlcGFydHVyZSKbAQoVTGlzdFJvdXRlVHJpcHNSZXF1ZXN0Eg8KB2ZlZWRfaWQYASABKAkSEAoIcm91dGVfaWQYAiABKAkSDAoEZGF0ZRgDIAEoCRIZCgxkaXJlY3Rpb25faWQYBCABKA1IAIgBARIRCglwYWdlX3NpemUYBSABKAUSEgoKcGFnZV90b2tlbhgGIAEoCUIPCg1fZGlyZWN0aW9uX2lkInwKFkxpc3RSb3V0ZVRyaXBzUmVzcG9uc2USJAoFcm91dGUYASABKAsyFS50cmFuc2l0bWVzaC52MS5Sb3V0ZRIjCgV0cmlwcxgCIAMoCzIULnRyYW5zaXRtZXNoLnYxLlRyaXASFwoPbmV4dF9wYWdlX3Rva2VuGAMgASgJMtkHCg9Nb2JpbGl0eVNlcnZpY2USUAoJTGlzdFN0b3BzEiAudHJhbnNpdG1lc2gudjEuTGlzdFN0b3BzUmVxdWVzdBohLnRyYW5zaXRtZXNoLnYxLkxpc3RTdG9wc1Jlc3BvbnNlEmIKD0xpc3RTdG9wc0luQmJveBImLnRyYW5zaXRtZXNoLnYxLkxpc3RTdG9wc0luQmJveFJlcXVlc3QaJy50cmFuc2l0bWVzaC52MS5MaXN0U3RvcHNJbkJib3hSZXNwb25zZRJWCgtTZWFyY2hTdG9wcxIiLnRyYW5zaXRtZXNoLnYxLlNlYXJjaFN0b3BzUmVxdWVzdBojLnRyYW5zaXRtZXNoLnYxLlNlYXJjaFN0b3BzUmVzcG9uc2USZQoQTGlzdFBsYWNlc0luQmJveBInLnRyYW5zaXRtZXNoLnYxLkxpc3RQbGFjZXNJbkJib3hSZXF1ZXN0GigudHJhbnNpdG1lc2gudjEuTGlzdFBsYWNlc0luQmJveFJlc3BvbnNlElAKCUdldFBsYWNlcxIgLnRyYW5zaXRtZXNoLnYxLkdldFBsYWNlc1JlcXVlc3QaIS50cmFuc2l0bWVzaC52MS5HZXRQbGFjZXNSZXNwb25zZRJKCgdHZXRTdG9wEh4udHJhbnNpdG1lc2gudjEuR2V0U3RvcFJlcXVlc3QaHy50cmFuc2l0bWVzaC52MS5HZXRTdG9wUmVzcG9uc2USXwoOTGlzdERlcGFydHVyZXMSJS50cmFuc2l0bWVzaC52MS5MaXN0RGVwYXJ0dXJlc1JlcXVlc3QaJi50cmFuc2l0bWVzaC52MS5MaXN0RGVwYXJ0dXJlc1Jlc3BvbnNlElMKCkxpc3RSb3V0ZXMSIS50cmFuc2l0bWVzaC52MS5MaXN0Um91dGVzUmVxdWVzdBoiLnRyYW5zaXRtZXNoLnYxLkxpc3RSb3V0ZXNSZXNwb25zZRJQCglMaXN0VHJpcHMSIC50cmFuc2l0bWVzaC52MS5MaXN0VHJpcHNSZXF1ZXN0GiEudHJhbnNpdG1lc2gudjEuTGlzdFRyaXBzUmVzcG9uc2USSgoHR2V0VHJpcBIeLnRyYW5zaXRtZXNoLnYxLkdldFRyaXBSZXF1ZXN0Gh8udHJhbnNpdG1lc2gudjEuR2V0VHJpcFJlc3BvbnNlEl8KDkxpc3RSb3V0ZVRyaXBzEiUudHJhbnNpdG1lc2gudjEuTGlzdFJvdXRlVHJpcHNSZXF1ZXN0GiYudHJhbnNpdG1lc2gudjEuTGlzdFJvdXRlVHJpcHNSZXNwb25zZWIGcHJvdG8z", [file_transitmesh_v1_common, file_transitmesh_v1_realtime]);
 
 /**
+ * Feed filter and pagination settings for boarding stops.
+ *
  * @generated from message transitmesh.v1.ListStopsRequest
  */
 export type ListStopsRequest = Message<"transitmesh.v1.ListStopsRequest"> & {
   /**
-   * Only the stops of this feed. Empty: all feeds.
+   * Feed to query for stops. Leave empty to include all feeds.
    *
    * @generated from field: string feed_id = 1;
    */
   feedId: string;
 
   /**
-   * At most this many stops: 1 to 5000. 0 means 100.
+   * Maximum number of stops per page, from 1 to 5000. Use 0 for the default of 100.
    *
    * @generated from field: int32 page_size = 2;
    */
   pageSize: number;
 
   /**
+   * Opaque token from the previous response. Leave empty for the first page.
+   *
    * @generated from field: string page_token = 3;
    */
   pageToken: string;
@@ -48,6 +52,8 @@ export const ListStopsRequestSchema: GenMessage<ListStopsRequest> = /*@__PURE__*
   messageDesc(file_transitmesh_v1_mobility, 0);
 
 /**
+ * One page of boarding stops.
+ *
  * @generated from message transitmesh.v1.ListStopsResponse
  */
 export type ListStopsResponse = Message<"transitmesh.v1.ListStopsResponse"> & {
@@ -57,7 +63,7 @@ export type ListStopsResponse = Message<"transitmesh.v1.ListStopsResponse"> & {
   stops: Stop[];
 
   /**
-   * Empty on the last page.
+   * Token for the next page. An empty value marks the last page.
    *
    * @generated from field: string next_page_token = 2;
    */
@@ -72,29 +78,35 @@ export const ListStopsResponseSchema: GenMessage<ListStopsResponse> = /*@__PURE_
   messageDesc(file_transitmesh_v1_mobility, 1);
 
 /**
+ * Geographic and feed filters for a page of stops.
+ *
  * @generated from message transitmesh.v1.ListStopsInBboxRequest
  */
 export type ListStopsInBboxRequest = Message<"transitmesh.v1.ListStopsInBboxRequest"> & {
   /**
+   * Required bounding box for stop coordinates, including its boundary.
+   *
    * @generated from field: transitmesh.v1.BoundingBox bbox = 1;
    */
   bbox?: BoundingBox | undefined;
 
   /**
-   * Only the stops of this feed. Empty: all feeds.
+   * Feed to query for stops. Leave empty to include all feeds.
    *
    * @generated from field: string feed_id = 2;
    */
   feedId: string;
 
   /**
-   * At most this many stops: 1 to 5000. 0 means 100.
+   * Maximum number of stops per page, from 1 to 5000. Use 0 for the default of 100.
    *
    * @generated from field: int32 page_size = 3;
    */
   pageSize: number;
 
   /**
+   * Opaque token from the previous response. Leave empty for the first page.
+   *
    * @generated from field: string page_token = 4;
    */
   pageToken: string;
@@ -108,6 +120,8 @@ export const ListStopsInBboxRequestSchema: GenMessage<ListStopsInBboxRequest> = 
   messageDesc(file_transitmesh_v1_mobility, 2);
 
 /**
+ * One page of stops within the requested bounds.
+ *
  * @generated from message transitmesh.v1.ListStopsInBboxResponse
  */
 export type ListStopsInBboxResponse = Message<"transitmesh.v1.ListStopsInBboxResponse"> & {
@@ -117,7 +131,7 @@ export type ListStopsInBboxResponse = Message<"transitmesh.v1.ListStopsInBboxRes
   stops: Stop[];
 
   /**
-   * Empty on the last page.
+   * Token for the next page. An empty value marks the last page.
    *
    * @generated from field: string next_page_token = 2;
    */
@@ -132,34 +146,38 @@ export const ListStopsInBboxResponseSchema: GenMessage<ListStopsInBboxResponse> 
   messageDesc(file_transitmesh_v1_mobility, 3);
 
 /**
+ * Search terms and optional location for ranking place suggestions.
+ *
  * @generated from message transitmesh.v1.SearchStopsRequest
  */
 export type SearchStopsRequest = Message<"transitmesh.v1.SearchStopsRequest"> & {
   /**
-   * At most 200 characters. Every word must be the start of a word of the name
-   * or of the town (`StopPlace.locality`), in any order: "mestre ven" finds
-   * "Venezia Mestre", "rialto venezia" the stop "Rialto" in Venice. The town is
-   * also found by its name in the other language of the place, such as "Bozen".
-   * Case and accents do not matter, and common abbreviations are understood:
-   * "S. Lucia" is "Santa Lucia", "Staz. F.S." is a station. Without any letter
-   * or digit nothing is found.
+   * Search text of at most 200 characters. Each word must match the beginning of a
+   * word in the place name or municipality (`StopPlace.locality`), in any order. For
+   * example, "mestre ven" matches "Venezia Mestre" and "rialto venezia" matches
+   * "Rialto" in Venice. Local variants of municipality names such as "Bozen" also
+   * match.
+   *
+   * Matching ignores case and accents and recognises common abbreviations. "S. Lucia"
+   * matches "Santa Lucia" and "Staz. F.S." identifies a station. A query without
+   * letters or digits returns no results.
    *
    * @generated from field: string query = 1;
    */
   query: string;
 
   /**
-   * Where the traveller is, or the map shows. Places less than 10 km away come
-   * before the others, stations too, when every word of the query is a whole
-   * word: "ospedale" gives the hospital of the city. And of places alike, the
-   * nearest one comes first.
+   * Reference point for ranking, such as the traveller's location or map centre. For
+   * complete query words, places less than 10 km away take priority over distant
+   * matches, including stations. For example, "ospedale" favours the local hospital.
+   * Proximity also breaks ties between similar places.
    *
    * @generated from field: optional transitmesh.v1.LatLon near = 2;
    */
   near?: LatLon | undefined;
 
   /**
-   * At most this many places: 1 to 50. 0 means 10.
+   * Maximum number of places to return, from 1 to 50. Use 0 for the default of 10.
    *
    * @generated from field: int32 limit = 3;
    */
@@ -174,30 +192,33 @@ export const SearchStopsRequestSchema: GenMessage<SearchStopsRequest> = /*@__PUR
   messageDesc(file_transitmesh_v1_mobility, 4);
 
 /**
+ * Ranked place suggestions and any gaps in feed coverage.
+ *
  * @generated from message transitmesh.v1.SearchStopsResponse
  */
 export type SearchStopsResponse = Message<"transitmesh.v1.SearchStopsResponse"> & {
   /**
-   * For the whole name of a town, one place of the town comes first, together
-   * with the stations and the other places of that name that are in the town, or
-   * near it or `near`: "aosta" gives a stop of Aosta before a station "Aosta" in
-   * another city, but not for somebody in that city.
+   * Places ranked by relevance to the query. An exact municipality name promotes a
+   * place in that municipality, together with matching stations and places in or near
+   * the municipality or close to `near`. A search for "aosta" normally ranks a stop
+   * in Aosta above a station named "Aosta" in another city. A traveller in that city
+   * may see the local station first.
    *
-   * Then come the places with the fewest words of the query that are only in
-   * the town (none, when the query is their whole name with the town), then
-   * those where every word of the query is a whole word (a last word of one or
-   * two letters is half typed, and always counts as one), then those with the
-   * words in their own name, or in the one that another railway gives them, and
-   * not only in that of a bus stop merged into them, then those near `near`,
-   * then those served by rail, then those whose whole name is the query (without
-   * the town first, then with it), then those with more routes.
+   * The core favours fewer words matching only the municipality. An exact place name
+   * combined with its municipality incurs no penalty. Complete words rank above
+   * prefixes. A final word of one or two letters counts as complete.
+   *
+   * Matches in the place's own name or an alternative rail name outrank those found
+   * only in a grouped bus stop's name. Subsequent criteria favour proximity to
+   * `near`, rail service, exact names (first without the municipality, then with it)
+   * and more routes.
    *
    * @generated from field: repeated transitmesh.v1.StopPlace places = 1;
    */
   places: StopPlace[];
 
   /**
-   * Those of `GetInfoResponse`: their places are not here.
+   * Optional feeds missing from the results, as listed in `GetInfoResponse`.
    *
    * @generated from field: repeated string unavailable_feeds = 2;
    */
@@ -212,55 +233,57 @@ export const SearchStopsResponseSchema: GenMessage<SearchStopsResponse> = /*@__P
   messageDesc(file_transitmesh_v1_mobility, 5);
 
 /**
- * A station, or a group of stops that a traveller sees as one: the platforms,
- * the two sides of a road, the same station in several feeds.
+ * A station or group of stops that travellers recognise as one place. A place can
+ * include several platforms, stops on opposite sides of a road or records for the
+ * same station in different feeds.
  *
  * @generated from message transitmesh.v1.StopPlace
  */
 export type StopPlace = Message<"transitmesh.v1.StopPlace"> & {
   /**
+   * Display name for the place.
+   *
    * @generated from field: string name = 1;
    */
   name: string;
 
   /**
-   * Of its main stop, the first of `stops`.
+   * Coordinates of the main stop, the first entry in `stops`.
    *
    * @generated from field: transitmesh.v1.LatLon position = 2;
    */
   position?: LatLon | undefined;
 
   /**
-   * The modes that serve it, each once.
+   * Distinct modes serving this place.
    *
    * @generated from field: repeated transitmesh.v1.Mode modes = 3;
    */
   modes: Mode[];
 
   /**
-   * All its stops, the main one first. Stops that no trip uses, and those
-   * outside the street map of the core, are left out: no journey can start or
-   * end there.
+   * Member stops in the place, with the main stop first. The core excludes stops
+   * without trips and stops outside its street network because journeys cannot start
+   * or end there.
    *
-   * A place has no id. The main stop can change when a feed or the set of feeds
-   * changes, and so can the stops of a place: `GetPlaces` gives the place that
-   * a stop belongs to now.
+   * A place has no permanent ID. Both its main stop and its membership can change
+   * when feeds change. Use `GetPlaces` to find the current place for a saved stop.
    *
    * @generated from field: repeated transitmesh.v1.Stop stops = 4;
    */
   stops: Stop[];
 
   /**
-   * How many routes serve it, each counted once per feed.
+   * Number of routes serving the place, counting each route once per feed.
    *
    * @generated from field: uint32 route_count = 5;
    */
   routeCount: number;
 
   /**
-   * The municipality (comune) of `position`, with its name in Italian: many
-   * places have the same name in different towns. Not set when it is not known:
-   * abroad, and when the core has no boundaries.
+   * Italian name of the municipality (comune) containing `position`. Use it to
+   * distinguish places with the same name. The core omits it when unknown, including
+   * outside Italy or when boundary data is unavailable.
    *
    * @generated from field: optional string locality = 6;
    */
@@ -275,7 +298,7 @@ export const StopPlaceSchema: GenMessage<StopPlace> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_mobility, 6);
 
 /**
- * A stop of any feed.
+ * A stop identified by its feed and its ID within that feed.
  *
  * @generated from message transitmesh.v1.StopRef
  */
@@ -299,24 +322,28 @@ export const StopRefSchema: GenMessage<StopRef> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_mobility, 7);
 
 /**
+ * Geographic bounds and pagination settings for places.
+ *
  * @generated from message transitmesh.v1.ListPlacesInBboxRequest
  */
 export type ListPlacesInBboxRequest = Message<"transitmesh.v1.ListPlacesInBboxRequest"> & {
   /**
-   * The places whose `position` is inside.
+   * Required bounding box containing each returned place's `position`.
    *
    * @generated from field: transitmesh.v1.BoundingBox bbox = 1;
    */
   bbox?: BoundingBox | undefined;
 
   /**
-   * At most this many places: 1 to 1000. 0 means 100.
+   * Maximum number of places per page, from 1 to 1000. Use 0 for the default of 100.
    *
    * @generated from field: int32 page_size = 2;
    */
   pageSize: number;
 
   /**
+   * Opaque token from the previous response. Leave empty for the first page.
+   *
    * @generated from field: string page_token = 3;
    */
   pageToken: string;
@@ -330,28 +357,30 @@ export const ListPlacesInBboxRequestSchema: GenMessage<ListPlacesInBboxRequest> 
   messageDesc(file_transitmesh_v1_mobility, 8);
 
 /**
+ * One page of places within the requested bounds.
+ *
  * @generated from message transitmesh.v1.ListPlacesInBboxResponse
  */
 export type ListPlacesInBboxResponse = Message<"transitmesh.v1.ListPlacesInBboxResponse"> & {
   /**
-   * Those with `MODE_RAIL` (rail and metro) come first, then the others. Within
-   * each group ordered by `route_count`, the highest first, then by `feed_id`
-   * and `stop_id` of the main stop. When the feeds change between two pages, a
-   * place can come twice or be missing.
+   * Places served by `MODE_RAIL` (rail and metro) precede other places. Within each
+   * group, the core sorts by descending `route_count`, then by the main stop's
+   * `feed_id` and `stop_id`. A feed update between pages may cause a place to appear
+   * twice or be omitted.
    *
    * @generated from field: repeated transitmesh.v1.StopPlace places = 1;
    */
   places: StopPlace[];
 
   /**
-   * Empty on the last page.
+   * Token for the next page. An empty value marks the last page.
    *
    * @generated from field: string next_page_token = 2;
    */
   nextPageToken: string;
 
   /**
-   * Those of `GetInfoResponse`: their places are on no page.
+   * Optional feeds absent from every page, as listed in `GetInfoResponse`.
    *
    * @generated from field: repeated string unavailable_feeds = 3;
    */
@@ -366,11 +395,13 @@ export const ListPlacesInBboxResponseSchema: GenMessage<ListPlacesInBboxResponse
   messageDesc(file_transitmesh_v1_mobility, 9);
 
 /**
+ * Stop references to resolve to places.
+ *
  * @generated from message transitmesh.v1.GetPlacesRequest
  */
 export type GetPlacesRequest = Message<"transitmesh.v1.GetPlacesRequest"> & {
   /**
-   * 1 to 200.
+   * List of 1 to 200 stops, which may span feeds.
    *
    * @generated from field: repeated transitmesh.v1.StopRef stops = 1;
    */
@@ -385,12 +416,14 @@ export const GetPlacesRequestSchema: GenMessage<GetPlacesRequest> = /*@__PURE__*
   messageDesc(file_transitmesh_v1_mobility, 10);
 
 /**
+ * Current place membership for the requested stops.
+ *
  * @generated from message transitmesh.v1.GetPlacesResponse
  */
 export type GetPlacesResponse = Message<"transitmesh.v1.GetPlacesResponse"> & {
   /**
-   * One for each stop of the request, in its order. Without `stops` when the
-   * stop is unknown, or is not part of any place.
+   * One place per requested stop, in request order. An entry has no `stops` if the
+   * reference is unknown or belongs to no place.
    *
    * @generated from field: repeated transitmesh.v1.StopPlace places = 1;
    */
@@ -405,6 +438,8 @@ export const GetPlacesResponseSchema: GenMessage<GetPlacesResponse> = /*@__PURE_
   messageDesc(file_transitmesh_v1_mobility, 11);
 
 /**
+ * Stop and service date for a single-stop departure board.
+ *
  * @generated from message transitmesh.v1.GetStopRequest
  */
 export type GetStopRequest = Message<"transitmesh.v1.GetStopRequest"> & {
@@ -419,8 +454,8 @@ export type GetStopRequest = Message<"transitmesh.v1.GetStopRequest"> & {
   stopId: string;
 
   /**
-   * Service day of the departures, "YYYY-MM-DD". Empty: today in the timezone
-   * of the feed.
+   * Service date for departures in "YYYY-MM-DD" format. Leave empty for today in the
+   * feed's time zone.
    *
    * @generated from field: string date = 3;
    */
@@ -435,6 +470,8 @@ export const GetStopRequestSchema: GenMessage<GetStopRequest> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_mobility, 12);
 
 /**
+ * One stop, with the routes that serve it and departures for the selected service date.
+ *
  * @generated from message transitmesh.v1.GetStopResponse
  */
 export type GetStopResponse = Message<"transitmesh.v1.GetStopResponse"> & {
@@ -444,7 +481,7 @@ export type GetStopResponse = Message<"transitmesh.v1.GetStopResponse"> & {
   stop?: Stop | undefined;
 
   /**
-   * The routes with at least one trip at this stop, on any day, ordered by
+   * Routes with at least one trip serving this stop on any date, sorted by
    * `route_id`.
    *
    * @generated from field: repeated transitmesh.v1.Route routes = 2;
@@ -452,24 +489,26 @@ export type GetStopResponse = Message<"transitmesh.v1.GetStopResponse"> & {
   routes: Route[];
 
   /**
-   * The service day of `departures`, "YYYY-MM-DD".
+   * Service date of `departures` in "YYYY-MM-DD" format.
    *
    * @generated from field: string date = 3;
    */
   date: string;
 
   /**
-   * The trips of that service day that take passengers at this stop, in time
-   * order. Canceled ones are included, with their timetable times. Of two trips of
-   * a line with the same times at every stop one is listed, on the first of their
-   * service days: 04:36 can be on the day before, as 28:36.
+   * Departures allowing boarding here on the selected service date, in time order.
+   * Canceled trips appear at their scheduled times. Duplicate trips with identical
+   * stop times normally appear on the earlier service date, so 04:36 may appear as
+   * 28:36 on the previous day. Real-time updates can determine which duplicate
+   * appears. Distinct departure instants across a daylight saving time transition
+   * remain separate.
    *
    * @generated from field: repeated transitmesh.v1.StopDeparture departures = 4;
    */
   departures: StopDeparture[];
 
   /**
-   * Alerts in force for this stop.
+   * Alerts affecting the stop during the selected service day.
    *
    * @generated from field: repeated transitmesh.v1.Alert alerts = 5;
    */
@@ -484,6 +523,8 @@ export const GetStopResponseSchema: GenMessage<GetStopResponse> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_mobility, 13);
 
 /**
+ * A trip's arrival and departure at a boarding stop.
+ *
  * @generated from message transitmesh.v1.StopDeparture
  */
 export type StopDeparture = Message<"transitmesh.v1.StopDeparture"> & {
@@ -498,56 +539,61 @@ export type StopDeparture = Message<"transitmesh.v1.StopDeparture"> & {
   routeId: string;
 
   /**
-   * Where the trip goes: the text of the feed, or the name of the last stop when
-   * the feed has none.
+   * Destination text from the feed, falling back to the final stop name.
    *
    * @generated from field: optional string headsign = 3;
    */
   headsign?: string | undefined;
 
   /**
-   * Best known time: predicted when there is real-time data, else from the
-   * timetable. RFC 3339 with the offset at the stop, as every time of this
-   * message.
+   * Best available arrival time, predicted when available and scheduled otherwise.
+   * All timestamps in this message use RFC 3339 with the local UTC offset at the
+   * stop.
    *
    * @generated from field: string arrival = 4;
    */
   arrival: string;
 
   /**
+   * Best available departure time at the stop.
+   *
    * @generated from field: string departure = 5;
    */
   departure: string;
 
   /**
-   * Times of the timetable. Not set for an added trip.
+   * Scheduled arrival time at the stop. Absent for an added trip.
    *
    * @generated from field: optional string scheduled_arrival = 6;
    */
   scheduledArrival?: string | undefined;
 
   /**
+   * Scheduled departure time at the stop. Absent for an added trip.
+   *
    * @generated from field: optional string scheduled_departure = 7;
    */
   scheduledDeparture?: string | undefined;
 
   /**
+   * Real-time status of this call at the stop.
+   *
    * @generated from field: transitmesh.v1.RealtimeState realtime_state = 8;
    */
   realtimeState: RealtimeState;
 
   /**
-   * Service day of the trip, "YYYY-MM-DD", which `GetTrip` takes as `date`. A
-   * trip after midnight can belong to the day before.
+   * Service date in "YYYY-MM-DD" format. Pass this value as `date` to `GetTrip`. A
+   * departure after midnight may belong to the previous service day.
    *
    * @generated from field: optional string service_date = 9;
    */
   serviceDate?: string | undefined;
 
   /**
-   * Number of the train, as on the board of a station: "3571". Not set for an
-   * added trip, nor for any other vehicle, metro included: there it is a code of
-   * the operator.
+   * Train number displayed to passengers, for example "3571". Added trips and other
+   * modes, including metro, omit this field because their short names may be internal
+   * operator codes.
    *
    * @generated from field: optional string trip_short_name = 10;
    */
@@ -562,38 +608,40 @@ export const StopDepartureSchema: GenMessage<StopDeparture> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_mobility, 14);
 
 /**
+ * Stops and time window for a departure board spanning service dates.
+ *
  * @generated from message transitmesh.v1.ListDeparturesRequest
  */
 export type ListDeparturesRequest = Message<"transitmesh.v1.ListDeparturesRequest"> & {
   /**
-   * 1 to 200. A stop that is repeated has its departures only at its first place in
-   * the answer, and is empty at the others.
+   * List of 1 to 200 stops. Only the first occurrence of a repeated stop receives
+   * departures. Later entries have empty lists.
    *
    * @generated from field: repeated transitmesh.v1.StopRef stops = 1;
    */
   stops: StopRef[];
 
   /**
-   * Start of the window: RFC 3339, or a local time without offset, as in
-   * `PlanRequest.departure`. Empty: now.
+   * Inclusive start of the window in RFC 3339 format or local time without an offset,
+   * as in `PlanRequest.departure`. Leave empty for the current time.
    *
    * @generated from field: string from = 2;
    */
   from: string;
 
   /**
-   * Length of the window in seconds, 1 to 86400. Default 7200. A departure at
-   * its very end is not in it: the next window can start there.
+   * Window duration in seconds, from 1 to 86400, default 7200. The end is exclusive,
+   * so the next window can start at that instant.
    *
    * @generated from field: optional uint32 window_s = 3;
    */
   windowS?: number | undefined;
 
   /**
-   * Only the first departures of the window for each stop, route and headsign,
-   * at least 1. Canceled ones do not count: they are listed until the limit is
-   * reached. A train that is listed from another feed counts all the same. Not
-   * set: no limit.
+   * Maximum number of departures per stop, route and headsign, at least 1 if
+   * specified. Omit for no limit. The core includes cancellations until the limit is
+   * reached but excludes them from the count. A train displayed under another feed
+   * still counts towards its original route's limit.
    *
    * @generated from field: optional uint32 max_per_line = 4;
    */
@@ -608,18 +656,20 @@ export const ListDeparturesRequestSchema: GenMessage<ListDeparturesRequest> = /*
   messageDesc(file_transitmesh_v1_mobility, 15);
 
 /**
+ * Departures, routes, alerts and coverage warnings for the selected window.
+ *
  * @generated from message transitmesh.v1.ListDeparturesResponse
  */
 export type ListDeparturesResponse = Message<"transitmesh.v1.ListDeparturesResponse"> & {
   /**
-   * One for each stop of the request, in its order.
+   * One departure list per requested stop, in request order.
    *
    * @generated from field: repeated transitmesh.v1.StopDepartures stops = 1;
    */
   stops: StopDepartures[];
 
   /**
-   * The routes of these departures, each once, ordered by `feed_id`, then
+   * Distinct routes for the listed departures, sorted by `feed_id` and then
    * `route_id`.
    *
    * @generated from field: repeated transitmesh.v1.Route routes = 2;
@@ -627,16 +677,17 @@ export type ListDeparturesResponse = Message<"transitmesh.v1.ListDeparturesRespo
   routes: Route[];
 
   /**
-   * Alerts in force during the window for these stops and routes, each once, and
-   * for the routes of a train that is listed from another feed.
+   * Distinct alerts active during the window for these stops and routes. Alerts for a
+   * duplicate train's route remain even if the core displays the train under another
+   * feed.
    *
    * @generated from field: repeated transitmesh.v1.Alert alerts = 3;
    */
   alerts: Alert[];
 
   /**
-   * The feeds that did not answer, whose stops have no departures here, and
-   * those without a timetable for the day of `from`.
+   * Feeds that failed to respond or whose timetables exclude the date of `from`.
+   * Unavailable feeds contribute no departures.
    *
    * @generated from field: repeated transitmesh.v1.DeparturesWarning warnings = 4;
    */
@@ -651,6 +702,8 @@ export const ListDeparturesResponseSchema: GenMessage<ListDeparturesResponse> = 
   messageDesc(file_transitmesh_v1_mobility, 16);
 
 /**
+ * Departure board for one requested stop.
+ *
  * @generated from message transitmesh.v1.StopDepartures
  */
 export type StopDepartures = Message<"transitmesh.v1.StopDepartures"> & {
@@ -660,19 +713,18 @@ export type StopDepartures = Message<"transitmesh.v1.StopDepartures"> & {
   stop?: StopRef | undefined;
 
   /**
-   * The trips that take passengers at this stop, of any service day, by best
-   * known time of departure: a late trip is listed until it leaves. Canceled
-   * ones are included, with their timetable times. Empty for an unknown stop. Two
-   * trips of a line with the same times at every stop are one departure: listed is
-   * the one with real-time data, or the one of the first service day.
+   * Departures across service dates, sorted by the best available departure time.
+   * Delayed trips remain visible until departure. Canceled trips appear at their
+   * scheduled times. Unknown stops have empty lists. For duplicate departures with
+   * identical stop times, the core prefers real-time data and then the earlier
+   * service date.
    *
-   * A train is at one of the stops of the request only: trains with the same
-   * `trip_short_name` that leave stops at most 1 km apart within 2 minutes, by the
-   * timetable, are one when one of them ends where the other calls too. Listed is
-   * the one that real time says something about, then the one with more stops
-   * ahead, then one with a `headsign`, then the first by `feed_id` and `trip_id`.
-   * A canceled one takes only the place of trains of other feeds that have no
-   * real-time data.
+   * The core compares distinct trips with the same `trip_short_name`, departure stops
+   * at most 1 km apart and scheduled departures at most 2 minutes apart. One train
+   * must terminate at a subsequent station of the other. The core prefers real-time
+   * updates, then more remaining stops, then a `headsign` and finally the lowest
+   * `feed_id` and `trip_id` in sort order. A canceled departure can replace a
+   * non-canceled one only in another feed with scheduled data alone.
    *
    * @generated from field: repeated transitmesh.v1.StopDeparture departures = 2;
    */
@@ -687,6 +739,8 @@ export const StopDeparturesSchema: GenMessage<StopDepartures> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_mobility, 17);
 
 /**
+ * A feed-specific problem affecting the departure board.
+ *
  * @generated from message transitmesh.v1.DeparturesWarning
  */
 export type DeparturesWarning = Message<"transitmesh.v1.DeparturesWarning"> & {
@@ -714,6 +768,8 @@ export const DeparturesWarningSchema: GenMessage<DeparturesWarning> = /*@__PURE_
   messageDesc(file_transitmesh_v1_mobility, 18);
 
 /**
+ * Reason a feed may have incomplete departures.
+ *
  * @generated from enum transitmesh.v1.DeparturesWarning.Code
  */
 export const DeparturesWarning_Code = {
@@ -723,16 +779,16 @@ export const DeparturesWarning_Code = {
   UNSPECIFIED: 0,
 
   /**
-   * The feed is not loaded, or its graph failed or timed out.
+   * The core has not loaded this feed, or its graph failed or timed out.
    *
    * @generated from enum value: CODE_GRAPH_UNAVAILABLE = 1;
    */
   GRAPH_UNAVAILABLE: 1,
 
   /**
-   * The day of `from` is outside the timetable of this feed, as in
-   * `PlanWarning`. Its stops have only what is left of the last night, or
-   * what the window reaches of the first day.
+   * The date of `from` falls outside this feed's timetable, as in `PlanWarning`.
+   * The window may still include overnight service from the previous day or
+   * departures on the first covered day.
    *
    * @generated from enum value: CODE_GRAPH_OUT_OF_RANGE = 2;
    */
@@ -740,6 +796,8 @@ export const DeparturesWarning_Code = {
 } as const;
 
 /**
+ * Reason a feed may have incomplete departures.
+ *
  * @generated from enum transitmesh.v1.DeparturesWarning.Code
  */
 export type DeparturesWarning_Code = (typeof DeparturesWarning_Code)[keyof typeof DeparturesWarning_Code] | UnknownEnum;
@@ -751,24 +809,28 @@ export const DeparturesWarning_CodeSchema: GenEnum<DeparturesWarning_Code> = /*@
   enumDesc(file_transitmesh_v1_mobility, 18, 0);
 
 /**
+ * Feed filter and pagination settings for routes.
+ *
  * @generated from message transitmesh.v1.ListRoutesRequest
  */
 export type ListRoutesRequest = Message<"transitmesh.v1.ListRoutesRequest"> & {
   /**
-   * Only the routes of this feed. Empty: all feeds.
+   * Feed to query for routes. Leave empty to include all feeds.
    *
    * @generated from field: string feed_id = 1;
    */
   feedId: string;
 
   /**
-   * At most this many routes: 1 to 1000. 0 means 100.
+   * Maximum number of routes per page, from 1 to 1000. Use 0 for the default of 100.
    *
    * @generated from field: int32 page_size = 2;
    */
   pageSize: number;
 
   /**
+   * Opaque token from the previous response. Leave empty for the first page.
+   *
    * @generated from field: string page_token = 3;
    */
   pageToken: string;
@@ -782,6 +844,8 @@ export const ListRoutesRequestSchema: GenMessage<ListRoutesRequest> = /*@__PURE_
   messageDesc(file_transitmesh_v1_mobility, 19);
 
 /**
+ * One page of public transport routes.
+ *
  * @generated from message transitmesh.v1.ListRoutesResponse
  */
 export type ListRoutesResponse = Message<"transitmesh.v1.ListRoutesResponse"> & {
@@ -791,7 +855,7 @@ export type ListRoutesResponse = Message<"transitmesh.v1.ListRoutesResponse"> & 
   routes: Route[];
 
   /**
-   * Empty on the last page.
+   * Token for the next page. An empty value marks the last page.
    *
    * @generated from field: string next_page_token = 2;
    */
@@ -806,6 +870,8 @@ export const ListRoutesResponseSchema: GenMessage<ListRoutesResponse> = /*@__PUR
   messageDesc(file_transitmesh_v1_mobility, 20);
 
 /**
+ * A trip's route, service calendar and times at its first and last stops.
+ *
  * @generated from message transitmesh.v1.Trip
  */
 export type Trip = Message<"transitmesh.v1.Trip"> & {
@@ -825,43 +891,44 @@ export type Trip = Message<"transitmesh.v1.Trip"> & {
   routeId: string;
 
   /**
-   * As in `StopDeparture`.
+   * Destination text with the same fallback as `StopDeparture`.
    *
    * @generated from field: optional string headsign = 4;
    */
   headsign?: string | undefined;
 
   /**
-   * Number of the train, as `StopDeparture.trip_short_name`.
+   * Passenger-facing train number, as in `StopDeparture.trip_short_name`.
    *
    * @generated from field: optional string short_name = 5;
    */
   shortName?: string | undefined;
 
   /**
-   * GTFS `direction_id`, 0 or 1.
+   * GTFS `direction_id` for the trip, either 0 or 1.
    *
    * @generated from field: optional uint32 direction_id = 6;
    */
   directionId?: number | undefined;
 
   /**
-   * GTFS `service_id`: the calendar of the trip.
+   * GTFS `service_id` identifying the trip's service calendar. Empty for an added
+   * trip.
    *
    * @generated from field: string service_id = 7;
    */
   serviceId: string;
 
   /**
-   * Departure from the first stop, in seconds from the start of the service
-   * day (GTFS time). Can exceed 86400.
+   * First departure in seconds from the start of the GTFS service day. Values can
+   * exceed 86400.
    *
    * @generated from field: int32 start_time_s = 8;
    */
   startTimeS: number;
 
   /**
-   * Arrival at the last stop, on the same clock.
+   * Final arrival in seconds on the same service-day clock.
    *
    * @generated from field: int32 end_time_s = 9;
    */
@@ -876,31 +943,36 @@ export const TripSchema: GenMessage<Trip> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_mobility, 21);
 
 /**
+ * Feed and date filters for a page of trips.
+ *
  * @generated from message transitmesh.v1.ListTripsRequest
  */
 export type ListTripsRequest = Message<"transitmesh.v1.ListTripsRequest"> & {
   /**
-   * Only the trips of this feed. Empty: all feeds.
+   * Feed to query for trips. Leave empty to include all feeds.
    *
    * @generated from field: string feed_id = 1;
    */
   feedId: string;
 
   /**
-   * Only the trips that run on this service day, "YYYY-MM-DD". Empty: all.
+   * Service date in "YYYY-MM-DD" format. Leave empty to include trips from all
+   * service dates.
    *
    * @generated from field: string date = 2;
    */
   date: string;
 
   /**
-   * At most this many trips: 1 to 1000. 0 means 100.
+   * Maximum number of trips per page, from 1 to 1000. Use 0 for the default of 100.
    *
    * @generated from field: int32 page_size = 3;
    */
   pageSize: number;
 
   /**
+   * Opaque token from the previous response. Leave empty for the first page.
+   *
    * @generated from field: string page_token = 4;
    */
   pageToken: string;
@@ -914,6 +986,8 @@ export const ListTripsRequestSchema: GenMessage<ListTripsRequest> = /*@__PURE__*
   messageDesc(file_transitmesh_v1_mobility, 22);
 
 /**
+ * One page of trips matching the requested filters.
+ *
  * @generated from message transitmesh.v1.ListTripsResponse
  */
 export type ListTripsResponse = Message<"transitmesh.v1.ListTripsResponse"> & {
@@ -923,7 +997,7 @@ export type ListTripsResponse = Message<"transitmesh.v1.ListTripsResponse"> & {
   trips: Trip[];
 
   /**
-   * Empty on the last page.
+   * Token for the next page. An empty value marks the last page.
    *
    * @generated from field: string next_page_token = 2;
    */
@@ -938,6 +1012,8 @@ export const ListTripsResponseSchema: GenMessage<ListTripsResponse> = /*@__PURE_
   messageDesc(file_transitmesh_v1_mobility, 23);
 
 /**
+ * Trip identifier and optional service date for a detailed timetable.
+ *
  * @generated from message transitmesh.v1.GetTripRequest
  */
 export type GetTripRequest = Message<"transitmesh.v1.GetTripRequest"> & {
@@ -952,8 +1028,9 @@ export type GetTripRequest = Message<"transitmesh.v1.GetTripRequest"> & {
   tripId: string;
 
   /**
-   * Service day, "YYYY-MM-DD". When set, `stop_times` carry absolute times, and
-   * the call answers NOT_FOUND if the trip does not run on that day.
+   * Service date in "YYYY-MM-DD" format. Specify a date to receive absolute
+   * timestamps in `stop_times`. The call returns NOT_FOUND if the trip has no service
+   * that day. Canceled instances remain available.
    *
    * @generated from field: string date = 3;
    */
@@ -968,6 +1045,8 @@ export const GetTripRequestSchema: GenMessage<GetTripRequest> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_mobility, 24);
 
 /**
+ * Trip details with stop times, geometry and any applicable updates.
+ *
  * @generated from message transitmesh.v1.GetTripResponse
  */
 export type GetTripResponse = Message<"transitmesh.v1.GetTripResponse"> & {
@@ -982,34 +1061,37 @@ export type GetTripResponse = Message<"transitmesh.v1.GetTripResponse"> & {
   route?: Route | undefined;
 
   /**
+   * All calls in trip order, including skipped stops.
+   *
    * @generated from field: repeated transitmesh.v1.StopTime stop_times = 3;
    */
   stopTimes: StopTime[];
 
   /**
-   * From the first to the last stop. Straight lines between the stops when the
-   * feed has no shape for the trip.
+   * Geometry from the first to the last stop. If the feed lacks a shape, straight
+   * lines connect successive stops.
    *
    * @generated from field: transitmesh.v1.Polyline geometry = 4;
    */
   geometry?: Polyline | undefined;
 
   /**
-   * State of the trip on the requested `date`. Not set without a `date`.
+   * Trip status on the requested `date`. Without a `date` the value is unspecified.
    *
    * @generated from field: transitmesh.v1.RealtimeState realtime_state = 5;
    */
   realtimeState: RealtimeState;
 
   /**
-   * Alerts in force for this trip or its route.
+   * Alerts affecting the trip or route during the trip, or currently active alerts
+   * for an undated request.
    *
    * @generated from field: repeated transitmesh.v1.Alert alerts = 6;
    */
   alerts: Alert[];
 
   /**
-   * As in `Leg.bicycles`.
+   * Indicates explicit permission to carry an unfolded bicycle, as in `Leg.bicycles`.
    *
    * @generated from field: bool bicycles = 7;
    */
@@ -1024,57 +1106,69 @@ export const GetTripResponseSchema: GenMessage<GetTripResponse> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_mobility, 25);
 
 /**
+ * Arrival and departure information for one call in a trip's stop sequence.
+ *
  * @generated from message transitmesh.v1.StopTime
  */
 export type StopTime = Message<"transitmesh.v1.StopTime"> & {
   /**
+   * Stop served, including any platform reassignment.
+   *
    * @generated from field: transitmesh.v1.Stop stop = 1;
    */
   stop?: Stop | undefined;
 
   /**
-   * Timetable, in seconds from the start of the service day (GTFS time). Can
-   * exceed 86400.
+   * Scheduled arrival in seconds from the start of the GTFS service day. The value
+   * can exceed 86400. Added trips use the predicted time.
    *
    * @generated from field: int32 arrival_s = 2;
    */
   arrivalS: number;
 
   /**
+   * Scheduled departure on the same service-day clock, or the predicted time for an
+   * added trip.
+   *
    * @generated from field: int32 departure_s = 3;
    */
   departureS: number;
 
   /**
-   * Best known time, predicted when there is real-time data. RFC 3339 with the
-   * offset at this stop: a trip can cross timezones. Set when the request has a
-   * `date`.
+   * Best available arrival time, including predictions, when the request specifies a
+   * `date`. Timestamps use RFC 3339 with the UTC offset at this stop. Offsets can
+   * differ along a trip.
    *
    * @generated from field: optional string arrival = 4;
    */
   arrival?: string | undefined;
 
   /**
+   * Best available departure time for a dated request.
+   *
    * @generated from field: optional string departure = 5;
    */
   departure?: string | undefined;
 
   /**
-   * State of this stop on the requested `date`.
+   * Status of this stop on the requested `date`.
    *
    * @generated from field: transitmesh.v1.RealtimeState realtime_state = 6;
    */
   realtimeState: RealtimeState;
 
   /**
-   * Times of the timetable, written as `arrival` and `departure` and set like
-   * them. Not set for an added trip.
+   * Scheduled arrival in the same format as `arrival`. Absent for added trips and
+   * undated requests.
    *
    * @generated from field: optional string scheduled_arrival = 7;
    */
   scheduledArrival?: string | undefined;
 
   /**
+   * Scheduled departure in the same format as `departure`. Absent for added trips and
+   * undated requests.
+   *
    * @generated from field: optional string scheduled_departure = 8;
    */
   scheduledDeparture?: string | undefined;
@@ -1088,6 +1182,8 @@ export const StopTimeSchema: GenMessage<StopTime> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_mobility, 26);
 
 /**
+ * Route, service date and direction filters for a page of trips.
+ *
  * @generated from message transitmesh.v1.ListRouteTripsRequest
  */
 export type ListRouteTripsRequest = Message<"transitmesh.v1.ListRouteTripsRequest"> & {
@@ -1102,27 +1198,31 @@ export type ListRouteTripsRequest = Message<"transitmesh.v1.ListRouteTripsReques
   routeId: string;
 
   /**
-   * Only the trips that run on this service day, "YYYY-MM-DD". Empty: all.
+   * Service date in "YYYY-MM-DD" format. Leave empty to include trips from all
+   * service dates.
    *
    * @generated from field: string date = 3;
    */
   date: string;
 
   /**
-   * Only this GTFS `direction_id`, 0 or 1.
+   * GTFS `direction_id` to include, either 0 or 1. Omit to include all trips,
+   * including those without a direction.
    *
    * @generated from field: optional uint32 direction_id = 4;
    */
   directionId?: number | undefined;
 
   /**
-   * At most this many trips: 1 to 1000. 0 means 100.
+   * Maximum number of trips per page, from 1 to 1000. Use 0 for the default of 100.
    *
    * @generated from field: int32 page_size = 5;
    */
   pageSize: number;
 
   /**
+   * Opaque token from the previous response. Leave empty for the first page.
+   *
    * @generated from field: string page_token = 6;
    */
   pageToken: string;
@@ -1136,6 +1236,8 @@ export const ListRouteTripsRequestSchema: GenMessage<ListRouteTripsRequest> = /*
   messageDesc(file_transitmesh_v1_mobility, 27);
 
 /**
+ * One page of trips on the requested route.
+ *
  * @generated from message transitmesh.v1.ListRouteTripsResponse
  */
 export type ListRouteTripsResponse = Message<"transitmesh.v1.ListRouteTripsResponse"> & {
@@ -1150,7 +1252,7 @@ export type ListRouteTripsResponse = Message<"transitmesh.v1.ListRouteTripsRespo
   trips: Trip[];
 
   /**
-   * Empty on the last page.
+   * Token for the next page. An empty value marks the last page.
    *
    * @generated from field: string next_page_token = 3;
    */
@@ -1165,24 +1267,24 @@ export const ListRouteTripsResponseSchema: GenMessage<ListRouteTripsResponse> = 
   messageDesc(file_transitmesh_v1_mobility, 28);
 
 /**
- * Timetable data of the loaded feeds: stops, routes and trips.
+ * Provides stops, routes, trips and departures for the loaded feeds.
  *
- * Every list call works on the whole mesh, or on one feed when `feed_id` is
- * set (`PlannerService.GetInfo` lists the feeds). Lists are paginated: send the
- * `next_page_token` of a response as the `page_token` of the next request, with
- * the other fields unchanged, until it comes back empty.
+ * Paginated lists with an optional `feed_id` cover all feeds when you omit it.
+ * Use `PlannerService.GetInfo` to list feeds. Pass each response's `next_page_token`
+ * as the next request's `page_token`, keeping other fields unchanged. Stop when the
+ * returned token is empty.
  *
- * Errors use the gRPC status codes. The `tm-error-code` trailer holds the
- * error code of the TransitMesh contract (for example `not_found`). A `feed_id`
- * that the core does not have is NOT_FOUND in `GetStop`, `GetTrip` and
- * `ListRouteTrips`, as an unknown stop, trip or route is, and INVALID_ARGUMENT where
- * it only filters a list.
+ * Application errors include a gRPC status and a TransitMesh error code such as
+ * `not_found` in the `tm-error-code` trailer. An unknown `feed_id` returns NOT_FOUND
+ * in `GetStop`, `GetTrip` and `ListRouteTrips`, as does an unknown stop, trip or
+ * route in those calls. An unknown feed filter returns INVALID_ARGUMENT. Methods
+ * that accept lists of stops tolerate unknown feeds and stops.
  *
  * @generated from service transitmesh.v1.MobilityService
  */
 export const MobilityService: GenService<{
   /**
-   * All stops, ordered by `feed_id`, then `stop_id`.
+   * Lists boarding stops in `feed_id` and then `stop_id` order.
    *
    * @generated from rpc transitmesh.v1.MobilityService.ListStops
    */
@@ -1192,7 +1294,7 @@ export const MobilityService: GenService<{
     output: typeof ListStopsResponseSchema;
   },
   /**
-   * The stops inside a bounding box, ordered by `feed_id`, then `stop_id`.
+   * Lists stops within a bounding box in `feed_id` and then `stop_id` order.
    *
    * @generated from rpc transitmesh.v1.MobilityService.ListStopsInBbox
    */
@@ -1202,8 +1304,8 @@ export const MobilityService: GenService<{
     output: typeof ListStopsInBboxResponseSchema;
   },
   /**
-   * The stations and stops whose name matches a text, the best ones first. For
-   * a text field that suggests places while the traveller types.
+   * Searches for places by stop, station or municipality name and ranks the best
+   * matches first. Use this method for suggestions as the traveller types.
    *
    * @generated from rpc transitmesh.v1.MobilityService.SearchStops
    */
@@ -1213,8 +1315,8 @@ export const MobilityService: GenService<{
     output: typeof SearchStopsResponseSchema;
   },
   /**
-   * The places inside a bounding box, those served by rail first, then those
-   * with more routes: the first page is what a map shows of a large area.
+   * Lists places in a bounding box, prioritising rail and metro stations and then
+   * route count. The first page highlights major stations across a large area.
    *
    * @generated from rpc transitmesh.v1.MobilityService.ListPlacesInBbox
    */
@@ -1224,8 +1326,8 @@ export const MobilityService: GenService<{
     output: typeof ListPlacesInBboxResponseSchema;
   },
   /**
-   * The place that each of the given stops belongs to. To keep a place, save
-   * one of its stops and ask for the place again.
+   * Resolves each supplied stop to its current place. To save a place, store a member
+   * stop and resolve it again when needed.
    *
    * @generated from rpc transitmesh.v1.MobilityService.GetPlaces
    */
@@ -1235,7 +1337,7 @@ export const MobilityService: GenService<{
     output: typeof GetPlacesResponseSchema;
   },
   /**
-   * One stop, with the routes that serve it and its departures on one day.
+   * Returns a stop, its routes and its departures on one service date.
    *
    * @generated from rpc transitmesh.v1.MobilityService.GetStop
    */
@@ -1245,9 +1347,9 @@ export const MobilityService: GenService<{
     output: typeof GetStopResponseSchema;
   },
   /**
-   * The next departures of a group of stops, from any feed: of all the stops of
-   * a place, or of all the places near the traveller. A train that several feeds
-   * have, or that a feed has in several versions, is listed once.
+   * Lists departures from a group of stops across feeds. Request all stops in a place
+   * or several nearby places. The core consolidates duplicate train departures within
+   * and across feeds.
    *
    * @generated from rpc transitmesh.v1.MobilityService.ListDepartures
    */
@@ -1257,7 +1359,7 @@ export const MobilityService: GenService<{
     output: typeof ListDeparturesResponseSchema;
   },
   /**
-   * All routes, ordered by `feed_id`, then `route_id`.
+   * Lists routes in `feed_id` and then `route_id` order.
    *
    * @generated from rpc transitmesh.v1.MobilityService.ListRoutes
    */
@@ -1267,7 +1369,7 @@ export const MobilityService: GenService<{
     output: typeof ListRoutesResponseSchema;
   },
   /**
-   * All trips, ordered by `feed_id`, then `trip_id`.
+   * Lists trips in `feed_id` and then `trip_id` order.
    *
    * @generated from rpc transitmesh.v1.MobilityService.ListTrips
    */
@@ -1277,7 +1379,7 @@ export const MobilityService: GenService<{
     output: typeof ListTripsResponseSchema;
   },
   /**
-   * One trip, with its route, its stop times and its geometry.
+   * Returns a trip, its route, stop times and geometry.
    *
    * @generated from rpc transitmesh.v1.MobilityService.GetTrip
    */
@@ -1287,7 +1389,7 @@ export const MobilityService: GenService<{
     output: typeof GetTripResponseSchema;
   },
   /**
-   * The trips of one route, ordered by start time, then `trip_id`.
+   * Lists trips on one route in order of start time and then `trip_id`.
    *
    * @generated from rpc transitmesh.v1.MobilityService.ListRouteTrips
    */
