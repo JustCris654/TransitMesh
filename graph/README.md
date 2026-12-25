@@ -45,7 +45,7 @@ from there on. Ids pass through unchanged:
 | time zone | the first `TimeZone` in a `FrameDefaults` |
 | stop sequence | `StopPointInJourneyPattern` in the order of `order`; `ForBoarding` and `ForAlighting` false forbid boarding and alighting |
 | times | `TimetabledPassingTime` with its day offsets, matched to the stops by `StopPointInJourneyPatternRef`. They are local times, also when they end in `Z` or an offset. In files without day offsets, a time that goes back by more than 12 hours is on the next day |
-| service days | `DayTypeAssignment`s to an `OperatingPeriod` (on the `DaysOfWeek` of the `DayType`), a `UicOperatingPeriod` (`ValidDayBits`), an `OperatingDay` or a `Date`; a single day overrides a period and `isAvailable` false overrides true. Plus the `DatedServiceJourney`s of the journey, minus those with `ServiceAlteration` `cancellation` or `replaced`, whatever their version. A period of more than 10 years is cut to 5 years before and after the day of the load |
+| service days | `DayTypeAssignment`s to an `OperatingPeriod` (on the `DaysOfWeek` of the `DayType`), a `UicOperatingPeriod` (`ValidDayBits`; a day at the end without a bit does not run, because some publishers write as `ToDate` the day after the last), an `OperatingDay` or a `Date`; a single day overrides a period and `isAvailable` false overrides true. Plus the `DatedServiceJourney`s of the journey, minus those with `ServiceAlteration` `cancellation` or `replaced`, whatever their version. A period of more than 10 years is cut to 5 years before and after the day of the load |
 | `headsign` | `DestinationDisplay` of the journey, of the first stop of the pattern or of the pattern, else the name of the last stop |
 | `short_name` (trains) | `PublicCode` of the journey, else a numeric `PrivateCode` or `Name` |
 | `direction_id` | `DirectionType` of the journey, pattern or `Route`: outbound 0, inbound 1 |
@@ -179,9 +179,10 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
   those between 3 and 6 in the morning. In a request with a bicycle, no trip that takes
   it gives way to one that does not.
 - `src/geometry.rs`: cuts the shape by `shape_dist_traveled` when the trip's
-  stop times and the shape both have it and it leads within 500 m of every stop
-  of the trip (in some feeds the two are in different units), else projects the
-  stops onto the shape in order (earliest pass within 50 m of the closest). A
+  stop times and the shape both have it, it leads within 500 m of every stop of the
+  ride and the piece is at least half as long as the way between them (in some feeds
+  the two are in different units), else projects the stops onto the shape in order
+  (earliest pass within 50 m of the closest). A
   ride with a stop more than 500 m from the shape, or no shape, gives straight
   lines and `from_shape: false`.
 - `pattern_id` is `{route_id}:{n}`, numbered per route in a deterministic

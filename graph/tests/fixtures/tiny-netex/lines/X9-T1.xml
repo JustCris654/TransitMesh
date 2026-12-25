@@ -165,7 +165,7 @@
               <n:dayTypes><n:DayTypeRef ref="SA"/></n:dayTypes>
               <n:ServiceJourneyPatternRef ref="T1:out"/>
               <n:FlexibleLineView><n:LineRef ref="T1"/></n:FlexibleLineView>
-              <n:facilities><n:ServiceFacilitySetRef ref="no-bicycles"/></n:facilities>
+              <n:facilities><n:ServiceFacilitySetRef ref="onboard-no"/></n:facilities>
               <n:passingTimes>
                 <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="T1:out:1"/><n:DepartureTime>10:00:00</n:DepartureTime><n:DepartureDayOffset>0</n:DepartureDayOffset></n:TimetabledPassingTime>
                 <n:TimetabledPassingTime><n:StopPointInJourneyPatternRef ref="T1:out:2"/><n:ArrivalTime>10:15:00</n:ArrivalTime><n:ArrivalDayOffset>0</n:ArrivalDayOffset></n:TimetabledPassingTime>

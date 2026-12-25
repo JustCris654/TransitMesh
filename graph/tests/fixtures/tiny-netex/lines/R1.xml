@@ -3,6 +3,15 @@
   <dataObjects>
     <CompositeFrame id="line-R1" version="1">
       <frames>
+        <!-- The local clock of one site is not the timetable clock. -->
+        <SiteFrame id="parking" version="1">
+          <parkings>
+            <Parking id="park" version="1">
+              <Name>Park</Name>
+              <Locale><TimeZone>Europe/London</TimeZone></Locale>
+            </Parking>
+          </parkings>
+        </SiteFrame>
         <ServiceFrame id="services-R1" version="1">
           <routes>
             <Route id="R1:out" version="1"><LineRef ref="R1"/><DirectionType>outbound</DirectionType></Route>
@@ -23,7 +32,7 @@
               <DestinationDisplayRef ref="to-C"/>
               <pointsInSequence>
                 <StopPointInJourneyPattern id="R1:long:1" order="1" version="1"><ScheduledStopPointRef ref="p:A"/></StopPointInJourneyPattern>
-                <StopPointInJourneyPattern id="R1:long:2" order="2" version="1"><ScheduledStopPointRef ref="p:B"/></StopPointInJourneyPattern>
+                <StopPointInJourneyPattern id="R1:long:2" order="2" version="1"><ScheduledStopPointRef ref="p:B"/><ForAlighting/><ForBoarding/></StopPointInJourneyPattern>
                 <StopPointInJourneyPattern id="R1:long:3" order="3" version="1"><ScheduledStopPointRef ref="p:C"/></StopPointInJourneyPattern>
               </pointsInSequence>
               <linksInSequence>
@@ -76,7 +85,7 @@
               <dayTypes><DayTypeRef ref="WK"/></dayTypes>
               <JourneyPatternRef ref="R1:long"/>
               <LineRef ref="R1"/>
-              <facilities><ServiceFacilitySet><LuggageCarriageFacilityList>noCycles</LuggageCarriageFacilityList></ServiceFacilitySet></facilities>
+              <facilities><ServiceFacilitySet id="onboard-no" version="1"><LuggageCarriageFacilityList>noCycles</LuggageCarriageFacilityList></ServiceFacilitySet></facilities>
               <passingTimes>
                 <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:1"/><DepartureTime>08:05:00</DepartureTime></TimetabledPassingTime>
                 <TimetabledPassingTime><StopPointInJourneyPatternRef ref="R1:long:2"/><DepartureTime>08:20:00</DepartureTime></TimetabledPassingTime>

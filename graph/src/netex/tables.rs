@@ -108,17 +108,7 @@ pub fn link(mut records: Records) -> Result<(Tables, BTreeMap<String, Shape>), L
                     .skip("TimetabledPassingTime: not at a point of the pattern"),
             }
         }
-        // Some files leave the day offsets out: a time that goes back by hours
-        // belongs to the next day.
-        let (mut shift, mut previous) = (0, 0);
-        for time in times.iter_mut().flatten().flat_map(|(a, d)| [a, d]) {
-            *time += shift;
-            if *time < previous - DAY / 2 && previous < shift + DAY {
-                shift += DAY;
-                *time += DAY;
-            }
-            previous = *time;
-        }
+        infer_days(&mut times);
         let stop_times = pattern.stops.iter().map(|stop| {
             let time = times[stop.sequence as usize];
             RawStopTime {
@@ -552,5 +542,39 @@ impl<'a> Linker<'a> {
         let stop = self.stops.len() as u32 - 1;
         self.stop_by_id.insert(id.to_string(), stop);
         stop
+    }
+}
+
+/// Some files leave the day offsets out. Infer midnight from a jump back
+/// of more than twelve hours, only for times without a day shift of their own.
+fn infer_days(times: &mut [Option<(i32, i32)>]) {
+    let (mut shift, mut previous) = (0, 0);
+    for time in times.iter_mut().flatten().flat_map(|(a, d)| [a, d]) {
+        if (0..DAY).contains(time) {
+            *time += shift;
+            if *time < previous - DAY / 2 && previous < shift + DAY {
+                shift += DAY;
+                *time += DAY;
+            }
+        }
+        previous = *time;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn midnight_does_not_move_a_time_with_its_own_day_offset() {
+        let hour = 3600;
+        let mut times = [
+            Some((-14 * hour, -14 * hour)),
+            Some((23 * hour, 23 * hour)),
+            Some((hour, DAY + hour)),
+        ];
+        infer_days(&mut times);
+        assert_eq!(times[0], Some((-14 * hour, -14 * hour)));
+        assert_eq!(times[2], Some((DAY + hour, DAY + hour)));
     }
 }

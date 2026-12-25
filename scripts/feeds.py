@@ -448,33 +448,44 @@ def download(feed, url, data_dir, outputs, known=None):
 
 
 def check_file(feed, path):
-    return validate_netex(path) if is_netex(feed) else validate(path)
+    try:
+        return validate_netex(path) if is_netex(feed) else validate(path)
+    except UNREADABLE + (gzip.BadGzipFile, EOFError) as e:
+        raise FeedError(f"cannot read {path}: {e}") from e
 
 
 def set_bicycles(source, target, rules):
     """Copies a GTFS zip and writes into bikes_allowed of trips.txt what the rules say of
     a route; returns a note."""
-    allowed = {name: "1" if rule["allowed"] else "2" for rule in rules for name in rule["routes"]}
-    with zipfile.ZipFile(source) as z, zipfile.ZipFile(target + ".part", "w", zipfile.ZIP_DEFLATED) as out:
+    def assign(table, key, value):
+        if table.setdefault(key, value) != value:
+            raise FeedError(f"conflicting bicycle rules for route {key}")
+
+    allowed = {}
+    for rule in rules:
+        for name in rule["routes"]:
+            assign(allowed, name, "1" if rule["allowed"] else "2")
+    with zipfile.ZipFile(source) as z:
         by_route, found = {}, set()
         for route in read_csv(z, "routes.txt"):
             for name in {route["route_id"], route.get("route_short_name")} & allowed.keys():
-                by_route[route["route_id"]] = allowed[name]
+                assign(by_route, route["route_id"], allowed[name])
                 found.add(name)
         trips = read_csv(z, "trips.txt")
         before = sum(t.get("bikes_allowed") == "1" for t in trips)
         for t in trips:
             t["bikes_allowed"] = by_route.get(t["route_id"], t.get("bikes_allowed"))
-        for name in z.namelist():
-            if name == "trips.txt" and trips:
-                text = io.StringIO()
-                writer = csv.DictWriter(text, list(trips[0]), lineterminator="\n")
-                writer.writeheader()
-                writer.writerows(trips)
-                out.writestr(name, text.getvalue())
-            else:
-                with z.open(name) as a, out.open(name, "w") as b:
-                    shutil.copyfileobj(a, b, 1 << 20)
+        with zipfile.ZipFile(target + ".part", "w", zipfile.ZIP_DEFLATED) as out:
+            for name in z.namelist():
+                if name == "trips.txt" and trips:
+                    text = io.StringIO()
+                    writer = csv.DictWriter(text, list(trips[0]), lineterminator="\n")
+                    writer.writeheader()
+                    writer.writerows(trips)
+                    out.writestr(name, text.getvalue())
+                else:
+                    with z.open(name) as a, out.open(name, "w") as b:
+                        shutil.copyfileobj(a, b, 1 << 20)
     os.replace(target + ".part", target)
     after = sum(t["bikes_allowed"] == "1" for t in trips)
     note = f"bicycles on {after} of {len(trips)} trips (published: {before})"
@@ -684,9 +695,10 @@ def proc_mem_kb(pid):
     return out
 
 
-def smoke_feed(feed, args, data_dir):
+def smoke_feed(feed, args, data_dir, trips=None):
     """Loads the file of a feed in tm-graph; returns a line, whether it went
-    well and the answer of /v1/feed."""
+    well and the answer of /v1/feed. For renewal, fill trips with the counts
+    by date from /v1/calendar while that graph is still running."""
     path = data_path(data_dir, feed["file"])
     if not os.path.exists(path):
         return f"{feed['id']}: SKIPPED (no {rel(data_dir, path)})", False, {}
@@ -733,7 +745,19 @@ def smoke_feed(feed, args, data_dir):
         elapsed = time.monotonic() - start
         if status == "ok":
             mem = proc_mem_kb(proc.pid) or mem
-            feed_info = http_json(f"http://127.0.0.1:{port}/v1/feed")
+            base = f"http://127.0.0.1:{port}/v1"
+            feed_info = http_json(f"{base}/feed")
+            if trips is not None:
+                first = datetime.date.fromisoformat(feed_info["valid_from"])
+                last = datetime.date.fromisoformat(feed_info["valid_to"])
+                span = (last - first).days
+                for offset in range(0, span + 1, 32):
+                    start = first + datetime.timedelta(days=offset)
+                    end = first + datetime.timedelta(days=min(offset + 31, span))
+                    page = http_json(f"{base}/calendar?from={start}&to={end}")
+                    for day in page["days"]:
+                        if day["trip_count"]:
+                            trips[day["date"].replace("-", "")] = day["trip_count"]
     finally:
         if proc.poll() is None:
             proc.terminate()
@@ -838,30 +862,38 @@ def read_edition(path):
         for day in days[service]:
             if day >= start:
                 trips[day] += count
+    return timetable(path, stops, trips)
+
+
+def timetable(path, stops, trips):
     if not trips:
         raise FeedError(f"{path} has no trips")
-    full = [day for day, count in trips.items() if count >= TAIL_SHARE * max(trips.values())]
+    threshold = TAIL_SHARE * max(trips.values())
+    full = [day for day, count in trips.items() if count >= threshold]
     return Edition(stops, min(full), max(full), trips)
 
 
-def edition(feed, data_dir, args):
-    if not is_netex(feed):
-        return read_edition(data_path(data_dir, feed["file"]))
+def edition(feed, data_dir, args, summary=False):
+    path = data_path(data_dir, feed["file"])
+    # The report also lists unchanged feeds. Only load a GTFS in the graph
+    # for a comparison, when dropped trips count against the new edition.
+    if not is_netex(feed) and (summary or not has_binary(args)):
+        return read_edition(path)
     if not has_binary(args):
         raise FeedError("only tm-graph can read a NeTEx feed, and there is no binary")
-    line, ok, info = smoke_feed(feed, args, data_dir)
+    trips = {}
+    line, ok, info = smoke_feed(feed, args, data_dir, trips)
     if not ok:
         raise FeedError(line)
-    first, last = (info[key].replace("-", "") for key in ("valid_from", "valid_to"))
-    return Edition(info["counts"]["stops"], first, last, {})
+    return timetable(path, info["counts"]["stops"], trips)
 
 
-def edition_in_use(feed, args):
+def edition_in_use(feed, args, summary=False):
     """None when there is no file, or one that cannot be read."""
     if not os.path.exists(data_path(args.data_dir, feed["file"])):
         return None
     try:
-        return edition(feed, args.data_dir, args)
+        return edition(feed, args.data_dir, args, summary)
     except FeedError as e:
         log(f"{feed['id']}: {e}")
         return None
@@ -891,8 +923,9 @@ def decide(old, new, today):
     if new.stops < KEPT_SHARE * old.stops:
         return "refused", f"stops {old.stops} -> {new.stops}"
     both = sorted(day for day in old.trips.keys() & new.trips.keys() if day_of(day).weekday() < 5)
-    if both:
-        # The day on which both run the most: no holiday, and in the period of both.
+    if both and both[-1] >= today:
+        # The day on which both run the most: no holiday, and in the period of both. It
+        # may be over: a new edition often has fewer trips in the holidays to come.
         day = max(both, key=lambda day: min(old.trips[day], new.trips[day]))
         trips = f"trips on {iso(day)} {old.trips[day]} -> {new.trips[day]}"
         if new.trips[day] < KEPT_SHARE * old.trips[day]:
@@ -980,10 +1013,6 @@ def renew_feed(feed, args, states, poly, today):
             verdict, reason = decide(edition_in_use(feed, args), new, today)
             # A line that the publisher calls something else now has lost its rule.
             reason += "".join(re.findall(", no route .*", note))
-            if verdict != "refused" and has_binary(args):
-                line, ok, _ = smoke_feed(feed, args, place)
-                if not ok:
-                    raise FeedError(line)
         except FeedError as e:
             verdict, reason = "refused", str(e)
         if place == again:
@@ -1086,7 +1115,7 @@ def cmd_renew(args):
         if "refused" in record:
             verdicts = [v for v in verdicts if v[0] != "renewed"] + [("refused", record["refused"])]
         unchanged += not verdicts
-        current = edition_in_use(feed, args)
+        current = edition_in_use(feed, args, summary=True)
         if current and current.last <= soon:
             kind = "over" if is_over(current, today) else "ends soon"
             verdicts.append((kind, f"last day {iso(current.last)}"))

@@ -20,7 +20,7 @@ pub fn segment_geometry(
     from: usize,
     to: usize,
 ) -> (Vec<[f64; 2]>, bool) {
-    let stops: Vec<[f64; 2]> = stops[..=to]
+    let stops: Vec<[f64; 2]> = stops
         .iter()
         .map(|&s| {
             let stop = &feed.stops[s as usize].stop;
@@ -49,15 +49,14 @@ pub fn segment_geometry(
             .collect(),
         None => vec![None; stops.len()],
     };
-    let by_distance = cuts[from].zip(cuts[to]);
-    let by_projection = || project_stops(&points, &stops[..=to]).map(|p| (p[from], p[to]));
-    // One cut far from its stop is enough to distrust the others: the unit may
-    // differ between stop times and shape, which hides near the shape's start.
-    let ends = if cuts.iter().all(Option::is_some) {
-        by_distance
-    } else {
-        by_projection().or(by_distance)
-    };
+    // In other units the cuts stay near the start of the shape: the piece between two
+    // of them is much shorter than the way between their stops.
+    let direct: f64 = stops[from..=to].windows(2).map(|w| metres(w[0], w[1])).sum();
+    let ends = cuts[from]
+        .zip(cuts[to])
+        .filter(|_| cuts[from..=to].iter().all(Option::is_some))
+        .filter(|&(start, end)| start <= end && 2.0 * length(&points, start, end) >= direct)
+        .or_else(|| project_stops(&points, &stops[..=to]).map(|p| (p[from], p[to])));
     let Some((start, end)) = ends.filter(|(start, end)| start <= end) else {
         return straight();
     };
@@ -95,6 +94,16 @@ fn position_at_distance(dists: &[f32], dist: f32) -> f64 {
         0.0
     };
     segment as f64 + fraction
+}
+
+/// Metres along the shape between two positions.
+fn length(points: &[[f64; 2]], start: f64, end: f64) -> f64 {
+    let between = (start.floor() as usize + 1..end.ceil() as usize).map(|i| points[i]);
+    let line: Vec<_> = std::iter::once(point_at(points, start))
+        .chain(between)
+        .chain([point_at(points, end)])
+        .collect();
+    line.windows(2).map(|w| metres(w[0], w[1])).sum()
 }
 
 /// `[lon, lat]` of a position on the shape.
