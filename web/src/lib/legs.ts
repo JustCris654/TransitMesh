@@ -163,11 +163,6 @@ export function countNetworkChanges(itinerary: Itinerary) {
   return itinerary.legs.filter((_, index) => getNetworkChange({ legs: itinerary.legs, index }) !== null).length
 }
 
-/** The operators an itinerary rides with, in order, without repeats. */
-export function getItineraryOperators(itinerary: Itinerary) {
-  return [...new Set(itinerary.legs.flatMap((leg) => getLegOperator(leg) ?? []))]
-}
-
 /**
  * One-line description of a walk leg. A walk between two stops is a change of
  * stop; real feeds often give both the same name (the two sides of a street).
