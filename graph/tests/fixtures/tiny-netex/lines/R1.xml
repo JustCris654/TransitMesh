@@ -3,6 +3,15 @@
   <dataObjects>
     <CompositeFrame id="line-R1" version="1">
       <frames>
+        <!-- The local clock of one site is not the timetable clock. -->
+        <SiteFrame id="parking" version="1">
+          <parkings>
+            <Parking id="park" version="1">
+              <Name>Park</Name>
+              <Locale><TimeZone>Europe/London</TimeZone></Locale>
+            </Parking>
+          </parkings>
+        </SiteFrame>
         <ServiceFrame id="services-R1" version="1">
           <routes>
             <Route id="R1:out" version="1"><LineRef ref="R1"/><DirectionType>outbound</DirectionType></Route>
