@@ -270,7 +270,8 @@ async fn stops(
         .graph_id
         .map(|id| {
             planner
-                .graph_idx(&id)
+                .graph(&id)
+                .map(|g| g.idx)
                 .ok_or_else(|| ApiError::invalid_request(format!("unknown graph_id {id:?}")))
         })
         .transpose()?;

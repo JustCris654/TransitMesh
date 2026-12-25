@@ -2,6 +2,7 @@
 
 use chrono::{DateTime, Datelike, FixedOffset, SecondsFormat, TimeZone};
 use chrono_tz::Tz;
+use tm_contract::graph::Licence;
 use tm_contract::plan::{self, GraphPlanStatus, GraphRole, ParkingKind, VehicleUse, WarningCode};
 use tm_contract::realtime::{Alert, Effect, RealtimeState, Vehicle};
 use tm_contract::{Bbox, Geometry, LatLon, Mode};
@@ -16,11 +17,7 @@ use crate::{ApiError, Planner};
 /// validated by [`Planner::plan`], as for `POST /plan`.
 pub fn plan_request(r: v1::PlanRequest) -> Result<plan::PlanRequest, ApiError> {
     let point = |p: Option<v1::LatLon>, field| {
-        p.map(|p| LatLon {
-            lat: p.lat,
-            lon: p.lon,
-        })
-        .ok_or_else(|| ApiError::invalid_request(format!("{field} is required")))
+        p.map(lat_lon).ok_or_else(|| ApiError::invalid_request(format!("{field} is required")))
     };
     let max_itineraries = r
         .max_itineraries
@@ -88,7 +85,7 @@ pub fn own_vehicle(own: v1::OwnVehicle) -> Result<plan::OwnVehicle, ApiError> {
             ApiError::invalid_request(message)
         })?,
         uses: own.uses.iter().map(used).collect::<Result<_, _>>()?,
-        parked_at: own.parked_at.map(|p| LatLon { lat: p.lat, lon: p.lon }),
+        parked_at: own.parked_at.map(lat_lon),
         parking_id: own.parking_id,
         max_ride_s: own.max_ride_s,
     })
@@ -102,6 +99,10 @@ fn vehicle_use(u: VehicleUse) -> i32 {
         VehicleUse::OnBoard => Use::OnBoard,
     };
     u as i32
+}
+
+pub fn lat_lon(v1::LatLon { lat, lon }: v1::LatLon) -> LatLon {
+    LatLon { lat, lon }
 }
 
 pub fn stop_ref(v1::StopRef { feed_id, stop_id }: v1::StopRef) -> plan::StopRef {
@@ -165,11 +166,7 @@ pub fn info_response(r: plan::InfoResponse) -> v1::GetInfoResponse {
                 name: f.name,
                 valid_from: f.valid_from.to_string(),
                 valid_to: f.valid_to.to_string(),
-                licence: Some(v1::Licence {
-                    name: f.licence.name,
-                    url: f.licence.url,
-                    attribution: f.licence.attribution,
-                }),
+                licence: Some(licence(f.licence)),
                 bbox: f.bbox.map(bounding_box),
                 stop_count: f.stop_count,
                 modes: f.modes.into_iter().map(|m| mode(m) as i32).collect(),
@@ -188,6 +185,10 @@ pub fn info_response(r: plan::InfoResponse) -> v1::GetInfoResponse {
             })
             .collect(),
     }
+}
+
+pub fn licence(Licence { name, url, attribution }: Licence) -> v1::Licence {
+    v1::Licence { name, url, attribution }
 }
 
 pub fn mode(m: Mode) -> v1::Mode {
@@ -305,8 +306,7 @@ pub fn bounding_box([min_lon, min_lat, max_lon, max_lat]: Bbox) -> v1::BoundingB
 }
 
 fn leg_route(feed_id: String, m: Mode, r: plan::LegRoute, planner: &Planner) -> v1::Route {
-    let graph = planner.graph_idx(&feed_id).map(|g| &planner.graphs[g as usize]);
-    let known = graph.and_then(|g| g.routes.get(&r.route_id));
+    let known = planner.graph(&feed_id).and_then(|g| g.routes.get(&r.route_id));
     v1::Route {
         feed_id,
         route_id: r.route_id,
@@ -344,8 +344,7 @@ pub fn leg_alternative(a: plan::LegAlternative, planner: &Planner) -> v1::LegAlt
 }
 
 fn leg(l: plan::Leg, planner: &Planner) -> v1::Leg {
-    let graph = l.feed_id.as_deref().and_then(|id| planner.graph_idx(id));
-    let graph = graph.map(|g| &planner.graphs[g as usize]);
+    let graph = l.feed_id.as_deref().and_then(|id| planner.graph(id));
     let route = l.route.zip(l.feed_id.clone());
     let route = route.map(|(r, feed_id)| leg_route(feed_id, l.mode, r, planner));
     v1::Leg {

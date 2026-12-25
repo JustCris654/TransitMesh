@@ -13,7 +13,7 @@ use tm_contract::graph::{Stop, MAX_WINDOW_SECONDS};
 use tm_contract::mobility::{TripDetail, TripStopTime};
 use tm_contract::plan::{walk_speed, OwnVehicle, VehicleUse, MAX_ACCESS_M};
 use tm_contract::realtime::{Alert, AlertTarget, RealtimeState, Vehicle};
-use tm_contract::{ErrorCode, LatLon, Mode, ServiceTime};
+use tm_contract::{ErrorCode, Mode, ServiceTime};
 use tm_proto::v1::change::Verdict;
 use tm_proto::v1::ride_update::State;
 use tm_proto::v1::{self, ItineraryRide};
@@ -136,7 +136,7 @@ pub async fn refresh(
     let avoid_modes = convert::avoid_modes(&request.avoid_modes)?;
     let walk_mps = request.walk_speed_mps;
     walk_speed(walk_mps).map_err(ApiError::invalid_request)?;
-    let to = request.to.map(|p| LatLon { lat: p.lat, lon: p.lon });
+    let to = request.to.map(convert::lat_lon);
     let to = to.map(|p| check_point(p, "to")).transpose()?;
     let destination = to.map(|p| planner.snap_request_point(p, "destination")).transpose()?;
     let own_vehicle = request.own_vehicle.map(convert::own_vehicle).transpose()?;
@@ -149,7 +149,7 @@ pub async fn refresh(
     // The way to a vehicle that waits leads there, also from a stop of the place.
     let waiting = own_vehicle.filter(|own| own.parked_at.is_some());
     let to_place = if waiting.is_some() { Vec::new() } else { to_place };
-    let mut feeds: Vec<_> = rides.iter().filter_map(|r| graph_of(planner, r)).collect();
+    let mut feeds: Vec<_> = rides.iter().filter_map(|r| planner.graph(&r.feed_id)).collect();
     feeds.sort_by_key(|g| g.idx);
     feeds.dedup_by_key(|g| g.idx);
     let feeds: Vec<_> = feeds.into_iter().map(|g| (g, None)).collect();
@@ -224,10 +224,6 @@ pub async fn refresh(
     })
 }
 
-fn graph_of<'a>(planner: &'a Planner, ride: &ItineraryRide) -> Option<&'a RegionalGraph> {
-    planner.graph_idx(&ride.feed_id).map(|g| &planner.graphs[g as usize])
-}
-
 /// The answer of one feed.
 fn of_feed<'a, T>(
     answers: &'a [(&RegionalGraph, Option<&str>, Arc<T>)],
@@ -246,7 +242,7 @@ async fn look_at<'a>(
     dates: &[NaiveDate],
 ) -> Vec<Result<Seen<'a>, State>> {
     let calls = rides.iter().zip(dates).map(|(ride, &date)| {
-        let (graph, trip_id) = (graph_of(planner, ride)?, ride.trip_id.clone());
+        let (graph, trip_id) = (planner.graph(&ride.feed_id)?, ride.trip_id.clone());
         let client = graph.client.clone();
         let call = async move {
             client.trip_detail(&trip_id, Some(date), &mut CallStats::default()).await

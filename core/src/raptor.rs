@@ -793,20 +793,6 @@ impl Journey {
             walk_s: walks.map(|(duration_s, _)| duration_s as ServiceTime).sum(),
         }
     }
-
-    /// Graphs ridden, in order of first use.
-    pub fn graphs(&self, store: &PatternStore) -> Vec<GraphIdx> {
-        let mut out = Vec::new();
-        for l in &self.legs {
-            if let JourneyLeg::Ride { pattern, .. } = *l {
-                let g = store.pattern(pattern).graph;
-                if !out.contains(&g) {
-                    out.push(g);
-                }
-            }
-        }
-        out
-    }
 }
 
 /// A pattern as a search reads it. A backward search is a forward one in a
