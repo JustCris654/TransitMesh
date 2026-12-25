@@ -1,3 +1,4 @@
+import { Component } from 'react'
 import type { Itinerary, OwnVehicle, PlanWarning, Timing } from '../api/contract.ts'
 import { describeError } from '../api/errors.ts'
 import type { MoreState, PlanState } from '../hooks/use-plan.ts'
@@ -21,6 +22,7 @@ export interface ResultsPanelProps {
   destination: Endpoint | null
   /** Service date (`YYYY-MM-DD`) the current search started from. */
   referenceDate: string | null
+  arrivalLimitMs: number | null
   isMock: boolean
   /** Select an itinerary and show its steps. */
   onOpen: (key: string) => void
@@ -41,6 +43,7 @@ export function ResultsPanel({
   origin,
   destination,
   referenceDate,
+  arrivalLimitMs,
   isMock,
   onOpen,
   onBack,
@@ -135,7 +138,7 @@ export function ResultsPanel({
         {dateLabel && <span className="results__date"> · {dateLabel}</span>}
       </h2>
       {ownVehicle && itineraries.every(({ vehicle_use }) => vehicle_use === null) && <p className="results__hint">{describeMissingOwn(ownVehicle)}</p>}
-      <ItineraryList itineraries={itineraries} selectedItinerary={selectedItinerary} referenceDate={referenceDate} onOpen={onOpen} />
+      <ItineraryList itineraries={itineraries} selectedItinerary={selectedItinerary} referenceDate={referenceDate} arrivalLimitMs={arrivalLimitMs} onOpen={onOpen} />
       <MoreItineraries more={planState.more} onMore={onMore} />
       {notes}
     </>
@@ -153,26 +156,49 @@ const MORE_BUTTONS: [Direction, string, string][] = [
   ['later', '↓ Dopo', 'Cerca itinerari dopo questi'],
 ]
 
-function MoreItineraries({ more, onMore }: { more: MoreState | null; onMore: (direction: Direction) => void }) {
-  const isLoading = more?.status === 'loading'
-  return (
-    <div className="results__more">
-      {MORE_BUTTONS.map(([direction, label, description]) => (
-        // `aria-disabled` keeps the focus on the button while it searches.
-        <button
-          key={direction}
-          type="button"
-          className="button button--chip"
-          aria-label={description}
-          aria-disabled={isLoading}
-          onClick={() => !isLoading && onMore(direction)}
-        >
-          {isLoading && more.direction === direction ? 'Cerco…' : label}
-        </button>
-      ))}
-      <span role="status">{more && describeMore(more)}</span>
-    </div>
-  )
+type MoreProps = { more: MoreState | null; onMore: (direction: Direction) => void }
+
+/** Read the button just before React inserts the new rows, after any scrolling while waiting. */
+class MoreItineraries extends Component<MoreProps> {
+  private button: HTMLButtonElement | null = null
+
+  getSnapshotBeforeUpdate(previous: MoreProps) {
+    const { more } = this.props
+    if (previous.more?.status !== 'loading' || more?.status !== 'success' || !more.added) return null
+    const panel = this.button?.closest('.panel')?.getBoundingClientRect()
+    const button = this.button?.getBoundingClientRect()
+    return panel && button && button.bottom > panel.top && button.top < panel.bottom ? button.top : null
+  }
+
+  componentDidUpdate(_previous: MoreProps, _state: unknown, top: number | null) {
+    if (top != null && this.button) this.button.closest('.panel')?.scrollBy(0, this.button.getBoundingClientRect().top - top)
+  }
+
+  render() {
+    const { more, onMore } = this.props
+    const isLoading = more?.status === 'loading'
+    return (
+      <div className="results__more">
+        {MORE_BUTTONS.map(([direction, label, description]) => (
+          <button
+            key={direction}
+            type="button"
+            className="button button--chip"
+            aria-label={description}
+            aria-disabled={isLoading}
+            onClick={({ currentTarget }) => {
+              if (isLoading) return
+              this.button = currentTarget
+              onMore(direction)
+            }}
+          >
+            {isLoading && more.direction === direction ? 'Cerco…' : label}
+          </button>
+        ))}
+        <span role="status">{more && describeMore(more)}</span>
+      </div>
+    )
+  }
 }
 
 function describeMore(more: MoreState) {

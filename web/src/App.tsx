@@ -36,7 +36,7 @@ import { loadOwnVehicle, saveOwnVehicle, toOwnVehicle, type ParkedVehicle } from
 import { getAvailableTrips, type SampleTrip } from './lib/sample-trips.ts'
 import { ANY_TRANSFERS, DEFAULT_MAX_ACCESS_M, DEFAULT_SEARCH_WINDOW_S, DEFAULT_WALK_SPEED_MPS, TRANSIT_MODES, type SearchOptions } from './lib/search-options.ts'
 import { getAvailableSharingModes, loadSharingModes, saveSharingModes } from './lib/sharing.ts'
-import { toDatePart, toDateTimeInputValue, toDepartureParam, toServiceDate } from './lib/time.ts'
+import { parseDeparture, toDatePart, toDateTimeInputValue, toDepartureParam, toServiceDate } from './lib/time.ts'
 
 /** The contract allows 3 to 5 (`max_itineraries`, an upper bound); ask for the most. */
 const MAX_ITINERARIES = 5
@@ -375,6 +375,8 @@ export function App() {
                 origin={endpoints.origin}
                 destination={endpoints.destination}
                 referenceDate={searchDate}
+                arrivalLimitMs={planState.status === 'success' && planState.request.arrive_by && planState.request.departure
+                  ? parseDeparture({ value: planState.request.departure, timeZone }) : null}
                 isMock={apiClient.config.isMockEnabled}
                 onOpen={handleOpenItinerary}
                 onBack={() => setIsDetailOpen(false)}
