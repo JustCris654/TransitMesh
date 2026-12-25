@@ -138,7 +138,7 @@ The core returns HTTP `200` as soon as it starts listening. The `status` field r
 
 ## Registered networks
 
-The core exposes the registration endpoints only when `TM_REGISTER_TOKEN` is non-empty. Send the token as a bearer token in the HTTP request header shown below. Use these endpoints to inspect the registry or remove a graph that has stopped permanently.
+The core exposes the registration endpoints only when `TM_REGISTER_TOKEN` is non-empty. Use bearer authentication as shown below. Use these endpoints to inspect the registry or remove a graph that has stopped permanently.
 
 ```bash
 curl -s -H 'Authorization: Bearer a-long-secret' http://127.0.0.1:8080/admin/graphs |
@@ -158,7 +158,7 @@ See [Graph registration and hot reload](internals/hot-reload.md) for details of 
 
 ## Error responses
 
-When the core reports an API error, the HTTP status falls outside the `2xx` range. The response body includes a machine-readable code and a message for the user.
+API errors have an HTTP status outside the `2xx` range. The response body contains a machine-readable code and a human-readable message in English. A request with the wrong HTTP method is an exception and returns `405` with an empty body.
 
 ```json
 {"error": {"code": "outside_coverage", "message": "origin is more than 500 m from the street network"}}

@@ -5,7 +5,7 @@ TransitMesh is a public transport journey planner you can run with your own data
 ![Two graphs register with the core. The core connects their stops using the street network and returns itineraries to the app.](docs/images/overview.svg)
 
 - **Independent networks.** The core manages streets and runs the search. Each graph serves one timetable dataset (feed) in a separate process. Graphs need no knowledge of each other. You can add, update or remove a feed while the others remain available.
-- **Direct import.** Each graph reads the published feed at startup. The core batches registrations for half a second before it rebuilds the planner.
+- **Direct import.** Each graph reads the published feed at startup, without a preparation step. A town network loads in milliseconds and a small country in about [half a second](graph/README.md#netex). The core batches registrations for half a second before it rebuilds the planner.
 - **Real-time routing.** The search accounts for delays and cancellations reported through GTFS Realtime and SIRI Lite. Clients can also display alerts and vehicle positions.
 - **Journey options.** Get walking directions, use shared bicycles, scooters or cars, or take your own bicycle or car to the station. You can set an arrival deadline or plan the rest of your journey while on board.
 - **Privacy.** The core retains no per-request journey data. Its logs exclude travellers' locations and destinations.
@@ -14,9 +14,7 @@ TransitMesh is a prototype. Review the [limitations](docs/index.md#limitations) 
 
 ## Performance
 
-The [benchmark](bench/results/results.md) published on 23 December 2026 measured single-client response times for 34 origin-destination pairs. The median across the pairs' p50 latencies was 4.9 ms. The test used release builds in Docker on an Apple M4 Max with ten feeds from north-east Italy. The build predates the search and timetable optimisations in #75 and #77. The exact revision was not recorded.
-
-Estimates published on 25 December 2026 put import time at milliseconds for a town network and about half a second for a small country. The estimates did not specify the feeds, hardware or build revision.
+In the [benchmark](bench/results/results.md) published on 23 December 2026, the median p50 latency across 34 origin-destination pairs was 4.9 ms, with ten feeds from north-east Italy on an Apple M4 Max. The search and timetable optimisations in #75 and #77 came later and are not included.
 
 ## Try it locally
 
