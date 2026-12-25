@@ -1,0 +1,68 @@
+{
+  "request": {
+    "stops": [
+      {
+        "feedId": "longwy",
+        "stopId": "99215A"
+      }
+    ],
+    "from": "2027-01-12T08:10:00+01:00",
+    "windowS": 1800
+  },
+  "response": {
+    "stops": [
+      {
+        "stop": {
+          "feedId": "longwy",
+          "stopId": "99215A"
+        },
+        "departures": [
+          {
+            "tripId": "8eb60bf2-e9af-4c92-aa89-f1ba3ab0eaac",
+            "routeId": "E",
+            "headsign": "Place Darche Mercy-SCE1",
+            "arrival": "2027-01-12T08:16:00+01:00",
+            "departure": "2027-01-12T08:16:00+01:00",
+            "scheduledArrival": "2027-01-12T08:16:00+01:00",
+            "scheduledDeparture": "2027-01-12T08:16:00+01:00",
+            "serviceDate": "2027-01-12"
+          },
+          {
+            "tripId": "176712-2020-_ABCDSN-Semaine-01",
+            "routeId": "SN",
+            "headsign": "2050",
+            "arrival": "2027-01-12T08:18:00+01:00",
+            "departure": "2027-01-12T08:18:00+01:00",
+            "scheduledArrival": "2027-01-12T08:18:00+01:00",
+            "scheduledDeparture": "2027-01-12T08:18:00+01:00",
+            "serviceDate": "2027-01-12"
+          }
+        ]
+      }
+    ],
+    "routes": [
+      {
+        "feedId": "longwy",
+        "routeId": "C",
+        "shortName": "C",
+        "longName": "Longwy-Haut ZI du Pulventeux-Cantebonne",
+        "mode": "MODE_BUS",
+        "routeType": 3,
+        "agencyName": "TGL",
+        "color": "#0C9A4A",
+        "textColor": "#FFFFFF"
+      },
+      {
+        "feedId": "longwy",
+        "routeId": "E",
+        "shortName": "E",
+        "longName": "P.E.M - Longwy-Haut  Place Darche Mercy",
+        "mode": "MODE_BUS",
+        "routeType": 3,
+        "agencyName": "TGL",
+        "color": "#E9511D",
+        "textColor": "#FFFFFF"
+      }
+    ]
+  }
+}

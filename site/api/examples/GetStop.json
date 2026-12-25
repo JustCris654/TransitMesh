@@ -1,0 +1,65 @@
+{
+  "request": {
+    "feedId": "longwy",
+    "stopId": "99215A",
+    "date": "2027-01-12"
+  },
+  "response": {
+    "stop": {
+      "feedId": "longwy",
+      "stopId": "99215A",
+      "name": "Longwy-Bas espace bus",
+      "lat": 49.51363,
+      "lon": 5.76876,
+      "code": "99215A",
+      "parentStationId": "LB_69831174f3cb3"
+    },
+    "routes": [
+      {
+        "feedId": "longwy",
+        "routeId": "A",
+        "shortName": "A",
+        "longName": "Heumont-Cutry - Pôle Europe",
+        "mode": "MODE_BUS",
+        "routeType": 3,
+        "agencyName": "TGL",
+        "color": "#1A408E",
+        "textColor": "#FFFFFF"
+      },
+      {
+        "feedId": "longwy",
+        "routeId": "B",
+        "shortName": "B",
+        "longName": "I.U.T Plaine des Jeux-Longwy Bas Espace Bus",
+        "mode": "MODE_BUS",
+        "routeType": 3,
+        "agencyName": "TGL",
+        "color": "#AF1917",
+        "textColor": "#FFFFFF"
+      }
+    ],
+    "date": "2027-01-12",
+    "departures": [
+      {
+        "tripId": "176862-2020-_ABCDSN-Semaine-01",
+        "routeId": "C",
+        "headsign": "1090",
+        "arrival": "2027-01-12T06:24:00+01:00",
+        "departure": "2027-01-12T06:24:00+01:00",
+        "scheduledArrival": "2027-01-12T06:24:00+01:00",
+        "scheduledDeparture": "2027-01-12T06:24:00+01:00",
+        "serviceDate": "2027-01-12"
+      },
+      {
+        "tripId": "176735-2020-_ABCDSN-Semaine-01",
+        "routeId": "SN",
+        "headsign": "2070",
+        "arrival": "2027-01-12T06:31:00+01:00",
+        "departure": "2027-01-12T06:31:00+01:00",
+        "scheduledArrival": "2027-01-12T06:31:00+01:00",
+        "scheduledDeparture": "2027-01-12T06:31:00+01:00",
+        "serviceDate": "2027-01-12"
+      }
+    ]
+  }
+}

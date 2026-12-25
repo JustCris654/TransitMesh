@@ -1,0 +1,40 @@
+{
+  "request": {
+    "query": "longwy bas",
+    "limit": 1
+  },
+  "response": {
+    "places": [
+      {
+        "name": "Longwy-Bas espace bus",
+        "position": {
+          "lat": 49.51363,
+          "lon": 5.76876
+        },
+        "modes": [
+          "MODE_BUS"
+        ],
+        "stops": [
+          {
+            "feedId": "longwy",
+            "stopId": "99215A",
+            "name": "Longwy-Bas espace bus",
+            "lat": 49.51363,
+            "lon": 5.76876,
+            "code": "99215A",
+            "parentStationId": "LB_69831174f3cb3"
+          },
+          {
+            "feedId": "luxembourg",
+            "stopId": "LU::Quay:400003501_MMCdT::",
+            "name": "Longwy, Bas/Espace Bus",
+            "lat": 49.513663,
+            "lon": 5.768826,
+            "parentStationId": "LU::StopPlace:400000030_CdT::"
+          }
+        ],
+        "routeCount": 22
+      }
+    ]
+  }
+}

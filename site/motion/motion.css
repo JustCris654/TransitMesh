@@ -1,476 +1,139 @@
+/* A plan in motion. Everything the site may want to match is in this first block:
+   motion.js reads the same names, so the canvas follows them too. */
 .motion {
-  margin: 1.5rem 0 1rem;
+  --m-font: var(--text);
+  --m-paper: var(--paper);
+  --m-core: var(--shade);
+  --m-ink: var(--ink);
+  --m-quiet: var(--quiet);
+  --m-rule: var(--rule);
+  --m-ghost: light-dark(#c9d0dc, #3b4a66);
+  /* A colour is a network and nothing else. */
+  --m-actv-aut: light-dark(#e07800, #ff9d2e);
+  --m-mom-treviso: light-dark(#0e7f43, #37c97c);
+  --m-trenitalia: var(--line-1);
+  --m-actv-nav: var(--line-2);
+  --m-tt-urbano: light-dark(#97592f, #cf9468);
+  --m-tt-extra: var(--line-3);
+  --m-sta: light-dark(#cf3796, #ff7cc4);
+  --m-tper-bo: light-dark(#c99400, #f2c832);
+  --m-tper-fe: var(--line-5);
+  --m-tper-mx: light-dark(#1d62e6, #5c9bff);
+  /* What is written on a colour: dark on the two that are too light for white. */
+  --m-on-actv-aut: #14181f;
+  --m-on-tper-bo: #14181f;
 }
 
-.motion:not(.ready) > :not(.still),
-.motion.ready > .still {
-  display: none;
+.motion { position: relative; color: var(--m-ink); font-family: var(--m-font); font-size: 1rem; line-height: 1.35; }
+.motion p, .motion ol { margin: 0; padding: 0; max-width: none; }
+.motion button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
+.motion :focus-visible { outline: 2px solid var(--m-ink); outline-offset: 3px; border-radius: 3px; }
+.motion-alt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* Without the script or the recordings the text takes the place of the picture. */
+.motion.plain .motion-alt { position: static; width: auto; height: auto; clip-path: none; }
+.motion.plain > :not(.motion-alt, .motion-credits) { display: none; }
+
+.motion-top { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem 2rem; flex-wrap: wrap; }
+.motion-journeys { display: flex; gap: 1.5rem; }
+.motion .motion-journeys button { padding: 0.375rem 0; font-weight: 550; color: var(--m-quiet); border-bottom: 2px solid transparent; }
+.motion .motion-journeys button[aria-pressed='true'] { color: var(--m-ink); font-weight: 700; border-color: currentColor; }
+.motion .motion-journeys button:hover { color: var(--m-ink); }
+.motion .motion-key { display: flex; gap: 1.25rem; font-size: 0.875rem; color: var(--m-quiet); }
+.motion-key span { display: flex; align-items: center; gap: 3px; }
+.motion-key i { width: 6px; height: 6px; border-radius: 50%; margin-right: 0; }
+.motion-key .ask { width: 9px; height: 9px; background: var(--m-ink); margin-right: 4px; }
+.motion-key .data { background: var(--m-trenitalia); }
+.motion-key .data + .data { background: var(--m-mom-treviso); }
+.motion-key .data + .data + .data { background: var(--m-tper-mx); margin-right: 5px; }
+
+.motion-stage { position: relative; }
+.motion-stage > canvas { display: block; width: 100%; height: 100%; }
+.motion .motion-graphs button {
+  position: absolute; transform: translateX(-50%); text-align: center; white-space: nowrap;
+  font-size: 0.875rem; line-height: 18px; font-weight: 550; color: var(--m-quiet); font-stretch: 92%;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start; min-width: 44px; border-radius: 6px;
 }
+.motion .motion-graphs button.busy, .motion .motion-graphs button.on { color: var(--m-ink); }
+.motion .motion-graphs button.on { font-weight: 700; }
+.motion .motion-graphs button.out { opacity: 0.8; }
+.motion .motion-graphs button.away { opacity: 0.45; }
+.motion .motion-graphs button.below { justify-content: flex-end; }
+.motion .motion-graphs button.heart { border-radius: 50%; color: var(--m-ink); font-size: 1.0625rem; line-height: 1; font-weight: 750; font-stretch: 100%; }
+.motion-graphs .heart span { position: absolute; top: calc(100% + 13px); }
 
-.journeys {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin: 0 0 0.9rem;
-  padding: 0;
-  border: 0;
+.motion-say { text-align: center; min-height: 3.75rem; margin-top: 0.625rem; }
+.motion .say { font-size: 1.5rem; line-height: 1.2; font-weight: 680; font-stretch: 90%; letter-spacing: -0.005em; text-wrap: balance; }
+.motion .more { margin-top: 0.25rem; font-size: 0.9375rem; line-height: 1.5rem; color: var(--m-quiet); font-variant-numeric: tabular-nums; }
+.motion .more button { margin-left: 0.75rem; font-weight: 600; color: var(--m-ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.motion .more button[aria-pressed='true'] { text-decoration: none; font-weight: 750; }
+
+/* The journey: a line with stops. --a and --b are places on it, --p how much is drawn. */
+.motion-trip { position: relative; list-style: none; height: 7.25rem; margin: 0.75rem 0 0 !important; font-variant-numeric: tabular-nums; }
+.motion-trip li { position: absolute; margin: 0; }
+.motion-trip .way { left: calc(var(--a) * 100%); width: calc((var(--b) - var(--a)) * 100%); top: 2.125rem; height: 8px; }
+.motion-trip .way i { position: absolute; inset: 0; background: var(--c); transform: scaleX(var(--p, 0)); transform-origin: 0 50%; }
+.motion-trip .way.walk i { background: radial-gradient(circle, var(--m-ink) 1.75px, transparent 2.25px) 0 50% / 9px 8px repeat-x; clip-path: inset(0 calc(100% - var(--p, 0) * 100%) 0 0); transform: none; }
+.motion-trip .way::before { content: ''; position: absolute; inset: 3px 0; background: var(--m-rule); }
+.motion-trip .way b {
+  position: absolute; left: 50%; bottom: 0.875rem; transform: translateX(-50%) scale(var(--s, 0)); background: var(--c); color: var(--on);
+  font-size: 0.9375rem; line-height: 1.375rem; font-weight: 750; font-stretch: 88%; padding: 0 0.4375rem; border-radius: 3px; white-space: nowrap;
 }
-
-.journeys legend {
-  margin-bottom: 0.5rem;
-  padding: 0;
-  font-weight: 650;
+.motion-trip .stop { left: calc(var(--a) * 100%); top: 0; width: 0; height: 100%; }
+.motion-trip .stop i {
+  position: absolute; left: 0; top: 2.375rem; width: 14px; height: 14px; border-radius: 50%; transform: translate(-50%, -50%) scale(var(--s, 1));
+  background: var(--m-paper); border: 3px solid var(--m-ink); box-sizing: border-box;
 }
-
-.journeys label {
-  position: relative;
-  flex: 1 1 13rem;
-  cursor: pointer;
-}
-
-.journeys input {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.journeys span {
-  display: block;
-  padding: 0.55rem 0.9rem;
-  border: 2px solid var(--rule);
-  font-weight: 650;
-  line-height: 1.3;
-}
-
-.journeys small {
-  display: block;
-  font-size: 0.875rem;
-  font-weight: 400;
-  color: var(--quiet);
-}
-
-.journeys input:checked + span {
-  border-color: #ffcc00;
-  color: #10182a;
-  background: #ffcc00;
-}
-
-.journeys input:checked + span small {
-  color: inherit;
-}
-
-.journeys input:focus-visible + span {
-  outline: 3px solid light-dark(#0b3d91, #ffffff);
-  outline-offset: 2px;
-}
-
-.stage {
-  position: relative;
-  overflow: hidden;
-  color: #fff;
-  background: #0b3d91;
-}
-
-.stage canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.graph {
-  position: absolute;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 9.5rem;
-  margin-left: -4.75rem;
-  padding: calc(2 * var(--r) + 5px) 0 0;
-  border: 0;
-  font: 600 0.8438rem/1.2 Archivo, sans-serif;
-  color: #fff;
-  background: none;
-  cursor: pointer;
-}
-
-.graph .note {
-  min-height: 1.2em;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  color: #ffcc00;
-}
-
-.graph .note span + span {
-  margin-left: 0.3em;
-}
-
-.graph.out {
-  color: #b9c8ea;
-}
-
-.graph.out .note {
-  color: #b9c8ea;
-}
-
-.graph:hover .graph-name {
-  text-decoration: underline;
-}
-
-.graph:focus-visible {
-  outline: 3px solid #ffcc00;
-  outline-offset: 3px;
-}
-
-.zoom {
-  position: absolute;
-  left: 50%;
-  bottom: 0.5rem;
-  display: flex;
-  gap: 0.35rem;
-  transform: translateX(-50%);
-}
-
-.zoom button {
-  min-width: 2.1rem;
-  height: 2.1rem;
-  padding: 0 0.6rem;
-  border: 1px solid #ffffff80;
-  font: 600 0.875rem/1 Archivo, sans-serif;
-  color: #fff;
-  background: #062561;
-  cursor: pointer;
-}
-
-.stage :focus-visible {
-  outline-color: #ffcc00;
-}
-
-.controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.75rem 1rem;
-  color: #fff;
-  background: #062561;
-}
-
-.controls > button {
-  min-height: 2.75rem;
-  padding: 0 1rem;
-  border: 2px solid #fff;
-  font: 650 1rem/1 Archivo, sans-serif;
-  color: #fff;
-  background: none;
-  cursor: pointer;
-}
-
-.controls > .play {
-  min-width: 7.2rem;
-  border-color: #ffcc00;
-  color: #10182a;
-  background: #ffcc00;
-}
-
-.controls > button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.controls :focus-visible {
-  outline-color: #fff;
-}
-
-.track {
-  display: flex;
-  flex: 1 1 24rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.track li {
-  position: relative;
-  flex: 1 1 0;
-  margin: 0;
-}
-
-.track li + li::before {
-  content: '';
-  position: absolute;
-  z-index: 0;
-  top: 0.9rem;
-  right: 50%;
-  width: 100%;
-  height: 3px;
-  background: #ffffff66;
-}
-
-.track button {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  padding: 1.75rem 0 0.15rem;
-  border: 0;
-  font: 500 0.75rem/1.2 Archivo, sans-serif;
-  color: #dbe5ff;
-  background: none;
-  cursor: pointer;
-}
-
-.track button::before {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 0.45rem;
-  width: 0.9rem;
-  height: 0.9rem;
-  border: 3px solid #fff;
-  border-radius: 50%;
-  background: #062561;
-  transform: translateX(-50%);
-}
-
-.track button.past::before {
-  background: #fff;
-}
-
-.track button[aria-current] {
-  font-weight: 700;
-  color: #ffcc00;
-}
-
-.track button[aria-current]::before {
-  border-color: #ffcc00;
-  background: #ffcc00;
-}
-
-.story {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.5rem 2.5rem;
-  min-height: 11rem;
-  padding: 1.1rem 1rem 0.9rem;
-  border: 2px solid #062561;
-  border-top: 0;
-  background: var(--shade);
-}
-
-.telling h2,
-.detail h2 {
-  margin: 0 0 0.4rem;
-  font-size: 1.375rem;
-}
-
-.telling p {
-  max-width: 40rem;
-  margin: 0;
-}
-
-.counters {
-  display: grid;
-  grid-template-columns: repeat(2, auto);
-  gap: 0.35rem 1.75rem;
-  align-content: start;
-  margin: 0;
-}
-
-.counters dt {
-  font-size: 0.875rem;
-  line-height: 1.3;
-  color: var(--quiet);
-}
-
-.counters dd {
-  margin: 0;
-  min-width: 4.5rem;
-  font-size: 1.25rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.3;
-}
-
-.detail {
-  margin-top: 1rem;
-  padding: 1.1rem 1rem 0.25rem;
-  border-left: 5px solid #ffcc00;
-  background: var(--shade);
-}
-
-.detail:has(.board) {
-  padding: 0;
-  border: 0;
-}
-
-.detail .board {
-  margin: 0;
-}
-
-.detail ol {
-  padding-left: 1.2rem;
-  font-size: 0.9688rem;
-}
-
-.detail .now {
-  font-weight: 600;
-}
-
-.recording {
-  max-width: none !important;
-  font-size: 0.8438rem;
-  color: var(--quiet);
-}
-
-.in-words {
-  margin-bottom: 2.5rem;
-}
-
-.in-words details {
-  border-top: 1px solid var(--rule);
-}
-
-.in-words details:last-child {
-  border-bottom: 1px solid var(--rule);
-}
-
-.in-words summary {
-  padding: 0.6rem 0;
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.in-words :is(ol, ul, p) {
-  max-width: 44rem;
-}
-
-.in-words ul {
-  margin: 0.4rem 0 0.6rem;
-  font-size: 0.9375rem;
-}
-
-@media (max-width: 47rem) {
-  .stage.narrow .graph {
-    width: 19%;
-    margin-left: -9.5%;
-    font-size: 0.6875rem;
-    font-stretch: 84%;
-  }
-
-  .stage.narrow .graph-name {
-    font-size: 0;
-  }
-
-  .stage.narrow .graph-name::before {
-    content: attr(data-short);
-    font-size: 0.6875rem;
-  }
-
-  /* The links to the second row pass behind the names of the first. */
-  .stage.narrow :is(.graph-name, .note) {
-    background: #0b3d91;
-  }
-
-  .stage.narrow .note span {
-    display: block;
-    margin: 0;
-  }
-
-  .stage.narrow .zoom {
-    top: 0.4rem;
-    right: 0.4rem;
-    flex-direction: column;
-    bottom: auto;
-    left: auto;
-    transform: none;
-  }
-
-  .stage.narrow .zoom .reset {
-    display: none;
-  }
-
-  .controls {
-    padding: 0.6rem 0.5rem;
-  }
-
-  .controls > button {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-
-  .controls > .play {
-    flex-grow: 2;
-  }
-
-  .track {
-    flex-basis: 100%;
-    overflow-x: auto;
-  }
-
-  .track li {
-    min-width: 3.1rem;
-  }
-
-  /* The words go above the picture, so that both are on the screen at once. */
-  .motion.ready {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .story {
-    display: contents;
-  }
-
-  .telling {
-    order: 1;
-    min-height: 13.2rem;
-    padding: 0.8rem 0.9rem 0.6rem;
-    background: var(--shade);
-  }
-
-  .telling p {
-    font-size: 0.9688rem;
-    line-height: 1.45;
-  }
-
-  .stage {
-    order: 2;
-  }
-
-  .controls {
-    order: 3;
-  }
-
-  .counters {
-    order: 4;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 0.5rem;
-    padding: 0.7rem 0.9rem;
-    background: var(--shade);
-  }
-
-  .detail {
-    order: 5;
-  }
-
-  .journeys small {
-    display: inline;
-    margin-left: 0.4rem;
-  }
-
-  .counters dd {
-    min-width: 0;
-    font-size: 1rem;
-  }
-
-  .counters dt {
-    font-size: 0.75rem;
-  }
-
-  .counters div {
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-  }
-}
+.motion-trip .stop.change i { width: 26px; border-radius: 7px; }
+.motion-trip .stop.dim i { border-color: var(--m-rule); }
+.motion-trip .stop .at { position: absolute; top: 3rem; left: 0; transform: translateX(-50%); display: flex; gap: 0.4375rem; font-size: 1rem; line-height: 1.375rem; font-weight: 700; height: 1.375rem; font-stretch: 92%; }
+.motion-trip .at span:first-child:not(:last-child) { font-weight: 450; color: var(--m-quiet); }
+.motion-trip .stop .name { position: absolute; top: 4.375rem; left: 0; transform: translateX(-50%); width: var(--room); text-align: center; font-size: 0.875rem; line-height: 1.125rem; font-stretch: 90%; color: var(--m-quiet); opacity: var(--o, 1); text-wrap: balance; }
+.motion-trip .stop.end .name { color: var(--m-ink); font-weight: 650; }
+.motion-trip .stop.first .at, .motion-trip .stop.first .name { transform: none; text-align: left; left: -7px; }
+.motion-trip .stop.last .at, .motion-trip .stop.last .name { transform: none; text-align: right; left: auto; right: -7px; }
+
+.motion-trip.crowded { height: 8rem; }
+.motion-trip.crowded .stop .at { gap: 0.1875rem; font-size: 0.75rem; letter-spacing: -0.02em; }
+.motion-trip.crowded .stop .name { font-size: 0.8125rem; }
+
+.motion-time { display: flex; align-items: center; gap: 1rem; margin-top: 0.5rem; }
+.motion .motion-play { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--m-ink); color: var(--m-paper); display: grid; place-items: center; }
+.motion-play svg { width: 20px; height: 20px; fill: currentColor; }
+.motion-wave { position: relative; flex: 1; height: 48px; min-width: 0; }
+.motion-wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.motion-wave input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; appearance: none; background: none; cursor: pointer; }
+.motion-wave input::-webkit-slider-runnable-track { height: 48px; background: none; }
+.motion-wave input::-webkit-slider-thumb { appearance: none; width: 3px; height: 48px; border-radius: 2px; background: var(--m-ink); border: 0; }
+.motion-wave input::-moz-range-track { height: 48px; background: none; }
+.motion-wave input::-moz-range-thumb { width: 3px; height: 48px; border-radius: 2px; background: var(--m-ink); border: 0; }
+.motion .motion-real { flex: none; font-size: 0.875rem; line-height: 1.2; color: var(--m-quiet); }
+.motion .motion-credits { margin-top: 0.75rem; font-size: 0.75rem; line-height: 1.4; color: var(--m-quiet); }
+.motion-credits a { color: inherit; }
+
+/* The answer is complete: the line gets its full weight. */
+.motion-trip .way:not(.walk) i { transition: box-shadow 0.3s; }
+.motion-trip.done .way:not(.walk) i { box-shadow: 0 0 0 1.5px var(--c); }
+
+/* On a phone the journey runs down the page, as on a timetable at a stop. */
+.motion.narrow .motion-top { gap: 0.125rem 1rem; }
+.motion.narrow .motion-journeys { gap: 1.25rem; }
+.motion.narrow .motion-key { font-size: 0.8125rem; }
+.motion.narrow .motion-graphs button { font-size: 0.75rem; line-height: 15px; font-stretch: 84%; }
+.motion.narrow .motion-graphs button.heart { font-size: 0.9375rem; line-height: 1; }
+.motion.narrow .say { font-size: 1.25rem; }
+.motion.narrow .motion-say { min-height: 4.25rem; }
+.motion.narrow .more { font-size: 0.875rem; }
+.motion.narrow .more button { margin-left: 0.5rem; padding: 0.25rem 0; }
+.motion.narrow .motion-trip { height: var(--tall); margin: 0.75rem 0 1.5rem !important; }
+.motion.narrow .motion-trip .way { left: 6.5rem; width: 8px; top: calc(var(--a) * 100%); height: calc((var(--b) - var(--a)) * 100%); }
+.motion.narrow .motion-trip .way::before { inset: 0 3px; }
+.motion.narrow .motion-trip .way i { transform: scaleY(var(--p, 0)); transform-origin: 50% 0; }
+.motion.narrow .motion-trip .way.walk i { background: radial-gradient(circle, var(--m-ink) 1.75px, transparent 2.25px) 50% 0 / 8px 9px repeat-y; clip-path: inset(0 0 calc(100% - var(--p, 0) * 100%) 0); transform: none; }
+.motion.narrow .motion-trip .way b { left: 1.375rem; bottom: auto; top: 50%; transform: translateY(-50%) scale(var(--s, 0)); transform-origin: 0 50%; font-size: 0.875rem; line-height: 1.25rem; }
+.motion.narrow .motion-trip .stop { left: 0; width: 100%; height: 0; top: calc(var(--a) * 100%); }
+.motion.narrow .motion-trip .stop i { left: calc(6.5rem + 4px); top: 0; }
+.motion.narrow .motion-trip .stop.change i { width: 14px; height: 14px; border-radius: 50%; }
+.motion.narrow .motion-trip .stop .at { left: 0; right: auto; width: 5.75rem; top: 0; transform: translateY(-50%); justify-content: flex-end; font-size: 0.9375rem; gap: 0.375rem; }
+.motion.narrow .motion-trip .stop .name { left: 7.875rem; right: 0; top: 0; width: auto; transform: translateY(-50%); text-align: left; font-size: 0.9375rem; }
+.motion.narrow .motion-real { max-width: 4.5rem; font-size: 0.8125rem; }
+.motion.narrow .motion-time { gap: 0.75rem; }

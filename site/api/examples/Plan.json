@@ -1,0 +1,383 @@
+{
+  "request": {
+    "from": {
+      "lat": 49.499,
+      "lon": 5.734
+    },
+    "to": {
+      "lat": 49.5996,
+      "lon": 6.134
+    },
+    "departure": "2027-01-12T08:00:00+01:00"
+  },
+  "response": {
+    "itineraries": [
+      {
+        "departure": "2027-01-12T08:02:34+01:00",
+        "arrival": "2027-01-12T09:27:40+01:00",
+        "durationS": 5106,
+        "transfers": 1,
+        "walkDistanceM": 425,
+        "legs": [
+          {
+            "mode": "MODE_WALK",
+            "from": {
+              "name": "Origin",
+              "lat": 49.499,
+              "lon": 5.734
+            },
+            "to": {
+              "name": "Abbé D'ollières",
+              "lat": 49.499991,
+              "lon": 5.735216,
+              "feedId": "longwy",
+              "stopId": "STP-2202R"
+            },
+            "departure": "2027-01-12T08:02:34+01:00",
+            "arrival": "2027-01-12T08:06:00+01:00",
+            "durationS": 206,
+            "distanceM": 267,
+            "geometry": {
+              "points": "wwbmHo|~a@@uADAFEDGDIp@_..."
+            }
+          },
+          {
+            "mode": "MODE_BUS",
+            "from": {
+              "name": "Abbé D'ollières",
+              "lat": 49.499991,
+              "lon": 5.735216,
+              "feedId": "longwy",
+              "stopId": "STP-2202R"
+            },
+            "to": {
+              "name": "PEM Gare",
+              "lat": 49.51336,
+              "lon": 5.76991,
+              "feedId": "longwy",
+              "stopId": "STP-2201R"
+            },
+            "departure": "2027-01-12T08:06:00+01:00",
+            "arrival": "2027-01-12T08:25:00+01:00",
+            "durationS": 1140,
+            "distanceM": 5489,
+            "geometry": {
+              "points": "}}bmHcd_b@gVlFkQiHcc@_Be..."
+            },
+            "feedId": "longwy",
+            "tripId": "ebc39ad1-bce6-43aa-bea3-f6c05ef5827b",
+            "headsign": "P.E.M-E1",
+            "route": {
+              "feedId": "longwy",
+              "routeId": "E",
+              "shortName": "E",
+              "longName": "P.E.M - Longwy-Haut  Place Darche Mercy",
+              "mode": "MODE_BUS",
+              "routeType": 3,
+              "agencyName": "TGL",
+              "color": "#E9511D",
+              "textColor": "#FFFFFF"
+            },
+            "intermediateStops": [
+              {
+                "stopId": "1505R",
+                "name": "Ecole Jean Macé",
+                "lat": 49.503705,
+                "lon": 5.734031,
+                "arrival": "2027-01-12T08:07:00+01:00",
+                "departure": "2027-01-12T08:07:00+01:00"
+              },
+              {
+                "stopId": "gendarlR",
+                "name": "Gendarmerie Lexy",
+                "lat": 49.506645,
+                "lon": 5.735518,
+                "arrival": "2027-01-12T08:08:00+01:00",
+                "departure": "2027-01-12T08:08:00+01:00"
+              }
+            ],
+            "serviceDate": "2027-01-12",
+            "fromIndex": 20,
+            "toIndex": 34,
+            "geometryFollowsLine": true
+          },
+          {
+            "mode": "MODE_WALK",
+            "from": {
+              "name": "PEM Gare",
+              "lat": 49.51336,
+              "lon": 5.76991,
+              "feedId": "longwy",
+              "stopId": "STP-2201R"
+            },
+            "to": {
+              "name": "Longwy, Gare",
+              "lat": 49.512968,
+              "lon": 5.769383,
+              "feedId": "luxembourg",
+              "stopId": "LU::Quay:400015601_MMCdT::"
+            },
+            "departure": "2027-01-12T08:25:00+01:00",
+            "arrival": "2027-01-12T08:26:22+01:00",
+            "durationS": 82,
+            "distanceM": 106,
+            "geometry": {
+              "points": "oqemH}|eb@AGOFBRHJf@NXER..."
+            }
+          },
+          {
+            "mode": "MODE_RAIL",
+            "from": {
+              "name": "Longwy, Gare",
+              "lat": 49.512968,
+              "lon": 5.769383,
+              "feedId": "luxembourg",
+              "stopId": "LU::Quay:400015601_MMCdT::"
+            },
+            "to": {
+              "name": "Luxembourg, Gare Centrale",
+              "lat": 49.600011,
+              "lon": 6.134141,
+              "feedId": "luxembourg",
+              "stopId": "LU::Quay:200443800_MMCdT::"
+            },
+            "departure": "2027-01-12T08:50:00+01:00",
+            "arrival": "2027-01-12T09:27:00+01:00",
+            "durationS": 2220,
+            "distanceM": 30358,
+            "geometry": {
+              "points": "aoemHsyeb@?NUGo@S{Ag@mC{..."
+            },
+            "feedId": "luxembourg",
+            "tripId": "LU::ServiceJourney:24990427_0::",
+            "headsign": "Luxembourg, Gare Centrale",
+            "route": {
+              "feedId": "luxembourg",
+              "routeId": "LU::Line:300::",
+              "shortName": "RE",
+              "mode": "MODE_RAIL",
+              "routeType": 2,
+              "agencyName": "CFL"
+            },
+            "intermediateStops": [
+              {
+                "stopId": "LU::Quay:400015401_MMCdT::",
+                "name": "Rodange-Gr.",
+                "lat": 49.543224,
+                "lon": 5.810469,
+                "arrival": "2027-01-12T08:55:00+01:00",
+                "departure": "2027-01-12T08:55:00+01:00"
+              },
+              {
+                "stopId": "LU::Quay:220905601_MMCdT::",
+                "name": "Rodange, Gare",
+                "lat": 49.551204,
+                "lon": 5.84488,
+                "arrival": "2027-01-12T08:58:00+01:00",
+                "departure": "2027-01-12T09:00:00+01:00"
+              }
+            ],
+            "serviceDate": "2027-01-12",
+            "fromIndex": 0,
+            "toIndex": 7,
+            "geometryFollowsLine": true
+          }
+        ]
+      },
+      {
+        "departure": "2027-01-12T08:30:36+01:00",
+        "arrival": "2027-01-12T10:10:40+01:00",
+        "durationS": 6004,
+        "transfers": 2,
+        "walkDistanceM": 357,
+        "legs": [
+          {
+            "mode": "MODE_WALK",
+            "from": {
+              "name": "Origin",
+              "lat": 49.499,
+              "lon": 5.734
+            },
+            "to": {
+              "name": "Abbé D'ollières",
+              "lat": 49.499959,
+              "lon": 5.735221,
+              "feedId": "longwy",
+              "stopId": "STP-2202A"
+            },
+            "departure": "2027-01-12T08:30:36+01:00",
+            "arrival": "2027-01-12T08:34:00+01:00",
+            "durationS": 204,
+            "distanceM": 264,
+            "geometry": {
+              "points": "wwbmHo|~a@@uADAFEDGDIp@_..."
+            }
+          },
+          {
+            "mode": "MODE_BUS",
+            "from": {
+              "name": "Abbé D'ollières",
+              "lat": 49.499959,
+              "lon": 5.735221,
+              "feedId": "longwy",
+              "stopId": "STP-2202A"
+            },
+            "to": {
+              "name": "Longwy-Haut Place Darche (Mercy)",
+              "lat": 49.52397,
+              "lon": 5.7645,
+              "feedId": "longwy",
+              "stopId": "99155A"
+            },
+            "departure": "2027-01-12T08:34:00+01:00",
+            "arrival": "2027-01-12T08:53:00+01:00",
+            "durationS": 1140,
+            "distanceM": 8591,
+            "geometry": {
+              "points": "w}bmHcd_b@xNv\\cJfTkLvOwJ..."
+            },
+            "feedId": "longwy",
+            "tripId": "8eb60bf2-e9af-4c92-aa89-f1ba3ab0eaac",
+            "headsign": "Place Darche Mercy-SCE1",
+            "route": {
+              "feedId": "longwy",
+              "routeId": "E",
+              "shortName": "E",
+              "longName": "P.E.M - Longwy-Haut  Place Darche Mercy",
+              "mode": "MODE_BUS",
+              "routeType": 3,
+              "agencyName": "TGL",
+              "color": "#E9511D",
+              "textColor": "#FFFFFF"
+            },
+            "intermediateStops": [
+              {
+                "stopId": "14010",
+                "name": "Collège Emile Gallé",
+                "lat": 49.497432,
+                "lon": 5.730463,
+                "arrival": "2027-01-12T08:35:00+01:00",
+                "departure": "2027-01-12T08:35:00+01:00"
+              },
+              {
+                "stopId": "lexycarA",
+                "name": "Lexy Carrefour",
+                "lat": 49.499211,
+                "lon": 5.727055,
+                "arrival": "2027-01-12T08:35:00+01:00",
+                "departure": "2027-01-12T08:35:00+01:00"
+              }
+            ],
+            "serviceDate": "2027-01-12",
+            "fromIndex": 14,
+            "toIndex": 34,
+            "geometryFollowsLine": true
+          },
+          {
+            "mode": "MODE_WALK",
+            "from": {
+              "name": "Longwy-Haut Place Darche (Mercy)",
+              "lat": 49.52397,
+              "lon": 5.7645,
+              "feedId": "longwy",
+              "stopId": "99155A"
+            },
+            "to": {
+              "name": "Longwy, Place Darche",
+              "lat": 49.523982,
+              "lon": 5.764621,
+              "feedId": "luxembourg",
+              "stopId": "LU::Quay:400003002_MMCdT::"
+            },
+            "departure": "2027-01-12T08:53:00+01:00",
+            "arrival": "2027-01-12T08:53:09+01:00",
+            "durationS": 9,
+            "distanceM": 11,
+            "geometry": {
+              "points": "ysgmHc{db@?AC?@U"
+            }
+          },
+          {
+            "mode": "MODE_BUS",
+            "from": {
+              "name": "Longwy, Place Darche",
+              "lat": 49.523982,
+              "lon": 5.764621,
+              "feedId": "luxembourg",
+              "stopId": "LU::Quay:400003002_MMCdT::"
+            },
+            "to": {
+              "name": "Rodange, Gare routière",
+              "lat": 49.55113,
+              "lon": 5.844511,
+              "feedId": "luxembourg",
+              "stopId": "LU::Quay:220903102_MMCdT::"
+            },
+            "departure": "2027-01-12T09:07:30+01:00",
+            "arrival": "2027-01-12T09:24:05+01:00",
+            "durationS": 995,
+            "distanceM": 10346,
+            "geometry": {
+              "points": "{sgmH{{db@ATE?YC[AQAuBKg..."
+            },
+            "feedId": "luxembourg",
+            "tripId": "LU::ServiceJourney:24944742_0::",
+            "headsign": "Rodange, Gare routière",
+            "route": {
+              "feedId": "luxembourg",
+              "routeId": "LU::Line:3225::",
+              "shortName": "732",
+              "mode": "MODE_BUS",
+              "routeType": 3,
+              "agencyName": "RGTR"
+            },
+            "intermediateStops": [
+              {
+                "stopId": "LU::Quay:400002902_MMCdT::",
+                "name": "Longwy, 8 mai 45",
+                "lat": 49.526407,
+                "lon": 5.764792,
+                "arrival": "2027-01-12T09:08:25+01:00",
+                "departure": "2027-01-12T09:08:25+01:00"
+              },
+              {
+                "stopId": "LU::Quay:400016902_MMCdT::",
+                "name": "Longwy, Vauban",
+                "lat": 49.528934,
+                "lon": 5.763146,
+                "arrival": "2027-01-12T09:08:45+01:00",
+                "departure": "2027-01-12T09:08:45+01:00"
+              }
+            ],
+            "serviceDate": "2027-01-12",
+            "fromIndex": 15,
+            "toIndex": 29,
+            "geometryFollowsLine": true
+          }
+        ]
+      }
+    ],
+    "timing": {
+      "totalMs": 5,
+      "graphMs": 4,
+      "graphWallMs": 4,
+      "graphCalls": 17,
+      "rounds": 21,
+      "graphs": [
+        {
+          "feedId": "luxembourg",
+          "role": "ROLE_ENDPOINT",
+          "status": "STATUS_USED",
+          "calls": 10,
+          "ms": 3
+        },
+        {
+          "feedId": "longwy",
+          "role": "ROLE_ENDPOINT",
+          "status": "STATUS_USED",
+          "calls": 7
+        }
+      ]
+    }
+  }
+}

@@ -32,7 +32,7 @@ const DEPARTURE: &str = "2026-12-16T08:00:00+01:00";
 const PIAZZALE_ROMA: [f64; 2] = [12.3197, 45.4381];
 /// Corso Garibaldi, ~600 m from Padova station. Piazza dei Signori is
 /// ~1.2 km from the station and the MOM autostazione, beyond the 1 km
-/// egress walk, and there is no Padova city-bus feed (docs/feeds.md).
+/// egress walk, and there is no Padova city-bus feed (feeds/README.md).
 const PADOVA_CENTRO: [f64; 2] = [11.8790, 45.4122];
 const MESTRE_CENTRO: [f64; 2] = [12.2420, 45.4930]; // Piazza Ferretto
 const MESTRE_STATION: [f64; 2] = [12.2318, 45.4825];

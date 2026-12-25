@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 330"><style>text{font-family:'Atkinson Hyperlegible Next','Helvetica Neue',Arial,sans-serif;font-size:16px}.b{font-weight:650}.m{font-family:'Atkinson Hyperlegible Mono',Menlo,Consolas,monospace;font-size:14.5px}.q{font-size:15px}path,line,polyline{fill:none}.box,.stop{stroke-width:2}.arrow{stroke-width:1.8}.walk{stroke-width:3;stroke-dasharray:0.1 7;stroke-linecap:round}.street{stroke-width:1.5}.n{stroke-width:5;stroke-linecap:round;stroke-linejoin:round}.bg,.box{fill:#ffffff}.area{fill:#f3f5f8}.box{stroke:#1a2230}.area{stroke:#dce1e8}text{fill:#1a2230}.q{fill:#566173}.arrow,.head{stroke:#1a2230}.walk{stroke:#566173}.street{stroke:#dce1e8}.stop{fill:#ffffff;stroke:#1a2230}.n1{stroke:#c43d50}.f1{fill:#c43d50}.n2{stroke:#007a86}.f2{fill:#007a86}.n3{stroke:#7b52ab}.f3{fill:#7b52ab}.n4{stroke:#a85f00}.f4{fill:#a85f00}.nq{stroke:#566173}.ni{stroke:#1554b5}text.on{fill:#ffffff}@media (prefers-color-scheme:dark){.bg,.box{fill:#14181f}.area{fill:#1d232c}.box{stroke:#e4e8ee}.area{stroke:#333c49}text{fill:#e4e8ee}.q{fill:#a3adbb}.arrow,.head{stroke:#e4e8ee}.walk{stroke:#a3adbb}.street{stroke:#333c49}.stop{fill:#14181f;stroke:#e4e8ee}.n1{stroke:#ff8c98}.f1{fill:#ff8c98}.n2{stroke:#56c5d0}.f2{fill:#56c5d0}.n3{stroke:#bb9af0}.f3{fill:#bb9af0}.n4{stroke:#f0b04f}.f4{fill:#f0b04f}.nq{stroke:#a3adbb}.ni{stroke:#93b8ff}text.on{fill:#14181f}}</style><rect width="880" height="330" class="bg"/>
+<rect x="10" y="10" width="276" height="236" rx="8" class="area"/>
+<text x="28" y="38" class="b">Round 1</text>
+<path d="M48 172L93 154" class="n n2"/>
+<path d="M93 154L138 142" class="n n2"/>
+<circle cx="48" cy="172" r="6" class="stop"/>
+<circle cx="93" cy="154" r="6" class="stop"/>
+<circle cx="138" cy="142" r="6" class="stop"/>
+<circle cx="146" cy="120" r="4" class="street" style="fill:none"/>
+<circle cx="198" cy="108" r="4" class="street" style="fill:none"/>
+<circle cx="253" cy="86" r="4" class="street" style="fill:none"/>
+<text x="34" y="156" class="q">village</text>
+<text x="253" y="70" class="q" text-anchor="middle">city</text>
+<text x="28" y="212" class="q">the core asks what stops</text>
+<text x="28" y="233" class="q">near the village: a bus</text>
+<rect x="38" y="284" width="100" height="36" rx="8" class="box"/>
+<path d="M52 302H72" class="n n2"/>
+<text x="82" y="307" class="q">buses</text>
+<path d="M78 248L78 281" class="arrow"/>
+<path d="M73.4 273.3L78 281L82.6 273.3" class="arrow"/>
+<path d="M98 283L98 250" class="arrow"/>
+<path d="M102.6 257.7L98 250L93.4 257.7" class="arrow"/>
+<rect x="162" y="284" width="100" height="36" rx="8" class="box"/>
+<path d="M176 302H196" class="n n1"/>
+<text x="206" y="307" class="q">trains</text>
+<rect x="302" y="10" width="276" height="236" rx="8" class="area"/>
+<text x="320" y="38" class="b">Round 2</text>
+<path d="M340 172L385 154" class="n n2"/>
+<path d="M385 154L430 142" class="n n2"/>
+<path d="M432 136L438 126" class="walk"/>
+<path d="M438 120L490 108" class="n n1"/>
+<path d="M490 108L545 86" class="n n1"/>
+<circle cx="340" cy="172" r="6" class="stop"/>
+<circle cx="385" cy="154" r="6" class="stop"/>
+<circle cx="430" cy="142" r="6" class="stop"/>
+<circle cx="438" cy="120" r="6" class="stop"/>
+<circle cx="490" cy="108" r="6" class="stop"/>
+<circle cx="545" cy="86" r="6" class="stop"/>
+<text x="545" y="70" class="q" text-anchor="middle">city</text>
+<text x="320" y="212" class="q">what stops where the bus</text>
+<text x="320" y="233" class="q">goes, or a walk away: a train</text>
+<rect x="330" y="284" width="100" height="36" rx="8" class="box"/>
+<path d="M344 302H364" class="n n2"/>
+<text x="374" y="307" class="q">buses</text>
+<path d="M370 248L370 281" class="arrow"/>
+<path d="M365.4 273.3L370 281L374.6 273.3" class="arrow"/>
+<path d="M390 283L390 250" class="arrow"/>
+<path d="M394.6 257.7L390 250L385.4 257.7" class="arrow"/>
+<rect x="454" y="284" width="100" height="36" rx="8" class="box"/>
+<path d="M468 302H488" class="n n1"/>
+<text x="498" y="307" class="q">trains</text>
+<path d="M494 248L494 281" class="arrow"/>
+<path d="M489.4 273.3L494 281L498.6 273.3" class="arrow"/>
+<path d="M514 283L514 250" class="arrow"/>
+<path d="M518.6 257.7L514 250L509.4 257.7" class="arrow"/>
+<rect x="594" y="10" width="276" height="236" rx="8" class="area"/>
+<text x="612" y="38" class="b">Round 3</text>
+<path d="M632 172L677 154" class="n n2"/>
+<path d="M677 154L722 142" class="n n2"/>
+<path d="M724 136L730 126" class="walk"/>
+<path d="M730 120L782 108" class="n n1"/>
+<path d="M782 108L837 86" class="n n1"/>
+<circle cx="632" cy="172" r="6" class="stop"/>
+<circle cx="677" cy="154" r="6" class="stop"/>
+<circle cx="722" cy="142" r="6" class="stop"/>
+<circle cx="730" cy="120" r="6" class="stop"/>
+<circle cx="782" cy="108" r="6" class="stop"/>
+<circle cx="837" cy="86" r="6" class="stop"/>
+<text x="837" y="70" class="q" text-anchor="middle">city</text>
+<text x="612" y="212" class="q">the city is reached, and</text>
+<text x="612" y="233" class="q">nothing arrives earlier</text>
+<rect x="622" y="284" width="100" height="36" rx="8" class="box"/>
+<path d="M636 302H656" class="n n2"/>
+<text x="666" y="307" class="q">buses</text>
+<rect x="746" y="284" width="100" height="36" rx="8" class="box"/>
+<path d="M760 302H780" class="n n1"/>
+<text x="790" y="307" class="q">trains</text>
+<path d="M786 248L786 281" class="arrow"/>
+<path d="M781.4 273.3L786 281L790.6 273.3" class="arrow"/>
+<path d="M806 283L806 250" class="arrow"/>
+<path d="M810.6 257.7L806 250L801.4 257.7" class="arrow"/>
+</svg>

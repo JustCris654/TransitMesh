@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 330"><style>text{font-family:'Atkinson Hyperlegible Next','Helvetica Neue',Arial,sans-serif;font-size:16px}.b{font-weight:650}.m{font-family:'Atkinson Hyperlegible Mono',Menlo,Consolas,monospace;font-size:14.5px}.q{font-size:15px}path,line,polyline{fill:none}.box,.stop{stroke-width:2}.arrow{stroke-width:1.8}.walk{stroke-width:3;stroke-dasharray:0.1 7;stroke-linecap:round}.street{stroke-width:1.5}.n{stroke-width:5;stroke-linecap:round;stroke-linejoin:round}.bg,.box{fill:#ffffff}.area{fill:#f3f5f8}.box{stroke:#1a2230}.area{stroke:#dce1e8}text{fill:#1a2230}.q{fill:#566173}.arrow,.head{stroke:#1a2230}.walk{stroke:#566173}.street{stroke:#dce1e8}.stop{fill:#ffffff;stroke:#1a2230}.n1{stroke:#c43d50}.f1{fill:#c43d50}.n2{stroke:#007a86}.f2{fill:#007a86}.n3{stroke:#7b52ab}.f3{fill:#7b52ab}.n4{stroke:#a85f00}.f4{fill:#a85f00}.nq{stroke:#566173}.ni{stroke:#1554b5}text.on{fill:#ffffff}@media (prefers-color-scheme:dark){.bg,.box{fill:#14181f}.area{fill:#1d232c}.box{stroke:#e4e8ee}.area{stroke:#333c49}text{fill:#e4e8ee}.q{fill:#a3adbb}.arrow,.head{stroke:#e4e8ee}.walk{stroke:#a3adbb}.street{stroke:#333c49}.stop{fill:#14181f;stroke:#e4e8ee}.n1{stroke:#ff8c98}.f1{fill:#ff8c98}.n2{stroke:#56c5d0}.f2{fill:#56c5d0}.n3{stroke:#bb9af0}.f3{fill:#bb9af0}.n4{stroke:#f0b04f}.f4{fill:#f0b04f}.nq{stroke:#a3adbb}.ni{stroke:#93b8ff}text.on{fill:#14181f}}</style><rect width="880" height="330" class="bg"/>
+<rect x="10" y="22" width="250" height="76" rx="8" class="box"/>
+<path d="M26 42V78" class="n n1"/>
+<text x="44" y="55" class="b">luxembourg</text>
+<text x="44" y="79" class="q">A graph with a NeTEx file</text>
+<rect x="10" y="122" width="250" height="76" rx="8" class="box"/>
+<path d="M26 142V178" class="n n2"/>
+<text x="44" y="155" class="b">longwy</text>
+<text x="44" y="179" class="q">A graph with a GTFS file</text>
+<rect x="10" y="222" width="250" height="76" rx="8" class="box" stroke-dasharray="6 6" style="fill:none"/>
+<text x="44" y="255" class="b">your next network</text>
+<text x="44" y="279" class="q">joins while the rest runs</text>
+<path d="M260 60L318 92" class="arrow"/>
+<path d="M309.0 92.3L318 92L313.5 84.2" class="arrow"/>
+<path d="M260 160L318 160" class="arrow"/>
+<path d="M310.3 164.6L318 160L310.3 155.4" class="arrow"/>
+<path d="M260 260L318 226" class="walk"/>
+<rect x="322" y="22" width="340" height="276" rx="8" class="box"/>
+<text x="342" y="52" class="b">The core</text>
+<text x="342" y="75" class="q">streets, and the search</text>
+<path d="M380 96V282" class="street"/>
+<path d="M430 96V282" class="street"/>
+<path d="M490 96V282" class="street"/>
+<path d="M545 96V282" class="street"/>
+<path d="M600 96V282" class="street"/>
+<path d="M336 124H648" class="street"/>
+<path d="M336 160H648" class="street"/>
+<path d="M336 205H648" class="street"/>
+<path d="M336 250H648" class="street"/>
+<path d="M352 250L430 250L490 205L530 205" class="n n2"/>
+<path d="M548 170L548 160L600 124L640 124" class="n n1"/>
+<path d="M548 170L548 180" class="n n1"/>
+<path d="M533 200L546 184" class="walk"/>
+<circle cx="352" cy="250" r="6" class="stop"/>
+<circle cx="430" cy="250" r="6" class="stop"/>
+<circle cx="490" cy="205" r="6" class="stop"/>
+<circle cx="530" cy="205" r="6" class="stop"/>
+<circle cx="548" cy="180" r="6" class="stop"/>
+<circle cx="600" cy="124" r="6" class="stop"/>
+<circle cx="640" cy="124" r="6" class="stop"/>
+<rect x="740" y="112" width="130" height="92" rx="8" class="box"/>
+<text x="805" y="153" class="b" text-anchor="middle">Your app</text>
+<text x="805" y="177" class="q" text-anchor="middle">or the web app</text>
+<path d="M740 142L666 142" class="arrow"/>
+<path d="M673.7 137.4L666 142L673.7 146.6" class="arrow"/>
+<path d="M666 174L740 174" class="arrow"/>
+<path d="M732.3 178.6L740 174L732.3 169.4" class="arrow"/>
+<text x="702" y="130" class="q" text-anchor="middle">plan?</text>
+<text x="702" y="196" class="q" text-anchor="middle">journeys</text>
+</svg>
