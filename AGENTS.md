@@ -1,12 +1,22 @@
 # AGENTS.md
 
-This file provides guidance to coding agents when working with code in this repository.
+## Writing
+
+Use natural, precise technical English in documentation, code comments, commit messages, pull requests and prompts or briefs for other agents.
+Use standard domain terms and direct sentences. Name the actor and state the condition.
+Avoid literal translations and circumlocutions. Write “transfer” for “change of vehicles”, “snapshot” for “picture” and “the graph returns” for “the graph gives back”.
+Keep UI strings and user-facing errors in Italian.
 
 ## Project
 
-TransitMesh is a prototype interregional journey planner: a Rust workspace (`contract/`, `proto/`, `core/`, `graph/`, MSRV 1.83) plus a Vite + React + MapLibre frontend (`web/`, Node 22+). The only workflow in the repo builds the site (`.github/workflows/site.yml`); the checks below are run by hand.
+TransitMesh is a prototype interregional journey planner. The Rust workspace (`contract/`, `proto/`, `core/`, `graph/`) has an MSRV of 1.83. The Vite, React and MapLibre frontend (`web/`) uses Node 22.12 or later. The repository's only workflow (`.github/workflows/site.yml`) builds the documentation site. Run the checks below manually.
 
-`docs/` is the documentation and the source of the site: the pages at its top are the guide for whoever runs TransitMesh over their own data, `docs/internals/` says how it works (`index.md` is the architecture, `search.md` explains the search, `hot-reload.md` the planner generations). The Italian catalogs and Compose files are an example with many networks and what the project is tested with: `feeds/README.md` describes them, the guide does not depend on them. `docs/contracts.md` is the normative API specification. `core/README.md`, `graph/README.md` and `web/README.md` hold component details and measured numbers. Each fact lives in one of these places; the others link to it.
+`docs/` is the source for the site. Keep each fact in one place and link to it from other documents.
+
+- The top-level guide explains how to run TransitMesh with your own data. `docs/contracts.md` is the normative API specification.
+- `docs/internals/` covers the architecture (`index.md`), journey search (`search.md`) and planner generations (`hot-reload.md`).
+- `feeds/README.md` describes the Italian catalogues and Compose files. These provide a multi-network example and test data. The guide works independently of them.
+- `core/README.md`, `graph/README.md` and `web/README.md` cover component details and measurements.
 
 ## Commands
 
@@ -20,7 +30,7 @@ cargo test -p tm-core --test plan_transit <test_name>   # one test
 cargo test -p tm-core registry::                        # unit tests of one module
 ```
 
-Tests on real data are `#[ignore]` and need `data/` (see "Running the stack" below):
+The following tests use real data and carry the `#[ignore]` attribute. Populate `data/` first (see "Running the stack" below).
 
 ```bash
 cargo test --release -p tm-core --test interregional_real -- --ignored --nocapture --test-threads 1
@@ -28,9 +38,9 @@ cargo test --release -p tm-core --test real_extract -- --ignored --nocapture
 cargo test --release -p tm-graph --test regional_smoke -- --ignored --nocapture
 ```
 
-`graph/tests/actv_smoke.rs` is not ignored: it runs when `data/gtfs/actv_aut.zip` exists (about 20 s in a debug build) and is skipped otherwise.
+`graph/tests/actv_smoke.rs` runs automatically if `data/gtfs/actv_aut.zip` exists and skips the test otherwise. The ACTV test took about 20 s in a debug build according to the estimate published on 17 December 2026. The hardware and build revision were not recorded.
 
-Dependency updates must keep `Cargo.lock` compatible with Rust 1.83:
+Keep `Cargo.lock` compatible with Rust 1.83. Update dependencies with
 `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo +stable update`.
 
 ### Web (`cd web`)
@@ -67,14 +77,14 @@ npm run preview                         # http://127.0.0.1:4180/TransitMesh/
 
 ### Running the stack
 
-Without any downloaded data (mock graph plus the test street grid):
+To run the mock graph and the test street grid without downloading data, start each process in a separate terminal.
 
 ```bash
 cargo run -p tm-core --bin tm-mock-graph                                  # fake graph on 127.0.0.1:8081
 TM_OSM_PATH=core/tests/fixtures/grid.osm.pbf cargo run -p tm-core         # core on :8080
 ```
 
-With real data:
+For real data, download the files once, then choose a native or containerised stack.
 
 ```bash
 scripts/fetch-data.sh        # once; needs curl, unzip, python3, osmium-tool; writes the gitignored data/
@@ -83,78 +93,80 @@ FEEDS=actv-aut,trenitalia-veneto scripts/dev.sh
 docker compose up --build    # same stack in containers (feeds/catalog.json)
 ```
 
-The whole-Italy stack uses `CATALOG=feeds/italy.json scripts/fetch-data.sh` and `docker compose -f docker-compose.italy.yml up --build` (44 feeds, data in `data/italy/`). `scripts/feeds.py renew` (nightly, `docs/deploy.md`) replaces the timetables that have a new edition. Benchmarks: `bench/README.md`.
+For nationwide coverage in Italy, run `CATALOG=feeds/italy.json scripts/fetch-data.sh` and `docker compose -f docker-compose.italy.yml up --build` (44 feeds in `data/italy/`). Schedule `scripts/feeds.py renew` nightly to update timetables as publishers release them (see `docs/deploy.md`). See `bench/README.md` for benchmarks.
 
 ## Architecture
 
-Three kinds of process, with a strict split of responsibilities:
+Keep the responsibilities of the core, graphs and web app separate.
 
-- **`tm-core`** (`core/`, Axum, `:8080`) owns the OSM street network and runs the search. It links the stops of every graph into one index space, precomputes walk transfers inside and between graphs, selects the graphs relevant to a request, and runs one RAPTOR search over all of them. It never reads GTFS or NeTEx. `tm-graph` appears in its `dev-dependencies` only for tests that run real graph services in process (`tests/grpc_mobility.rs`, `tests/grpc_realtime.rs` and the ignored real-data tests) and the `ingest` example.
-- **`tm-graph`** (`graph/`, Axum, `:8081..`) is one process per GTFS or NeTEx feed. It loads the feed into memory (`gtfs.rs` and `netex.rs` fill the same `Tables` of `feed.rs`), builds FIFO (non-overtaking) patterns and answers read-only `/v1/*` queries. The loaded `Feed` never changes; with `--realtime` the graph polls GTFS Realtime and SIRI sources and lays them over it (see "Real time"). It holds no street data, computes no transfers and runs no search.
-- **`tm-contract`** (`contract/`) holds the wire types of both HTTP APIs and of `/admin/graphs`, and the JSON/rkyv negotiation of the graph API (`http.rs`, `wire.rs`).
-- **`tm-proto`** (`proto/`) holds the `.proto` files of the public gRPC API and the code generated from them.
-- **`web/`** talks to `tm-core` with gRPC-web (`PlannerService`, and what it needs of `MobilityService`, `RealtimeService` and `SharingService`). Of these only `GetInfo`, `Plan` and `ListStopsInBbox` are required: without the others the app leaves out what they show. `web/src/api/client.ts` is the only module that knows the wire format; the rest of the app uses the types of `web/src/api/contract.ts`. Addresses come from an optional Pelias geocoder, called by `web/src/api/geocoder.ts` alone: no geocoding goes into the core, and the search of stops must work without it.
+- **`tm-core`** (`core/`, Axum, `:8080`) owns the OpenStreetMap (OSM) street network and runs the search. The core assigns stops across all graphs a common set of indices, precomputes walking transfers within and between graphs, selects the graphs relevant to each request and runs RAPTOR across them. The core never reads GTFS or NeTEx. Keep `tm-graph` in `dev-dependencies` only. Tests that run graph services in process (`tests/grpc_mobility.rs`, `tests/grpc_realtime.rs` and the ignored tests with real data) and the `ingest` example use it.
+- **`tm-graph`** (`graph/`, Axum, `:8081..`) serves one timetable dataset (feed) per process. The GTFS and NeTEx importers (`gtfs.rs` and `netex.rs`) populate the same in-memory `Tables` in `feed.rs`. The graph builds FIFO patterns, in which trips follow the same stop sequence without overtaking, and serves read-only `/v1/*` queries. The loaded `Feed` is immutable. With `--realtime`, the graph polls GTFS Realtime and SIRI sources and builds an overlay (see "Real-time data"). Graphs store no street data, compute no transfers and run no searches.
+- **`tm-contract`** (`contract/`) defines the wire types for both HTTP APIs and `/admin/graphs`. It handles JSON/rkyv content negotiation for the graph API (`http.rs`, `wire.rs`).
+- **`tm-proto`** (`proto/`) contains the public gRPC API definitions (`.proto` files) and the code generated from them.
+- **`web/`** calls `tm-core` over gRPC-web (`PlannerService` and selected methods of `MobilityService`, `RealtimeService` and `SharingService`). Only `GetInfo`, `Plan` and `ListStopsInBbox` are required. The app hides features that depend on unavailable methods. Confine wire format handling to `web/src/api/client.ts`. Use the types in `web/src/api/contract.ts` elsewhere. Only `web/src/api/geocoder.ts` calls the optional Pelias geocoder for addresses. Keep geocoding out of the core. Stop search must work without a geocoder.
 
-### `/plan` flow (`core/src/planner.rs`, `raptor.rs`, `plan.rs`)
+### `/plan` request flow (`core/src/planner.rs`, `raptor.rs`, `plan.rs`)
 
-1. Snap origin and destination to the street graph, find access and egress stops with a bounded Dijkstra, compute the direct walk with A* (`walk.rs`, `street.rs`). An end can be a place (`from_place`, `to_place`): all its stops (`stop_search.rs`) are access or egress stops without a walk.
-2. Select graphs (`graphs.rs`): endpoint graphs near either end, plus bridge graphs reached by BFS over graph adjacency that have stops inside the origin-destination corridor.
-3. Check `GET /v1/calendar` per graph (cached per date in the core).
-4. RAPTOR rounds. Each round sends one `POST /v1/patterns-by-stops` per graph, in parallel, only for newly marked stops and excluding patterns already held. The patterns live in a per-request `PatternStore`.
-5. A search back from each arrival gives its latest departure, without graph calls. Later departures repeat the pair of searches and ask the graphs only for new stops. When the hours of timetable held are too few, one call per graph adds the missing ones and the search repeats. `arrive_by` runs the same in a mirror.
-6. One `POST /v1/trip-segments` per graph for the geometry, the real-time state and the alerts of the rides that were kept.
+1. The core snaps the origin and destination to the street graph, finds access and egress stops with a bounded Dijkstra search and computes the direct walking route with A* (`walk.rs`, `street.rs`). A place groups stops that represent the same station or stop (`stop_search.rs`). If the request specifies a place (`from_place` or `to_place`), all its stops qualify for access or egress without a walk.
+2. The core selects graphs near the origin or destination. A breadth-first search of the graph adjacency list finds bridge graphs with stops in the corridor between them (`graphs.rs`).
+3. The core checks `GET /v1/calendar` for each graph and caches the result by date.
+4. In each RAPTOR round the core sends at most one `POST /v1/patterns-by-stops` request per graph, in parallel. It requests patterns for newly marked stops and excludes patterns already in the search's `PatternStore`.
+5. A backward search finds the latest departure for each arrival without further graph calls. Searches for later departures reuse the patterns and, where possible, the time bounds from the first search. The core queries new stops as needed. If the schedule window is too short, the core fetches the additional interval in one request per relevant graph and repeats the search. `arrive_by` reverses the search directions.
+6. The core batches `POST /v1/trip-segments` requests by graph to fetch geometry, real-time status and alerts for the selected transit legs.
 
-With `on_board` the search starts on a vehicle under way: its run leaves its pattern for one of its own, which begins at a stop index that no real stop has (`RunOnBoard` in `raptor.rs`). `RefreshItinerary` (`core/src/grpc/refresh.rs`, gRPC only) says how the rides of a chosen journey stand now, without a search. The core keeps no state for it.
+With `on_board`, the traveller starts on a moving vehicle. The core moves that trip instance (a trip on a particular service date) to a separate pattern that starts at a synthetic stop index (`RunOnBoard` in `raptor.rs`). The gRPC-only `RefreshItinerary` method (`core/src/grpc/refresh.rs`) updates the status of the rides (transit legs) in a selected itinerary. The core runs no new search and retains no itinerary state.
 
-The log must not say where somebody or their vehicle is or goes: no trip, stop, parking place or position of a request, also not in the path or the text of a failed graph call (`GraphError::for_log`).
+Never log a traveller's or vehicle's location or destination. Exclude trips, stops, parking locations and coordinates from request logs, including paths and error messages from failed graph calls (`GraphError::for_log`).
 
-A graph that fails or times out (5 s) is dropped from that search with a `warnings` entry; the core answers 502 only when no graph is left.
+If a graph fails or times out (5 s) during the search, the core excludes it and adds an entry to `warnings`. If only segment retrieval fails, the core can still draw straight lines between stops without real-time details. The core returns HTTP 502 only if all graphs queried for the plan fail.
 
 ### Planner generations and hot reload (`core/src/registry.rs`, `admin.rs`, `lib.rs`)
 
-- `AppState` holds `RwLock<Option<Arc<Planner>>>`. A `Planner` is an immutable generation: linked stops, transfers, graph adjacency, graph clients.
-- The rebuild worker (`registry::run_worker`) is the only task that builds planners. It coalesces registry changes for 500 ms, fetches snapshots only for changed graphs, runs `Planner::build` on a blocking thread and swaps the `Arc`.
-- Handlers clone the `Arc<Planner>` once per request and use only that clone. `StopIdx` and `GraphIdx` values are valid only inside one generation, so never carry them across requests or generations.
-- The `Arc<StreetGraph>` is loaded once at startup and shared by every generation.
-- Graph order (static graphs in configuration order, then registered graphs in first-registration order) defines `GraphIdx`, the order of `/info` `feeds`, and the plan timezone (the first graph's).
-- `/admin/graphs` exists only when `TM_REGISTER_TOKEN` is set; without it the routes answer 404 like any unknown path. A `tm-graph` started with `--register-url` registers itself, repeats the request as a heartbeat and sends `DELETE` on SIGINT or SIGTERM (`graph/src/register.rs`). For the static graphs `registry::watch_static_graphs` does the same every 10 s. The registry lives only in memory.
+- `AppState` holds `RwLock<Option<Arc<Planner>>>`. Each `Planner` represents an immutable generation of linked stops, transfers, graph adjacency and graph clients.
+- Only the rebuild worker (`registry::run_worker`) builds planners. It batches registry changes for 500 ms, fetches snapshots only for changed graphs, runs `Planner::build` on a blocking thread and swaps the `Arc`.
+- Handlers clone the `Arc<Planner>` once per request and use only that clone. Never reuse `StopIdx` or `GraphIdx` values across requests or generations. Each index is valid only in its own generation.
+- All generations share the `Arc<StreetGraph>` loaded at startup.
+- Static graphs appear in configuration order, followed by dynamic graphs in order of first registration. This order determines `GraphIdx` and the order of `feeds` in `/info`. The first graph supplies the planning time zone.
+- The core exposes `/admin/graphs` only with a non-empty `TM_REGISTER_TOKEN`. Otherwise these routes return 404 like any unknown path. With `--register-url`, `tm-graph` registers with each core and repeats the request as a heartbeat. On SIGINT or SIGTERM, it sends `DELETE` only to cores that accepted its registration and have not since rejected it (`graph/src/register.rs`). The core checks static graphs every 10 s (`registry::watch_static_graphs`). The registry exists only in memory.
 
 ### Shared vehicles (`core/src/sharing/`)
 
-With `TM_SHARING_FILE` the core polls public GBFS systems, one task per system, and keeps their state in `Arc<sharing::Snapshot>`, apart from the planner generations. A request clones that `Arc` once, as it does with the planner. For `/plan` the vehicles are also linked to the streets, in `Arc<Fleets>` (`core/src/fleets.rs`), by one task that follows the snapshots. `core/README.md` describes the interface and the rules.
+With `TM_SHARING_FILE`, the core polls public GBFS systems in separate tasks, one per system. It stores their state in `Arc<sharing::Snapshot>` independently of planner generations. Each request clones that `Arc` once, just as it clones the planner. A single task monitors snapshots and links vehicles to the street network for `/plan`, storing the result in `Arc<Fleets>` (`core/src/fleets.rs`). See `core/README.md` for the interface and rules.
 
 ### The traveller's own vehicle (`core/src/own.rs`, `parking.rs`, `bicycles.rs`)
 
-`own_vehicle` in a request asks for a bicycle, kick scooter or car of the traveller: the whole way on it, left at a parking place near a stop, or a bicycle on board. The last two are searches of their own, at the same time as the usual one and each with its own `PatternStore`, so the itineraries without the vehicle stay those of a request without the field. Keep it so: a filtered answer of a graph has the `pattern_id`s of an unfiltered one with fewer trips.
+With `own_vehicle`, a traveller can cycle or ride a kick scooter directly to the destination, park a bicycle, kick scooter or car near a stop, or take a bicycle on board. Parking and bicycle carriage each require a separate search, concurrent with the standard search and each with its own `PatternStore`. Preserve the itineraries the standard search would return without the field. A filtered graph response can contain fewer trips under the same `pattern_id` values as an unfiltered response.
 
-- The parking places come from `TM_PARKING_PATH`, read once. Each planner generation links them to its stops (`planner.parkings`) and finds the ways by bicycle between the stops where one goes on board (`planner.bicycles`).
-- A ride takes a bicycle only when the feed says so (GTFS `bikes_allowed` 1, the facilities of NeTEx). There is no third state: silence is a no, and a client shows only the yes. The graph has no rules of its own.
-- A `StopWalk` or a walk leg of a journey with 0 metres but more than 0 seconds is a way on the vehicle.
+- The core loads parking facilities once from `TM_PARKING_PATH`. Each planner generation links them to stops (`planner.parkings`) and computes cycling routes between stops where travellers can board with a bicycle (`planner.bicycles`).
+- Allow bicycles on board only with explicit permission in the feed (GTFS `bikes_allowed` set to 1 or the corresponding NeTEx facilities). Treat missing information as a refusal. Clients display only explicit permission. Graphs apply no local rules.
+- In the search, a `StopWalk` or walking leg with a distance of 0 metres and a duration greater than 0 seconds represents travel by vehicle.
 
 ### Time model
 
-Times between core and graphs are `ServiceTime` (`i32` seconds) on the GTFS service-day clock of a reference date `D`. The graph folds the trips of `D-1` and `D+1` into the same response (shifted by -86 400 s and +86 400 s), so times can be negative or above 86 400 and the core has no midnight logic. This is also why `split_overtaking` (`graph/src/feed.rs`) checks the FIFO property under the same shifts. The public core API uses RFC 3339 timestamps with the offset at the stop (`core/src/zones.rs`): two times of one answer can have different offsets.
+The core and graphs exchange `ServiceTime` values (`i32` seconds) on the GTFS service-day clock for reference date `D`. Graphs include trips from `D-1` and `D+1` in the same response, shifting their times by -86 400 s and +86 400 s respectively. Times can be negative or exceed 86 400 seconds, so the core needs no special handling for midnight. `split_overtaking` (`graph/src/feed.rs`) checks FIFO ordering under the same shifts. The core's public API returns RFC 3339 timestamps with the local UTC offset at each stop (`core/src/zones.rs`). Offsets can differ within a response.
 
-### Real time (`graph/src/realtime/`)
+### Real-time data (`graph/src/realtime/`)
 
-- Every source format becomes a `Snapshot` (`mod.rs`, format-independent). `Overlay::build` lays the snapshots of all sources over the `Feed`, off the request path, once per change; `AppState::set_realtime` swaps it as an `Arc`.
-- A changed run (a trip on one service date) is hidden from its timetable pattern on that date and listed in a pattern of the overlay. Never put it back in a pattern of the `Feed`: it may overtake there, and the search relies on FIFO patterns.
-- A handler reads the overlay once. The calls of one search must see the same one: the graph keeps the last two, and `realtime_version` in requests and answers names it.
+- Each source parser produces a format-independent `Snapshot` (`mod.rs`). Whenever the snapshots change, `Overlay::build` combines them with the `Feed` outside the request path. `AppState::set_realtime` swaps in the new `Arc`.
+- The graph hides a changed trip instance from its scheduled pattern on that date. Updated trips appear in separate overlay patterns. Never put them back into a pattern of the `Feed`. They could overtake other trips and violate the FIFO property the search relies on.
+- Each handler reads the overlay once. Use `realtime_version` in requests and responses to keep calls within a search on the same version. The graph retains the two most recent versions and falls back to the current version if the requested version has expired.
 
 ### Data pipeline (`feeds/`, `scripts/`)
 
-`feeds/catalog.json` (north-east Italy, 10 feeds) and `feeds/italy.json` (44 feeds) are the single source for feed ids, ports, files, licence texts, real-time sources and clip settings. `feeds/sharing.json` lists the GBFS systems of the core, for every stack. `feeds/venice-no-bicycles.geojson` is the area closed to bicycles of both catalogs (`no_bicycles_file`): what holds for one place only goes into such a data file, or into OpenStreetMap, never into the code. `scripts/feeds.py` reads the feed catalogs for downloads and clipping (`scripts/fetch-data.sh`), for the feed list of `scripts/dev.sh`, and to generate both compose files. A feed with `"format": "netex"` is used as published, without clipping.
+`feeds/catalog.json` (north-east Italy, 10 feeds) and `feeds/italy.json` (44 feeds) define feed IDs, ports, files, licence text, real-time sources and clipping settings. Both stacks use the GBFS systems in `feeds/sharing.json`. Both catalogues specify `feeds/venice-no-bicycles.geojson` as the area where bicycles are prohibited (`no_bicycles_file`). Keep local restrictions in data files like this or in OpenStreetMap. Never hard-code them.
 
-`scripts/feeds.py` prepares a feed before the graph reads it: it clips it, and writes the `bicycles` rules of the catalog into `bikes_allowed` of `trips.txt`. The published file stays beside it (`x_published.zip`, or the `source_file` of a clipped feed). `scripts/fetch-data.sh` also cuts `data/osm/boundaries.osm.pbf` and `data/osm/parking.osm.pbf` out of the extract of OpenStreetMap.
+`scripts/feeds.py` reads the catalogues to download and clip feeds for `scripts/fetch-data.sh`, list feeds for `scripts/dev.sh` and generate both Compose files. It uses feeds with `"format": "netex"` as published, without clipping.
+
+Before a graph loads a GTFS feed, `scripts/feeds.py` applies any clipping settings and writes the catalogue's `bicycles` rules to `bikes_allowed` in `trips.txt`. It retains the published file alongside the prepared copy (`x_published.zip` or the `source_file` of a clipped feed). `scripts/fetch-data.sh` also extracts `data/osm/boundaries.osm.pbf` and `data/osm/parking.osm.pbf` from OpenStreetMap.
 
 ## Changes that span several files
 
-- **API contract.** `docs/contracts.md` is normative. Every JSON block that follows an `<!-- example: NAME -->` comment must round-trip through its Rust type (`contract/tests/doc_examples.rs`); a new example name must be added to that test or it panics. A contract change therefore touches the Rust types, the document and the core's fake graph (`core/src/mock_graph.rs`, used by the integration tests and by `tm-mock-graph`).
-- **rkyv schema.** A change to a graph API type or to its JSON example changes `RKYV_SCHEMA` (`contract/src/wire.rs`): `doc_examples.rs` fails and prints the new value. A new enum variant does not trigger it: change the value by hand.
-- **API section of the site.** The comments in `proto/` are the text of the API pages: write them for whoever writes a client. A new method goes into a group in `site/api/pages.mjs`, or the build stops. The examples in `site/api/examples/` are checked against the messages; `npm run record -- 127.0.0.1:8080` in `site/` asks a running core for them again (with `grpcurl`, over the data of the guide).
-- **gRPC contract and web.** After a change in `proto/`, run `npm run generate` in `web/` and commit `web/src/api/gen/` (`Dockerfile.web` copies only `web/`, so a build cannot generate it). A new or changed field that the app uses also touches the conversions in `web/src/api/client.ts`, the types in `web/src/api/contract.ts` and the web mock (`web/src/api/mock/`).
-- **Compose files.** `docker-compose.yml` and `docker-compose.italy.yml` are generated. Do not edit them by hand; edit the catalog or `scripts/feeds.py` and regenerate. `scripts/tests/test_compose.py` fails when a committed file is stale.
-- **Feed catalogs.** Every feed must have `"usage": "open"`, and `request_headers` are rejected: this repository ships only feeds with an open licence. The same holds for the sources in `realtime`: public, no credentials, under the licence of the feed. Adding or removing a feed also changes `EXPECTED_COUNTS` in `scripts/tests/test_feeds.py` and the generated compose file. Licences and credits live only in the catalogs: the graphs take them from there and pass them on. The same rules hold for the systems of `feeds/sharing.json`: its count is in the same test.
-- **Bicycle rules.** A rule in `bicycles` of a feed needs `source_url`, a page of the operator that clearly says yes or no for a bicycle that is not folded. A ticket or a reservation is a yes; "only on vehicles with the sign", "if the driver agrees" or "only at some hours" is no rule. Trenitalia's regional trains and Trenord have none on purpose.
-- **Documentation.** A new page in `docs/` also goes into the list in `site/build.mjs`, or the build stops. Code comments and READMEs name documents and sections of `docs/contracts.md`: after a move run `npm run check` in `site/` and search for the old name. A document describes the present state, without history. A picture is an SVG in `docs/images` with the `<style>` block of the others, which the site replaces with its own colours. The answers in `docs/index.md`, `docs/examples.md` and `docs/more-data.md` came from a running core: run a changed command and paste what it says.
-- **Web language.** UI strings and error texts shown to the user are in Italian (`web/src/api/errors.ts`, components). Code, comments and docs are in English.
+- **API contract.** `docs/contracts.md` is normative. Every JSON block following an `<!-- example: NAME -->` comment must round-trip through its Rust type. Register each new example name in `contract/tests/doc_examples.rs` or the test panics. Update the Rust types, the specification and the core's mock graph (`core/src/mock_graph.rs`, used by integration tests and `tm-mock-graph`) together.
+- **rkyv schema.** When a graph API type or its JSON example changes, update `RKYV_SCHEMA` in `contract/src/wire.rs`. The failing `doc_examples.rs` test prints the new value. For a new enum variant, change the value manually because the test cannot detect the addition.
+- **API reference.** Write comments in `proto/` for client developers. These comments supply the API reference text. Add each new method to a group in `site/api/pages.mjs` or the build fails. The site validates `site/api/examples/` against the message definitions. To refresh the examples, run `npm run record -- 127.0.0.1:8080` in `site/` with `grpcurl` installed and a core running on the guide's data.
+- **gRPC contract and web app.** After changing `proto/`, run `npm run generate` in `web/` and commit `web/src/api/gen/`. The image build cannot generate these files because `Dockerfile.web` copies only `web/`. For each new or changed field the app uses, update the conversions in `web/src/api/client.ts`, the types in `web/src/api/contract.ts` and the mock in `web/src/api/mock/`.
+- **Compose files.** Never edit `docker-compose.yml` or `docker-compose.italy.yml` by hand. Edit the catalogue or `scripts/feeds.py` and regenerate the files. `scripts/tests/test_compose.py` fails if a committed file is out of date.
+- **Feed catalogues.** Every feed must have `"usage": "open"`. The scripts reject `request_headers`. Include only openly licensed public feeds that require no credentials. Each source in `realtime` must meet the same conditions and share its feed's licence. When adding or removing a feed, update `EXPECTED_COUNTS` in `scripts/tests/test_feeds.py` and regenerate the Compose file. Store licences and credits only in the catalogues. Graphs pass them on to clients. Apply the same rules to systems in `feeds/sharing.json` and update their count in the same test.
+- **Bicycle rules.** Each rule in a feed's `bicycles` list needs a `source_url` linking to an operator page that explicitly permits or prohibits unfolded bicycles. A ticket or reservation requirement still counts as permission. Do not infer a rule from conditions such as "only on vehicles with the sign", "if the driver agrees" or "only at some hours". The omission of rules for Trenitalia regional trains and Trenord is intentional.
+- **Documentation.** List each new page under `docs/` in `site/build.mjs` or the build fails. Code comments and READMEs refer to documents and sections of `docs/contracts.md`. After moving content, run `npm run check` in `site/` and search for the old name. Describe current behaviour without project history. Store diagrams as SVGs in `docs/images` and reuse the existing `<style>` block so the site can apply its own colours. The examples in `docs/index.md`, `docs/examples.md` and `docs/more-data.md` use responses from a running core. If you change a command, run it and paste the actual output.
+- **Web app language.** Write UI strings and user-facing errors in Italian (`web/src/api/errors.ts` and components). Use English for code, comments and documentation.
