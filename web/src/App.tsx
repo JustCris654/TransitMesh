@@ -36,7 +36,7 @@ import { loadOwnVehicle, saveOwnVehicle, toOwnVehicle, type ParkedVehicle } from
 import { getAvailableTrips, type SampleTrip } from './lib/sample-trips.ts'
 import { ANY_TRANSFERS, DEFAULT_MAX_ACCESS_M, DEFAULT_SEARCH_WINDOW_S, DEFAULT_WALK_SPEED_MPS, TRANSIT_MODES, type SearchOptions } from './lib/search-options.ts'
 import { getAvailableSharingModes, loadSharingModes, saveSharingModes } from './lib/sharing.ts'
-import { toDatePart, toDateTimeInputValue, toDepartureParam, toServiceDate } from './lib/time.ts'
+import { parseDeparture, toDatePart, toDateTimeInputValue, toDepartureParam, toServiceDate } from './lib/time.ts'
 
 /** The contract allows 3 to 5 (`max_itineraries`, an upper bound); ask for the most. */
 const MAX_ITINERARIES = 5
@@ -83,8 +83,9 @@ export function App() {
     ownVehicle: loadOwnVehicle(toServiceDate({ epochMs: Date.now(), timeZone })),
   }))
   const sharingSystems = useSharingSystems()
-  /** Service date (`YYYY-MM-DD`) of the last search, the base of the `+1` day marks. */
-  const [searchDate, setSearchDate] = useState<string | null>(null)
+  // "Adesso" omits the time from the request, even when pressed again hours later.
+  const [submittedTime, setSubmittedTime] = useState('')
+  const searchDate = toDatePart(submittedTime)
   const [isCoverageVisible, setIsCoverageVisible] = useState(true)
   /** Stops layer: the master switch, the networks switched off on their own, and whether the zoom shows it. */
   const [isStopsVisible, setIsStopsVisible] = useState(true)
@@ -225,33 +226,21 @@ export function App() {
     setIsDetailOpen(true)
   }
 
-  function runSearch(request: PlanRequest) {
-    clearSelection()
-    void search(request)
-    // The form can fill the panel and hide the results.
-    requestAnimationFrame(() => resultsRef.current?.scrollIntoView())
-  }
-
-  function handleSubmit() {
+  function formRequest(): PlanRequest | null {
     const { origin, destination } = endpoints
-    if (!origin || !destination) return
+    if (!origin || !destination || !departureInput) return null
     const { searchWindowS, maxAccessM, maxTransfers, walkSpeedMps, avoidModes, sharingModes, ownVehicle } = options
-    // "Adesso" sends no departure, so the core's clock decides; the input just follows.
-    const input = isDepartureNow ? toDateTimeInputValue({ epochMs: Date.now(), timeZone }) : departureInput
-    if (isDepartureNow) setDepartureInput(input)
-    setSearchDate(toDatePart(input))
-    const departure = isDepartureNow ? undefined : (toDepartureParam(input) ?? undefined)
-    runSearch({
+    return {
       from: origin.point,
       to: destination.point,
       from_place: origin.place,
       to_place: destination.place,
-      departure,
+      departure: isDepartureNow ? undefined : (toDepartureParam(departureInput) ?? undefined),
       arrive_by: isArriveBy,
       max_itineraries: MAX_ITINERARIES,
       search_window_s: searchWindowS,
       max_access_m: maxAccessM,
-      sharing_modes: sharingModes.filter((mode) => availableSharingModes.includes(mode)),
+      sharing_modes: availableSharingModes.filter((mode) => sharingModes.includes(mode)),
       own_vehicle: toOwnVehicle({ choice: ownVehicle, ownVehicles }),
       max_transfers: maxTransfers === ANY_TRANSFERS ? undefined : maxTransfers,
       avoid_modes: avoidModes,
@@ -259,16 +248,25 @@ export function App() {
       walk_speed_mps: walkSpeedMps === DEFAULT_WALK_SPEED_MPS ? undefined : walkSpeedMps,
       leg_alternatives: true,
       walk_steps: true,
-    })
+    }
+  }
+
+  const request = formRequest()
+  const isPrevious = planState.status === 'success' && (departureInput !== submittedTime || JSON.stringify(request) !== JSON.stringify(planState.request))
+
+  function handleSubmit() {
+    if (!request) return
+    const input = isDepartureNow ? toDateTimeInputValue({ epochMs: Date.now(), timeZone }) : departureInput
+    if (isDepartureNow) setDepartureInput(input)
+    setSubmittedTime(input)
+    clearSelection()
+    void search(request)
+    requestAnimationFrame(() => resultsRef.current?.scrollIntoView())
   }
 
   function handleStart(itinerary: Itinerary) {
     // Who is guided left without their vehicle, and new searches start from where they are.
     if (planState.status === 'success') guidance.start({ itinerary, request: { ...planState.request, own_vehicle: undefined }, timeZone, isResumed: false })
-  }
-
-  function handleRetry() {
-    if (planState.status !== 'idle') runSearch(planState.request)
   }
 
   return (
@@ -350,10 +348,8 @@ export function App() {
               sampleTrips={sampleTrips}
               feeds={feeds}
               validity={validity}
-              // The error box of a refused search already names the valid dates.
-              showValidityWarning={planState.status !== 'error'}
               // The warnings under the results name them too.
-              showMissingNetworks={planState.status !== 'success'}
+              showMissingNetworks={isPrevious || planState.status !== 'success'}
               getSearchScope={getSearchScope}
               onPickPlace={handlePickPlace}
               onPickTrip={handlePickTrip}
@@ -366,6 +362,12 @@ export function App() {
               onSubmit={handleSubmit}
             />
             <section ref={resultsRef} className="results" aria-live="polite">
+              {isPrevious && (
+                <div className="results__empty" role="status">
+                  Risultati della ricerca precedente.
+                  <button type="submit" form="planner" className="button button--chip">Cerca di nuovo</button>
+                </div>
+              )}
               <ResultsPanel
                 planState={planState}
                 selectedItinerary={selectedItinerary}
@@ -373,10 +375,11 @@ export function App() {
                 origin={endpoints.origin}
                 destination={endpoints.destination}
                 referenceDate={searchDate}
+                arrivalLimitMs={planState.status === 'success' && planState.request.arrive_by && planState.request.departure
+                  ? parseDeparture({ value: planState.request.departure, timeZone }) : null}
                 isMock={apiClient.config.isMockEnabled}
                 onOpen={handleOpenItinerary}
                 onBack={() => setIsDetailOpen(false)}
-                onRetry={handleRetry}
                 onStart={handleStart}
                 onGoBack={handleGoBack}
                 onMore={(direction) => void searchMore({ current: planState, direction, timeZone })}

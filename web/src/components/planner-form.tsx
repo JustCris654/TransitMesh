@@ -36,8 +36,6 @@ export interface PlannerFormProps {
   feeds: FeedSummary[]
   /** Dates the core accepts, from `GetInfo`; `null` while unknown. */
   validity: Validity | null
-  /** Warn under the time input when its date has no timetable. */
-  showValidityWarning: boolean
   /** Name the networks without a timetable on the chosen date. */
   showMissingNetworks: boolean
   getSearchScope: () => SearchScope
@@ -82,7 +80,6 @@ export function PlannerForm({
   sampleTrips,
   feeds,
   validity,
-  showValidityWarning,
   showMissingNetworks,
   getSearchScope,
   onPickPlace,
@@ -96,9 +93,9 @@ export function PlannerForm({
   onSubmit,
 }: PlannerFormProps) {
   const formRef = useRef<HTMLFormElement>(null)
-  const canSearch = origin !== null && destination !== null && departureInput !== ''
+  const isDateWarned = validity !== null && !isDateInValidity({ dateTime: departureInput, validity })
+  const canSearch = origin !== null && destination !== null && departureInput !== '' && !isDateWarned
   const hasAnyEndpoint = origin !== null || destination !== null
-  const isDateWarned = showValidityWarning && validity !== null && !isDateInValidity({ dateTime: departureInput, validity })
   // Inside the accepted dates a network without a timetable is only left out of the plan.
   const missingOperators = isDateWarned || !showMissingNetworks
     ? []
@@ -106,12 +103,19 @@ export function PlannerForm({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    if (canSearch) onSubmit()
+    if (canSearch && !isSearching) onSubmit()
+    else if (isDateWarned) formRef.current?.querySelector<HTMLInputElement>('[type="datetime-local"]')?.focus()
   }
 
   /** The field just used is gone: go on with the other end, or with the search. */
   function focusNext() {
-    requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('.endpoint__input, [type="submit"]')?.focus())
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return
+      const form = formRef.current
+      const next = form?.querySelector<HTMLElement>('.endpoint__input, [type="submit"]:enabled')
+      if (next) next.focus()
+      else form?.querySelector<HTMLInputElement>('[type="datetime-local"]')?.focus()
+    })
   }
 
   function handlePickPlace(options: { role: EndpointRole; endpoint: Endpoint }) {
@@ -125,7 +129,7 @@ export function PlannerForm({
   }
 
   return (
-    <form ref={formRef} className="planner" onSubmit={handleSubmit} aria-label="Cerca un itinerario">
+    <form id="planner" ref={formRef} className="planner" onSubmit={handleSubmit} aria-label="Cerca un itinerario">
       <div className="endpoints">
         <EndpointRow role="origin" endpoint={origin} isNext={nextRole === 'origin' && !origin} getSearchScope={getSearchScope} onPick={handlePickPlace} onClear={handleClear} />
         <EndpointRow role="destination" endpoint={destination} isNext={nextRole === 'destination'} getSearchScope={getSearchScope} onPick={handlePickPlace} onClear={handleClear} />
@@ -187,6 +191,7 @@ export function PlannerForm({
             aria-label={isArriveBy ? 'Arriva entro' : 'Parti alle'}
             value={departureInput}
             onChange={(event) => onDepartureChange(event.target.value)}
+            aria-invalid={isDateWarned}
             aria-describedby={isDateWarned || missingOperators.length > 0 ? 'departure-validity' : undefined}
             required
           />
@@ -195,7 +200,7 @@ export function PlannerForm({
           </button>
         </div>
         {isDateWarned && (
-          <p id="departure-validity" className="departure__warning">
+          <p id="departure-validity" className="departure__warning" role="status">
             Orari disponibili dal {formatDate(validity.from)} al {formatDate(validity.to)}.
           </p>
         )}

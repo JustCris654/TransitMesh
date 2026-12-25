@@ -1,5 +1,5 @@
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { usePlaceSearch, type SearchScope } from '../hooks/use-place-search.ts'
+import { MIN_LETTERS, usePlaceSearch, type SearchScope } from '../hooks/use-place-search.ts'
 import type { Endpoint } from '../lib/endpoints.ts'
 import { formatDistance } from '../lib/format.ts'
 import { MODE_LABELS } from '../lib/legs.ts'
@@ -30,10 +30,11 @@ export function EndpointSearch({
   const [expanded, setExpanded] = useState<Source[]>([])
   const searches = usePlaceSearch({ query, getScope })
   const { sections, message } = toSections({ query, searches, expanded })
-  const rows = sections.flatMap((section) => section.rows)
+  const rows = sections.filter((section) => !section.stale).flatMap((section) => section.rows)
   const active = Math.max(0, rows.findIndex((row) => row.id === markedId))
   const isListOpen = isOpen && sections.some((section) => section.rows.length > 0 || section.note !== null)
-  const shownMessage = isOpen ? message : null
+  const waiting = !isListOpen && query.trim().length >= MIN_LETTERS && !message
+  const shownMessage = isOpen ? (waiting ? 'Cerco…' : message) : null
   /** Read aloud: what a section without rows shows. */
   const notes = isOpen ? sections.flatMap((section) => section.note ?? []).join('. ') : ''
 
@@ -97,17 +98,18 @@ export function EndpointSearch({
         hidden={!isListOpen}
         onMouseDown={(event) => event.preventDefault()}
       >
-        {sections.map(({ source, title, rows: sectionRows, note }) => (
+        {sections.map(({ source, title, rows: sectionRows, note, stale }) => (
           <PlaceGroup key={source} title={title} note={note}>
             {sectionRows.map((row) => (
               <li
-                key={row.id}
+                key={`${row.id}-${stale}`}
                 id={`${id}-${row.id}`}
                 role="option"
                 aria-selected={row === rows[active]}
+                aria-disabled={stale || undefined}
                 className="places__item"
-                onPointerMove={() => setMarkedId(row.id)}
-                onClick={() => choose(row)}
+                onPointerMove={() => !stale && setMarkedId(row.id)}
+                onClick={() => !stale && choose(row)}
               >
                 {row.place ? <PlaceRow place={row.place} /> : <span className="places__more">Mostra altri</span>}
               </li>

@@ -104,11 +104,13 @@ describe('ItineraryDetail, other departures', () => {
     const [, next] = alternatives
     expect(render({ ...ride, alternatives: [next], tight_change: true })).not.toContain('altra fermata')
     const text = render({ ...ride, mode: 'bus', alternatives: [{ ...next, mode: 'bus' }], tight_change: true })
-    expect(text).toContain('la prossima corsa utile parte alle 00:20 (+1) da un&#x27;altra fermata.')
+    expect(text).toContain('la prossima corsa parte alle 00:20 (+1) da un&#x27;altra fermata. Cerca di nuovo il resto del viaggio.')
     expect(text.match(/da un&#x27;altra fermata/g)).toHaveLength(2)
   })
 
   it('warns of a tight change with the ride that arrives first after it', () => {
+    const missed = { ...alternatives[1], arrival: '2026-12-02T00:40:00+01:00' }
+    expect(render({ ...ride, alternatives: [missed, alternatives[2]], tight_change: true })).toContain('utile parte alle 00:30')
     expect(render({ ...ride, alternatives, tight_change: true })).toContain('Cambio stretto: se lo perdi, la prossima corsa utile parte alle 00:30 (+1).')
     expect(render({ ...ride, alternatives: [alternatives[0]], tight_change: true })).toContain('Cambio stretto: se lo perdi, non risultano altre corse tra queste fermate.')
   })

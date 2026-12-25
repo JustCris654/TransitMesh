@@ -405,6 +405,11 @@ select {
   cursor: pointer;
 }
 
+.places__item[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .places__item[aria-selected='true'] {
   background: #e6f0fb;
 }
