@@ -255,6 +255,11 @@ pub fn patterns_by_stops(
                 if request.bicycles && !trip.is_some_and(|t| t.bicycles) {
                     return None;
                 }
+                if trip.is_some_and(|t| {
+                    is_copy(feed, Some(overlay), t, run.date, &dates, request.bicycles)
+                }) {
+                    return None;
+                }
                 let days = (run.date - request.date).num_days();
                 let shift = (days.abs() <= 1).then_some(days as i32 * DAY)?;
                 let arrivals: Vec<i32> = run.arrivals.iter().map(|t| t + shift).collect();
@@ -325,9 +330,8 @@ pub(crate) fn rows_departing_by(pattern: &PatternRec, position: usize, to: i64) 
 /// by that of the day. Only runs on `dates` count, and `with_bicycle` those that take
 /// one: the ones that the answer can list.
 ///
-/// A run that real time knows is always listed, and stands for the others. Without
-/// one it is that of the earliest service date, which is the one that Rome predicts,
-/// then the first by `trip_id`. A run that is canceled, also at one stop only, does
+/// Prefer a run that real time knows, then the earliest service date, then the
+/// first by `trip_id`. A run that is canceled, also at one stop only, does
 /// not stand for one of its own date, which can be a second vehicle.
 pub(crate) fn is_copy(
     feed: &Feed,
@@ -341,9 +345,10 @@ pub(crate) fn is_copy(
         let run = overlay.and_then(|o| o.run(&trip.trip_id, date));
         run.filter(|r| r.state != RealtimeState::Scheduled)
     };
-    if !trip.has_copies || live(trip, date).is_some() {
+    if !trip.has_copies {
         return false;
     }
+    let current = live(trip, date);
     let pattern = &feed.patterns[trip.pattern as usize];
     let index = |row: usize| pattern.trips[row];
     pattern.copies(trip.row as usize).any(|(row, days)| {
@@ -351,13 +356,27 @@ pub(crate) fn is_copy(
         let Some(on) = shift_date(date, -days).filter(dates) else {
             return false;
         };
+        let earlier = (on, index(row)) < (date, index(trip.row as usize));
         (!with_bicycle || other.bicycles)
             && feed.calendar.runs_on(other.service, on)
             // Two trains can go as one.
             && feed.train_number(other) == feed.train_number(trip)
-            && match live(other, on) {
-                Some(run) => on != date || !run.stop_states.contains(&RealtimeState::Canceled),
-                None => (on, index(row)) < (date, index(trip.row as usize)),
+            && match (current, live(other, on)) {
+                (Some(_), None) => false,
+                (None, Some(run)) => on != date || !run.stop_states.contains(&RealtimeState::Canceled),
+                (None, None) => earlier,
+                (Some(a), Some(b)) => {
+                    // Two predictions can tell the vehicles apart.
+                    let a_times = a.arrivals.iter().chain(&a.departures);
+                    let b_times = b.arrivals.iter().chain(&b.departures);
+                    earlier
+                        && a.state == b.state
+                        && a.stops == b.stops
+                        && a.no_pickup == b.no_pickup
+                        && a.no_drop_off == b.no_drop_off
+                        && (on != date || !a.stop_states.contains(&RealtimeState::Canceled))
+                        && a_times.zip(b_times).all(|(a, b)| a + days * DAY == *b)
+                }
             }
     })
 }
