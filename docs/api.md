@@ -51,7 +51,7 @@ A list comes in pages. Send the `next_page_token` of an answer as `page_token` o
 A call that fails has a gRPC status, and in the trailer `tm-error-code` the [code of the error](contracts.md#11-errors), which says more. An error of gRPC itself has only the status: a call that takes longer than its own `grpc-timeout`, a message that is too large or cannot be decoded, a method that does not exist ([contract](contracts.md#36-grpc-api)).
 
 - `INVALID_ARGUMENT`, `invalid_request`: a field is missing, malformed or out of range.
-- `NOT_FOUND`, `not_found`: there is no such stop, line, trip or network.
+- `NOT_FOUND`, `not_found`: there is no such stop, line or trip. An unknown network is `NOT_FOUND` only in `GetStop`, `GetTrip` and `ListRouteTrips`. Other calls answer `INVALID_ARGUMENT`, and those that take a list of stops go on without it ([contract](contracts.md#36-grpc-api)).
 - `FAILED_PRECONDITION`, `outside_coverage`: an end of the journey is off the street map.
 - `FAILED_PRECONDITION`, `date_out_of_range`: no timetable near one of the ends covers the date. The message has the dates.
 - `RESOURCE_EXHAUSTED`, `too_many_requests`: too many searches at once. The trailer `retry-after` has the seconds to wait.

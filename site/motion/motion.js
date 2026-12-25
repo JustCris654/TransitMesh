@@ -252,6 +252,7 @@ const minutes = (a, b) => (Number(b.slice(0, 2)) - Number(a.slice(0, 2))) * 60 +
 
 let parts = { stops: [], ways: [] }
 function buildTrip() {
+  describe()
   const { journey } = show
   const { rides, legs, dep, arr } = show.journeys[option]
   const stops = [{ name: journey.from, times: [dep], kind: 'end first' }]
@@ -882,8 +883,9 @@ function arrange() {
 }
 
 /** The journey on the stage in words, for who cannot see it. */
-function describe(plan, { from, to }) {
-  const { dep, arr, rides } = show.journeys[0]
+function describe() {
+  const { plan, journey: { from, to } } = show
+  const { dep, arr, rides } = show.journeys[option]
   const list = rides.map((r) => `${r.route} at ${r.dep} from ${tidy(r.frm)}`).join(', ')
   canvas.setAttribute('aria-label', `The core and ten timetables in a plan from ${from} to ${to}`)
   find('.motion-alt').textContent = `One core and ten timetables, each in a process of its own. In this recorded plan from ${from} to ${to} the core asks which lines leave near the start, rides them, and asks again about every stop it reaches. It asks ${count(Object.keys(plan.asked).length, 'timetable')} in ${count(plan.calls, 'call')}. The journey it finds leaves at ${dep} and arrives at ${arr}: ${list}. The real plan took ${plan.ms} milliseconds.`
@@ -906,7 +908,6 @@ async function open(journey) {
     const heavy = show.streams.flat().reduce((a, b) => (b.call.bytes > a.call.bytes ? b : a))
     show.still = heavy.from + 1.3
   }
-  describe(plan, journey)
   arrange()
   play(!calm.matches)
 }
