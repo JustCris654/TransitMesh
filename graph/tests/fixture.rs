@@ -710,6 +710,33 @@ async fn trip_segments_cut_shapes_between_stops() {
 }
 
 #[tokio::test]
+async fn a_later_stop_can_show_that_the_shape_uses_other_units() {
+    // At B the wrong cut is still within 500 m. At C it is far away.
+    let near = |s: String| {
+        s.replace("45.4900,12.2400", "45.4850,12.2330")
+            .replace("45.4860,12.2350", "45.4835,12.2322")
+    };
+    let feed = load_edited(&[("stops.txt", &near), ("shapes.txt", &near)]);
+    let request = json!({"segments": [{"trip_id": "X9_0800", "from_index": 0, "to_index": 1}]});
+    let (_, body) = post(&app(AppState::ready(feed)), "/v1/trip-segments", request).await;
+    assert_eq!(
+        body["segments"][0]["geometry"]["coordinates"][1],
+        json!([12.2322, 45.4835])
+    );
+}
+
+#[tokio::test]
+async fn a_shape_that_misses_an_intermediate_stop_cannot_describe_the_ride() {
+    let move_b = |s: String| s.replace("B,Bravo,45.4900", "B,Bravo,45.5900");
+    let feed = load_edited(&[("stops.txt", &move_b)]);
+    let request = json!({"segments": [{"trip_id": "R1_0800", "from_index": 0, "to_index": 2}]});
+    let (_, body) = post(&app(AppState::ready(feed)), "/v1/trip-segments", request).await;
+    let ride = &body["segments"][0];
+    assert_eq!(ride["from_shape"], false);
+    assert_eq!(ride["geometry"]["coordinates"][1], json!([12.24, 45.59]));
+}
+
+#[tokio::test]
 async fn trip_segments_reject_bad_requests() {
     let app = fixture_app();
     let segment = |trip: &str, from: u32, to: u32| json!({"trip_id": trip, "from_index": from, "to_index": to});

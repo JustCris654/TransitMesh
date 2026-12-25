@@ -179,9 +179,10 @@ JSON unless its `Content-Type` is `application/x-rkyv`.
   those between 3 and 6 in the morning. In a request with a bicycle, no trip that takes
   it gives way to one that does not.
 - `src/geometry.rs`: cuts the shape by `shape_dist_traveled` when the trip's
-  stop times and the shape both have it and it leads within 500 m of every stop
-  of the trip (in some feeds the two are in different units), else projects the
-  stops onto the shape in order (earliest pass within 50 m of the closest). A
+  stop times and the shape both have it, it leads within 500 m of every stop of the
+  ride and the piece is at least half as long as the way between them (in some feeds
+  the two are in different units), else projects the stops onto the shape in order
+  (earliest pass within 50 m of the closest). A
   ride with a stop more than 500 m from the shape, or no shape, gives straight
   lines and `from_shape: false`.
 - `pattern_id` is `{route_id}:{n}`, numbered per route in a deterministic
