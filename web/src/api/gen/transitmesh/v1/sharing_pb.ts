@@ -15,6 +15,8 @@ export const file_transitmesh_v1_sharing: GenFile = /*@__PURE__*/
   fileDesc("Chx0cmFuc2l0bWVzaC92MS9zaGFyaW5nLnByb3RvEg50cmFuc2l0bWVzaC52MSIbChlMaXN0U2hhcmluZ1N5c3RlbXNSZXF1ZXN0IkwKGkxpc3RTaGFyaW5nU3lzdGVtc1Jlc3BvbnNlEi4KB3N5c3RlbXMYASADKAsyHS50cmFuc2l0bWVzaC52MS5TaGFyaW5nU3lzdGVtIpoCCg1TaGFyaW5nU3lzdGVtEhEKCXN5c3RlbV9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEiMKBW1vZGVzGAMgAygOMhQudHJhbnNpdG1lc2gudjEuTW9kZRIQCgN1cmwYBCABKAlIAIgBARIoCgdsaWNlbmNlGAUgASgLMhcudHJhbnNpdG1lc2gudjEuTGljZW5jZRIpCgRiYm94GAYgASgLMhsudHJhbnNpdG1lc2gudjEuQm91bmRpbmdCb3gSFQoNdmVoaWNsZV9jb3VudBgHIAEoDRIVCg1zdGF0aW9uX2NvdW50GAggASgNEhcKCnVwZGF0ZWRfYXQYCSABKAlIAYgBAUIGCgRfdXJsQg0KC191cGRhdGVkX2F0IqYBChpMaXN0U2hhcmluZ1ZlaGljbGVzUmVxdWVzdBIpCgRiYm94GAEgASgLMhsudHJhbnNpdG1lc2gudjEuQm91bmRpbmdCb3gSEQoJc3lzdGVtX2lkGAIgASgJEiMKBW1vZGVzGAMgAygOMhQudHJhbnNpdG1lc2gudjEuTW9kZRIRCglwYWdlX3NpemUYBCABKAUSEgoKcGFnZV90b2tlbhgFIAEoCSJnChtMaXN0U2hhcmluZ1ZlaGljbGVzUmVzcG9uc2USLwoIdmVoaWNsZXMYASADKAsyHS50cmFuc2l0bWVzaC52MS5TaGFyZWRWZWhpY2xlEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSJYCg1TaGFyZWRWZWhpY2xlEgsKA2xhdBgBIAEoARILCgNsb24YAiABKAESLQoGcmVudGFsGAMgASgLMh0udHJhbnNpdG1lc2gudjEuUmVudGFsVmVoaWNsZSLqAgoNUmVudGFsVmVoaWNsZRIRCglzeXN0ZW1faWQYASABKAkSEwoLc3lzdGVtX25hbWUYAiABKAkSIgoEbW9kZRgDIAEoDjIULnRyYW5zaXRtZXNoLnYxLk1vZGUSFwoKdmVoaWNsZV9pZBgEIAEoCUgAiAEBEhYKCXR5cGVfbmFtZRgFIAEoCUgBiAEBEhEKCW1vdG9yaXplZBgGIAEoCBIUCgdyYW5nZV9tGAcgASgNSAKIAQESGAoLYW5kcm9pZF91cmwYCCABKAlIA4gBARIUCgdpb3NfdXJsGAkgASgJSASIAQESFAoHd2ViX3VybBgKIAEoCUgFiAEBEhIKBXByaWNlGAsgASgJSAaIAQFCDQoLX3ZlaGljbGVfaWRCDAoKX3R5cGVfbmFtZUIKCghfcmFuZ2VfbUIOCgxfYW5kcm9pZF91cmxCCgoIX2lvc191cmxCCgoIX3dlYl91cmxCCAoGX3ByaWNlIqYBChpMaXN0U2hhcmluZ1N0YXRpb25zUmVxdWVzdBIpCgRiYm94GAEgASgLMhsudHJhbnNpdG1lc2gudjEuQm91bmRpbmdCb3gSEQoJc3lzdGVtX2lkGAIgASgJEiMKBW1vZGVzGAMgAygOMhQudHJhbnNpdG1lc2gudjEuTW9kZRIRCglwYWdlX3NpemUYBCABKAUSEgoKcGFnZV90b2tlbhgFIAEoCSJoChtMaXN0U2hhcmluZ1N0YXRpb25zUmVzcG9uc2USMAoIc3RhdGlvbnMYASADKAsyHi50cmFuc2l0bWVzaC52MS5TaGFyaW5nU3RhdGlvbhIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAki4QEKDlNoYXJpbmdTdGF0aW9uEhEKCXN5c3RlbV9pZBgBIAEoCRISCgpzdGF0aW9uX2lkGAIgASgJEgwKBG5hbWUYAyABKAkSCwoDbGF0GAQgASgBEgsKA2xvbhgFIAEoARIuCgh2ZWhpY2xlcxgGIAMoCzIcLnRyYW5zaXRtZXNoLnYxLlZlaGljbGVDb3VudBIXCgpmcmVlX2RvY2tzGAcgASgNSACIAQESEgoKaXNfcmVudGluZxgIIAEoCBIUCgxpc19yZXR1cm5pbmcYCSABKAhCDQoLX2ZyZWVfZG9ja3MiQQoMVmVoaWNsZUNvdW50EiIKBG1vZGUYASABKA4yFC50cmFuc2l0bWVzaC52MS5Nb2RlEg0KBWNvdW50GAIgASgNMt0CCg5TaGFyaW5nU2VydmljZRJrChJMaXN0U2hhcmluZ1N5c3RlbXMSKS50cmFuc2l0bWVzaC52MS5MaXN0U2hhcmluZ1N5c3RlbXNSZXF1ZXN0GioudHJhbnNpdG1lc2gudjEuTGlzdFNoYXJpbmdTeXN0ZW1zUmVzcG9uc2USbgoTTGlzdFNoYXJpbmdWZWhpY2xlcxIqLnRyYW5zaXRtZXNoLnYxLkxpc3RTaGFyaW5nVmVoaWNsZXNSZXF1ZXN0GisudHJhbnNpdG1lc2gudjEuTGlzdFNoYXJpbmdWZWhpY2xlc1Jlc3BvbnNlEm4KE0xpc3RTaGFyaW5nU3RhdGlvbnMSKi50cmFuc2l0bWVzaC52MS5MaXN0U2hhcmluZ1N0YXRpb25zUmVxdWVzdBorLnRyYW5zaXRtZXNoLnYxLkxpc3RTaGFyaW5nU3RhdGlvbnNSZXNwb25zZWIGcHJvdG8z", [file_transitmesh_v1_common]);
 
 /**
+ * Request for all configured sharing systems.
+ *
  * @generated from message transitmesh.v1.ListSharingSystemsRequest
  */
 export type ListSharingSystemsRequest = Message<"transitmesh.v1.ListSharingSystemsRequest"> & {
@@ -28,6 +30,9 @@ export const ListSharingSystemsRequestSchema: GenMessage<ListSharingSystemsReque
   messageDesc(file_transitmesh_v1_sharing, 0);
 
 /**
+ * Sharing systems known to the core, including those without current availability
+ * data.
+ *
  * @generated from message transitmesh.v1.ListSharingSystemsResponse
  */
 export type ListSharingSystemsResponse = Message<"transitmesh.v1.ListSharingSystemsResponse"> & {
@@ -45,10 +50,14 @@ export const ListSharingSystemsResponseSchema: GenMessage<ListSharingSystemsResp
   messageDesc(file_transitmesh_v1_sharing, 1);
 
 /**
+ * A vehicle sharing system and the coverage of its latest snapshot.
+ *
  * @generated from message transitmesh.v1.SharingSystem
  */
 export type SharingSystem = Message<"transitmesh.v1.SharingSystem"> & {
   /**
+   * Stable identifier of the configured system.
+   *
    * @generated from field: string system_id = 1;
    */
   systemId: string;
@@ -59,13 +68,16 @@ export type SharingSystem = Message<"transitmesh.v1.SharingSystem"> & {
   name: string;
 
   /**
-   * What it rents: MODE_BICYCLE, MODE_SCOOTER, MODE_MOPED, MODE_CAR.
+   * Vehicle modes offered by the system. Possible values are MODE_BICYCLE,
+   * MODE_SCOOTER, MODE_MOPED and MODE_CAR.
    *
    * @generated from field: repeated transitmesh.v1.Mode modes = 3;
    */
   modes: Mode[];
 
   /**
+   * Link to the operator's website.
+   *
    * @generated from field: optional string url = 4;
    */
   url?: string | undefined;
@@ -76,25 +88,31 @@ export type SharingSystem = Message<"transitmesh.v1.SharingSystem"> & {
   licence?: Licence | undefined;
 
   /**
-   * Extent of its vehicles and stations. Not set while there is none.
+   * Bounding box enclosing the system's vehicles and stations. Absent when neither is
+   * available.
    *
    * @generated from field: transitmesh.v1.BoundingBox bbox = 6;
    */
   bbox?: BoundingBox | undefined;
 
   /**
+   * Number of individually listed vehicles outside stations.
+   *
    * @generated from field: uint32 vehicle_count = 7;
    */
   vehicleCount: number;
 
   /**
+   * Number of stations in the snapshot.
+   *
    * @generated from field: uint32 station_count = 8;
    */
   stationCount: number;
 
   /**
-   * How recent the data is, RFC 3339 in UTC: when it was last read with success,
-   * or when the operator last updated it, if that is older. Not set: never read.
+   * Timestamp of the latest successful retrieval or the operator's last update,
+   * whichever is earlier, in RFC 3339 format in UTC. Absent until the first
+   * successful retrieval.
    *
    * @generated from field: optional string updated_at = 9;
    */
@@ -109,36 +127,43 @@ export const SharingSystemSchema: GenMessage<SharingSystem> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_sharing, 2);
 
 /**
+ * Filters and pagination settings for vehicles outside stations.
+ *
  * @generated from message transitmesh.v1.ListSharingVehiclesRequest
  */
 export type ListSharingVehiclesRequest = Message<"transitmesh.v1.ListSharingVehiclesRequest"> & {
   /**
+   * Geographic bounds for the query. Omit to include all locations.
+   *
    * @generated from field: transitmesh.v1.BoundingBox bbox = 1;
    */
   bbox?: BoundingBox | undefined;
 
   /**
-   * Only this system. Empty: all systems.
+   * System to query. Leave empty to include all systems.
    *
    * @generated from field: string system_id = 2;
    */
   systemId: string;
 
   /**
-   * Only these modes. Empty: all.
+   * Vehicle modes to include. An empty list includes all modes.
    *
    * @generated from field: repeated transitmesh.v1.Mode modes = 3;
    */
   modes: Mode[];
 
   /**
-   * At most this many vehicles: 1 to 5000. 0 means 100.
+   * Maximum number of vehicles per page, from 1 to 5000. Use 0 for the default of
+   * 100.
    *
    * @generated from field: int32 page_size = 4;
    */
   pageSize: number;
 
   /**
+   * Opaque token from the previous response. Leave empty for the first page.
+   *
    * @generated from field: string page_token = 5;
    */
   pageToken: string;
@@ -152,6 +177,8 @@ export const ListSharingVehiclesRequestSchema: GenMessage<ListSharingVehiclesReq
   messageDesc(file_transitmesh_v1_sharing, 3);
 
 /**
+ * One page of vehicles available outside stations.
+ *
  * @generated from message transitmesh.v1.ListSharingVehiclesResponse
  */
 export type ListSharingVehiclesResponse = Message<"transitmesh.v1.ListSharingVehiclesResponse"> & {
@@ -161,7 +188,7 @@ export type ListSharingVehiclesResponse = Message<"transitmesh.v1.ListSharingVeh
   vehicles: SharedVehicle[];
 
   /**
-   * Empty on the last page.
+   * Token for the next page. An empty value marks the last page.
    *
    * @generated from field: string next_page_token = 2;
    */
@@ -176,6 +203,8 @@ export const ListSharingVehiclesResponseSchema: GenMessage<ListSharingVehiclesRe
   messageDesc(file_transitmesh_v1_sharing, 4);
 
 /**
+ * A vehicle available for pickup at the reported coordinates.
+ *
  * @generated from message transitmesh.v1.SharedVehicle
  */
 export type SharedVehicle = Message<"transitmesh.v1.SharedVehicle"> & {
@@ -203,7 +232,7 @@ export const SharedVehicleSchema: GenMessage<SharedVehicle> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_sharing, 5);
 
 /**
- * A vehicle, or a kind of vehicle at a station, that can be rented.
+ * Rental details for an individual vehicle or a vehicle type at a station.
  *
  * @generated from message transitmesh.v1.RentalVehicle
  */
@@ -224,53 +253,57 @@ export type RentalVehicle = Message<"transitmesh.v1.RentalVehicle"> & {
   mode: Mode;
 
   /**
-   * Not set for a vehicle taken at a station. Operators change it after every
-   * ride.
+   * Identifier of an individual vehicle outside a station. Station pickups omit this
+   * field. Operators change the identifier after each ride.
    *
    * @generated from field: optional string vehicle_id = 4;
    */
   vehicleId?: string | undefined;
 
   /**
-   * Name of the vehicle type.
+   * Vehicle type name supplied by the operator.
    *
    * @generated from field: optional string type_name = 5;
    */
   typeName?: string | undefined;
 
   /**
-   * Has a motor: electric, assisted or fuel.
+   * Indicates whether the vehicle has an electric, pedal-assist or combustion motor.
    *
    * @generated from field: bool motorized = 6;
    */
   motorized: boolean;
 
   /**
-   * Distance it can still go.
+   * Estimated remaining range in metres.
    *
    * @generated from field: optional uint32 range_m = 7;
    */
   rangeM?: number | undefined;
 
   /**
-   * Links that open the rental in the app or on the site of the operator.
+   * Link to the rental in the operator's Android app.
    *
    * @generated from field: optional string android_url = 8;
    */
   androidUrl?: string | undefined;
 
   /**
+   * Link to the rental in the operator's iOS app.
+   *
    * @generated from field: optional string ios_url = 9;
    */
   iosUrl?: string | undefined;
 
   /**
+   * Link to the rental on the operator's website.
+   *
    * @generated from field: optional string web_url = 10;
    */
   webUrl?: string | undefined;
 
   /**
-   * Price as the operator describes it.
+   * Price description supplied by the operator.
    *
    * @generated from field: optional string price = 11;
    */
@@ -285,36 +318,44 @@ export const RentalVehicleSchema: GenMessage<RentalVehicle> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_sharing, 6);
 
 /**
+ * Filters and pagination settings for sharing stations.
+ *
  * @generated from message transitmesh.v1.ListSharingStationsRequest
  */
 export type ListSharingStationsRequest = Message<"transitmesh.v1.ListSharingStationsRequest"> & {
   /**
+   * Geographic bounds for the query. Omit to include all locations.
+   *
    * @generated from field: transitmesh.v1.BoundingBox bbox = 1;
    */
   bbox?: BoundingBox | undefined;
 
   /**
-   * Only this system. Empty: all systems.
+   * System to query. Leave empty to include all systems.
    *
    * @generated from field: string system_id = 2;
    */
   systemId: string;
 
   /**
-   * Only stations that rent one of these modes. Empty: all.
+   * Modes offered by matching stations. A station qualifies if it supports any
+   * requested mode. An empty list includes all modes.
    *
    * @generated from field: repeated transitmesh.v1.Mode modes = 3;
    */
   modes: Mode[];
 
   /**
-   * At most this many stations: 1 to 5000. 0 means 100.
+   * Maximum number of stations per page, from 1 to 5000. Use 0 for the default of
+   * 100.
    *
    * @generated from field: int32 page_size = 4;
    */
   pageSize: number;
 
   /**
+   * Opaque token from the previous response. Leave empty for the first page.
+   *
    * @generated from field: string page_token = 5;
    */
   pageToken: string;
@@ -328,6 +369,8 @@ export const ListSharingStationsRequestSchema: GenMessage<ListSharingStationsReq
   messageDesc(file_transitmesh_v1_sharing, 7);
 
 /**
+ * One page of sharing stations.
+ *
  * @generated from message transitmesh.v1.ListSharingStationsResponse
  */
 export type ListSharingStationsResponse = Message<"transitmesh.v1.ListSharingStationsResponse"> & {
@@ -337,7 +380,7 @@ export type ListSharingStationsResponse = Message<"transitmesh.v1.ListSharingSta
   stations: SharingStation[];
 
   /**
-   * Empty on the last page.
+   * Token for the next page. An empty value marks the last page.
    *
    * @generated from field: string next_page_token = 2;
    */
@@ -352,6 +395,8 @@ export const ListSharingStationsResponseSchema: GenMessage<ListSharingStationsRe
   messageDesc(file_transitmesh_v1_sharing, 8);
 
 /**
+ * Pickup and return availability at a sharing station.
+ *
  * @generated from message transitmesh.v1.SharingStation
  */
 export type SharingStation = Message<"transitmesh.v1.SharingStation"> & {
@@ -361,6 +406,8 @@ export type SharingStation = Message<"transitmesh.v1.SharingStation"> & {
   systemId: string;
 
   /**
+   * Station identifier within the sharing system.
+   *
    * @generated from field: string station_id = 2;
    */
   stationId: string;
@@ -381,25 +428,29 @@ export type SharingStation = Message<"transitmesh.v1.SharingStation"> & {
   lon: number;
 
   /**
-   * What can be rented here now, by mode.
+   * Vehicles currently available to rent at this station, grouped by mode.
    *
    * @generated from field: repeated transitmesh.v1.VehicleCount vehicles = 6;
    */
   vehicles: VehicleCount[];
 
   /**
-   * Free places to return a vehicle. Not set when the operator does not say.
+   * Number of free docks for returns. Absent if the operator does not report it.
    *
    * @generated from field: optional uint32 free_docks = 7;
    */
   freeDocks?: number | undefined;
 
   /**
+   * Indicates whether the station currently allows pickups.
+   *
    * @generated from field: bool is_renting = 8;
    */
   isRenting: boolean;
 
   /**
+   * Indicates whether the station currently accepts returns.
+   *
    * @generated from field: bool is_returning = 9;
    */
   isReturning: boolean;
@@ -413,6 +464,8 @@ export const SharingStationSchema: GenMessage<SharingStation> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_sharing, 9);
 
 /**
+ * Number of available vehicles of a single mode.
+ *
  * @generated from message transitmesh.v1.VehicleCount
  */
 export type VehicleCount = Message<"transitmesh.v1.VehicleCount"> & {
@@ -435,14 +488,15 @@ export const VehicleCountSchema: GenMessage<VehicleCount> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_sharing, 10);
 
 /**
- * Shared vehicles (GBFS): bicycles, kick scooters, mopeds and cars, with or
- * without stations. Lists are paginated as in `MobilityService`.
+ * Lists GBFS systems, available vehicles and stations for shared bicycles, kick
+ * scooters, mopeds and cars. Vehicle and station lists use the same pagination rules
+ * as `MobilityService`.
  *
  * @generated from service transitmesh.v1.SharingService
  */
 export const SharingService: GenService<{
   /**
-   * The sharing systems this server reads, ordered by `system_id`.
+   * Lists all configured sharing systems in `system_id` order.
    *
    * @generated from rpc transitmesh.v1.SharingService.ListSharingSystems
    */
@@ -452,7 +506,7 @@ export const SharingService: GenService<{
     output: typeof ListSharingSystemsResponseSchema;
   },
   /**
-   * Vehicles outside stations that can be rented now, ordered by `system_id`,
+   * Lists vehicles available to rent outside stations, ordered by `system_id` and
    * then `vehicle_id`.
    *
    * @generated from rpc transitmesh.v1.SharingService.ListSharingVehicles
@@ -463,7 +517,7 @@ export const SharingService: GenService<{
     output: typeof ListSharingVehiclesResponseSchema;
   },
   /**
-   * Stations with what they hold now, ordered by `system_id`, then
+   * Lists stations and their current availability, ordered by `system_id` and then
    * `station_id`.
    *
    * @generated from rpc transitmesh.v1.SharingService.ListSharingStations
