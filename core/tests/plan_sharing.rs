@@ -305,6 +305,15 @@ async fn rides_from_door_to_door() {
     let plan = stack.plan(request(origin, at(0.0, 9.4), &[Mode::Scooter])).await;
     let i = plan.iter().find(|i| i.legs.len() == 3).expect("a trip by scooter");
     assert!(is_about(i.legs[1].distance_m, 7.7) && is_about(i.legs[2].distance_m, 1.4), "{i:#?}");
+    // Just inside the no-return zone, before the next junction.
+    let plan = stack
+        .plan(request(origin, at(0.0, 8.7), &[Mode::Scooter]))
+        .await;
+    let ride = rides(&plan)[0];
+    assert!(
+        ride.to.as_ref().unwrap().lon < at(0.0, 8.5).1,
+        "returned in the zone"
+    );
     // Around the closed corner.
     let plan = stack.plan(request(at(2.0, 0.0), at(2.0, 7.0), &[Mode::Scooter])).await;
     assert!(is_about(rides(&plan)[0].distance_m, 6.0 + 2.0), "{plan:#?}");
