@@ -2772,14 +2772,18 @@ boarding stops. For the selected `alternatives` it then batches
 | Origin and destination snap radius | 500 m |
 | Maximum distance to a suitable street at either endpoint of a leg by the traveller's own vehicle | 200 m. The leg includes the straight-line connection at walking speed. Beyond this limit the leg is unavailable. |
 
-## 6. Out of scope
+## 6. Scope and limitations
 
-A car of one's own for the whole way, fares, accessibility, GTFS `transfers.txt`, auth
-and deployment.
+The contract excludes door-to-door driving in the traveller's own car, fares, accessibility,
+GTFS `transfers.txt`, general client authentication and deployment. Section 3.5 specifies
+authentication for graph registration.
 
-When the clocks change, `/plan` is an hour wrong about the trips of the service
-day before or after the one it plans on: a graph takes every service day as
-86 400 s long (2.6). On the night of 2026-10-25 the trips after midnight of the
-day before are an hour late in a plan, and in spring an hour early, so they may be
-missing. The rides of `RefreshItinerary`, but not their `alternatives`, and the
-times of 2.9 and 2.10 are right.
+**Daylight saving time transitions.** For `/plan`, graphs shift adjacent service dates by a
+fixed 86 400 s (2.6). When a DST transition changes the interval between service-day clocks,
+this shifts trips from the preceding or following service day by an hour.
+
+For example, on the night of 2026-10-25, the planner places the previous service day's
+departures after midnight one hour late. At the spring transition it places them one hour
+early and may therefore omit them. The ride times returned by `RefreshItinerary` and the
+times in 2.9 and 2.10 use the correct service-day clocks. The limitation still applies to
+`alternatives` in a refresh.
