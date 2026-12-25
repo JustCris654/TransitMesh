@@ -70,9 +70,6 @@ pub struct TripRec {
     pub pattern: u32,
     /// Row of this trip in its pattern's time tables.
     pub row: u32,
-    /// Position of `trip_id` in the sorted list of all trip ids; used as the
-    /// contract's `trip_id` tie-breaker without string comparisons.
-    pub id_rank: u32,
     /// `shape_dist_traveled` per stop, only when every stop has one.
     pub stop_dists: Option<Box<[f32]>>,
     /// GTFS `stop_sequence` of the first stop.
@@ -240,7 +237,7 @@ pub struct Feed {
     pub services: Vec<String>,
     pub calendar: Calendar,
     pub trips_per_service: Vec<u32>,
-    /// Sorted by `trip_id`.
+    /// Sorted by `trip_id`: whoever sorts by it, as the contract says, compares indices.
     pub trips: Vec<TripRec>,
     /// Trips of each route, by start time, then `trip_id`.
     pub route_trips: Vec<Vec<u32>>,
@@ -273,6 +270,17 @@ impl Feed {
 
     pub fn stop_id(&self, stop: u32) -> &str {
         &self.stops[stop as usize].stop.stop_id
+    }
+
+    pub fn route_index(&self, route_id: &str) -> Option<u32> {
+        let found = self.routes.binary_search_by(|r| r.route_id.as_str().cmp(route_id));
+        found.ok().map(|r| r as u32)
+    }
+
+    /// The pattern of a trip and its row there.
+    pub fn timetable(&self, trip: u32) -> (&PatternRec, usize) {
+        let trip = &self.trips[trip as usize];
+        (&self.patterns[trip.pattern as usize], trip.row as usize)
     }
 
     pub fn tz(&self) -> Tz {
@@ -894,29 +902,26 @@ fn precedes(a: &TripTimes, shift_a: i32, b: &TripTimes, shift_b: i32) -> bool {
 /// Splits trips with one stop sequence (sorted by first departure, then
 /// `trip_id`) into the fewest greedy lanes in which no trip overtakes
 /// another, also across the date ± 1 shift.
-fn split_overtaking(group: &[u32], times: &[TripTimes], id_rank: &[u32]) -> Vec<Vec<u32>> {
+fn split_overtaking(group: &[u32], times: &[TripTimes]) -> Vec<Vec<u32>> {
     struct Lane {
-        /// `(first departure + shift, id rank, shift, trip)`, sorted.
-        keys: Vec<(i32, u32, i32, u32)>,
+        /// `(first departure + shift, trip, shift)`, sorted.
+        keys: Vec<(i32, u32, i32)>,
         trips: Vec<u32>,
     }
+    let key = |trip: u32, shift: i32| (times[trip as usize].departures[0] + shift, trip, shift);
     let key_position = |lane: &Lane, trip: u32, shift: i32| {
-        let key = (
-            times[trip as usize].departures[0] + shift,
-            id_rank[trip as usize],
-        );
-        lane.keys.partition_point(|k| (k.0, k.1) < key)
+        lane.keys.partition_point(|&k| k < key(trip, shift))
     };
     let fits = |lane: &Lane, trip: u32| {
         let t = &times[trip as usize];
         DAY_SHIFTS.iter().all(|&shift| {
             let pos = key_position(lane, trip, shift);
             let is_after_previous = pos == 0 || {
-                let (_, _, s, other) = lane.keys[pos - 1];
+                let (_, other, s) = lane.keys[pos - 1];
                 precedes(&times[other as usize], s, t, shift)
             };
             let is_before_next = pos == lane.keys.len() || {
-                let (_, _, s, other) = lane.keys[pos];
+                let (_, other, s) = lane.keys[pos];
                 precedes(t, shift, &times[other as usize], s)
             };
             is_after_previous && is_before_next
@@ -937,9 +942,7 @@ fn split_overtaking(group: &[u32], times: &[TripTimes], id_rank: &[u32]) -> Vec<
         let lane = &mut lanes[index];
         for shift in DAY_SHIFTS {
             let pos = key_position(lane, trip, shift);
-            let first_departure = times[trip as usize].departures[0] + shift;
-            lane.keys
-                .insert(pos, (first_departure, id_rank[trip as usize], shift, trip));
+            lane.keys.insert(pos, key(trip, shift));
         }
         lane.trips.push(trip);
     }
@@ -992,7 +995,6 @@ fn build_feed(
     }
     kept.sort_by(|a, b| a.0.trip_id.cmp(&b.0.trip_id));
     let (trip_meta, times): (Vec<RawTrip>, Vec<TripTimes>) = kept.into_iter().unzip();
-    let id_rank: Vec<u32> = (0..trip_meta.len() as u32).collect();
 
     // Group by (route, exact stop sequence, restrictions).
     let mut groups: HashMap<(u32, [&[u32]; 3]), Vec<u32>> = HashMap::new();
@@ -1005,7 +1007,7 @@ fn build_feed(
     let mut groups: Vec<(u32, Vec<u32>)> = groups
         .into_iter()
         .map(|((route, _), mut members)| {
-            members.sort_by_key(|&t| (times[t as usize].departures[0], id_rank[t as usize]));
+            members.sort_by_key(|&t| (times[t as usize].departures[0], t));
             (route, members)
         })
         .collect();
@@ -1018,12 +1020,12 @@ fn build_feed(
             .flatten()
     };
     groups.sort_by_key(|(route, members)| {
-        let first = members[0] as usize;
+        let first = members[0];
         (
             *route,
             direction_of(members).map_or(2, u8::from),
-            times[first].departures[0],
-            id_rank[first],
+            times[first as usize].departures[0],
+            first,
         )
     });
 
@@ -1033,7 +1035,7 @@ fn build_feed(
     let mut per_route_count = vec![0u32; routes.len()];
     for (route, members) in &groups {
         let direction_id = direction_of(members);
-        for lane in split_overtaking(members, &times, &id_rank) {
+        for lane in split_overtaking(members, &times) {
             let pattern = patterns.len() as u32;
             let number = &mut per_route_count[*route as usize];
             let pattern_id = format!("{}:{number}", routes[*route as usize].route_id);
@@ -1087,7 +1089,6 @@ fn build_feed(
                 shape,
                 pattern,
                 row,
-                id_rank: id_rank[i],
                 stop_dists: t.dists,
                 first_sequence: t.first_sequence,
                 stop_sequences: t.sequences,
@@ -1105,7 +1106,7 @@ fn build_feed(
         list.sort_by_key(|&t| {
             let trip = &trips[t as usize];
             let start = patterns[trip.pattern as usize].first_departure(trip.row as usize);
-            (start, trip.id_rank)
+            (start, t)
         });
     }
     let trip_by_id = trips
@@ -1272,7 +1273,7 @@ mod tests {
             trip(&[150, 220, 260]), // overtakes trip 0 at the last stop
             trip(&[400, 500, 600]),
         ];
-        let lanes = split_overtaking(&[0, 1, 2], &times, &[0, 1, 2]);
+        let lanes = split_overtaking(&[0, 1, 2], &times);
         assert_eq!(lanes, vec![vec![0, 2], vec![1]]);
     }
 
@@ -1280,7 +1281,7 @@ mod tests {
     fn splits_trips_that_overtake_across_midnight() {
         // The 24:00 slow trip of the previous service date is overtaken by the 00:05 fast one.
         let times = vec![trip(&[300, 600, 900]), trip(&[86_400, 87_600, 88_800])];
-        let lanes = split_overtaking(&[0, 1], &times, &[0, 1]);
+        let lanes = split_overtaking(&[0, 1], &times);
         assert_eq!(lanes, vec![vec![0], vec![1]]);
     }
 

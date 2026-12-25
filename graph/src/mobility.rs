@@ -28,7 +28,8 @@ use crate::{
     feed::{Feed, TripRec, DAY},
     geometry::segment_geometry,
     query::{
-        invalid_request, is_copy, routes_at, rows_departing_by, stop_and_station, Ride,
+        invalid_request, is_copy, routes_at, rows_departing_by, sorted_routes, stop_and_station,
+        Ride,
     },
     realtime::{
         alerts::Subject,
@@ -144,21 +145,19 @@ fn list_trips(feed: &Feed, query: &TripsQuery) -> Result<TripsResponse, ErrorBod
             collect(&mut feed.trips[start..].iter())
         }
         Some(route_id) => {
-            let route = feed
-                .routes
-                .binary_search_by(|r| r.route_id.cmp(route_id))
-                .map_err(|_| not_found("route_id", route_id))?;
-            let list = &feed.route_trips[route];
+            let route =
+                feed.route_index(route_id).ok_or_else(|| not_found("route_id", route_id))?;
+            let list = &feed.route_trips[route as usize];
             let start = match after {
                 None => 0,
                 Some(id) => {
-                    let after = find_trip(feed, id)
-                        .filter(|t| t.route as usize == route)
-                        .ok_or_else(|| {
-                            invalid_request(format!("after: no trip {id:?} on route {route_id:?}"))
-                        })?;
-                    let key = |t: &TripRec| (start_time(feed, t), t.id_rank);
-                    list.partition_point(|&t| key(&feed.trips[t as usize]) <= key(after))
+                    let after = feed.trip_by_id.get(id).copied();
+                    let after = after.filter(|&t| feed.trips[t as usize].route == route);
+                    let after = after.ok_or_else(|| {
+                        invalid_request(format!("after: no trip {id:?} on route {route_id:?}"))
+                    })?;
+                    let key = |t: u32| (start_time(feed, &feed.trips[t as usize]), t);
+                    list.partition_point(|&t| key(t) <= key(after))
                 }
             };
             collect(&mut list[start..].iter().map(|&t| &feed.trips[t as usize]))
@@ -483,20 +482,8 @@ fn calls_between<'a>(
     Some(calls)
 }
 
-/// The routes with these indices, each once, by `route_id`.
-fn sorted_routes(feed: &Feed, mut routes: Vec<u32>) -> Vec<Route> {
-    routes.sort_unstable();
-    routes.dedup();
-    routes.into_iter().map(|r| feed.routes[r as usize].clone()).collect()
-}
-
 fn agencies(routes: &[Route]) -> Vec<&str> {
     routes.iter().filter_map(|r| r.agency_name.as_deref()).collect()
-}
-
-fn find_trip<'a>(feed: &'a Feed, trip_id: &str) -> Option<&'a TripRec> {
-    let &index = feed.trip_by_id.get(trip_id)?;
-    Some(&feed.trips[index as usize])
 }
 
 fn start_time(feed: &Feed, trip: &TripRec) -> i32 {
