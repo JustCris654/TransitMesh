@@ -999,6 +999,9 @@ pub struct Search<'a> {
     found: Vec<Found>,
     /// First stop to scan per pattern, [`NONE`] outside of a scan.
     scan_from: Vec<u32>,
+    /// Whether [`Search::journey`] is asked of it. It then gets on a trip where that
+    /// takes less walking.
+    pub gives_journeys: bool,
 }
 
 impl<'a> Search<'a> {
@@ -1014,15 +1017,6 @@ impl<'a> Search<'a> {
         } else {
             (access, egress)
         };
-        // One more for `LinkedStops::vehicle`.
-        let stop_count = linked.stops.len() + 1;
-        let mut end_of = vec![NONE; stop_count];
-        for (i, w) in end.iter().enumerate() {
-            let best = &mut end_of[w.stop as usize];
-            if *best == NONE || w.duration_s < end[*best as usize].duration_s {
-                *best = i as u32;
-            }
-        }
         Search {
             linked,
             change_s,
@@ -1031,8 +1025,8 @@ impl<'a> Search<'a> {
             start,
             end,
             ends_below_s: u32::MAX,
-            end_of,
-            stops: vec![UNREACHED; stop_count],
+            end_of: Vec::new(),
+            stops: Vec::new(),
             labels: Vec::new(),
             round_labels: 0,
             marked: Vec::new(),
@@ -1042,6 +1036,7 @@ impl<'a> Search<'a> {
             slack: 0,
             found: Vec::new(),
             scan_from: Vec::new(),
+            gives_journeys: false,
         }
     }
 
@@ -1058,6 +1053,9 @@ impl<'a> Search<'a> {
         slack: ServiceTime,
         opposite: Option<&Search>,
     ) {
+        if self.stops.is_empty() {
+            self.make_room();
+        }
         for label in self.labels.drain(..) {
             self.stops[label.stop as usize] = UNREACHED;
         }
@@ -1082,6 +1080,19 @@ impl<'a> Search<'a> {
         }
     }
 
+    fn make_room(&mut self) {
+        // One more for `LinkedStops::vehicle`.
+        let stop_count = self.linked.stops.len() + 1;
+        self.stops = vec![UNREACHED; stop_count];
+        self.end_of = vec![NONE; stop_count];
+        for (i, w) in self.end.iter().enumerate() {
+            let best = &mut self.end_of[w.stop as usize];
+            if *best == NONE || w.duration_s < self.end[*best as usize].duration_s {
+                *best = i as u32;
+            }
+        }
+    }
+
     /// The stops whose patterns the next round scans, none when the search is
     /// over.
     pub fn marked(&self) -> &[StopIdx] {
@@ -1092,6 +1103,16 @@ impl<'a> Search<'a> {
         }
     }
 
+    /// Everything that is there by this time was seen, if anything was found.
+    pub fn seen_until(&self) -> Option<ServiceTime> {
+        (!self.found.is_empty()).then_some(self.limit)
+    }
+
+    /// How much was reached since [`Search::begin`].
+    pub fn label_count(&self) -> usize {
+        self.labels.len()
+    }
+
     /// Rounds scanned since [`Search::begin`].
     pub fn rounds(&self) -> usize {
         self.round
@@ -1100,6 +1121,13 @@ impl<'a> Search<'a> {
     /// What was found, fewest rides first, each earlier than the one before.
     pub fn found(&self) -> &[Found] {
         &self.found
+    }
+
+    /// Runs to its end over the patterns that `store` has.
+    pub fn scan_all(&mut self, store: &PatternStore, opposite: &Search) {
+        while !self.marked().is_empty() {
+            self.scan_round(store, Some(opposite));
+        }
     }
 
     /// Scans every pattern in `store` through a marked stop, then the walks
@@ -1183,7 +1211,7 @@ impl<'a> Search<'a> {
                             let time = time + walk.duration_s as ServiceTime;
                             let best = self.found.last().map_or(NEVER, |f| f.time);
                             if time <= self.limit && time < best {
-                                self.limit = self.limit.min(time + self.slack);
+                                self.limit = self.limit.min(time.saturating_add(self.slack));
                                 self.found.retain(|f| f.rides < round);
                                 self.found.push(Found {
                                     time,
@@ -1205,10 +1233,9 @@ impl<'a> Search<'a> {
                         continue;
                     }
                     if line.trip_before(trip).is_none_or(is_missed) {
-                        // The same trip. The search that gives the journeys
-                        // gets on where that takes less walking.
+                        // The same trip.
                         let label = state.ready_label;
-                        if opposite.is_some()
+                        if self.gives_journeys
                             && self.walk_s(label) < self.walk_s(from)
                             && !line.no_getting_on(i)
                         {

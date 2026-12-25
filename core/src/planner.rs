@@ -71,9 +71,9 @@ const MORE_SPAN_S: ServiceTime = 2 * 3600;
 /// less.
 const MAX_DELAY_PER_CHANGE_S: ServiceTime = 1800;
 
-/// The first search goes on this much past the best arrival, to ask for the
-/// stops of the later departures along with its own. Their searches would ask
-/// for them one round after the other.
+/// The first search goes on this much past the best arrival, to ask for the stops of
+/// the later departures along with its own. Their searches would ask for them one
+/// round after the other.
 const NEXT_STOPS_S: ServiceTime = 1200;
 
 /// How late the vehicle of a traveller on board can be for its patterns to be
@@ -329,6 +329,27 @@ impl Asked {
             true => journey.arrival >= self.requested - self.window_s,
         }
     }
+}
+
+/// The searches of a plan between the same two ends.
+struct PlanSearches<'a> {
+    /// From a departure. It is the one that may call graphs.
+    there: Search<'a>,
+    /// Back from an arrival, for the latest departure.
+    back: Search<'a>,
+    /// Back from the end of `window`, for the latest time to be at each stop.
+    latest: Search<'a>,
+    window: Option<Window>,
+}
+
+/// What a large search saw in full: the journeys that leave after `from` and arrive by
+/// `until`. A later departure among them needs no search of that size: a search back from
+/// `until` tells which stops are still in time, and they are few.
+struct Window {
+    from: ServiceTime,
+    until: ServiceTime,
+    /// The search back has run.
+    is_traced: bool,
 }
 
 /// A journey to offer, unless a later one is much easier.
@@ -1556,9 +1577,8 @@ impl Planner {
             let Hidden { from, ends_below_s } =
                 next.unwrap_or(Hidden { from: departure, ends_below_s: u32::MAX });
             searches += 1;
-            for search in &mut searching {
-                search.ends_below_s = ends_below_s;
-            }
+            searching.there.ends_below_s = ends_below_s;
+            searching.back.ends_below_s = ends_below_s;
             // A trip shorter than the step to the next departure ends before it.
             store.from_time = from.min(store.to_time());
             let mut options = self
@@ -1762,21 +1782,23 @@ impl Planner {
         }
     }
 
-    /// The search between the stops of `access` and `egress`, and the one the
-    /// other way round.
+    /// The searches between the stops of `access` and `egress`.
     fn searches<'a>(
         &'a self,
         request: &PlanRequest,
         p: &Prepared,
         access: &'a [StopWalk],
         egress: &'a [StopWalk],
-    ) -> [Search<'a>; 2] {
+    ) -> PlanSearches<'a> {
         let change_s = self.params.min_transfer_s as ServiceTime;
-        [request.arrive_by, !request.arrive_by].map(|backward| {
+        let search = |backward| {
             let mut search = Search::new(&self.stops, change_s, backward, access, egress);
             search.changes = self.changes(request.walk_speed_mps, p.max_bicycle_s);
             search
-        })
+        };
+        let (there, mut back) = (search(request.arrive_by), search(!request.arrive_by));
+        back.gives_journeys = true;
+        PlanSearches { there, back, latest: search(!request.arrive_by), window: None }
     }
 
     /// The most rides that a journey of `request` can have.
@@ -1861,13 +1883,12 @@ impl Planner {
     }
 
     /// The options from `departure` on, fewest rides first, each earlier than
-    /// the one before: found by the first of `searches`, and by the second,
-    /// which goes back, with the latest departure for their arrival. After the
+    /// the one before and with the latest departure for its arrival. After the
     /// first departure of `times` it is one option at most.
     #[allow(clippy::too_many_arguments)]
     async fn options(
         &self,
-        [there, back]: &mut [Search<'_>; 2],
+        PlanSearches { there, back, latest, window }: &mut PlanSearches<'_>,
         store: &mut PatternStore,
         Times { start, end, window_end, .. }: Times,
         departure: ServiceTime,
@@ -1885,20 +1906,44 @@ impl Planner {
         } else {
             MIN_GAIN_PER_CHANGE_S
         };
-        let slack = if is_first && window_end > start { NEXT_STOPS_S } else { 0 };
-        loop {
+        let needed = |there: &Search| {
+            let fastest = there.found().last()?;
+            Some(fastest.time + (fastest.rides - 1) as ServiceTime * per_change)
+        };
+        let mut is_found = false;
+        if let Some(window) = window.as_mut().filter(|w| w.from <= departure) {
+            if !window.is_traced {
+                latest.begin(-window.until, max_rides, -window.from, ServiceTime::MAX, Some(there));
+                latest.scan_all(store, there);
+                window.is_traced = true;
+            }
+            there.begin(departure, max_rides, window.until, 0, Some(latest));
+            there.scan_all(store, latest);
+            *rounds += there.rounds();
+            is_found = needed(there).is_some_and(|time| time <= window.until);
+        }
+        let has_next = window_end > start && (is_first || window.is_some());
+        let slack = if has_next { NEXT_STOPS_S } else { 0 };
+        while !is_found {
             there.begin(departure, max_rides, ServiceTime::MAX, slack, None);
             self.fetch_and_scan(there, store, pg, stats).await?;
             *rounds += there.rounds();
             let known = store.to_time();
-            let needed = there.found().last().map_or(2 * known - start, |fastest| {
-                fastest.time + (fastest.rides - 1) as ServiceTime * per_change
-            });
-            if known >= needed.min(end) {
-                break;
+            let needed = needed(there).unwrap_or(2 * known - start);
+            is_found = known >= needed.min(end);
+            if is_found {
+                let is_large = there.label_count() >= self.params.large_search;
+                let is_window = is_large && has_next && there.ends_below_s == u32::MAX;
+                *window = there.seen_until().filter(|_| is_window).map(|until| Window {
+                    from: departure,
+                    until: until.min(known),
+                    is_traced: false,
+                });
+            } else {
+                let to_time = needed.max(known + MORE_SPAN_S).min(end);
+                let stops = store.extend(&self.stops, to_time);
+                self.fetch(&stops, Some(known), store, pg, stats).await?;
             }
-            let stops = store.extend(&self.stops, needed.max(known + MORE_SPAN_S).min(end));
-            self.fetch(&stops, Some(known), store, pg, stats).await?;
         }
         let found = there.found();
         let mut options: Vec<Journey> = Vec::new();
@@ -1911,9 +1956,7 @@ impl Planner {
                 continue;
             }
             back.begin(-option.time, option.rides, -departure, 0, Some(there));
-            while !back.marked().is_empty() {
-                back.scan_round(store, Some(there));
-            }
+            back.scan_all(store, there);
             let latest = back.found().last();
             match latest.and_then(|f| back.journey(store, f)) {
                 Some(journey) => options.push(journey),
