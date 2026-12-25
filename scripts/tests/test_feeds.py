@@ -269,6 +269,10 @@ class RenewTest(unittest.TestCase):
         over = edition("20261001", "20261212")
         low = edition("20261001", "20261212")
         low.trips.update({"20261224": 4, "20270331": 4})
+        holidays = edition("20261201", "20270201", trips=60)
+        holidays.trips["20261223"] = 100
+        stray = edition("20270118", "20270601")
+        stray.trips["20261223"] = 5
         cases = [
             # The one in use, the new one, what happens, a part of the reason.
             ("longer", old, edition("20261220", "20270601"), "renewed", "until 2027-06-01 (was 2027-01-15)"),
@@ -283,6 +287,8 @@ class RenewTest(unittest.TestCase):
             ("over as well", over, edition("20261101", "20261220"), "refused", "ended on 2026-12-20"),
             ("ends earlier", old, edition("20261220", "20270114"), "refused", "ends on 2027-01-14"),
             ("lost stops", old, edition("20261220", "20270601", stops=60), "refused", "stops 100 -> 60"),
+            ("fewer in the holidays", old, holidays, "renewed", "100 -> 100"),
+            ("a few trips before today", old, stray, "waiting", "starts on 2027-01-18"),
             ("lost trips", old, edition("20270107", "20270601", trips=60), "refused", "100 -> 60"),
         ]
         for name, current, new, verdict, reason in cases:
