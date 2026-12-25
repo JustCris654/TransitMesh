@@ -26,7 +26,7 @@ fn actv_feed_loads_and_answers() {
         eprintln!("skipping: no ACTV GTFS at data/gtfs/actv_aut.zip (run scripts/fetch-data.sh)");
         return;
     };
-    let feed = Feed::load(&path, FeedMeta::actv("actv-aut")).expect("ACTV feed loads");
+    let feed = Feed::load(&path, FeedMeta::new("actv-aut")).expect("ACTV feed loads");
     let info = &feed.info;
     eprintln!(
         "ACTV {}: {:?}, {} stop sequences, loaded in {} ms (debug build)",

@@ -21,7 +21,6 @@ use crate::sharing::{self, Polling, SystemSpec};
 
 pub const DEFAULT_ADDR: &str = "0.0.0.0:8080";
 pub const DEFAULT_GRAPH_URL: &str = "http://127.0.0.1:8081";
-pub const DEFAULT_OSM_PATH: &str = "data/osm/actv-walk.osm.pbf";
 
 /// One regional graph the core plans over.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -175,7 +174,7 @@ impl Config {
         Ok(Config {
             addr: var("TM_CORE_ADDR", DEFAULT_ADDR),
             graphs,
-            osm_path: var("TM_OSM_PATH", DEFAULT_OSM_PATH).into(),
+            osm_path: path("TM_OSM_PATH").ok_or("no street map: set TM_OSM_PATH to an .osm.pbf file")?,
             boundaries_path: path("TM_BOUNDARIES_PATH"),
             parking_path: path("TM_PARKING_PATH"),
             no_bicycles,
@@ -353,13 +352,10 @@ mod tests {
     use super::*;
 
     fn config(vars: &[(&str, &str)], file: Option<&str>) -> Result<Config, String> {
-        let vars: Vec<(String, String)> = vars
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
+        let vars = [vars, &[("TM_OSM_PATH", "streets.osm.pbf")]].concat();
         let file = file.map(str::to_string);
         Config::from_lookup(
-            |k| vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()),
+            |k| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string()),
             |_| file.clone().ok_or_else(|| "no such file".to_string()),
         )
     }
@@ -368,7 +364,7 @@ mod tests {
     fn single_graph_defaults_are_unchanged() {
         let c = config(&[], None).unwrap();
         assert_eq!(c.addr, DEFAULT_ADDR);
-        assert_eq!(c.osm_path, PathBuf::from(DEFAULT_OSM_PATH));
+        assert!(config(&[("TM_OSM_PATH", "")], None).is_err());
         assert_eq!(c.graphs, [GraphSpec::required(None, DEFAULT_GRAPH_URL)]);
         let c = config(&[("TM_GRAPH_URL", "http://g:9")], None).unwrap();
         assert_eq!(c.graphs, [GraphSpec::required(None, "http://g:9")]);

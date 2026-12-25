@@ -41,7 +41,7 @@ fn load_mobility_app() -> axum::Router {
     trips[0] += "trip_short_name";
     trips.push(format!("X9,WK,{ODD_TRIP},Loop,,,,9001"));
     std::fs::write(dir.join("trips.txt"), trips.join("\n")).unwrap();
-    let feed = Feed::load(&dir, FeedMeta::actv("tiny"));
+    let feed = Feed::load(&dir, FeedMeta::new("tiny"));
     std::fs::remove_dir_all(&dir).unwrap();
     app(AppState::ready(feed.unwrap()))
 }
@@ -255,7 +255,7 @@ async fn a_bus_that_stands_at_a_stop_leaves_it_once() {
                   R1_SA_0800,08:20:00,08:20:00,C,7,\n";
     assert!(text.contains(end));
     std::fs::write(&path, text.replace(end, stands)).unwrap();
-    let feed = Feed::load(&dir, FeedMeta::actv("tiny"));
+    let feed = Feed::load(&dir, FeedMeta::new("tiny"));
     std::fs::remove_dir_all(&dir).unwrap();
     let app = app(AppState::ready(feed.unwrap()));
 

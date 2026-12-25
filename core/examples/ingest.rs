@@ -2,7 +2,7 @@
 //! the received bytes to the end of a search over them, for an answer in rkyv
 //! and in JSON.
 //!
-//! `cargo run --release -p tm-core --example ingest [-- path/to/gtfs.zip]`
+//! `cargo run --release -p tm-core --example ingest -- path/to/gtfs.zip`
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -12,16 +12,15 @@ use tm_contract::wire::{encode, AlignedVec, ValidatedArchive};
 use tm_core::planner::load_street_graph;
 use tm_core::raptor::{PatternStore, Search};
 use tm_core::stops::{LinkParams, LinkedStops, StopIdx, StopWalk};
-use tm_graph::{query, Feed, FeedMeta, DEFAULT_GTFS_PATH};
+use tm_graph::{query, Feed, FeedMeta};
 
 const ITERATIONS: usize = 200;
 const FROM: i32 = 8 * 3600;
 const TO: i32 = 11 * 3600;
 
 fn main() {
-    let path = std::env::args().nth(1).map(PathBuf::from);
-    let path = path.unwrap_or_else(|| PathBuf::from(DEFAULT_GTFS_PATH));
-    let feed = Feed::load(&path, FeedMeta::actv("bench")).expect("feed loads");
+    let path = PathBuf::from(std::env::args().nth(1).expect("the path of a feed"));
+    let feed = Feed::load(&path, FeedMeta::new("bench")).expect("feed loads");
     let date = feed.info.valid_from + (feed.info.valid_to - feed.info.valid_from) / 2;
 
     // The street network only matters for transfers: any extract will do.

@@ -382,7 +382,7 @@ fn feed_with(name: &str, old: &str, new: &str) -> Feed {
     let times = std::fs::read_to_string(dir.join("stop_times.txt")).unwrap();
     assert!(times.contains(old));
     std::fs::write(dir.join("stop_times.txt"), times.replace(old, new)).unwrap();
-    let feed = Feed::load(&dir, FeedMeta::actv("tiny"));
+    let feed = Feed::load(&dir, FeedMeta::new("tiny"));
     std::fs::remove_dir_all(&dir).unwrap();
     feed.unwrap()
 }
@@ -1041,7 +1041,7 @@ async fn a_run_that_two_trips_have_is_listed_once() {
             append("stop_times.txt", format!("{trip_id},{time},{time},{stop},{sequence},\n"));
         }
     }
-    let feed = Feed::load(&dir, FeedMeta::actv("tiny"));
+    let feed = Feed::load(&dir, FeedMeta::new("tiny"));
     std::fs::remove_dir_all(&dir).unwrap();
     let state = AppState::ready(feed.unwrap());
     let app = app(state.clone());
@@ -1133,7 +1133,7 @@ async fn departures_have_the_number_of_a_train() {
             };
             t.lines().map(|line| format!("{line},{}\n", number(line))).collect()
         });
-        let feed = Feed::load(&dir, FeedMeta::actv("tiny"));
+        let feed = Feed::load(&dir, FeedMeta::new("tiny"));
         std::fs::remove_dir_all(&dir).unwrap();
         let state = AppState::ready(feed.unwrap());
         let app = app(state.clone());

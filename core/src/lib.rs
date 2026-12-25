@@ -55,9 +55,7 @@ use serde::Deserialize;
 use tokio::sync::Notify;
 use tower::ServiceExt;
 
-pub use config::{
-    Config, GraphSpec, Params, RegisterToken, DEFAULT_ADDR, DEFAULT_GRAPH_URL, DEFAULT_OSM_PATH,
-};
+pub use config::{Config, GraphSpec, Params, RegisterToken, DEFAULT_ADDR, DEFAULT_GRAPH_URL};
 pub use error::ApiError;
 pub use fleets::Fleets;
 use limit::Searches;

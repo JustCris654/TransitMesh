@@ -64,7 +64,7 @@ TM_REGISTER_TOKEN=a-long-secret \
   --register-url http://127.0.0.1:8080
 ```
 
-Half a second after the graph has read its file, the core plans with it. The [licence and the credit](data-licences.md) go from here to every client. Set them for each feed, or a graph shows the texts of another one.
+Half a second after the graph has read its file, the core plans with it. The [licence and the credit](data-licences.md) go from here to every client. Set them for each feed: without them the core says that the licence is not stated.
 
 ## Ask for a journey
 

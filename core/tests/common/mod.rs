@@ -79,9 +79,9 @@ pub fn town(row: u32, col: u32) -> [f64; 2] {
 
 /// A core over `(feed id, URL)` graphs and the streets of `osm_path`.
 pub fn config(graphs: &[(&str, String)], osm_path: PathBuf) -> Config {
-    let mut config = Config::from_lookup(|_| None, |_| unreachable!("no file is named")).unwrap();
+    let var = |name: &str| (name == "TM_OSM_PATH").then(|| osm_path.display().to_string());
+    let mut config = Config::from_lookup(var, |_| unreachable!("no file is named")).unwrap();
     config.graphs = graphs.iter().map(|(id, url)| GraphSpec::required(Some(id), url)).collect();
-    config.osm_path = osm_path;
     config
 }
 
@@ -231,7 +231,7 @@ pub fn load_feed_in(
         "trip_id,arrival_time,departure_time,stop_id,stop_sequence",
         times.collect(),
     );
-    let feed = tm_graph::Feed::load(&dir, tm_graph::FeedMeta::actv(id));
+    let feed = tm_graph::Feed::load(&dir, tm_graph::FeedMeta::new(id));
     std::fs::remove_dir_all(&dir).unwrap();
     feed.unwrap()
 }

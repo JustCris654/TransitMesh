@@ -7,7 +7,7 @@ The core is configured with environment variables, a graph with options or envir
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `TM_CORE_ADDR` | `0.0.0.0:8080` | Address and port of the JSON and gRPC APIs. |
-| `TM_OSM_PATH` | `data/osm/actv-walk.osm.pbf` | Street map, an `.osm.pbf` file sorted by type and id, as the ones of Geofabrik are. |
+| `TM_OSM_PATH` | required | Street map, an `.osm.pbf` file sorted by type and id, as the ones of Geofabrik are. |
 | `TM_GRAPHS` | | The graphs, `id=url,id=url`. `id?=url` marks one that the core can start without. `id` is the `--feed-id` of the graph. |
 | `TM_GRAPHS_FILE` | | The same list in a JSON file: `{"graphs": [{"id": "one", "url": "http://127.0.0.1:8081", "optional": false}]}`. Wins over `TM_GRAPHS`. |
 | `TM_GRAPH_URL` | `http://127.0.0.1:8081` | One graph with any id. Used when neither of the two above is set. |
@@ -27,14 +27,14 @@ The core is configured with environment variables, a graph with options or envir
 
 | Option | Variable | Default | Meaning |
 | --- | --- | --- | --- |
-| `--feed PATH` | `TM_FEED_PATH` | `data/gtfs/actv_aut.zip` | The timetable. GTFS: a zip or a directory of `.txt` files. NeTEx: an XML file, plain, gzipped or in a zip, or a directory with any number of them. `--gtfs` and `TM_GTFS_PATH` mean the same. |
-| `--feed-id ID` | `TM_FEED_ID` | `actv-aut` | Name of the network, unique under one core: letters, digits, `.`, `_` and `-`. |
+| `--feed PATH` | `TM_FEED_PATH` | required | The timetable. GTFS: a zip or a directory of `.txt` files. NeTEx: an XML file, plain, gzipped or in a zip, or a directory with any number of them. `--gtfs` and `TM_GTFS_PATH` mean the same. |
+| `--feed-id ID` | `TM_FEED_ID` | required | Name of the network, unique under one core: letters, digits, `.`, `_` and `-`. |
 | `--addr HOST:PORT` | `TM_GRAPH_ADDR` | `0.0.0.0:8081` | Address and port. |
 | `--port PORT` | | | Only the port. |
-| `--name NAME` | `TM_FEED_NAME` | | Name for people. |
-| `--licence-name NAME` | `TM_FEED_LICENCE_NAME` | | Licence of the data. |
+| `--name NAME` | `TM_FEED_NAME` | the id | Name for people. |
+| `--licence-name NAME` | `TM_FEED_LICENCE_NAME` | `not stated` | Licence of the data. |
 | `--licence-url URL` | `TM_FEED_LICENCE_URL` | | Where its text is. |
-| `--attribution TEXT` | `TM_FEED_ATTRIBUTION` | | The credit that every client must show. |
+| `--attribution TEXT` | `TM_FEED_ATTRIBUTION` | the publisher | The credit that every client must show. |
 | `--realtime KIND=URL` | `TM_REALTIME` | none | A real-time source, see below. The option can be repeated, the variable takes a list with commas. |
 | `--realtime-interval-s N` | `TM_REALTIME_INTERVAL_S` | `30` | Seconds between two requests to the sources, `1` to `300`. |
 | `--register-url URL` | `TM_REGISTER_URL` | off | The core to register with, or several with commas. Plain `http` only. |
@@ -43,7 +43,7 @@ The core is configured with environment variables, a graph with options or envir
 | | `TM_REGISTER_TOKEN` | | The secret of the core. There is no option for it, so that it does not show in the list of processes. |
 | | `RUST_LOG` | `info` | What goes into the log, for example `tm_graph=debug`. |
 
-The defaults of `--feed`, `--feed-id`, the name and the licence are those of the first network that the project was tried with, the buses of Venice. Always set your own.
+The publisher is the one that the timetable names, or its first agency. Without a licence the graph warns in its log: see [Licences of the data](data-licences.md).
 
 ## Real time
 

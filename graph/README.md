@@ -96,7 +96,7 @@ stops, trips, times, restrictions, patterns and running days are the same in bot
 ## Real time
 
 ```bash
-cargo run --release -p tm-graph -- \
+cargo run --release -p tm-graph -- --feed data/gtfs/actv_aut.zip --feed-id actv-aut \
   --realtime gtfs-rt=https://tpl.actv.it/aut/GTFSRT/tripUpdates \
   --realtime gtfs-rt=https://tpl.actv.it/aut/GTFSRT/vehiclePositions
 ```
@@ -226,7 +226,7 @@ Routes carry `agency_name` from `agency.txt`.
 
 ## Performance (ACTV, `feed_version` e51d7f890eb9)
 
-`cargo run --release -p tm-graph --example bench` measures in process, without
+`cargo run --release -p tm-graph --example bench -- FEED` measures in process, without
 HTTP: the query, then its answer written and read as JSON and as rkyv (reading
 rkyv is its validation). Median ms of 200 runs on an Apple M4 Max that was
 also running other builds, Monday 2026-12-07, stops nearest to Mestre station:

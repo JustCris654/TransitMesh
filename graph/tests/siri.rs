@@ -42,7 +42,7 @@ fn load_feed(name: &str) -> Feed {
         }
         std::fs::write(dir.join(file.file_name()), text).unwrap();
     }
-    let feed = Feed::load(&dir, FeedMeta::actv("tiny"));
+    let feed = Feed::load(&dir, FeedMeta::new("tiny"));
     std::fs::remove_dir_all(&dir).unwrap();
     feed.unwrap()
 }
