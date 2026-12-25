@@ -705,7 +705,7 @@ def smoke_feed(feed, args, data_dir):
     env = dict(os.environ)
     env.update(
         TM_FEED_ID=feed["id"],
-        TM_GTFS_PATH=path,
+        TM_FEED_PATH=path,
         TM_GRAPH_ADDR=f"127.0.0.1:{port}",
         TM_FEED_NAME=feed["feed_name"],
         TM_FEED_LICENCE_NAME=feed["licence_name"],
@@ -1287,7 +1287,7 @@ def compose_text(catalog, out_name=None, catalog_path=DEFAULT_CATALOG):
         w("    environment:")
         w(f"      TM_GRAPH_ADDR: {yq(f'0.0.0.0:{port}')}")
         w(f"      TM_FEED_ID: {yq(f['id'])}")
-        w(f"      TM_GTFS_PATH: {yq(f['file'])}")
+        w(f"      TM_FEED_PATH: {yq(f['file'])}")
         w(f"      TM_FEED_NAME: {yq(f['feed_name'])}")
         w(f"      TM_FEED_LICENCE_NAME: {yq(f['licence_name'])}")
         w(f"      TM_FEED_LICENCE_URL: {yq(f['licence_url'])}")

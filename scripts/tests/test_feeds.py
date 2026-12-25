@@ -12,6 +12,7 @@ import tempfile
 import threading
 import unittest
 import zipfile
+from unittest import mock
 
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.dirname(SCRIPTS)
@@ -309,6 +310,21 @@ class RenewTest(unittest.TestCase):
                 f"service_id,start_date,end_date,{days}\nall,{first},{last},1,1,1,1,1,1,1\n",
             )
             z.writestr("calendar_dates.txt", f"service_id,date,exception_type\none,{last_trip_day or last},1\n")
+
+    def test_the_check_loads_the_file_of_the_feed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            graph, loaded = os.path.join(tmp, "graph"), os.path.join(tmp, "loaded")
+            with open(graph, "w", encoding="utf-8") as f:
+                f.write(f'#!/bin/sh\nprintf %s "$TM_FEED_PATH" >"{loaded}"\n')
+            os.chmod(graph, 0o755)
+            one = feed("x", **{k: k for k in ("feed_name", "licence_name", "licence_url", "attribution")})
+            used = feeds.data_path(tmp, one["file"])
+            os.makedirs(os.path.dirname(used))
+            open(used, "w").close()
+            with mock.patch.dict(os.environ, TM_FEED_PATH="other.zip"):
+                feeds.smoke_feed(one, argparse.Namespace(port=9301, binary=graph, timeout=5), tmp)
+            with open(loaded, encoding="utf-8") as f:
+                self.assertEqual(f.read(), used)
 
     def test_a_few_trips_do_not_move_the_last_day(self):
         with tempfile.TemporaryDirectory() as tmp:
