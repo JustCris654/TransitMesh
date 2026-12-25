@@ -1263,8 +1263,8 @@ impl Planner {
         let limit_m = if is_within { 0.0 } else { direct_m };
         // Nobody takes a vehicle at a stop of the place where they go, or gets off
         // at one of that where they start.
-        access.retain(|a| a.distance_m < limit_m && !places[1].contains(&a.stop));
-        egress.retain(|e| e.distance_m < limit_m && !places[0].contains(&e.stop));
+        access.retain(|a| a.distance_m() < limit_m && !places[1].contains(&a.stop));
+        egress.retain(|e| e.distance_m() < limit_m && !places[0].contains(&e.stop));
         let (rentals, feeders) = match &sharing {
             None => Default::default(),
             Some(Sharing { fleets, modes, when }) => {
@@ -1303,7 +1303,7 @@ impl Planner {
         };
         p.walk
             .as_ref()
-            .is_none_or(|w| a.distance_m + e.distance_m < w.distance_m)
+            .is_none_or(|w| a.distance_m() + e.distance_m() < w.distance_m)
     }
 
     /// Whether a shared vehicle at one end or both can lead to a journey.
@@ -1325,7 +1325,7 @@ impl Planner {
     ) {
         // From on board: where the traveller can get off first, and what is near.
         let first = p.on_board.as_ref().and_then(|b| self.stops.idx(b.graph, &b.first_stop().stop_id));
-        let near = first.map_or(&[][..], |stop| &self.stops.transfers[stop as usize]);
+        let near = first.map_or(&[][..], |stop| self.stops.transfers_from(stop));
         let access = if p.on_board.is_some() { near } else { &p.access };
         let has_bicycle = p.max_bicycle_s.is_some();
         let is_usable = |g: &GraphIdx| !has_bicycle || self.graphs[*g as usize].takes_bicycles();
@@ -1694,7 +1694,7 @@ impl Planner {
         // Another feed can have a train going on, from a stop near the last one.
         let is_train = store.on_board.as_ref().is_some_and(|run| run.number.is_some());
         if let Some(last) = stops[stops.len() - 1].filter(|_| is_train) {
-            let near: Vec<_> = self.stops.transfers[last as usize].iter().map(|w| w.stop).collect();
+            let near: Vec<_> = self.stops.transfers_from(last).iter().map(|w| w.stop).collect();
             let near = store.unfetched(&self.stops, &near);
             self.fetch(&near, None, store, pg, stats).await?;
         }

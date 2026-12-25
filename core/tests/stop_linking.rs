@@ -21,10 +21,11 @@ fn linked() -> (tm_core::street::StreetGraph, LinkedStops) {
 
 fn transfer_m(stops: &LinkedStops, from: &str, to: &str) -> Option<f64> {
     let (from, to) = (stops.idx(0, from)?, stops.idx(0, to)?);
-    stops.transfers[from as usize]
+    stops
+        .transfers_from(from)
         .iter()
         .find(|t| t.stop == to)
-        .map(|t| t.distance_m)
+        .map(|t| t.distance_m())
 }
 
 #[test]
@@ -34,7 +35,7 @@ fn links_stops_near_streets_only() {
     assert_eq!(stops.linked_count(), 3);
     let far = stops.idx(0, "FAR").unwrap();
     assert!(stops.snaps[far as usize].is_none());
-    assert!(stops.transfers[far as usize].is_empty());
+    assert!(stops.transfers_from(far).is_empty());
     for id in ["S1", "S2", "S3"] {
         let snap = stops.snaps[stops.idx(0, id).unwrap() as usize].unwrap();
         assert!(
@@ -63,12 +64,12 @@ fn computes_symmetric_transfers_within_radius() {
         "no self transfers"
     );
     assert_eq!(stops.transfer_count(), 4);
-    let t = &stops.transfers[stops.idx(0, "S2").unwrap() as usize];
+    let t = stops.transfers_from(stops.idx(0, "S2").unwrap());
     assert!(
-        t.windows(2).all(|w| w[0].distance_m <= w[1].distance_m),
+        t.windows(2).all(|w| w[0].distance_mm <= w[1].distance_mm),
         "nearest first"
     );
-    assert_eq!(t[0].duration_s, (t[0].distance_m / 1.3).ceil() as u32);
+    assert_eq!(t[0].duration_s, (t[0].distance_m() / 1.3).ceil() as u32);
 }
 
 #[test]
@@ -82,9 +83,9 @@ fn finds_access_stops_from_a_point() {
         .collect();
     assert_eq!(ids, ["S2", "S3", "S1"]);
     assert!(
-        (walks[0].distance_m - 286.0).abs() < 3.0,
+        (walks[0].distance_m() - 286.0).abs() < 3.0,
         "{}",
-        walks[0].distance_m
+        walks[0].distance_m()
     );
     let near = stops.walks_from(&g, &origin, 300.0, 1.3);
     assert_eq!(near.len(), 1, "only S2 within 300 m");
@@ -99,9 +100,9 @@ fn access_on_the_stop_edge_walks_along_it() {
     let s2 = stops.idx(0, "S2").unwrap();
     assert_eq!(walks[0].stop, s2);
     assert!(
-        (walks[0].distance_m - (0.0005 * 77_945.0 + 11.1)).abs() < 1.5,
+        (walks[0].distance_m() - (0.0005 * 77_945.0 + 11.1)).abs() < 1.5,
         "{}",
-        walks[0].distance_m
+        walks[0].distance_m()
     );
 }
 
@@ -118,9 +119,9 @@ fn stops_closer_to_each_other_than_to_a_street_are_joined_straight() {
     let [a, b] = [stops.snaps[0].unwrap(), stops.snaps[1].unwrap()];
     assert_ne!(a.edge, b.edge);
     assert!(a.distance_m > 45.0 && b.distance_m > 45.0);
-    let (there, back) = (stops.transfers[0][0], stops.transfers[1][0]);
-    assert!((there.distance_m - 7.8).abs() < 0.1, "{there:?}");
-    assert_eq!(there.distance_m, back.distance_m);
+    let (there, back) = (stops.transfers_from(0)[0], stops.transfers_from(1)[0]);
+    assert!((there.distance_m() - 7.8).abs() < 0.1, "{there:?}");
+    assert_eq!(there.distance_mm, back.distance_mm);
     let path = shortest_path(&g, &a, &b, 1_000.0).unwrap();
     assert_eq!(path.geometry, [a.query, b.query]);
 }
@@ -144,18 +145,19 @@ fn cross_graph_transfers_have_their_own_limit() {
     assert!(counts.keys().all(|&(a, b)| a != 2 && b != 2));
     let bus2 = stops.idx(0, "2").unwrap();
     let rail1 = stops.idx(1, "1").unwrap();
-    let walk = stops.transfers[bus2 as usize]
+    let walk = stops
+        .transfers_from(bus2)
         .iter()
         .find(|w| w.stop == rail1)
         .expect("interchange walk");
-    assert!(walk.distance_m < 50.0, "{walk:?}");
+    assert!(walk.distance_m() < 50.0, "{walk:?}");
 
     // No cross-graph transfers at all with a 0 m limit; same-graph ones stay.
     let strict = Params { max_cross_transfer_m: 0.0, ..params() };
     let stops = LinkedStops::link_graphs(&g, per_graph(), &strict);
     assert!(stops.cross_transfer_counts().is_empty());
     assert!(
-        stops.transfers[2].iter().any(|w| w.stop == 3),
+        stops.transfers_from(2).iter().any(|w| w.stop == 3),
         "rail 1 -> rail 2"
     );
 }

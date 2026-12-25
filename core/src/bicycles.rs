@@ -60,13 +60,13 @@ impl BicycleStops {
         };
         let ways_from = |from: StopIdx| -> Vec<StopWalk> {
             let Some(&snap) = riding.snap(from) else { return Vec::new() };
-            let walks = stops.transfers[from as usize].iter();
+            let walks = stops.transfers_from(from).iter();
             let walks: HashMap<StopIdx, u32> = walks.map(|w| (w.stop, w.duration_s)).collect();
             let found =
                 router.reach(&[Anchor { snap, ms: 0 }], &riding, MAX_BETWEEN_RIDES_S * 1000);
             let ways = found.into_iter().filter(|&(stop, _)| stop != from).map(|(stop, ms)| {
                 let duration_s = ms.div_ceil(1000) + 2 * PLATFORM_S;
-                StopWalk { stop, distance_m: 0.0, duration_s }
+                StopWalk { stop, distance_mm: 0, duration_s }
             });
             let is_faster =
                 |way: &StopWalk| walks.get(&way.stop).is_none_or(|&walk_s| way.duration_s < walk_s);

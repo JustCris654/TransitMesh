@@ -294,7 +294,7 @@ impl Own {
             let mut access: Vec<StopWalk> = fed
                 .map(|(&stop, f)| StopWalk {
                     stop,
-                    distance_m: 0.0,
+                    distance_mm: 0,
                     duration_s: f.parked_s + f.walk_s,
                 })
                 .collect();
@@ -544,7 +544,7 @@ fn stops_with_it(
         for (stop, ms) in ridden.into_iter().filter(|(stop, _)| !other_end.contains(stop)) {
             let duration_s = ms.div_ceil(1000) + PLATFORM_S;
             if ways.get(&stop).is_none_or(|walk| duration_s < walk.duration_s) {
-                ways.insert(stop, StopWalk { stop, distance_m: 0.0, duration_s });
+                ways.insert(stop, StopWalk { stop, distance_mm: 0, duration_s });
             }
         }
         let mut ways: Vec<StopWalk> = ways.into_values().collect();
@@ -582,7 +582,7 @@ fn feeders(
         let moving_s = ms.div_ceil(1000);
         let near = &spots[spot as usize];
         let parked_s = vehicle.take_s(false) + moving_s + near.leave_ms / 1000;
-        for walk in near.stops.iter().filter(|walk| walk.distance_m <= max_access_m) {
+        for walk in near.stops.iter().filter(|walk| walk.distance_m() <= max_access_m) {
             let walk_s = walk.at_speed(Some(walk_mps)).duration_s;
             let known = feeders.get(&walk.stop);
             if known.is_none_or(|f| (parked_s + walk_s, spot) < (f.parked_s + f.walk_s, f.spot)) {
