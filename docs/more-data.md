@@ -17,9 +17,9 @@ TM_REGISTER_TOKEN=a-long-secret \
   --realtime gtfs-rt=https://proxy.transport.data.gouv.fr/resource/tgl-longwy-gtfs-rt-vehicle-position
 ```
 
-By default, the graph polls each source every 30 seconds and overlays updates on the timetable. The planner uses predicted times and excludes canceled trips. Updates apply to specific service dates, so a delay today won't affect the same trip next week. Overnight, a source may return no updates.
+By default, the graph polls each source every 30 seconds and overlays updates on the timetable. The planner uses predicted times and excludes canceled trips. Even without a trip update, the graph can use a recent vehicle position to correct a departure time at a boarding stop. Updates apply to specific service dates, so a delay today won't affect the same trip next week. Overnight, a source may return no updates.
 
-Set `KIND` to `gtfs-rt` for GTFS Realtime messages. For [SIRI Lite](internals/siri.md), use `siri-et`, `siri-vm` or `siri-sx`. Choose sources whose identifiers match the loaded timetable. The graph cannot supply an API key.
+Set `KIND` to `gtfs-rt` for GTFS Realtime messages. For [SIRI Lite](internals/siri.md), use `siri-et`, `siri-vm` or `siri-sx`. Choose sources whose identifiers match the loaded timetable. Use public endpoints that require no custom authentication headers.
 
 ## Shared bicycles, scooters and cars
 
@@ -60,7 +60,7 @@ plan '{
 11:22 to 13:10: walk 296 m, bus E (longwy) to Home City, walk 15 m, bus 732 (luxembourg) to Rodange, Gare routière, walk 30 m, rail RB (luxembourg) to Luxembourg, Gare Centrale, walk 52 m
 ```
 
-For pickups within 30 minutes of the current time, the core uses the latest reports of vehicle and dock availability. For later pickups, it considers rental stations and the modes they offer, regardless of current stock. It cannot predict availability. `sharing_modes` accepts `bicycle`, `scooter`, `moped` and `car`.
+For shared rides starting within 30 minutes of the current time, the core uses the latest reports of vehicle and dock availability. For later rides, the core considers only station pickups. It uses the modes each station offers, regardless of current stock. It cannot predict availability. `sharing_modes` accepts `bicycle`, `scooter`, `moped` and `car`.
 
 ## The traveller's own bicycle or car
 
@@ -183,14 +183,14 @@ plan '{
 
 ### Take a bicycle on board
 
-With `on_board`, the planner considers only trips that explicitly allow bicycles. The graph reads `bikes_allowed` in GTFS and the bicycle facilities associated with a service journey in NeTEx. Neither example feed specifies permission, so the planner offers no bicycle carriage on these networks. Check `own_vehicles` in `GET /info` for the modes and uses available with the loaded data.
+Include `on_board` in the list of bicycle uses to find itineraries where every transit leg explicitly permits bicycles. The graph reads `bikes_allowed` in GTFS and, in NeTEx, the bicycle facilities of a service journey or, if it states none, of its line. Neither example feed specifies permission, so the planner offers no bicycle carriage on these networks. Check `own_vehicles` in `GET /info` for the modes and uses available with the loaded data.
 
 If the operator publishes a route's bicycle policy, you can apply it to your copy of a GTFS feed by setting the `bikes_allowed` column in `trips.txt`. [Disclose the modification in the attribution](data-licences.md).
 
 ### Routing limits and assumptions
 
 - Driving times exclude traffic delays and may be optimistic during the morning peak. Cycling times ignore gradients.
-- `max_ride_s` limits travel time on the vehicle to, from or between stops, excluding pickup and parking time. The defaults are 20 minutes for a bicycle, 15 for a kick scooter and 30 for a car. With `parked_at`, the default is 60 minutes for all three. You can set a limit from 5 to 60 minutes, expressed in seconds. Separate limits apply to direct journeys, up to 90 minutes by bicycle and 45 by kick scooter.
+- `max_ride_s` limits travel time on the vehicle to, from or between stops, excluding pickup and parking time. The defaults are 20 minutes for a bicycle, 15 for a kick scooter and 30 for a car. With `parked_at`, the default is 60 minutes for all three. You can set a limit from 5 to 60 minutes, expressed in seconds. Cycling between transit legs is also capped at 15 minutes. Direct journeys can take up to 90 minutes by bicycle and 45 by kick scooter.
 - The core checks mapped access and maximum stay restrictions when selecting parking. OpenStreetMap may omit local restrictions, and the planner has no live occupancy data.
 - Operators may require a bicycle ticket or reservation even if the timetable omits these conditions.
 - Where cycling is prohibited, the planner assumes you can push the bicycle if pedestrian access and local rules allow it. If pushing is also prohibited and the restriction is missing from the map, [define an exclusion area](configuration.md#areas-without-bicycles).

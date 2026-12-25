@@ -1,6 +1,6 @@
 # Journey planning examples
 
-These examples use the core and the Luxembourg and Longwy feeds from the [setup guide](index.md). Define the [`plan` shell function](index.md#request-an-itinerary) before you start. The outputs are actual responses from that setup. Newer timetables may produce different results.
+The examples use the Luxembourg and Longwy timetable feeds loaded by the core in the [setup guide](index.md). Define the [`plan` shell function](index.md#request-an-itinerary) before you start. The outputs are actual responses from that setup. Newer timetables may produce different results.
 
 The journey starts in Lexy, above Longwy, and ends at Luxembourg's central station.
 
@@ -22,11 +22,11 @@ plan '{
 09:30 to 11:10: walk 267 m, bus E (longwy) to Home City, walk 15 m, bus 732 (luxembourg) to Rodange, Gare routière, walk 30 m, rail RB (luxembourg) to Luxembourg, Gare Centrale, walk 52 m
 ```
 
-By default, the search starts now. If the timestamp has no UTC offset, the core interprets it in the time zone listed by `GET /info`. If no service departs within the search window and no direct walk is available, the core looks for the next departures up to a day after the requested time.
+By default, the search starts now. If the timestamp has no UTC offset, the core interprets it in the time zone listed by `GET /info`. If the planner finds no itinerary in the search window and no direct walk is available, the core looks for the next departures up to a day after the requested time.
 
 ## Latest arrival
 
-To arrive by six in the evening, set the arrival deadline in the departure field and enable arrive-by routing. The itinerary with the latest departure appears first.
+To arrive by six in the evening, set `departure` to the arrival deadline and enable arrive-by routing. The itinerary with the latest departure appears first.
 
 ```bash
 plan '{
@@ -60,7 +60,11 @@ plan '{
 08:02 to 09:27: walk 267 m, bus E (longwy) to PEM Gare, walk 106 m, rail RE (luxembourg) to Luxembourg, Gare Centrale, walk 52 m
 ```
 
-You can also exclude trains with `"avoid_modes": ["rail"]`, increase the walking limit from one kilometre to two kilometres each for access and egress with `"max_access_m": 2000`, or set a brisk walking pace with `"walk_speed_mps": 1.6`.
+You can adjust other search options independently.
+
+- `"avoid_modes": ["rail"]` excludes rail services.
+- `"max_access_m": 2000` increases the walking limit from one kilometre to two. The limit applies separately to the walk to the first stop and the walk from the last stop.
+- `"walk_speed_mps": 1.6` sets a brisk walking pace.
 
 ## Walking directions
 
@@ -84,7 +88,7 @@ curl -s http://127.0.0.1:8080/plan -H 'content-type: application/json' -d '{
 
 ## Alternative departures
 
-Enable `leg_alternatives` to list alternative departures for each transit leg. The core considers other routes in the same feed and nearby stops at the same boarding and alighting places. Each alternative indicates whether the traveller can still make the connections in the itinerary. Here the next bus leaves at 09:34, too late to catch the train.
+Enable `leg_alternatives` to list alternative departures for each transit leg. Alternatives can use any route in the same feed, including services from other stops at the same boarding or alighting station. Each alternative indicates whether the traveller can still make the connections in the itinerary. Here the next bus leaves at 09:34, too late to catch the train.
 
 ```bash
 curl -s http://127.0.0.1:8080/plan -H 'content-type: application/json' -d '{
@@ -113,7 +117,9 @@ curl -s http://127.0.0.1:8080/plan -H 'content-type: application/json' -d '{
 }' | jq -c '.timing | [.total_ms, .graph_calls], (.graphs[] | [.graph_id, .status, .calls])'
 ```
 
-The first row shows the total elapsed time in milliseconds and the number of graph calls. Each subsequent row gives the graph ID, status and call count. This example was recorded with the Luxembourg and Longwy feeds and published on 25 December 2026, before the search and import optimisations. The hardware and build revision were not recorded.
+The first row shows the total elapsed time in milliseconds and the number of graph calls. Each subsequent row gives the graph ID, status and call count.
+
+This sample uses the Luxembourg and Longwy feeds. It was published on 25 December 2026, before the search and import optimisations. The hardware and build revision were not recorded.
 
 ```json
 [6,17]
@@ -136,7 +142,7 @@ curl -s http://127.0.0.1:8080/plan -H 'content-type: application/json' -d '{
 {"error":{"code":"outside_coverage","message":"origin is more than 500 m from the street network"}}
 ```
 
-A successful search can return an empty `itineraries` list. The core returns `date_out_of_range` if the date falls outside every feed's validity period, or if the search finds no itinerary and no feed near the origin or destination covers the date. See the [full list of error codes](contracts.md#11-errors).
+A successful search can return an empty `itineraries` list. The core returns `date_out_of_range` if the date falls outside every feed's validity period. If the search finds no itinerary, the core also checks the origin and destination separately. It returns the same error if an endpoint has nearby feeds but none covers the date. See the [full list of error codes](contracts.md#11-errors).
 
 ## Stops and departures
 
@@ -203,4 +209,4 @@ grpcurl -plaintext -d '{
 ["STATE_SCHEDULED","08:50","09:27",1418,"VERDICT_SAFE"]
 ```
 
-The traveller has three minutes to catch the first bus. The core flags this as a tight connection because missing the bus would mean waiting about an hour and a half. `STATE_SCHEDULED` means the ride uses scheduled times. With [real-time updates](more-data.md#delays-and-alerts), a ride with an updated or added stop time on that segment has state `STATE_LIVE`.
+The traveller has three minutes to catch the first bus. The core flags this as a tight connection because missing the bus would mean waiting about an hour and a half. `STATE_SCHEDULED` means the ride uses scheduled times. If [real-time data](more-data.md#delays-and-alerts) updates or adds a stop time anywhere along the ride, the core reports `STATE_LIVE`.
