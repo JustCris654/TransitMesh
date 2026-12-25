@@ -2736,41 +2736,41 @@ connection, the core sends `POST /v1/patterns-by-stops` to each relevant graph f
 boarding stops. For the selected `alternatives` it then batches
 `POST /v1/trip-segments` requests by graph.
 
-## 5. Defaults (non-normative, core tunables)
+## 5. Core defaults and configuration limits (non-normative)
 
 | Setting | Default |
 | --- | --- |
-| Walking speed | 1.3 m/s, per request: `walk_speed_mps` (0.5 to 2 m/s), durations rounded up to a whole second |
-| Max access / egress walk | 1 000 m each, per request: `max_access_m` (100 to 5 000 m) |
-| Max walking transfer | 1 000 m within a graph and between graphs (the latter: `TM_CROSS_TRANSFER_M`) |
-| Time to change vehicles | 60 s, plus the walk when the next one leaves from another stop |
-| Max transfers | 10 (11 RAPTOR rounds), `TM_MAX_TRANSFERS`, fewer per request: `max_transfers` |
-| Time an itinerary saves for each transfer it has more than another | 2 min |
-| Effort it may ask for more than one with no more transfers | 2 s for every second that it saves |
-| Optional graph wait at startup | 30 s |
+| Walking speed | 1.3 m/s. Set `walk_speed_mps` per request (0.5 to 2 m/s). The core rounds durations up to whole seconds. |
+| Maximum access and egress walks | 1 000 m each. Set `max_access_m` per request (100 to 5 000 m). |
+| Maximum walking transfer | 1 000 m within and between graphs. `TM_CROSS_TRANSFER_M` controls the limit between graphs. |
+| Minimum transfer time | 60 s plus walking time if the next vehicle departs from another stop |
+| Maximum transfers | 10 (11 RAPTOR rounds). Configure `TM_MAX_TRANSFERS` or set a lower limit per request with `max_transfers`. |
+| Minimum time saved per additional transfer | 2 min |
+| Maximum additional effort compared with an itinerary with the same or fewer transfers | 2 s per second saved |
+| Startup wait for optional graphs | 30 s |
 | Graph selection corridor | `d(o,s) + d(s,d) <= 1.5 d(o,d) + 2 km` |
-| Search window | 3 h after departure, per request: `search_window_s` (30 min to 12 h) |
-| Later arrival of an itinerary for each transfer it has less than the fastest | at most 30 min |
-| Other departures in a refresh | up to 2 h after the end of the last ride asked about |
-| Next departure when nothing leaves in the search window | up to 24 h after the requested one |
-| Longest direct walk | 5 km |
-| Time to take and to return a shared vehicle | bicycle and kick scooter 60 s and 30 s, moped 90 s and 60 s, car 120 s and 240 s |
-| Longest trip on a shared vehicle, walks included | bicycle and moped 45 min, kick scooter 30 min, car 60 min |
-| Shortest ride on one from door to door | bicycle and kick scooter 4 min, moped 5 min, car 8 min |
-| Longest walk to one, and from its station | 10 min, car 15 min |
-| Longest way to the first stop or from the last one with one, everything included | 15 min |
-| Longest way on an own vehicle to a stop, from one or between two | bicycle 20 min, kick scooter 15 min, car 30 min, and 60 min for each with `parked_at`; per request: `max_ride_s` (5 to 60 min) |
-| Longest way on a bicycle from one ride to the next, when it goes on board | 15 min |
-| Longest whole way on an own vehicle | bicycle 90 min, kick scooter 45 min |
-| Time to park and lock an own vehicle | bicycle and kick scooter 60 s, 120 s where no place is known, car 180 s; none at the destination |
-| Time to set off with one | bicycle and kick scooter 60 s with `parked_at`, else 0 s, car 120 s with `parked_at`, else 60 s |
-| Time to get to a platform and off it with a bicycle | 60 s each, on top of the time to change vehicles |
-| Longest walk between a parking place and the stop where the journey goes on | bicycle and kick scooter 200 m, to a stop of trains, metros or ferries 300 m, and 500 m to the other stops of the same station; car 500 m, from a car park that is not a park and ride 300 m |
-| Where a car is left, as the crow flies | at least a third of the distance between the two ends before the destination, and no farther from the origin than the destination |
+| Search window | 3 h from the requested time in the search direction. Set `search_window_s` per request (30 min to 12 h). |
+| Maximum arrival delay relative to the fastest itinerary | 30 min per transfer avoided |
+| Alternative departures on refresh | Up to 2 h beyond the last relevant arrival or boarding readiness time (3.6) |
+| Next departure if none falls within the search window | Up to 24 h after the requested departure |
+| Maximum direct walk | 5 km |
+| Shared vehicle pickup and return times, respectively | Bicycle and kick scooter 60 s and 30 s, moped 90 s and 60 s, car 120 s and 240 s |
+| Maximum door-to-door duration by shared vehicle, including walks | Bicycle and moped 45 min, kick scooter 30 min, car 60 min |
+| Minimum riding time for door-to-door shared vehicle travel | Bicycle and kick scooter 4 min, moped 5 min, car 8 min |
+| Maximum walk to a shared vehicle or from its return station | 10 min for each walk, 15 min for a car |
+| Maximum total shared vehicle access or egress time | 15 min each, including walking, pickup and return |
+| Maximum travel time by the traveller's own vehicle to, from or between stops | Bicycle 20 min, kick scooter 15 min, car 30 min. With `parked_at`, all modes default to 60 min. Set `max_ride_s` per request (5 to 60 min). |
+| Maximum cycling time between transit rides with a bicycle on board | 15 min |
+| Maximum door-to-door riding time on the traveller's own vehicle | Bicycle 90 min, kick scooter 45 min |
+| Time to park and secure the traveller's own vehicle | Bicycle and kick scooter 60 s or 120 s without mapped parking, car 180 s. No parking time at the destination. |
+| Time to set off in the traveller's own vehicle | Bicycle and kick scooter 60 s with `parked_at` and 0 s otherwise. Car 120 s with `parked_at` and 60 s otherwise. |
+| Platform access and exit with a bicycle | 60 s each in addition to the minimum transfer time |
+| Maximum walk from parking to a transit stop | Bicycle and kick scooter 200 m, extended to 300 m for rail, metro or ferry stops and 500 m for other stops at the same station. Car 500 m from a park and ride facility or 300 m from another qualifying car park. |
+| Car park location | At least one third of the straight-line origin-to-destination distance from the destination and no further from the origin than the destination is |
 | Graph call timeout | 5 s |
-| Searches of `/plan` at once | the number of processors, `TM_MAX_SEARCHES`, and four times as many in the queue. One that waits more than 20 ms for a graph does not count |
-| Snap radius for origin/destination | 500 m |
-| Farthest street of an own vehicle from where the way on it starts or ends, else there is no such way | 200 m, straight over and at walking speed, in the leg of the vehicle |
+| Concurrent `/plan` searches | The number of available processors, configurable with `TM_MAX_SEARCHES`. The queue holds four times that number. A search waiting longer than 20 ms for a graph releases its slot while it waits. |
+| Origin and destination snap radius | 500 m |
+| Maximum distance to a suitable street at either endpoint of a leg by the traveller's own vehicle | 200 m. The leg includes the straight-line connection at walking speed. Beyond this limit the leg is unavailable. |
 
 ## 6. Out of scope
 
