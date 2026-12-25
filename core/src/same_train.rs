@@ -53,7 +53,10 @@ pub fn shared_calls(a: &[TrainCall], next: usize, b: &[TrainCall]) -> Option<([u
     let position = |call: &TrainCall, calls: &[TrainCall]| {
         let away = calls.iter().map(|c| haversine_m(c.station, call.station)).enumerate();
         let near = away.filter(|&(_, m)| m <= SAME_STATION_M);
-        near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
+        // The train can call at the same station twice.
+        let gap = |i: usize| calls[i].departure.abs_diff(call.departure);
+        near.min_by(|a, b| a.1.total_cmp(&b.1).then_with(|| gap(a.0).cmp(&gap(b.0))))
+            .map(|(i, _)| i)
     };
     let last = b.len().checked_sub(1)?;
     let end = position(a.last()?, b).or_else(|| position(&b[last], a).map(|_| last))?;

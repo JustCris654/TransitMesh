@@ -1385,7 +1385,8 @@ because no timetable covers the date (`date_out_of_range`).
   as early. Its `departure` is always that of a leg on the trip of `on_board`, and
   it is at least as late as that trip. Both have the same `trip_short_name`, leave a
   station (at most 1 km apart) within 2 minutes of each other, and one of them ends
-  where the other calls: the parts of a train that splits on the way stay two
+  where the other calls. Of equally close visits to a station, the one nearest
+  in time counts. The parts of a train that splits on the way stay two
   trains, with a change between them.
 - With `leg_alternatives` a transit leg has `alternatives`, left out when there
   are none: other departures of any line of its feed between its two stops, or
