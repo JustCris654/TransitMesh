@@ -154,8 +154,8 @@ fn place(east: i32, north: i32) -> [f64; 2] {
     ]
 }
 
-/// A street across the area with both ends outside, one beside it and one that
-/// leads into it.
+/// A street that crosses the area with its ends and its middle outside, one that
+/// ends beyond it, and three beside it.
 #[test]
 fn an_area_without_bicycles_closes_only_the_streets_inside() {
     let points = [[0, 0], [40_000, 0], [0, 20_000], [40_000, 20_000], [20_000, 10_000]];
@@ -164,8 +164,8 @@ fn an_area_without_bicycles_closes_only_the_streets_inside() {
     for way in [&[0, 1][..], &[2, 3], &[0, 2], &[1, 3], &[2, 4]] {
         raw.push_way(way_access([("highway", "residential")]), Way::default(), way.iter().copied());
     }
-    let [west, south] = place(15_000, 5_000);
-    let [east, north] = place(25_000, 25_000);
+    let [west, south] = place(5_000, 5_000);
+    let [east, north] = place(15_000, 25_000);
     let ring = [[west, south], [east, south], [east, north], [west, north], [west, south]];
     let area = serde_json::json!({"type": "FeatureCollection", "features": [
         {"properties": null, "geometry": {"type": "Polygon", "coordinates": [ring]}},

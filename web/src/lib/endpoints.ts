@@ -1,4 +1,4 @@
-import type { Bbox, LatLon, MapStop, StopPlace, StopRef } from '../api/contract.ts'
+import type { LatLon, MapStop, StopPlace, StopRef } from '../api/contract.ts'
 import type { FoundAddress } from '../api/geocoder.ts'
 import { formatPoint } from './format.ts'
 import { haversineMetres } from './geo.ts'
@@ -16,9 +16,6 @@ export interface Endpoint {
   /** Set when a stop or a station was chosen: any of its stops is the end, and not only `point`. */
   place?: StopRef
 }
-
-/** Frames Mestre and Venezia at startup. */
-export const TEST_AREA_BBOX: Bbox = [12.205, 45.43, 12.345, 45.505]
 
 export interface EndpointPair {
   origin: Endpoint | null

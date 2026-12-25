@@ -33,7 +33,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8081"
       TM_FEED_ID: "actv-aut"
-      TM_GTFS_PATH: "data/gtfs/actv_aut.zip"
+      TM_FEED_PATH: "data/gtfs/actv_aut.zip"
       TM_FEED_NAME: "ACTV automobilistico (bus + tram)"
       TM_FEED_LICENCE_NAME: "IODL 2.0 / CC BY (Comune di Venezia open data regulation, art. 6)"
       TM_FEED_LICENCE_URL: "https://actv.avmspa.it/sites/default/files/Regolamento%20COdiVE_open_data.pdf"
@@ -53,7 +53,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8082"
       TM_FEED_ID: "mom-treviso"
-      TM_GTFS_PATH: "data/gtfs/mom_treviso.zip"
+      TM_FEED_PATH: "data/gtfs/mom_treviso.zip"
       TM_FEED_NAME: "MOM Mobilità di Marca (Treviso buses)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -72,7 +72,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8083"
       TM_FEED_ID: "trenitalia"
-      TM_GTFS_PATH: "data/gtfs/trenitalia.zip"
+      TM_FEED_PATH: "data/gtfs/trenitalia.zip"
       TM_FEED_NAME: "Trenitalia (national rail)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -91,7 +91,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8084"
       TM_FEED_ID: "actv-nav"
-      TM_GTFS_PATH: "data/gtfs/actv_nav.zip"
+      TM_FEED_PATH: "data/gtfs/actv_nav.zip"
       TM_FEED_NAME: "ACTV navigazione (vaporetti)"
       TM_FEED_LICENCE_NAME: "IODL 2.0 / CC BY (Comune di Venezia open data regulation, art. 6)"
       TM_FEED_LICENCE_URL: "https://actv.avmspa.it/sites/default/files/Regolamento%20COdiVE_open_data.pdf"
@@ -111,7 +111,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8085"
       TM_FEED_ID: "tt-urbano"
-      TM_GTFS_PATH: "data/gtfs/tt_urbano.zip"
+      TM_FEED_PATH: "data/gtfs/tt_urbano.zip"
       TM_FEED_NAME: "Trentino trasporti urbano (Trento, Rovereto)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -130,7 +130,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8086"
       TM_FEED_ID: "tt-extra"
-      TM_GTFS_PATH: "data/gtfs/tt_extraurbano.zip"
+      TM_FEED_PATH: "data/gtfs/tt_extraurbano.zip"
       TM_FEED_NAME: "Trentino trasporti extraurbano (bus + Trento-Male railway)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -149,7 +149,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8087"
       TM_FEED_ID: "sta"
-      TM_GTFS_PATH: "data/gtfs/sta.zip"
+      TM_FEED_PATH: "data/gtfs/sta.zip"
       TM_FEED_NAME: "Alto Adige / Suedtirol public transport (STA)"
       TM_FEED_LICENCE_NAME: "CC0 1.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/publicdomain/zero/1.0/"
@@ -168,7 +168,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8088"
       TM_FEED_ID: "tper-bo"
-      TM_GTFS_PATH: "data/gtfs/tper_bologna.zip"
+      TM_FEED_PATH: "data/gtfs/tper_bologna.zip"
       TM_FEED_NAME: "TPER Bologna (bus)"
       TM_FEED_LICENCE_NAME: "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/3.0/it/"
@@ -187,7 +187,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8089"
       TM_FEED_ID: "tper-fe"
-      TM_GTFS_PATH: "data/gtfs/tper_ferrara.zip"
+      TM_FEED_PATH: "data/gtfs/tper_ferrara.zip"
       TM_FEED_NAME: "TPER Ferrara (bus)"
       TM_FEED_LICENCE_NAME: "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/3.0/it/"
@@ -206,7 +206,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8090"
       TM_FEED_ID: "tper-mx"
-      TM_GTFS_PATH: "data/gtfs/tper_mx.zip"
+      TM_FEED_PATH: "data/gtfs/tper_mx.zip"
       TM_FEED_NAME: "Marconi Express (Bologna airport people mover)"
       TM_FEED_LICENCE_NAME: "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/3.0/it/"
@@ -225,7 +225,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8101"
       TM_FEED_ID: "italo"
-      TM_GTFS_PATH: "data/gtfs/italo.zip"
+      TM_FEED_PATH: "data/gtfs/italo.zip"
       TM_FEED_NAME: "Italo (high-speed rail)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -244,7 +244,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8104"
       TM_FEED_ID: "trenord"
-      TM_GTFS_PATH: "data/gtfs/trenord.zip"
+      TM_FEED_PATH: "data/gtfs/trenord.zip"
       TM_FEED_NAME: "Trenord (Lombardy rail)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -263,7 +263,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8105"
       TM_FEED_ID: "atm-milano"
-      TM_GTFS_PATH: "data/gtfs/atm_milano.zip"
+      TM_FEED_PATH: "data/gtfs/atm_milano.zip"
       TM_FEED_NAME: "ATM Milano"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -282,7 +282,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8106"
       TM_FEED_ID: "airpullman"
-      TM_GTFS_PATH: "data/gtfs/airpullman.zip"
+      TM_FEED_PATH: "data/gtfs/airpullman.zip"
       TM_FEED_NAME: "Airpullman (Monza Brianza)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -301,7 +301,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8107"
       TM_FEED_ID: "movibus"
-      TM_GTFS_PATH: "data/gtfs/movibus.zip"
+      TM_FEED_PATH: "data/gtfs/movibus.zip"
       TM_FEED_NAME: "Movibus (Milano nord-ovest)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -320,7 +320,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8108"
       TM_FEED_ID: "net"
-      TM_GTFS_PATH: "data/gtfs/net_nordest.zip"
+      TM_FEED_PATH: "data/gtfs/net_nordest.zip"
       TM_FEED_NAME: "NET Nord Est Trasporti (Milano)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -339,7 +339,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8109"
       TM_FEED_ID: "stav"
-      TM_GTFS_PATH: "data/gtfs/stav.zip"
+      TM_FEED_PATH: "data/gtfs/stav.zip"
       TM_FEED_NAME: "STAV (Milano - Pavia)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -358,7 +358,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8110"
       TM_FEED_ID: "piemonte-amc"
-      TM_GTFS_PATH: "data/gtfs/piemonte_amc.zip"
+      TM_FEED_PATH: "data/gtfs/piemonte_amc.zip"
       TM_FEED_NAME: "AMC Casale Monferrato (Regione Piemonte)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -377,7 +377,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8111"
       TM_FEED_ID: "amt-genova"
-      TM_GTFS_PATH: "data/gtfs/amt_genova.zip"
+      TM_FEED_PATH: "data/gtfs/amt_genova.zip"
       TM_FEED_NAME: "AMT Genova"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -396,7 +396,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8112"
       TM_FEED_ID: "autolinee-toscane"
-      TM_GTFS_PATH: "data/gtfs/autolinee_toscane.zip"
+      TM_FEED_PATH: "data/gtfs/autolinee_toscane.zip"
       TM_FEED_NAME: "Autolinee Toscane"
       TM_FEED_LICENCE_NAME: "CC BY (Regione Toscana open data)"
       TM_FEED_LICENCE_URL: "https://dati.toscana.it/dataset/8bb8f8fe-fe7d-41d0-90dc-49f2456180d1"
@@ -415,7 +415,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8113"
       TM_FEED_ID: "tft"
-      TM_GTFS_PATH: "data/gtfs/tft.zip"
+      TM_FEED_PATH: "data/gtfs/tft.zip"
       TM_FEED_NAME: "TFT (Arezzo railways)"
       TM_FEED_LICENCE_NAME: "CC BY (Regione Toscana open data)"
       TM_FEED_LICENCE_URL: "https://dati.toscana.it/dataset/8bb8f8fe-fe7d-41d0-90dc-49f2456180d1"
@@ -434,7 +434,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8114"
       TM_FEED_ID: "toremar"
-      TM_GTFS_PATH: "data/gtfs/toremar.zip"
+      TM_FEED_PATH: "data/gtfs/toremar.zip"
       TM_FEED_NAME: "Toremar (ferries)"
       TM_FEED_LICENCE_NAME: "CC BY (Regione Toscana open data)"
       TM_FEED_LICENCE_URL: "https://dati.toscana.it/dataset/8bb8f8fe-fe7d-41d0-90dc-49f2456180d1"
@@ -453,7 +453,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8115"
       TM_FEED_ID: "gest"
-      TM_GTFS_PATH: "data/gtfs/gest.zip"
+      TM_FEED_PATH: "data/gtfs/gest.zip"
       TM_FEED_NAME: "GEST tramvia Firenze"
       TM_FEED_LICENCE_NAME: "CC BY (Regione Toscana open data)"
       TM_FEED_LICENCE_URL: "https://dati.toscana.it/dataset/8bb8f8fe-fe7d-41d0-90dc-49f2456180d1"
@@ -472,7 +472,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8116"
       TM_FEED_ID: "roma"
-      TM_GTFS_PATH: "data/gtfs/roma.zip"
+      TM_FEED_PATH: "data/gtfs/roma.zip"
       TM_FEED_NAME: "Roma (ATAC, Roma TPL)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -492,7 +492,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8117"
       TM_FEED_ID: "calabria"
-      TM_GTFS_PATH: "data/gtfs/calabria.zip"
+      TM_FEED_PATH: "data/gtfs/calabria.zip"
       TM_FEED_NAME: "Calabria (regional buses)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -511,7 +511,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8118"
       TM_FEED_ID: "amtab"
-      TM_GTFS_PATH: "data/gtfs/amtab.zip"
+      TM_FEED_PATH: "data/gtfs/amtab.zip"
       TM_FEED_NAME: "AMTAB Bari"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -530,7 +530,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8119"
       TM_FEED_ID: "stp-brindisi"
-      TM_GTFS_PATH: "data/gtfs/stp_brindisi_extra.zip"
+      TM_FEED_PATH: "data/gtfs/stp_brindisi_extra.zip"
       TM_FEED_NAME: "STP Brindisi extraurbano"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -549,7 +549,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8120"
       TM_FEED_ID: "stp-brindisi-urbano"
-      TM_GTFS_PATH: "data/gtfs/stp_brindisi_urbano.zip"
+      TM_FEED_PATH: "data/gtfs/stp_brindisi_urbano.zip"
       TM_FEED_NAME: "STP Brindisi urbano"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -568,7 +568,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8121"
       TM_FEED_ID: "stp-francavilla"
-      TM_GTFS_PATH: "data/gtfs/stp_francavilla.zip"
+      TM_FEED_PATH: "data/gtfs/stp_francavilla.zip"
       TM_FEED_NAME: "STP Francavilla Fontana"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -587,7 +587,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8122"
       TM_FEED_ID: "stp-ostuni"
-      TM_GTFS_PATH: "data/gtfs/stp_ostuni.zip"
+      TM_FEED_PATH: "data/gtfs/stp_ostuni.zip"
       TM_FEED_NAME: "STP Ostuni"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -606,7 +606,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8123"
       TM_FEED_ID: "sgm-lecce"
-      TM_GTFS_PATH: "data/gtfs/sgm_lecce.zip"
+      TM_FEED_PATH: "data/gtfs/sgm_lecce.zip"
       TM_FEED_NAME: "SGM Lecce"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -625,7 +625,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8124"
       TM_FEED_ID: "cerignola"
-      TM_GTFS_PATH: "data/gtfs/cerignola.zip"
+      TM_FEED_PATH: "data/gtfs/cerignola.zip"
       TM_FEED_NAME: "Cerignola urbano"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -644,7 +644,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8125"
       TM_FEED_ID: "atm-messina"
-      TM_GTFS_PATH: "data/gtfs/atm_messina.zip"
+      TM_FEED_PATH: "data/gtfs/atm_messina.zip"
       TM_FEED_NAME: "ATM Messina"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -663,7 +663,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8126"
       TM_FEED_ID: "arst"
-      TM_GTFS_PATH: "data/gtfs/arst.zip"
+      TM_FEED_PATH: "data/gtfs/arst.zip"
       TM_FEED_NAME: "ARST Sardegna"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -682,7 +682,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8127"
       TM_FEED_ID: "ctm-cagliari"
-      TM_GTFS_PATH: "data/gtfs/ctm_cagliari.zip"
+      TM_FEED_PATH: "data/gtfs/ctm_cagliari.zip"
       TM_FEED_NAME: "CTM Cagliari"
       TM_FEED_LICENCE_NAME: "CC BY 3.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/3.0/"
@@ -701,7 +701,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8128"
       TM_FEED_ID: "aspo-olbia"
-      TM_GTFS_PATH: "data/gtfs/aspo_olbia.zip"
+      TM_FEED_PATH: "data/gtfs/aspo_olbia.zip"
       TM_FEED_NAME: "ASPO Olbia"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -720,7 +720,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8129"
       TM_FEED_ID: "atp-nuoro"
-      TM_GTFS_PATH: "data/gtfs/atp_nuoro.zip"
+      TM_FEED_PATH: "data/gtfs/atp_nuoro.zip"
       TM_FEED_NAME: "ATP Nuoro"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -739,7 +739,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8130"
       TM_FEED_ID: "atp-sassari"
-      TM_GTFS_PATH: "data/gtfs/atp_sassari.zip"
+      TM_FEED_PATH: "data/gtfs/atp_sassari.zip"
       TM_FEED_NAME: "ATP Sassari"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -758,7 +758,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8131"
       TM_FEED_ID: "sardegna-mare"
-      TM_GTFS_PATH: "data/gtfs/sardegna_mare.zip"
+      TM_FEED_PATH: "data/gtfs/sardegna_mare.zip"
       TM_FEED_NAME: "Sardegna traghetti isole minori"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -777,7 +777,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8132"
       TM_FEED_ID: "sardegna-privati"
-      TM_GTFS_PATH: "data/gtfs/sardegna_privati.zip"
+      TM_FEED_PATH: "data/gtfs/sardegna_privati.zip"
       TM_FEED_NAME: "Sardegna autolinee private"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
@@ -796,7 +796,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8141"
       TM_FEED_ID: "amts"
-      TM_GTFS_PATH: "data/gtfs/amts_catania.zip"
+      TM_FEED_PATH: "data/gtfs/amts_catania.zip"
       TM_FEED_NAME: "AMTS Catania"
       TM_FEED_LICENCE_NAME: "IODL 2.0"
       TM_FEED_LICENCE_URL: "https://www.dati.gov.it/iodl/2.0/"
@@ -815,7 +815,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8154"
       TM_FEED_ID: "blablacar-bus"
-      TM_GTFS_PATH: "data/gtfs/blablacar_bus.zip"
+      TM_FEED_PATH: "data/gtfs/blablacar_bus.zip"
       TM_FEED_NAME: "BlaBlaCar Bus (Italy)"
       TM_FEED_LICENCE_NAME: "ODbL"
       TM_FEED_LICENCE_URL: "https://opendatacommons.org/licenses/odbl/1-0/"
@@ -834,7 +834,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8155"
       TM_FEED_ID: "trenitalia-france"
-      TM_GTFS_PATH: "data/gtfs/trenitalia_france.zip"
+      TM_FEED_PATH: "data/gtfs/trenitalia_france.zip"
       TM_FEED_NAME: "Trenitalia France (Italian section)"
       TM_FEED_LICENCE_NAME: "Licence Ouverte 2.0"
       TM_FEED_LICENCE_URL: "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"
@@ -853,7 +853,7 @@ services:
     environment:
       TM_GRAPH_ADDR: "0.0.0.0:8156"
       TM_FEED_ID: "swiss-crossborder"
-      TM_GTFS_PATH: "data/gtfs/swiss_crossborder.zip"
+      TM_FEED_PATH: "data/gtfs/swiss_crossborder.zip"
       TM_FEED_NAME: "Swiss cross-border lines"
       TM_FEED_LICENCE_NAME: "opentransportdata.swiss terms of use (open data, cite the source)"
       TM_FEED_LICENCE_URL: "https://opentransportdata.swiss/en/terms-of-use/"

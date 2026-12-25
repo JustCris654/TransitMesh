@@ -1,6 +1,6 @@
 //! Load and query benchmark against a real feed.
 //!
-//! `cargo run --release -p tm-graph --example bench [-- path/to/gtfs.zip]`
+//! `cargo run --release -p tm-graph --example bench -- path/to/gtfs.zip`
 //!
 //! Times `patterns-by-stops` in process (no HTTP) for batches of stops
 //! nearest to Mestre station, a simulated second RAPTOR round, and
@@ -13,18 +13,15 @@ use std::{path::PathBuf, time::Instant};
 use chrono::{Datelike, NaiveDate, Weekday};
 use tm_contract::graph::{PatternsByStopsRequest, TripSegmentRef, TripSegmentsRequest};
 use tm_contract::wire::{encode, ValidatedArchive, WireType};
-use tm_graph::{query, Feed, FeedMeta, DEFAULT_GTFS_PATH};
+use tm_graph::{query, Feed, FeedMeta};
 
 const MESTRE_STATION: (f64, f64) = (45.4826, 12.2316);
 const ITERATIONS: usize = 200;
 
 fn main() {
-    let path = std::env::args()
-        .nth(1)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_GTFS_PATH));
+    let path = PathBuf::from(std::env::args().nth(1).expect("the path of a feed"));
     let started = Instant::now();
-    let feed = Feed::load(&path, FeedMeta::actv("actv-aut")).expect("feed loads");
+    let feed = Feed::load(&path, FeedMeta::new("actv-aut")).expect("feed loads");
     let load_ms = started.elapsed().as_millis();
     let (_, peak_kb) = tm_graph::memory_kb().unwrap_or_default();
     tm_graph::release_freed_memory();

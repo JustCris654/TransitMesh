@@ -32,58 +32,21 @@ const DAY_SHIFTS: [i32; 3] = [-DAY, 0, DAY];
 /// this many seconds; a trip that needs more has no believable times.
 const MAX_TIME_REPAIR_S: i32 = 300;
 
-/// Operator configuration that the feed itself does not carry.
-#[derive(Debug, Clone, PartialEq)]
+/// What whoever runs the graph says about the feed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FeedMeta {
     pub feed_id: String,
-    pub name: String,
-    pub licence: Licence,
+    /// `feed_id` when not set.
+    pub name: Option<String>,
+    pub licence_name: Option<String>,
+    pub licence_url: Option<String>,
+    /// The publisher named in the feed when not set.
+    pub attribution: Option<String>,
 }
 
 impl FeedMeta {
-    /// Built-in metadata for the feeds of `scripts/fetch-data.sh`, chosen by
-    /// `feed_id`; any other id gets the ACTV defaults with that id (the MVP
-    /// behaviour). The CLI can override name and licence.
-    pub fn preset(feed_id: impl Into<String>) -> FeedMeta {
-        let feed_id = feed_id.into();
-        match feed_id.as_str() {
-            "mom-treviso" => FeedMeta {
-                feed_id,
-                name: "MOM Mobilità di Marca (Treviso buses)".into(),
-                licence: Licence {
-                    name: "CC BY 4.0".into(),
-                    url: "https://creativecommons.org/licenses/by/4.0/".into(),
-                    attribution: "Dati trasporto pubblico: MOM Mobilità di Marca S.p.A. (CC BY 4.0)"
-                        .into(),
-                },
-            },
-            "trenitalia-veneto" => FeedMeta {
-                feed_id,
-                name: "Trenitalia (rail, clipped to the nord-est extract)".into(),
-                licence: Licence {
-                    name: "CC BY 4.0".into(),
-                    url: "https://creativecommons.org/licenses/by/4.0/".into(),
-                    attribution: "Dati ferroviari: Trenitalia S.p.A. / CCISS MMTIS, GTFS by deryclem/trenitalia-gtfs (CC BY 4.0)"
-                        .into(),
-                },
-            },
-            _ => FeedMeta::actv(feed_id),
-        }
-    }
-
-    /// Built-in defaults for the ACTV bus + tram feed.
-    pub fn actv(feed_id: impl Into<String>) -> FeedMeta {
-        FeedMeta {
-            feed_id: feed_id.into(),
-            name: "ACTV automobilistico (bus + tram)".into(),
-            licence: Licence {
-                name: "IODL 2.0 / CC BY (Comune di Venezia open data regulation, art. 6)".into(),
-                url:
-                    "https://actv.avmspa.it/sites/default/files/Regolamento%20COdiVE_open_data.pdf"
-                        .into(),
-                attribution: "Dati trasporto pubblico: ACTV S.p.A. / Comune di Venezia".into(),
-            },
-        }
+    pub fn new(feed_id: impl Into<String>) -> FeedMeta {
+        FeedMeta { feed_id: feed_id.into(), ..FeedMeta::default() }
     }
 }
 
@@ -1208,8 +1171,13 @@ fn build_feed(
         start_date: None,
     });
     let info = FeedInfo {
+        name: meta.name.unwrap_or_else(|| meta.feed_id.clone()),
         feed_id: meta.feed_id,
-        name: meta.name,
+        licence: Licence {
+            name: meta.licence_name.unwrap_or_else(|| "not stated".into()),
+            url: meta.licence_url.unwrap_or_default(),
+            attribution: meta.attribution.unwrap_or_else(|| publisher.name.clone()),
+        },
         publisher_name: publisher.name,
         publisher_url: publisher.url.or(agency.url),
         timezone: agency.timezone,
@@ -1218,7 +1186,6 @@ fn build_feed(
         valid_from,
         valid_to,
         feed_version,
-        licence: meta.licence,
         counts: FeedCounts {
             stops: boarding_stops.len() as u32,
             routes: routes.len() as u32,

@@ -38,6 +38,24 @@ pub fn contains([min_lon, min_lat, max_lon, max_lat]: Bbox, [lon, lat]: [f64; 2]
     (min_lon..=max_lon).contains(&lon) && (min_lat..=max_lat).contains(&lat)
 }
 
+/// Whether two boxes have a point in common.
+pub fn overlap(a: Bbox, b: Bbox) -> bool {
+    a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
+}
+
+/// Whether two lines between points cross or touch.
+pub fn lines_meet(a: [[f64; 2]; 2], b: [[f64; 2]; 2]) -> bool {
+    // Both ends of one line on the same side of the other: they do not meet.
+    let parts = |[from, to]: [[f64; 2]; 2], line: [[f64; 2]; 2]| {
+        let side = |p: [f64; 2]| {
+            (to[0] - from[0]) * (p[1] - from[1]) - (to[1] - from[1]) * (p[0] - from[0])
+        };
+        side(line[0]) * side(line[1]) > 0.0
+    };
+    let bbox = |line: [[f64; 2]; 2]| extent(line.into_iter()).expect("it has two points");
+    overlap(bbox(a), bbox(b)) && !parts(a, b) && !parts(b, a)
+}
+
 /// Whether a point is inside a closed ring, whose last point is the first one.
 pub fn ring_contains(ring: &[[f64; 2]], [lon, lat]: [f64; 2]) -> bool {
     let crossings = ring.windows(2).filter(|w| {

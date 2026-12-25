@@ -59,7 +59,7 @@ fn mom_treviso_calendar_dates_only() {
         eprintln!("skipping: no data/gtfs/mom_treviso.zip");
         return;
     };
-    let feed = Feed::load(&path, FeedMeta::preset("mom-treviso")).expect("MOM loads");
+    let feed = Feed::load(&path, FeedMeta::new("mom-treviso")).expect("MOM loads");
     let info = &feed.info;
     eprintln!(
         "MOM {}: {:?}, valid {}..{}, loaded in {} ms",
@@ -93,7 +93,7 @@ fn trenitalia_veneto_rail() {
         eprintln!("skipping: no data/gtfs/trenitalia_veneto.zip");
         return;
     };
-    let feed = Feed::load(&path, FeedMeta::preset("trenitalia-veneto")).expect("rail loads");
+    let feed = Feed::load(&path, FeedMeta::new("trenitalia-veneto")).expect("rail loads");
     let info = &feed.info;
     eprintln!(
         "Trenitalia Veneto {}: {:?}, bbox {:?}, valid {}..{}, loaded in {} ms",

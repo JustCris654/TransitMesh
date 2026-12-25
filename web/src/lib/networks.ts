@@ -5,7 +5,8 @@ import { toWebUrl } from './links.ts'
 
 /**
  * The regional networks (one graph = one GTFS feed each) the core plans
- * across: short operator names, map colours, coverage and data credits.
+ * across: short operator names, map colours, coverage and data credits. Most of
+ * it comes from the core, which works for any place.
  */
 
 interface KnownNetwork {
@@ -13,14 +14,12 @@ interface KnownNetwork {
   operator: string
   /** Coverage outline, and the leg colour when a route has none. */
   color: string
-  /** Credit in the attribution line. */
-  credit: string
 }
 
 const KNOWN_NETWORKS: Record<string, KnownNetwork> = {
-  'actv-aut': { operator: 'ACTV', color: '#C62828', credit: 'ACTV S.p.A. / Comune di Venezia (CC BY)' },
-  'mom-treviso': { operator: 'MOM', color: '#2E7D32', credit: 'MOM Mobilità di Marca (CC BY 4.0)' },
-  'trenitalia-veneto': { operator: 'Trenitalia', color: '#8E24AA', credit: 'Trenitalia via deryclem/trenitalia-gtfs (CC BY 4.0)' },
+  'actv-aut': { operator: 'ACTV', color: '#C62828' },
+  'mom-treviso': { operator: 'MOM', color: '#2E7D32' },
+  'trenitalia-veneto': { operator: 'Trenitalia', color: '#8E24AA' },
 }
 
 /**
@@ -137,14 +136,10 @@ export function toCoverageFeatures(entries: CoverageEntry[]): FeatureCollection<
   return { type: 'FeatureCollection', features }
 }
 
-/**
- * The area to show at startup when the core plans over several graphs: the
- * union of their coverages. `null` with one graph (or none with a coverage):
- * the caller keeps its city-sized default.
- */
+/** The area to show at startup: the union of the coverages, `null` when no graph has one. */
 export function getRegionBbox(feeds: FeedSummary[]): Bbox | null {
   const boxes = feeds.flatMap(({ bbox }) => (bbox ? [bbox] : []))
-  if (boxes.length < 2) return null
+  if (boxes.length === 0) return null
   return boundsOfCoordinates(boxes.flatMap(([minLon, minLat, maxLon, maxLat]): [number, number][] => [[minLon, minLat], [maxLon, maxLat]]))
 }
 
@@ -154,11 +149,10 @@ export interface Credit {
   url: string | null
 }
 
-/** One credit per feed and sharing system (duplicates dropped), the licence's own attribution for unknown feeds; OpenStreetMap last. */
+/** One credit per feed and sharing system (duplicates dropped), as the core gives it; OpenStreetMap last. */
 export function getCredits(feeds: FeedSummary[], sharingSystems: SharingSystem[] = []): Credit[] {
   const credits = [
-    ...feeds.map(({ feed_id, name, licence }) => ({ text: KNOWN_NETWORKS[feed_id]?.credit ?? licence?.attribution ?? name, url: licence?.url })),
-    ...sharingSystems.map(({ name, licence }) => ({ text: licence?.attribution || name, url: licence?.url })),
+    ...[...feeds, ...sharingSystems].map(({ name, licence }) => ({ text: licence?.attribution || name, url: licence?.url })),
     { text: OSM_CREDIT, url: OSM_LICENCE_URL },
   ]
   const byText = new Map(credits.map(({ text, url }) => [text, { text, url: toWebUrl(url ?? null) }]))
@@ -166,14 +160,12 @@ export function getCredits(feeds: FeedSummary[], sharingSystems: SharingSystem[]
 }
 
 /**
- * Panel subtitle: `Veneto: ACTV, MOM e Trenitalia` with two or three
- * networks, `Nord-est: 23 reti` with more (`region` names the area, e.g.
- * `Italia` for the whole-Italy stack), the MVP line with one.
+ * Panel subtitle: `ACTV, MOM e Trenitalia` with up to three networks, `23 reti`
+ * with more. `region` names the area before it, e.g. `Italia: 44 reti`.
  */
-export function formatNetworksSubtitle(operators: string[], region = 'Nord-est') {
-  if (operators.length > 3) return `${region}: ${operators.length} reti`
-  if (operators.length > 1) return `Veneto: ${formatOperatorList(operators)}`
-  return 'Venezia · Mestre: bus e tram ACTV'
+export function formatNetworksSubtitle(operators: string[], region?: string) {
+  const networks = operators.length > 3 ? `${operators.length} reti` : formatOperatorList(operators)
+  return region && networks ? `${region}: ${networks}` : networks
 }
 
 /** `ACTV, MOM e Trenitalia` */

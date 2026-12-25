@@ -156,7 +156,7 @@ class ComposeTest(unittest.TestCase):
             env = services[f["service"]]["environment"]
             self.assertEqual(env["TM_FEED_ID"], f["id"])
             self.assertEqual(env["TM_GRAPH_ADDR"], f"0.0.0.0:{f['port']}")
-            self.assertEqual(env["TM_GTFS_PATH"], f["file"])
+            self.assertEqual(env["TM_FEED_PATH"], f["file"])
             self.assertEqual(env["TM_FEED_NAME"], f["feed_name"])
             self.assertEqual(env["TM_FEED_LICENCE_NAME"], f["licence_name"])
             self.assertEqual(env["TM_FEED_LICENCE_URL"], f["licence_url"])

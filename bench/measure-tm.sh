@@ -20,7 +20,7 @@ wait_ok() { # container port
 }
 start_graph() { # name feed-id port zip
   docker run -d --name "$1" --network $net --network-alias "$1" -v "$repo/data:/app/data:ro" \
-    -e TM_GRAPH_ADDR=0.0.0.0:$3 -e TM_FEED_ID=$2 -e TM_GTFS_PATH=data/gtfs/$4 transitmesh-graph >/dev/null
+    -e TM_GRAPH_ADDR=0.0.0.0:$3 -e TM_FEED_ID=$2 -e TM_FEED_PATH=data/gtfs/$4 transitmesh-graph >/dev/null
 }
 results=()
 for i in $(seq "$runs"); do

@@ -15,7 +15,7 @@ use tm_contract::plan::{Leg, Place};
 use tm_contract::{Bbox, Mode, ServiceTime};
 
 use crate::access::Profile;
-use crate::geo::{contains, grown, haversine_m, union};
+use crate::geo::{contains, grown, haversine_m, overlap, union};
 use crate::plan::{street_leg, DirectWalk, MIN_GAIN_PER_CHANGE_S};
 use crate::raptor::Journey;
 use crate::rental::{Fleet, Limits, Returns, Spots, Trip};
@@ -785,10 +785,6 @@ fn served_area(system: &System) -> Option<Bbox> {
     let [min_lon, min_lat, max_lon, max_lat] = grown(system.bbox?, 1000.0);
     let (floor, ceil) = (|d: f64| (d * 100.0).floor() / 100.0, |d: f64| (d * 100.0).ceil() / 100.0);
     Some([floor(min_lon), floor(min_lat), ceil(max_lon), ceil(max_lat)])
-}
-
-fn overlap(a: Bbox, b: Bbox) -> bool {
-    a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
 }
 
 /// A walk, a ride and a walk, with the vehicle of the ride.
