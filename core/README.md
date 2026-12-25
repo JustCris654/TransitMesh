@@ -316,8 +316,8 @@ A plan with `own_vehicle` (contract 3.3) can use a bicycle, a kick scooter or a 
 of the traveller in three ways. `Own::new` finds what each of them needs, all at the
 same time:
 
-- **The whole way**: one A* to the destination, `RideThenWalk`, so a bicycle is pushed
-  where nobody rides. With `parked_at` it starts where the vehicle stands, and also
+- **The whole way**: one A* to the destination, `Ride`, including the streets where
+  a bicycle may only be pushed. With `parked_at` it starts where the vehicle stands, and also
   gives the end of every journey back to it. A walk to it that is short enough makes an
   itinerary without a ride for every vehicle (`Own::without_transit`), and what takes a
   bus and is not faster is left out.
