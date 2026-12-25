@@ -1,10 +1,19 @@
-import type { TransitMode } from '../api/contract.ts'
+import type { SharingMode, TransitMode } from '../api/contract.ts'
+import type { OwnVehicleChoice } from './own-vehicle-choice.ts'
 
 /**
- * Options of `Plan` (`search_window_s`, `max_access_m`, `max_transfers`,
- * `walk_speed_mps`, `avoid_modes`), shared by the planner form, the
- * empty-result hint and the mock core.
+ * Options of `Plan` that the form asks for: `search_window_s`, `max_access_m`,
+ * `max_transfers`, `walk_speed_mps`, `avoid_modes`, `sharing_modes` and `own_vehicle`.
  */
+export interface SearchOptions {
+  searchWindowS: number
+  maxAccessM: number
+  maxTransfers: number
+  walkSpeedMps: number
+  avoidModes: TransitMode[]
+  sharingModes: SharingMode[]
+  ownVehicle: OwnVehicleChoice
+}
 
 export interface SearchOption {
   value: number

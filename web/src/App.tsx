@@ -1,7 +1,7 @@
 import type { MapLibreMap } from 'maplibre-gl'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { apiClient } from './api/client.ts'
-import type { Itinerary, LatLon, MapStop, OwnVehicleUses, PlanRequest, PlanResponse, SharingMode, TransitMode } from './api/contract.ts'
+import type { Itinerary, LatLon, MapStop, OwnVehicleUses, PlanRequest, PlanResponse } from './api/contract.ts'
 import { geocoder } from './api/geocoder.ts'
 import { CoverageLegend } from './components/coverage-legend.tsx'
 import { Credits } from './components/credits.tsx'
@@ -32,9 +32,9 @@ import {
   getCredits,
   getRegionBbox,
 } from './lib/networks.ts'
-import { loadOwnVehicle, saveOwnVehicle, toOwnVehicle, type OwnVehicleChoice, type ParkedVehicle } from './lib/own-vehicle-choice.ts'
+import { loadOwnVehicle, saveOwnVehicle, toOwnVehicle, type ParkedVehicle } from './lib/own-vehicle-choice.ts'
 import { getAvailableTrips, type SampleTrip } from './lib/sample-trips.ts'
-import { ANY_TRANSFERS, DEFAULT_MAX_ACCESS_M, DEFAULT_SEARCH_WINDOW_S, DEFAULT_WALK_SPEED_MPS, TRANSIT_MODES } from './lib/search-options.ts'
+import { ANY_TRANSFERS, DEFAULT_MAX_ACCESS_M, DEFAULT_SEARCH_WINDOW_S, DEFAULT_WALK_SPEED_MPS, TRANSIT_MODES, type SearchOptions } from './lib/search-options.ts'
 import { getAvailableSharingModes, loadSharingModes, saveSharingModes } from './lib/sharing.ts'
 import { toDatePart, toDateTimeInputValue, toDepartureParam, toServiceDate } from './lib/time.ts'
 
@@ -73,14 +73,16 @@ export function App() {
   const [isArriveBy, setIsArriveBy] = useState(false)
   /** The time in the form is the one proposed with "Arriva entro", not one the user chose. */
   const [isArrivalProposed, setIsArrivalProposed] = useState(false)
-  const [searchWindowS, setSearchWindowS] = useState(DEFAULT_SEARCH_WINDOW_S)
-  const [maxAccessM, setMaxAccessM] = useState(DEFAULT_MAX_ACCESS_M)
-  const [maxTransfers, setMaxTransfers] = useState(ANY_TRANSFERS)
-  const [walkSpeedMps, setWalkSpeedMps] = useState(DEFAULT_WALK_SPEED_MPS)
-  const [avoidModes, setAvoidModes] = useState<TransitMode[]>([])
+  const [options, setOptions] = useState<SearchOptions>(() => ({
+    searchWindowS: DEFAULT_SEARCH_WINDOW_S,
+    maxAccessM: DEFAULT_MAX_ACCESS_M,
+    maxTransfers: ANY_TRANSFERS,
+    walkSpeedMps: DEFAULT_WALK_SPEED_MPS,
+    avoidModes: [],
+    sharingModes: loadSharingModes(),
+    ownVehicle: loadOwnVehicle(toServiceDate({ epochMs: Date.now(), timeZone })),
+  }))
   const sharingSystems = useSharingSystems()
-  const [sharingModes, setSharingModes] = useState(loadSharingModes)
-  const [ownVehicle, setOwnVehicle] = useState(() => loadOwnVehicle(toServiceDate({ epochMs: Date.now(), timeZone })))
   /** Service date (`YYYY-MM-DD`) of the last search, the base of the `+1` day marks. */
   const [searchDate, setSearchDate] = useState<string | null>(null)
   const [isCoverageVisible, setIsCoverageVisible] = useState(true)
@@ -173,10 +175,7 @@ export function App() {
     updateEndpoints(() => ({ origin: trip.origin, destination: trip.destination }))
     handleDepartureChange(trip.departure)
     setIsArriveBy(false)
-    setSearchWindowS(trip.searchWindowS)
-    setMaxAccessM(trip.maxAccessM)
-    setMaxTransfers(ANY_TRANSFERS)
-    setAvoidModes([])
+    handleOptionsChange({ searchWindowS: trip.searchWindowS, maxAccessM: trip.maxAccessM, maxTransfers: ANY_TRANSFERS, avoidModes: [] })
   }
 
   function handleClear(role: EndpointRole | 'all') {
@@ -207,19 +206,16 @@ export function App() {
     if (!value && isArrivalProposed) handleDepartureNow()
   }
 
-  function handleSharingModesChange(modes: SharingMode[]) {
-    setSharingModes(modes)
-    saveSharingModes(modes)
-  }
-
-  function handleOwnVehicleChange(choice: OwnVehicleChoice) {
-    setOwnVehicle(choice)
-    saveOwnVehicle(choice)
+  /** The browser remembers the vehicles for the next visit. */
+  function handleOptionsChange(changed: Partial<SearchOptions>) {
+    setOptions((known) => ({ ...known, ...changed }))
+    if (changed.sharingModes) saveSharingModes(changed.sharingModes)
+    if (changed.ownVehicle) saveOwnVehicle(changed.ownVehicle)
   }
 
   /** «Torna a riprenderla»: the form asks for the way back, and only the time is left to choose. */
   function handleGoBack(parked: ParkedVehicle) {
-    handleOwnVehicleChange({ ...ownVehicle, mode: parked.mode, parked, isParked: true })
+    handleOptionsChange({ ownVehicle: { ...options.ownVehicle, mode: parked.mode, parked, isParked: true } })
     handleSwap()
     resultsRef.current?.parentElement?.scrollTo({ top: 0 })
   }
@@ -239,6 +235,7 @@ export function App() {
   function handleSubmit() {
     const { origin, destination } = endpoints
     if (!origin || !destination) return
+    const { searchWindowS, maxAccessM, maxTransfers, walkSpeedMps, avoidModes, sharingModes, ownVehicle } = options
     // "Adesso" sends no departure, so the core's clock decides; the input just follows.
     const input = isDepartureNow ? toDateTimeInputValue({ epochMs: Date.now(), timeZone }) : departureInput
     if (isDepartureNow) setDepartureInput(input)
@@ -345,16 +342,10 @@ export function App() {
               departureInput={departureInput}
               isDepartureNow={isDepartureNow}
               isArriveBy={isArriveBy}
-              searchWindowS={searchWindowS}
-              maxAccessM={maxAccessM}
-              maxTransfers={maxTransfers}
-              walkSpeedMps={walkSpeedMps}
+              options={options}
               availableTransitModes={availableTransitModes}
-              avoidModes={avoidModes}
               availableSharingModes={availableSharingModes}
-              sharingModes={sharingModes}
               ownVehicles={ownVehicles}
-              ownVehicle={ownVehicle}
               isSearching={planState.status === 'loading'}
               sampleTrips={sampleTrips}
               feeds={feeds}
@@ -371,13 +362,7 @@ export function App() {
               onDepartureChange={handleDepartureChange}
               onDepartureNow={handleDepartureNow}
               onArriveByChange={handleArriveByChange}
-              onSearchWindowChange={setSearchWindowS}
-              onMaxAccessChange={setMaxAccessM}
-              onMaxTransfersChange={setMaxTransfers}
-              onWalkSpeedChange={setWalkSpeedMps}
-              onAvoidModesChange={setAvoidModes}
-              onSharingModesChange={handleSharingModesChange}
-              onOwnVehicleChange={handleOwnVehicleChange}
+              onOptionsChange={handleOptionsChange}
               onSubmit={handleSubmit}
             />
             <section ref={resultsRef} className="results" aria-live="polite">
@@ -394,7 +379,7 @@ export function App() {
                 onRetry={handleRetry}
                 onStart={handleStart}
                 onGoBack={handleGoBack}
-              onMore={(direction) => void searchMore({ current: planState, direction, timeZone })}
+                onMore={(direction) => void searchMore({ current: planState, direction, timeZone })}
               />
             </section>
             <Credits credits={credits} hasAddresses={geocoder !== null} />
