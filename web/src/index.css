@@ -351,12 +351,24 @@ select {
 
 .endpoint__heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
 }
 
 .endpoint__heading .button {
   min-height: 24px;
+}
+
+.endpoint__message:not(:empty) {
+  flex-basis: 100%;
+  margin-bottom: 4px;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.endpoint__message:empty {
+  position: absolute;
 }
 
 .endpoint__title {
