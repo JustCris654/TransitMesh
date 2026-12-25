@@ -74,12 +74,9 @@ export function getNextRole({ origin, destination }: EndpointPair): EndpointRole
   return origin && !destination ? 'destination' : 'origin'
 }
 
-/**
- * Fills the next empty slot; when both are set, starts a new pair from the
- * origin (so "click, click" always means origin then destination).
- */
+/** Fill an empty slot. Replacing an endpoint takes an explicit choice. */
 export function assignNextEndpoint({ pair, endpoint }: { pair: EndpointPair; endpoint: Endpoint }): EndpointPair {
   if (!pair.origin) return { ...pair, origin: endpoint }
   if (!pair.destination) return { ...pair, destination: endpoint }
-  return { origin: endpoint, destination: null }
+  return pair
 }
