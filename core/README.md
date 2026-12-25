@@ -131,9 +131,10 @@ so a value computed from it can be cached by pointer.
 
 One graph serves walking, bicycles, kick scooters, mopeds and cars: it keeps
 every way that one of them may use. The vertices are the OSM nodes where a way
-ends or turns back, or that are used twice; the nodes in between are the shape
-of an edge, stored as varint differences (about 4 bytes per node). Vertices are
-numbered along a Z-order curve, so neighbours are close in memory. Lengths are
+ends or turns back, those used twice and crossings with traffic lights. The
+nodes in between are the shape of an edge, stored as varint differences (about
+4 bytes per node). Vertices are numbered along a Z-order curve, so neighbours
+are close in memory. Lengths are
 whole millimetres: a walk is exactly as long in one direction as in the other.
 Two points on the same edge are joined along it or around through its ends,
 whichever is shorter. Two points closer to each other than one of them is to
@@ -217,15 +218,23 @@ of 64 mm.
 
 Speeds are means over a trip in town, lights and crossings included. Bicycles
 and kick scooters are pushed at walking speed wherever one may walk and not
-ride, except on steps and trunk roads. Private roads are closed to all; streets
-for local traffic (`destination`, `customers`) cost a car 10 km/h, so that
-through traffic keeps off them. Where a primary or secondary road has no limit,
+ride, except on steps and trunk roads. For cars a `:forward` or `:backward` restriction
+can close one direction of a road. A bicycle can still ride that way with
+explicit permission for that direction. Private roads are closed to all.
+A street for local traffic (`destination`, `customers`) costs a car 10 km/h
+when the restriction applies in every direction open to cars. Where a primary
+or secondary road has no limit,
 `lit` or a `sidewalk` make it a road in town, else it counts as one with
 70 km/h.
 
-A bollard, a block or a gate closed by its access tags stops cars and mopeds:
-the road is cut there into two vertices at the same place, joined by a link of
-no length for everybody else.
+A barrier cuts a street into two vertices at the same place. A link of no
+length joins them for those who may pass. Bollards and blocks stop motor
+traffic by default. On a gate only `foot=no` or `foot=private` closes the way
+on foot. A bicycle follows the gate's bicycle tags and can be pushed where a
+walk is allowed unless pushing is prohibited. At a junction the gate may belong
+to a driveway, so it leaves the walking and cycling links open. Elsewhere a
+gate closes a shortcut but the last link out of an area stays open.
+Restrictions on the way itself still hold.
 
 What the network does not know:
 
@@ -316,8 +325,8 @@ A plan with `own_vehicle` (contract 3.3) can use a bicycle, a kick scooter or a 
 of the traveller in three ways. `Own::new` finds what each of them needs, all at the
 same time:
 
-- **The whole way**: one A* to the destination, `RideThenWalk`, so a bicycle is pushed
-  where nobody rides. With `parked_at` it starts where the vehicle stands, and also
+- **The whole way**: one A* to the destination, `Ride`, including the streets where
+  a bicycle may only be pushed. With `parked_at` it starts where the vehicle stands, and also
   gives the end of every journey back to it. A walk to it that is short enough makes an
   itinerary without a ride for every vehicle (`Own::without_transit`), and what takes a
   bus and is not faster is left out.

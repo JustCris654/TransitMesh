@@ -355,7 +355,12 @@ impl Walk<'_> {
         // Between the two halves of a wide street.
         let is_across = is_long && ends().all(|s| is_street(s.way.kind()));
         let mut inside = self.stretches[first + 1..end].iter();
-        if is_across || inside.any(|s| self.streets_at(s.enter).next().is_some()) {
+        if is_across
+            || inside.any(|s| {
+                self.graph.mark(s.enter) == Some(Kind::SignalCrossing)
+                    || self.streets_at(s.enter).next().is_some()
+            })
+        {
             return true;
         }
         end == first + 1 && is_long && ends().all(|s| s.way.is_for_walkers())

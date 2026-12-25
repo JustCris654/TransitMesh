@@ -39,6 +39,33 @@
   <node id="103" version="1" lat="45.4900" lon="12.5528"/>
   <node id="104" version="1" lat="45.4945" lon="12.5528"/>
   <node id="105" version="1" lat="45.4900" lon="12.9048"/>
+  <!-- The direct gate closes the shortcut. There is only one way beyond 107. -->
+  <node id="106" version="1" lat="45.4970" lon="12.5528">
+    <tag k="barrier" v="gate"/>
+    <tag k="foot" v="no"/>
+  </node>
+  <node id="107" version="1" lat="45.4990" lon="12.5528"/>
+  <node id="108" version="1" lat="45.4945" lon="12.5548">
+    <tag k="barrier" v="lift_gate"/>
+    <tag k="access" v="permit"/>
+    <tag k="foot" v="permit"/>
+    <tag k="bicycle" v="permit"/>
+  </node>
+  <node id="109" version="1" lat="45.4990" lon="12.5548">
+    <tag k="barrier" v="gate"/>
+    <tag k="foot" v="no"/>
+  </node>
+  <node id="110" version="1" lat="45.4990" lon="12.5558"/>
+  <node id="111" version="1" lat="45.5000" lon="12.5528">
+    <tag k="barrier" v="gate"/>
+    <tag k="foot" v="no"/>
+  </node>
+  <node id="112" version="1" lat="45.5010" lon="12.5528"/>
+  <!-- A second shortcut, split into two ways at its gate. -->
+  <node id="113" version="1" lat="45.4970" lon="12.5538">
+    <tag k="barrier" v="gate"/>
+    <tag k="foot" v="no"/>
+  </node>
   <way id="201" version="1">
     <nd ref="1"/>
     <nd ref="2"/>
@@ -162,5 +189,32 @@
     <nd ref="103"/>
     <nd ref="105"/>
     <tag k="highway" v="residential"/>
+  </way>
+  <way id="218" version="1">
+    <nd ref="104"/>
+    <nd ref="106"/>
+    <nd ref="107"/>
+    <tag k="highway" v="footway"/>
+  </way>
+  <way id="219" version="1">
+    <nd ref="104"/><nd ref="108"/><nd ref="109"/><nd ref="107"/>
+    <tag k="highway" v="footway"/>
+  </way>
+  <way id="220" version="1">
+    <nd ref="109"/><nd ref="110"/>
+    <tag k="highway" v="service"/>
+    <tag k="access" v="private"/>
+  </way>
+  <way id="221" version="1">
+    <nd ref="107"/><nd ref="111"/><nd ref="112"/>
+    <tag k="highway" v="footway"/>
+  </way>
+  <way id="222" version="1">
+    <nd ref="104"/><nd ref="113"/>
+    <tag k="highway" v="footway"/>
+  </way>
+  <way id="223" version="1">
+    <nd ref="113"/><nd ref="107"/>
+    <tag k="highway" v="footway"/>
   </way>
 </osm>

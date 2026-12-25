@@ -78,7 +78,12 @@ impl ParkingPlace {
             "parking" => ParkingKind::CarPark,
             _ => return None,
         };
-        let is_open = get("access").is_none_or(|access| match access {
+        let mode = match kind {
+            ParkingKind::BicycleParking => get("bicycle"),
+            _ => get("motorcar").or_else(|| get("motor_vehicle")),
+        };
+        let access = mode.or_else(|| get("vehicle")).or_else(|| get("access"));
+        let is_open = access.is_none_or(|access| match access {
             "yes" | "public" | "permissive" | "designated" | "destination" | "unknown" => true,
             // Those of a park and ride are the passengers.
             "customers" => is_park_and_ride,
@@ -88,12 +93,22 @@ impl ParkingPlace {
             get("parking"),
             Some("street_side" | "lane" | "on_kerb" | "half_on_kerb" | "shoulder")
         );
-        // `2 days`, and not `2 hours`, `90 minutes` or `60`: the traveller comes back
-        // in the evening.
+        // A whole day can also be given as 24 hours or 1440 minutes.
         let is_for_a_day = get("maxstay").is_none_or(|limit| {
-            let unit = limit.split(' ').nth(1);
-            matches!(limit, "no" | "none" | "unlimited")
-                || matches!(unit, Some("day" | "days" | "week" | "weeks"))
+            if matches!(limit, "no" | "none" | "unlimited") {
+                return true;
+            }
+            let Some((count, unit)) = limit.split_once(' ') else {
+                return false;
+            };
+            let minimum = match unit {
+                "second" | "seconds" => 86_400,
+                "minute" | "minutes" => 1440,
+                "hour" | "hours" => 24,
+                "day" | "days" | "week" | "weeks" | "month" | "months" | "year" | "years" => 1,
+                _ => return false,
+            };
+            count.parse::<u32>().is_ok_and(|n| n >= minimum)
         });
         if !is_open || is_in_street || !is_for_a_day {
             return None;

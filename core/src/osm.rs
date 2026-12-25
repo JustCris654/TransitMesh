@@ -1,5 +1,6 @@
 //! Reads an OSM PBF extract into the usable ways and the points they join.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use osmpbf::{Blob, BlobDecode, BlobReader, Element, PrimitiveBlock};
@@ -46,6 +47,9 @@ pub struct RawOsm {
     pub no_bicycles: NoBicycles,
 }
 
+/// Barrier node, index of its link, and access with only motor barriers applied.
+type Gate = (u32, usize, Access);
+
 impl RawOsm {
     pub fn push_way(&mut self, access: Access, way: Way, refs: impl IntoIterator<Item = u32>) {
         self.refs.extend(refs);
@@ -55,12 +59,18 @@ impl RawOsm {
         self.way_info.push(way);
     }
 
-    /// Adds a way whose points at `barriers` stop motor traffic. Each becomes
-    /// two points at the same place, joined by a way for everybody else.
-    fn push_barred_way(&mut self, access: Access, way: Way, mut refs: &[u32], barriers: &[usize]) {
+    /// Split each barrier into two points joined only for those who may pass.
+    fn push_barred_way(
+        &mut self,
+        access: Access,
+        way: Way,
+        mut refs: &[u32],
+        barriers: &[(usize, Access)],
+        gates: &mut Vec<Gate>,
+    ) {
         let mut first = None;
         let mut passed = 0;
-        for &at in barriers {
+        for &(at, link) in barriers {
             let (before, after) = refs.split_at(at - passed);
             let beyond = self.points.len() as u32;
             self.points.push(self.points[after[0] as usize]);
@@ -74,13 +84,62 @@ impl RawOsm {
                 let part = first.into_iter().chain(before.iter().copied()).chain([near]);
                 self.push_way(access, way, part);
             }
-            self.push_way(access.without_road(), way, [near, far]);
+            let open = if link.is_road() {
+                access
+            } else {
+                access.without_road()
+            };
+            if link != open {
+                gates.push((after[0], self.way_access.len(), open));
+            }
+            self.push_way(link, way, [near, far]);
             first = Some(far);
             refs = &after[1..];
             passed = at + 1;
         }
         if !refs.is_empty() {
             self.push_way(access, way, first.into_iter().chain(refs.iter().copied()));
+        }
+    }
+
+    /// A closed gate must not strand people inside an area. Join the parts
+    /// reachable without gates, then keep just enough links to get out.
+    fn keep_exits(&mut self, gates: &[Gate], usable: impl Fn(Access) -> bool) {
+        let shut = |&&(_, way, open): &&Gate| usable(open) && !usable(self.way_access[way]);
+        let closed: Vec<_> = gates.iter().filter(shut).collect();
+        if closed.is_empty() {
+            return;
+        }
+        let mut parent: Vec<u32> = (0..self.points.len() as u32).collect();
+        fn root(parent: &mut [u32], mut i: u32) -> u32 {
+            while parent[i as usize] != i {
+                let next = parent[i as usize];
+                parent[i as usize] = parent[next as usize];
+                i = parent[i as usize];
+            }
+            i
+        }
+        let mut join = |a, b| {
+            let (a, b) = (root(&mut parent, a), root(&mut parent, b));
+            parent[a as usize] = b;
+            a != b
+        };
+        let mut start = 0;
+        for (&end, &access) in self.way_ends.iter().zip(&self.way_access) {
+            if usable(access) {
+                for pair in self.refs[start..end as usize].windows(2) {
+                    if !pair.contains(&MISSING) {
+                        join(pair[0], pair[1]);
+                    }
+                }
+            }
+            start = end as usize;
+        }
+        for &(_, way, open) in closed {
+            let end = self.way_ends[way] as usize;
+            if join(self.refs[end - 2], self.refs[end - 1]) {
+                self.way_access[way] = open;
+            }
         }
     }
 }
@@ -90,8 +149,8 @@ impl RawOsm {
 struct Block {
     ids: Vec<i64>,
     points: Vec<PointE7>,
-    /// Positions in `points` of what stops motor traffic.
-    barriers: Vec<u32>,
+    /// Positions in `points` of barriers, with who may pass.
+    barriers: Vec<(u32, Access)>,
     /// As [`RawOsm::marks`].
     marks: Vec<(u32, Kind)>,
     /// With the names in `names`.
@@ -136,11 +195,15 @@ pub fn is_walkable<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)>) -> bo
         return false;
     }
     match foot {
-        Some("no" | "private" | "use_sidepath" | "discouraged") => return false,
-        Some("yes" | "designated" | "permissive" | "destination" | "customers") => return true,
-        _ => {}
+        Some(
+            "no" | "private" | "use_sidepath" | "discouraged" | "permit" | "forestry"
+            | "agricultural" | "delivery",
+        ) => false,
+        Some("yes" | "designated" | "permissive" | "official" | "destination" | "customers") => {
+            true
+        }
+        _ => !is_motorroad && !matches!(access, Some("no" | "private")),
     }
-    !is_motorroad && !matches!(access, Some("no" | "private"))
 }
 
 /// The attributes of a way with these tags.
@@ -159,7 +222,18 @@ pub fn way_access<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)> + Clone
     // Elsewhere the sign is rare, and it says nothing against a car stopping.
     t.bars_mopeds &= class == "trunk";
     let car_only = class == "motorway" || t.is_motorroad;
-    let (road, limit) = t.road(class, car_only);
+    let [forward, backward] = t.directional.map(|tags| t.motor_access(tags));
+    let access = match (forward, backward) {
+        (Some(MotorAccess::Closed), other) | (other, Some(MotorAccess::Closed)) => other,
+        (Some(MotorAccess::Local), Some(MotorAccess::Local)) => Some(MotorAccess::Local),
+        // One way it is for local traffic: that counts where nobody drives the other way.
+        _ => match t.oneway {
+            "yes" | "true" | "1" => forward,
+            "-1" | "reverse" => backward,
+            _ => None,
+        },
+    };
+    let (mut road, limit) = t.road(class, car_only, access.unwrap_or(MotorAccess::Open));
     let mut cycling = t.cycling(class, car_only, limit);
     if cycling <= Cycling::Push {
         // Pushing a bicycle is walking, but nobody does it along a trunk road, and on
@@ -175,13 +249,33 @@ pub fn way_access<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)> + Clone
         (Road::CLOSED, Some(own)) => own,
         _ => t.oneway,
     };
-    let is_oneway = match oneway {
+    let mut is_oneway = match oneway {
         "yes" | "true" | "1" => Oneway::Along,
         "-1" | "reverse" => Oneway::Against,
         "" if t.is_roundabout || t.highway == "motorway" => Oneway::Along,
         _ => Oneway::No,
     };
-    let cycles_both_ways = t.cycles_against || t.oneway_bicycle == Some("no");
+    let mut cycles_both_ways = t.cycles_against || t.oneway_bicycle == Some("no");
+    if road != Road::CLOSED {
+        let closed = [forward, backward].map(|a| a == Some(MotorAccess::Closed));
+        match (is_oneway, closed) {
+            (Oneway::Along, [true, _]) | (Oneway::Against, [_, true]) => road = Road::CLOSED,
+            (Oneway::No, [true, false] | [false, true]) => {
+                let [_, _, vehicle, access] = t.directional[usize::from(closed[1])];
+                // A motor restriction alone leaves bicycles free to go both ways.
+                cycles_both_ways |=
+                    is_open_to_bicycles(t.bicycle_directional[usize::from(closed[1])])
+                        || !t.bicycle.is_empty()
+                        || vehicle.is_empty() && (!t.vehicle.is_empty() || access.is_empty());
+                is_oneway = if closed[0] {
+                    Oneway::Against
+                } else {
+                    Oneway::Along
+                };
+            }
+            _ => {}
+        }
+    }
     Access::new(foot, cycling, road, is_oneway, cycles_both_ways)
 }
 
@@ -254,7 +348,7 @@ fn mark<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<Kind> 
         }
     }
     match highway {
-        "crossing" if has_signals => Some(Kind::SignalCrossing),
+        "crossing" | "traffic_signals" if has_signals => Some(Kind::SignalCrossing),
         "elevator" => Some(Kind::Elevator),
         _ => None,
     }
@@ -286,7 +380,9 @@ fn stops_motors<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)>) -> bool 
             | "full-height_turnstile"
             | "stile"
     );
-    !barrier.is_empty() && t.motor_access().map_or(is_narrow, |a| a == MotorAccess::Closed)
+    !barrier.is_empty()
+        && t.motor_access([""; 4])
+            .map_or(is_narrow, |a| a == MotorAccess::Closed)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -305,7 +401,11 @@ struct VehicleTags<'a> {
     vehicle: &'a str,
     motor_vehicle: &'a str,
     motorcar: &'a str,
+    /// Forward and backward overrides, in the order of motor_access.
+    directional: [[&'a str; 4]; 2],
     bicycle: &'a str,
+    /// Forward and backward.
+    bicycle_directional: [&'a str; 2],
     oneway: &'a str,
     oneway_bicycle: Option<&'a str>,
     surface: &'a str,
@@ -324,6 +424,13 @@ struct VehicleTags<'a> {
     has_cycle_lane: bool,
     /// Bicycles have a way against the oneway.
     cycles_against: bool,
+}
+
+fn is_open_to_bicycles(value: &str) -> bool {
+    matches!(
+        value,
+        "yes" | "designated" | "permissive" | "official" | "destination" | "customers"
+    )
 }
 
 const ROUGH_SURFACES: &[&str] = &[
@@ -349,7 +456,17 @@ impl<'a> VehicleTags<'a> {
             "vehicle" => self.vehicle = value,
             "motor_vehicle" => self.motor_vehicle = value,
             "motorcar" => self.motorcar = value,
+            "motorcar:forward" => self.directional[0][0] = value,
+            "motor_vehicle:forward" => self.directional[0][1] = value,
+            "vehicle:forward" => self.directional[0][2] = value,
+            "access:forward" => self.directional[0][3] = value,
+            "motorcar:backward" => self.directional[1][0] = value,
+            "motor_vehicle:backward" => self.directional[1][1] = value,
+            "vehicle:backward" => self.directional[1][2] = value,
+            "access:backward" => self.directional[1][3] = value,
             "bicycle" => self.bicycle = value,
+            "bicycle:forward" => self.bicycle_directional[0] = value,
+            "bicycle:backward" => self.bicycle_directional[1] = value,
             "bicycle:pushing" => self.bars_pushing = value == "no",
             "oneway" => self.oneway = value,
             "oneway:bicycle" => self.oneway_bicycle = Some(value),
@@ -378,7 +495,7 @@ impl<'a> VehicleTags<'a> {
 
     /// Kind of road for motor traffic, with its speed limit, assumed where it is
     /// not tagged. Without motor traffic it is only known from the tag.
-    fn road(&self, class: &str, car_only: bool) -> (Road, Option<u8>) {
+    fn road(&self, class: &str, car_only: bool, access: MotorAccess) -> (Road, Option<u8>) {
         let limit = self.limit();
         // Speed limit where it is not tagged, and what the road itself allows.
         let (default_limit, top_kmh) = match class {
@@ -395,7 +512,6 @@ impl<'a> VehicleTags<'a> {
             "living_street" => (10, 10),
             _ => return (Road::CLOSED, limit),
         };
-        let access = self.motor_access().unwrap_or(MotorAccess::Open);
         if access == MotorAccess::Closed {
             return (Road::CLOSED, limit);
         }
@@ -422,14 +538,20 @@ impl<'a> VehicleTags<'a> {
     }
 
     /// What the most specific access tag says to cars, if there is any.
-    fn motor_access(&self) -> Option<MotorAccess> {
+    fn motor_access(&self, directional: [&str; 4]) -> Option<MotorAccess> {
         let tags = [
             self.motorcar,
             self.motor_vehicle,
             self.vehicle,
             self.access,
         ];
-        Some(match tags.into_iter().find(|v| !v.is_empty())? {
+        // A list of lane values cannot close a whole direction.
+        let mut values = directional
+            .into_iter()
+            .map(|v| if v.contains('|') { "" } else { v })
+            .zip(tags)
+            .flat_map(|(one, both)| [one, both]);
+        Some(match values.find(|v| !v.is_empty())? {
             "yes" | "designated" | "permissive" | "official" | "unknown" => MotorAccess::Open,
             "destination" | "customers" => MotorAccess::Local,
             _ => MotorAccess::Closed,
@@ -454,10 +576,7 @@ impl<'a> VehicleTags<'a> {
 
     /// Riding a bicycle, not above [`Cycling::Push`] where it is not allowed.
     fn cycling(&self, class: &str, car_only: bool, limit: Option<u8>) -> Cycling {
-        let is_invited = matches!(
-            self.bicycle,
-            "yes" | "designated" | "permissive" | "official" | "destination" | "customers"
-        );
+        let is_invited = is_open_to_bicycles(self.bicycle);
         let general = if self.vehicle.is_empty() {
             self.access
         } else {
@@ -513,7 +632,9 @@ pub fn read_pbf(path: &Path) -> Result<RawOsm, String> {
     let mut blobs = BlobReader::from_path(path).map_err(error)?;
     let mut raw = RawOsm::default();
     let mut ids: Vec<i64> = Vec::new();
-    let mut barriers: Vec<u32> = Vec::new();
+    let mut barriers = Vec::new();
+    let mut gates: Vec<Gate> = Vec::new();
+    let mut arms = HashMap::<u32, usize>::new();
     let mut names = NameIndex::default();
     loop {
         let batch = blobs
@@ -523,6 +644,16 @@ pub fn read_pbf(path: &Path) -> Result<RawOsm, String> {
             .map_err(error)?;
         if batch.is_empty() {
             raw.names = names.finish();
+            drop(ids);
+            // At a junction the gate can belong to a driveway beside the public way.
+            // Two ways that meet end to end are one way, split at its gate.
+            for &(node, way, open) in &gates {
+                if arms[&node] > 2 {
+                    raw.way_access[way] = open;
+                }
+            }
+            raw.keep_exits(&gates, Access::is_walkable);
+            raw.keep_exits(&gates, Access::allows_bicycle);
             return Ok(raw);
         }
         let mut blocks = batch
@@ -541,7 +672,7 @@ pub fn read_pbf(path: &Path) -> Result<RawOsm, String> {
             .map_err(error)?;
         for block in &mut blocks {
             let nodes_before = ids.len() as u32;
-            barriers.extend(block.barriers.iter().map(|i| nodes_before + i));
+            barriers.extend(block.barriers.iter().map(|&(i, a)| (nodes_before + i, a)));
             raw.marks.extend(block.marks.iter().map(|&(i, kind)| (nodes_before + i, kind)));
             // The names of all blocks are in one table from here on.
             let found = std::mem::take(&mut block.names).finish();
@@ -563,29 +694,36 @@ pub fn read_pbf(path: &Path) -> Result<RawOsm, String> {
             raw.bbox = raw.bbox.or(block.bbox);
         }
         // Per way its attributes, its points and which of them are barriers.
-        type Resolved = (Access, Way, Vec<u32>, Vec<usize>);
+        type Resolved = (Access, Way, Vec<u32>, Vec<(usize, Access)>);
         let ways: Vec<Vec<Resolved>> = blocks
             .into_par_iter()
             .map(|block| {
                 let ways = block.ways.iter();
                 ways.map(|(access, way, nodes)| {
                     let refs = node_indices(&ids, nodes);
-                    let barred = if access.is_road() {
-                        let is_barrier = |&at: &usize| barriers.binary_search(&refs[at]).is_ok();
-                        (0..refs.len()).filter(is_barrier).collect()
-                    } else {
-                        Vec::new()
+                    let at_barrier = |(at, node): (usize, &u32)| {
+                        let i = barriers.binary_search_by_key(node, |b| b.0).ok()?;
+                        Some((at, access.through(barriers[i].1)))
                     };
+                    let barred = refs.iter().enumerate().filter_map(at_barrier).collect();
                     (*access, *way, refs, barred)
                 })
                 .collect()
             })
             .collect();
-        for (access, way, refs, barred) in ways.into_iter().flatten() {
+        for (access, way, refs, mut barred) in ways.into_iter().flatten() {
+            barred.retain(|&(at, link)| {
+                let is_end = at == 0 || at + 1 == refs.len();
+                *arms.entry(refs[at]).or_default() += if is_end { 1 } else { 2 };
+                link != access
+            });
+            if !access.is_open() {
+                continue;
+            }
             if barred.is_empty() {
                 raw.push_way(access, way, refs);
             } else {
-                raw.push_barred_way(access, way, &refs, &barred);
+                raw.push_barred_way(access, way, &refs, &barred, &mut gates);
             }
         }
     }
@@ -602,7 +740,8 @@ fn read_block(block: &PrimitiveBlock) -> Block {
         }
         Element::Way(w) if w.raw_refs().len() >= 2 => {
             let access = way_access(w.tags());
-            if access.is_open() {
+            // Private ways also make a junction at a gate.
+            if access.is_open() || w.tags().any(|(key, _)| key == "highway") {
                 let (way, name) = way_info(w.tags());
                 let way = way.named(out.names.index_of(name));
                 out.ways.push((access, way, w.refs().collect()));
@@ -618,12 +757,26 @@ impl Block {
         &mut self,
         id: i64,
         point: PointE7,
-        tags: impl IntoIterator<Item = (&'a str, &'a str)> + Clone,
+        tags: impl Iterator<Item = (&'a str, &'a str)> + Clone,
     ) {
         let i = self.ids.len() as u32;
         self.marks.extend(mark(tags.clone()).map(|kind| (i, kind)));
-        if stops_motors(tags) {
-            self.barriers.push(i);
+        if tags.clone().any(|(key, _)| key == "barrier") {
+            // A permit gate can be the normal way in and out for residents.
+            // Only a pedestrian prohibition closes a gate on foot.
+            let modes = tags.clone().filter(|&(k, v)| {
+                matches!(
+                    (k, v),
+                    ("foot", "no" | "private") | ("bicycle" | "bicycle:pushing", _)
+                )
+            });
+            let access = way_access(modes.chain([("highway", "residential")]));
+            let access = if stops_motors(tags) {
+                access.without_road()
+            } else {
+                access
+            };
+            self.barriers.push((i, access));
         }
         self.ids.push(id);
         self.points.push(point);
@@ -660,6 +813,10 @@ mod tests {
             ("access", "no"),
             ("foot", "yes")
         ]));
+        for restriction in ["permit", "forestry", "agricultural", "delivery"] {
+            assert!(is_walkable([("highway", "track"), ("access", restriction)]));
+            assert!(!is_walkable([("highway", "track"), ("foot", restriction)]));
+        }
         assert!(is_walkable([("highway", "trunk")]));
         assert!(!is_walkable([("name", "Via Piave")]));
         assert!(!is_walkable([("highway", "motorway")]));
@@ -704,7 +861,14 @@ mod tests {
                 points: vec![[0, 0], [10, 0], [20, 0], [30, 0]],
                 ..RawOsm::default()
             };
-            raw.push_barred_way(road, Way::default(), &[0, 1, 2, 3], barriers);
+            let barriers: Vec<_> = barriers.iter().map(|&at| (at, link)).collect();
+            raw.push_barred_way(
+                road,
+                Way::default(),
+                &[0, 1, 2, 3],
+                &barriers,
+                &mut Vec::new(),
+            );
             let mut start = 0;
             let ends = raw.way_ends.iter().map(|&end| end as usize);
             let ways: Vec<(Access, Vec<u32>)> = ends
@@ -800,6 +964,27 @@ mod tests {
             ("highway=service access=private", [SHUT; 4]),
             ("highway=residential access=no bicycle=yes", [[Ride(15); 2], [Ride(15); 2], SHUT, SHUT]),
             ("highway=residential motor_vehicle=permit", [CYCLE, CYCLE, SHUT, SHUT]),
+            (
+                "highway=residential access:backward=no access:forward=yes bicycle=yes oneway:bicycle=no",
+                [CYCLE, [Ride(15), Push], along(24), along(24)],
+            ),
+            (
+                "highway=residential access:backward=no bicycle:backward=yes",
+                [CYCLE, [Ride(15), Push], along(24), along(24)],
+            ),
+            ("highway=tertiary motor_vehicle:backward=destination", [CYCLE, CYCLE, both(35), both(35)]),
+            (
+                "highway=tertiary oneway=yes motor_vehicle:backward=destination",
+                [[Ride(15), Push], [Ride(15), Push], along(35), along(35)],
+            ),
+            (
+                "highway=tertiary oneway=yes motor_vehicle:forward=destination",
+                [[Ride(15), Push], [Ride(15), Push], along(10), along(10)],
+            ),
+            (
+                "highway=residential oneway=yes motor_vehicle:forward=private",
+                [[Ride(15), Push], [Ride(15), Push], SHUT, SHUT],
+            ),
             ("highway=residential vehicle=no motorcar=yes", [PUSH, PUSH, both(24), both(24)]),
             ("highway=residential motor_vehicle=destination", [CYCLE, CYCLE, both(10), both(10)]),
             ("highway=construction", [SHUT; 4]),

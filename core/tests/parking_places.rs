@@ -75,7 +75,9 @@ fn reads_the_places_that_everybody_can_use_for_a_day() {
     assert_eq!(place("relation/1"), at("", 45.4903, 12.2432, ring));
 
     let left_out = |id: &String| places.find(id).is_none();
-    assert!((31..=38).map(|n| format!("node/{n}")).all(|id| left_out(&id)));
+    assert!((31..=39)
+        .map(|n| format!("node/{n}"))
+        .all(|id| left_out(&id)));
     assert!(left_out(&"way/2".into()) && left_out(&"node/99".into()));
 }
 

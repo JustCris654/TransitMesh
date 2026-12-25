@@ -120,12 +120,15 @@ impl Vehicle {
         is_parked: bool,
         max_s: u32,
     ) -> Option<Way> {
-        self.is_allowed_at(planner, destination.query).then_some(())?;
-        let (travel, end) = match self.mode {
-            Mode::Car => (Travel::Ride, self.snap(planner, destination.query)?),
-            _ => (Travel::RideThenWalk, *destination),
-        };
-        self.way(planner, travel, [start, end], [self.take_s(is_parked), 0], max_s)
+        // A ride includes pushing. Only a rental can be left to walk on without it.
+        let ends = [start, self.snap(planner, destination.query)?];
+        self.way(
+            planner,
+            Travel::Ride,
+            ends,
+            [self.take_s(is_parked), 0],
+            max_s,
+        )
     }
 }
 
@@ -480,7 +483,8 @@ impl Own {
                 }
                 JourneyLeg::Egress { from, .. } => {
                     let places = [place(from), destination.clone()];
-                    (Travel::RideThenWalk, [snap(from)?, self.destination], places, [from, from])
+                    let end = self.vehicle.snap(planner, self.destination.query)?;
+                    (Travel::Ride, [snap(from)?, end], places, [from, from])
                 }
                 JourneyLeg::Ride { .. } => continue,
             };
@@ -521,11 +525,15 @@ fn stops_with_it(
     max_ride_s: u32,
 ) -> [Vec<StopWalk>; 2] {
     let riding = &planner.bicycles.riding;
-    let [start, end] = [start, p.destination].map(|snap| [Anchor { snap, ms: 0 }]);
-    let router = |travel| bicycle.router(planner, travel);
+    let router = bicycle.router(planner, Travel::Ride);
+    let start = Anchor { snap: start, ms: 0 };
+    let end = bicycle.snap(planner, p.destination.query);
     let (there, back) = rayon::join(
-        || router(Travel::Ride).reach(&start, riding, max_ride_s * 1000),
-        || router(Travel::RideThenWalk).reach_back(&end, riding, max_ride_s * 1000),
+        || router.reach(&[start], riding, max_ride_s * 1000),
+        || {
+            let Some(snap) = end else { return Vec::new() };
+            router.reach_back(&[Anchor { snap, ms: 0 }], riding, max_ride_s * 1000)
+        },
     );
     let fastest = |walks: &[StopWalk], ridden: Vec<(StopIdx, u32)>, other_end: &[StopIdx]| {
         let is_open =
@@ -615,10 +623,11 @@ pub fn ride_from_stop_s(
     destination: &Snap,
     max_ride_s: u32,
 ) -> Option<u32> {
-    let ends = [*planner.bicycles.riding.snap(stop)?, *destination];
     let bicycle = Vehicle::new(planner, Mode::Bicycle);
+    let end = bicycle.snap(planner, destination.query)?;
+    let ends = [*planner.bicycles.riding.snap(stop)?, end];
     let around_s = [PLATFORM_S, 0];
-    let way = bicycle.way(planner, Travel::RideThenWalk, ends, around_s, max_ride_s)?;
+    let way = bicycle.way(planner, Travel::Ride, ends, around_s, max_ride_s)?;
     Some(way.duration_s())
 }
 
