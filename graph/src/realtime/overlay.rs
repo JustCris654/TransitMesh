@@ -1018,10 +1018,10 @@ fn restrict<'a>(positions: &mut Vec<u32>, more: impl Iterator<Item = &'a u32>) {
 }
 
 /// The stop an update is about, at `next` or after it. When the sequence
-/// number and the stop disagree the stop counts, if the run still calls there.
-/// If not, the number counts only for a stop that is unknown or another
-/// platform: any other one is of another version of the trip. An update without
-/// a stop is about `reached`, where the vehicle is.
+/// number and the stop disagree, an assigned platform goes by the number,
+/// even on a trip that calls there again. Otherwise the stop counts when
+/// known: the number may come from another version of the trip.
+/// A trip delay without a stop applies at `reached`.
 fn position_of(
     feed: &Feed,
     run: &Run,
@@ -1036,7 +1036,12 @@ fn position_of(
         .and_then(|s| trip.position_of(s))
         .filter(|i| (next..run.stops.len()).contains(i));
     match (&call.stop_id, by_sequence) {
-        (Some(id), Some(i)) if is_stop(i, id) => Some(i),
+        (Some(id), Some(i))
+            if is_stop(i, id)
+                || call.is_assigned && other_platform(feed, run.stops[i], call).is_some() =>
+        {
+            Some(i)
+        }
         (Some(id), _) => (next..run.stops.len())
             .find(|&i| is_stop(i, id))
             .or(by_sequence.filter(|&i| {
