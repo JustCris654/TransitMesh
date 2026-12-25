@@ -7,25 +7,25 @@
 <path d="M360.4 96.3L365 104L369.6 96.3" class="arrow"/>
 <path d="M515 60L515 104" class="arrow"/>
 <path d="M510.4 96.3L515 104L519.6 96.3" class="arrow"/>
-<text x="530" y="88" class="q">gRPC or JSON</text>
+<text x="530" y="88" class="q">gRPC, gRPC-web or JSON</text>
 <rect x="20" y="106" width="840" height="166" rx="8" class="box"/>
 <text x="44" y="140" class="b">Core</text>
 <rect x="44" y="158" width="183" height="96" rx="8" class="area"/>
 <text x="60" y="185" class="b">Streets</text>
-<text x="60" y="210" class="q">from OpenStreetMap</text>
-<text x="60" y="232" class="q">one map for all</text>
+<text x="60" y="210" class="q">OpenStreetMap data</text>
+<text x="60" y="232" class="q">for all networks</text>
 <rect x="247" y="158" width="183" height="96" rx="8" class="area"/>
 <text x="263" y="185" class="b">Stops</text>
-<text x="263" y="210" class="q">of all networks,</text>
-<text x="263" y="232" class="q">each on its street</text>
+<text x="263" y="210" class="q">All feeds linked to</text>
+<text x="263" y="232" class="q">the street network</text>
 <rect x="450" y="158" width="183" height="96" rx="8" class="area"/>
-<text x="466" y="185" class="b">Walks</text>
-<text x="466" y="210" class="q">between the stops,</text>
-<text x="466" y="232" class="q">up to 1 km</text>
+<text x="466" y="185" class="b">Walking transfers</text>
+<text x="466" y="210" class="q">Between stops,</text>
+<text x="466" y="232" class="q">up to 1 km by default</text>
 <rect x="653" y="158" width="183" height="96" rx="8" class="area"/>
 <text x="669" y="185" class="b">Search</text>
-<text x="669" y="210" class="q">in rounds, over</text>
-<text x="669" y="232" class="q">all networks</text>
+<text x="669" y="210" class="q">RAPTOR rounds</text>
+<text x="669" y="232" class="q">across networks</text>
 <rect x="20" y="346" width="180" height="106" rx="8" class="box"/>
 <path d="M40 372H180" class="n n1"/>
 <circle cx="40" cy="372" r="5" class="stop"/>
@@ -33,7 +33,7 @@
 <circle cx="134" cy="372" r="5" class="stop"/>
 <circle cx="180" cy="372" r="5" class="stop"/>
 <text x="36" y="406" class="b">Graph</text>
-<text x="36" y="432" class="q">one timetable</text>
+<text x="36" y="432" class="q">One timetable feed</text>
 <path d="M96 272L96 342" class="arrow"/>
 <path d="M91.4 334.3L96 342L100.6 334.3" class="arrow"/>
 <path d="M124 346L124 276" class="arrow"/>
@@ -45,7 +45,7 @@
 <circle cx="354" cy="372" r="5" class="stop"/>
 <circle cx="400" cy="372" r="5" class="stop"/>
 <text x="256" y="406" class="b">Graph</text>
-<text x="256" y="432" class="q">and its real time</text>
+<text x="256" y="432" class="q">Real-time updates</text>
 <path d="M316 272L316 342" class="arrow"/>
 <path d="M311.4 334.3L316 342L320.6 334.3" class="arrow"/>
 <path d="M344 346L344 276" class="arrow"/>
@@ -57,14 +57,14 @@
 <circle cx="574" cy="372" r="5" class="stop"/>
 <circle cx="620" cy="372" r="5" class="stop"/>
 <text x="476" y="406" class="b">Graph</text>
-<text x="476" y="432" class="q">nothing of the others</text>
+<text x="476" y="432" class="q">Independent of peers</text>
 <path d="M536 272L536 342" class="arrow"/>
 <path d="M531.4 334.3L536 342L540.6 334.3" class="arrow"/>
 <path d="M564 346L564 276" class="arrow"/>
 <path d="M568.6 283.7L564 276L559.4 283.7" class="arrow"/>
 <rect x="680" y="346" width="180" height="106" rx="8" class="box" stroke-dasharray="6 6" style="fill:none"/>
-<text x="696" y="392" class="b">One more</text>
-<text x="696" y="418" class="q">joins at any time</text>
+<text x="696" y="392" class="b">New graph</text>
+<text x="696" y="418" class="q">Registers at runtime</text>
 <path d="M770 346V276" class="walk"/>
-<text x="134" y="315" class="q">which lines stop here?</text>
+<text x="134" y="315" class="q">Patterns by stop</text>
 </svg>

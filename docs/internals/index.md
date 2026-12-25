@@ -4,7 +4,7 @@ Most journey planners merge the streets and all timetables into one large graph,
 
 TransitMesh keeps things apart until somebody asks. One process, the core, has the streets and runs the search. Each timetable is in a small process of its own, a graph. The core knows where the stops of all networks are, but not when anything runs. It asks for that while it searches.
 
-![Clients talk to the core. The core has the streets, the stops of all networks, the walks between them and the search. Below it are the graphs, each with one timetable and its real time](../images/architecture.svg)
+![The core links stops from all feeds to the street network, computes walking transfers and searches across networks. Each graph serves one timetable and its real-time updates.](../images/architecture.svg)
 
 The rest of this page is about the few decisions that everything else follows from: what each one gives, and what it costs.
 
@@ -30,7 +30,7 @@ The cost is in the streets. They are loaded once, at the start, and one core has
 
 The search is RAPTOR, which works in rounds. After the first round it knows every stop that one ride can reach, after the second those that need two, and so on. That fits a timetable that is somewhere else: before each round the core asks the graphs which lines stop, in these hours, at the stops that it has just reached. Each graph gets one question for each round, all graphs at the same time, and a line that has once arrived is not asked for again.
 
-![Three rounds of a search from a village to a city. In the first round the core asks the graph of the buses, in the second both graphs, in the third nobody has anything new and the journey is found](../images/rounds.svg)
+![The core queries the bus graph in round one, both graphs in round two and the rail graph in round three. A walk connects the village bus to the train into the city. No further transfer improves the arrival time.](../images/rounds.svg)
 
 So a plan loads the small part of the timetables that it needs, and most networks hear nothing of it. Over ten networks a plan takes about 5 ms in the median of the [benchmark](../../bench/results/results.md). Only small things are worked out in advance: a graph sorts its trips into lines while it reads the file, and the core finds the walks between the stops. Both take from milliseconds to a few seconds. No journey is computed before somebody asks, so a new timetable is ready almost as soon as it is read.
 
@@ -48,7 +48,7 @@ In return somebody has to be trusted. Whoever has the secret of the core can add
 
 Everything that a plan needs to know about the networks is in one object, the planner: the stops in one numbering, the walks, which networks touch. Once it is built it never changes. When a network comes, goes or has a new timetable, the core builds the next planner next to the one in use, and then swaps the two.
 
-![The core answers from planner 1 while it builds planner 2. A request that began before the swap ends on planner 1, later ones use planner 2](../images/generations.svg)
+![The core serves requests with planner 1 while building planner 2. Requests already in progress finish on planner 1. New requests use planner 2 after the swap.](../images/generations.svg)
 
 No request ever sees half of a change. All the building happens outside the lock that guards the planner in use, which is held only for the moment of the swap, and a request takes it only to pick up the planner. A plan under way ends on the one that it began with. The same idea returns in all live data: the state of the shared vehicles and the real time of a graph are pictures too, swapped as a whole.
 
@@ -58,7 +58,7 @@ It costs the memory of two planners for a moment, and a short delay: a new netwo
 
 Delays do not change the timetable in a graph. The graph keeps the file as it was published and lays over it what the sources say now. A bus that is late disappears from the lines of the timetable, and stands in a line of its own with the times that are expected.
 
-![The timetable has buses at 8:10, 8:20 and 8:30. In the layer above it the bus of 8:10 is at 8:24. The search sees 8:20, 8:24 and 8:30](../images/realtime.svg)
+![The bus scheduled for 8:10 is delayed until 8:24. The search uses the updated departure order of 8:20, 8:24 and 8:30.](../images/realtime.svg)
 
 The search needs no special case for this: what it gets are lines and times, as always. When a source falls silent, the layer goes and the timetable is there, untouched. All questions of one plan get the same layer, so half a plan cannot be made with old times.
 

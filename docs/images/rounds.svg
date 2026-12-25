@@ -9,20 +9,20 @@
 <circle cx="146" cy="120" r="4" class="street" style="fill:none"/>
 <circle cx="198" cy="108" r="4" class="street" style="fill:none"/>
 <circle cx="253" cy="86" r="4" class="street" style="fill:none"/>
-<text x="34" y="156" class="q">village</text>
-<text x="253" y="70" class="q" text-anchor="middle">city</text>
-<text x="28" y="212" class="q">the core asks what stops</text>
-<text x="28" y="233" class="q">near the village: a bus</text>
+<text x="34" y="156" class="q">Village</text>
+<text x="253" y="70" class="q" text-anchor="middle">City</text>
+<text x="28" y="212" class="q">The core finds a bus serving</text>
+<text x="28" y="233" class="q">a stop near the village.</text>
 <rect x="38" y="284" width="100" height="36" rx="8" class="box"/>
 <path d="M52 302H72" class="n n2"/>
-<text x="82" y="307" class="q">buses</text>
+<text x="82" y="307" class="q">Buses</text>
 <path d="M78 248L78 281" class="arrow"/>
 <path d="M73.4 273.3L78 281L82.6 273.3" class="arrow"/>
 <path d="M98 283L98 250" class="arrow"/>
 <path d="M102.6 257.7L98 250L93.4 257.7" class="arrow"/>
 <rect x="162" y="284" width="100" height="36" rx="8" class="box"/>
 <path d="M176 302H196" class="n n1"/>
-<text x="206" y="307" class="q">trains</text>
+<text x="206" y="307" class="q">Trains</text>
 <rect x="302" y="10" width="276" height="236" rx="8" class="area"/>
 <text x="320" y="38" class="b">Round 2</text>
 <path d="M340 172L385 154" class="n n2"/>
@@ -36,19 +36,19 @@
 <circle cx="438" cy="120" r="6" class="stop"/>
 <circle cx="490" cy="108" r="6" class="stop"/>
 <circle cx="545" cy="86" r="6" class="stop"/>
-<text x="545" y="70" class="q" text-anchor="middle">city</text>
-<text x="320" y="212" class="q">what stops where the bus</text>
-<text x="320" y="233" class="q">goes, or a walk away: a train</text>
+<text x="545" y="70" class="q" text-anchor="middle">City</text>
+<text x="320" y="212" class="q">A short walk connects the bus</text>
+<text x="320" y="233" class="q">to a train into the city.</text>
 <rect x="330" y="284" width="100" height="36" rx="8" class="box"/>
 <path d="M344 302H364" class="n n2"/>
-<text x="374" y="307" class="q">buses</text>
+<text x="374" y="307" class="q">Buses</text>
 <path d="M370 248L370 281" class="arrow"/>
 <path d="M365.4 273.3L370 281L374.6 273.3" class="arrow"/>
 <path d="M390 283L390 250" class="arrow"/>
 <path d="M394.6 257.7L390 250L385.4 257.7" class="arrow"/>
 <rect x="454" y="284" width="100" height="36" rx="8" class="box"/>
 <path d="M468 302H488" class="n n1"/>
-<text x="498" y="307" class="q">trains</text>
+<text x="498" y="307" class="q">Trains</text>
 <path d="M494 248L494 281" class="arrow"/>
 <path d="M489.4 273.3L494 281L498.6 273.3" class="arrow"/>
 <path d="M514 283L514 250" class="arrow"/>
@@ -66,15 +66,15 @@
 <circle cx="730" cy="120" r="6" class="stop"/>
 <circle cx="782" cy="108" r="6" class="stop"/>
 <circle cx="837" cy="86" r="6" class="stop"/>
-<text x="837" y="70" class="q" text-anchor="middle">city</text>
-<text x="612" y="212" class="q">the city is reached, and</text>
-<text x="612" y="233" class="q">nothing arrives earlier</text>
+<text x="837" y="70" class="q" text-anchor="middle">City</text>
+<text x="612" y="212" class="q">No further transfer improves</text>
+<text x="612" y="233" class="q">the arrival time in the city.</text>
 <rect x="622" y="284" width="100" height="36" rx="8" class="box"/>
 <path d="M636 302H656" class="n n2"/>
-<text x="666" y="307" class="q">buses</text>
+<text x="666" y="307" class="q">Buses</text>
 <rect x="746" y="284" width="100" height="36" rx="8" class="box"/>
 <path d="M760 302H780" class="n n1"/>
-<text x="790" y="307" class="q">trains</text>
+<text x="790" y="307" class="q">Trains</text>
 <path d="M786 248L786 281" class="arrow"/>
 <path d="M781.4 273.3L786 281L790.6 273.3" class="arrow"/>
 <path d="M806 283L806 250" class="arrow"/>
