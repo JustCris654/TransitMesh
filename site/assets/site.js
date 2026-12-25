@@ -90,19 +90,39 @@ if (index?.classList.contains('big')) {
     index.querySelector('.empty').hidden = any
   }
   field.addEventListener('input', filter)
-  const show = (open) => {
-    index.classList.toggle('open', open)
-    button.setAttribute('aria-expanded', open)
-    button.textContent = open ? 'Close' : 'Index'
-    document.body.style.overflow = open ? 'hidden' : ''
+  // On a phone the index opens in a dialog, which keeps the focus and gives it back.
+  const dialog = document.createElement('dialog')
+  dialog.setAttribute('aria-label', 'Index')
+  const close = document.createElement('button')
+  close.type = 'button'
+  close.className = 'index-button'
+  close.textContent = 'Close'
+  close.autofocus = true // and not the field, which would bring up the keyboard
+  close.onclick = () => dialog.close()
+  const slot = document.createComment('index')
+  index.before(slot)
+  button.after(dialog)
+  button.onclick = () => {
+    dialog.append(index, close)
+    dialog.showModal()
   }
-  button.onclick = () => show(!index.classList.contains('open'))
-  index.addEventListener('click', (event) => event.target.closest('a') && show(false))
+  dialog.addEventListener('close', () => slot.after(index))
+  isSmall.addEventListener('change', () => dialog.close())
+  index.addEventListener('click', (event) => event.target.closest('a') && dialog.close())
   addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') show(false)
     if (event.key === '/' && !event.target.closest('input, textarea') && !isSmall.matches) {
       event.preventDefault()
       field.focus()
     }
   })
 }
+
+// An address from before the contract had several pages: the index knows the new one.
+const followOld = () => {
+  const id = location.hash.slice(1)
+  if (!id || document.getElementById(decodeURIComponent(id))) return
+  const link = [...document.querySelectorAll('.index.big a')].find((a) => a.hash === location.hash)
+  if (link) location.replace(link.href)
+}
+followOld()
+addEventListener('hashchange', followOld)

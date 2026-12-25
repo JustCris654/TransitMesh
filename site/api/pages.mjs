@@ -98,7 +98,7 @@ export function apiPages(escape) {
     checkExample(types, method.request, request, `${method.name}.json`)
     checkExample(types, method.response, response, `${method.name}.json`)
     const box = (title, value) => `<div><h4>${title}</h4><div class="code" data-lang="json"><pre tabindex="0"><code>${escape(JSON.stringify(value, null, 2))}</code></pre></div></div>`
-    return `<h3>Example</h3><p>From the core of <a href="../index.html">the guide</a>. Long lists and lines are shortened.</p><div class="pair">${box('Request', request)}${box('Response', response)}</div>`
+    return `<h3>Example</h3><p>From a core with the data of <a href="../index.html">the guide</a>. Long lists and lines are shortened.</p><div class="pair">${box('Request', request)}${box('Response', response)}</div>`
   }
 
   const section = (name) => {

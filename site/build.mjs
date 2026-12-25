@@ -61,6 +61,12 @@ const SECTIONS = [
   },
 ]
 
+/** Addresses of pages that are no more, and where their readers go now. */
+const MOVED = {
+  'feeds.html': 'deploy.html#an-example-with-many-networks',
+  'internals/decisions.html': 'internals/index.html',
+}
+
 const pages = SECTIONS.flatMap((section) =>
   section.pages.flatMap(([source, label, parts]) => {
     const out = source.replace(/^docs\//, '').replace(/\.md$/, '.html')
@@ -280,8 +286,8 @@ function apiIndex(page) {
 /** An index with groups and a field that filters them: see site.js. */
 function bigIndex(groups, hint = 'Filter') {
   const list = groups.map(({ head, items, more = [] }) => `<div class="group">${head}<ul>${[...items, ...more].join('')}</ul></div>`).join('')
-  return `<button class="index-button" type="button" aria-expanded="false" aria-controls="index">Index</button>
-<nav class="index big" id="index" aria-label="Index"><input type="search" placeholder="${hint}" aria-label="${hint}" autocomplete="off" spellcheck="false">${list}<p class="empty" hidden>Nothing has this name.</p></nav>`
+  return `<button class="index-button" type="button" aria-haspopup="dialog">Index</button>
+<nav class="index big" aria-label="Index"><input type="search" placeholder="${hint}" aria-label="${hint}" autocomplete="off" spellcheck="false">${list}<p class="empty" hidden>Nothing has this name.</p></nav>`
 }
 
 function layout(page, { html, headings }) {
@@ -340,6 +346,10 @@ for (const page of pages) {
   const file = join(dist, page.out)
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, layout(page, page.html ? page : render(page, textOf(page))))
+}
+for (const [out, target] of Object.entries(MOVED)) {
+  const to = relative(out, target)
+  writeFileSync(join(dist, out), `<!doctype html><html lang="en"><meta charset="utf-8"><title>Moved</title><meta http-equiv="refresh" content="0; url=${to}"><p>This page is now <a href="${to}">here</a>.</p></html>\n`)
 }
 cpSync(join(repo, 'docs/images'), join(dist, 'images'), { recursive: true })
 cpSync(join(here, 'assets'), join(dist, 'assets'), { recursive: true })

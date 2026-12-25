@@ -10,7 +10,7 @@
   --m-ghost: light-dark(#c9d0dc, #3b4a66);
   /* A colour is a network and nothing else. */
   --m-actv-aut: light-dark(#e07800, #ff9d2e);
-  --m-mom-treviso: light-dark(#12924f, #37c97c);
+  --m-mom-treviso: light-dark(#0e7f43, #37c97c);
   --m-trenitalia: var(--line-1);
   --m-actv-nav: var(--line-2);
   --m-tt-urbano: light-dark(#97592f, #cf9468);
@@ -19,6 +19,9 @@
   --m-tper-bo: light-dark(#c99400, #f2c832);
   --m-tper-fe: var(--line-5);
   --m-tper-mx: light-dark(#1d62e6, #5c9bff);
+  /* What is written on a colour: dark on the two that are too light for white. */
+  --m-on-actv-aut: #14181f;
+  --m-on-tper-bo: #14181f;
 }
 
 .motion { position: relative; color: var(--m-ink); font-family: var(--m-font); font-size: 1rem; line-height: 1.35; }
@@ -72,7 +75,7 @@
 .motion-trip .way.walk i { background: radial-gradient(circle, var(--m-ink) 1.75px, transparent 2.25px) 0 50% / 9px 8px repeat-x; clip-path: inset(0 calc(100% - var(--p, 0) * 100%) 0 0); transform: none; }
 .motion-trip .way::before { content: ''; position: absolute; inset: 3px 0; background: var(--m-rule); }
 .motion-trip .way b {
-  position: absolute; left: 50%; bottom: 0.875rem; transform: translateX(-50%) scale(var(--s, 0)); background: var(--c); color: var(--m-paper);
+  position: absolute; left: 50%; bottom: 0.875rem; transform: translateX(-50%) scale(var(--s, 0)); background: var(--c); color: var(--on);
   font-size: 0.9375rem; line-height: 1.375rem; font-weight: 750; font-stretch: 88%; padding: 0 0.4375rem; border-radius: 3px; white-space: nowrap;
 }
 .motion-trip .stop { left: calc(var(--a) * 100%); top: 0; width: 0; height: 100%; }

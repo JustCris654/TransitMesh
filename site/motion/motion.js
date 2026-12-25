@@ -284,6 +284,7 @@ function buildTrip() {
     if (way.ride) {
       const badge = make('b', { textContent: way.ride.route })
       element.style.setProperty('--c', `var(--m-${networks[way.ride.g].id})`)
+      element.style.setProperty('--on', `var(--m-on-${networks[way.ride.g].id}, var(--m-paper))`)
       element.append(badge)
       element.addEventListener('pointerenter', () => hold(way.ride.g))
       element.addEventListener('pointerleave', () => hold(-1))
@@ -880,6 +881,14 @@ function arrange() {
   paint()
 }
 
+/** The journey on the stage in words, for who cannot see it. */
+function describe(plan, { from, to }) {
+  const { dep, arr, rides } = show.journeys[0]
+  const list = rides.map((r) => `${r.route} at ${r.dep} from ${tidy(r.frm)}`).join(', ')
+  canvas.setAttribute('aria-label', `The core and ten timetables in a plan from ${from} to ${to}`)
+  find('.motion-alt').textContent = `One core and ten timetables, each in a process of its own. In this recorded plan from ${from} to ${to} the core asks which lines leave near the start, rides them, and asks again about every stop it reaches. It asks ${count(Object.keys(plan.asked).length, 'timetable')} in ${count(plan.calls, 'call')}. The journey it finds leaves at ${dep} and arrives at ${arr}: ${list}. The real plan took ${plan.ms} milliseconds.`
+}
+
 let wanted
 async function open(journey) {
   wanted = journey
@@ -897,6 +906,7 @@ async function open(journey) {
     const heavy = show.streams.flat().reduce((a, b) => (b.call.bytes > a.call.bytes ? b : a))
     show.still = heavy.from + 1.3
   }
+  describe(plan, journey)
   arrange()
   play(!calm.matches)
 }
