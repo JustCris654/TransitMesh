@@ -1,111 +1,118 @@
 # Search algorithm
 
-What the core does between a request and its answer. The code is in `core/src/planner.rs` (the order of things), `graphs.rs` (the choice of the networks), `raptor.rs` (the search) and `plan.rs` (the rules for the answer).
+The core plans journeys across timetable datasets (feeds). Each graph serves one feed. The core selects graphs and requests only the patterns it needs as the search progresses. In `core/src/planner.rs` the planner coordinates graph selection (`graphs.rs`), the search (`raptor.rs`) and itinerary selection (`plan.rs`).
 
-## The ends of a journey
+## Access and egress
 
-The origin and the destination are points. Each is projected onto the nearest street within 500 m; if there is none, the answer is the error `outside_coverage`. From there a search over the streets finds every stop within `max_access_m`, 1 km unless the request says otherwise. A second one, straight to the destination, gives the direct walk, up to 5 km.
+The core snaps the origin and destination to suitable streets within 500 m. If either point lies outside that range, the core returns `outside_coverage`. A bounded street search from each point finds access and egress stops within `max_access_m`, 1 km by default. A separate search finds the direct walk up to 5 km.
 
-An end can also be a place, such as a station (`from_place`, `to_place`). Then each of its stops is the end itself, with a walk of 0 m.
+A **place** groups stops that represent the same station or stop. With `from_place` or `to_place`, all stops in the specified place qualify for access or egress with a walk of 0 m. The core excludes boarding at the destination place and alighting at the origin place. Within a single place the standard search considers only the direct walk.
 
-A stop whose walk alone is as long as the walk to the destination is dropped, because nobody would take a bus from there.
+An itinerary that requires as much walking as the direct walk cannot qualify. The core therefore excludes stops whose access or egress walk alone reaches that distance. This prevents an ineligible itinerary from suppressing a useful one during the search.
 
-## Which networks are asked
+## Graph selection
 
-A plan inside one town should not wait for the buses of another. The core chooses the networks of each plan from what it has in memory, without a call:
+The core uses its local stop index and graph adjacency list to limit the number of graphs a request depends on.
 
-1. **Endpoint networks** have a stop near the origin or the destination.
-2. **The corridor** is an ellipse around the two places: a stop `s` is in it when `d(origin, s) + d(s, destination)` is at most 1.5 times the distance between them, plus 2 km.
-3. **Bridge networks** have at least two stops in the corridor and can be reached from an endpoint network by way of networks that touch: two touch when there is a walk of up to 1 km between a stop of the one and a stop of the other.
+1. **Endpoint graphs** serve access or egress stops.
+2. **The corridor** bounds the detour between origin and destination. A stop `s` lies inside if `d(origin, s) + d(s, destination)` is at most 1.5 times the direct distance plus 2 km. These are great-circle distances.
+3. **Bridge graphs** have at least two street-linked stops in the corridor. A breadth-first search from the endpoint graphs follows links through eligible bridge graphs. Two graphs are adjacent when a walking transfer connects their stops, up to 1 km by default.
 
-A network whose timetable does not cover the date is left out with a warning. If those are the only ones near one end and nothing is found, the error `date_out_of_range` names the dates that they have.
+The corridor is a heuristic. A useful network outside it can escape selection unless it serves an access or egress stop. When the traveller takes a bicycle on board, cycling can connect graphs beyond walking range. That search treats all eligible graphs as adjacent and retains the corridor test.
 
-The corridor is a heuristic. A network that helps only by way of a longer detour is not asked, unless it has a stop near one of the ends.
+The core excludes selected feeds outside their validity period and reports a warning. It checks service calendars in parallel and caches the results by graph and date. If no feed covers the date, or if no itinerary is available and all feeds near either endpoint exclude the date, `date_out_of_range` reports the relevant validity dates.
 
-## The rounds
+## RAPTOR rounds
 
-The search is [RAPTOR](https://www.microsoft.com/en-us/research/publication/round-based-public-transit-routing/) (Delling, Pajor and Werneck), changed in one respect: the timetable is not there at the start. It arrives while the search runs, and only the part that the search touches.
+The search adapts [RAPTOR](https://www.microsoft.com/en-us/research/publication/round-based-public-transit-routing/) (Delling, Pajor and Werneck) to retrieve timetables on demand. A **pattern** groups trips that serve the same stops in the same order without overtaking. The [graph enforces this property](graphs.md#patterns) so the earliest feasible departure reaches each subsequent stop no later than any trip behind it.
 
-Round *k* finds the earliest arrival at every stop with at most *k* rides:
+In a forward search, round *k* improves arrival times using at most *k* transit legs. Access stops provide the initial set of marked stops.
 
-1. **Ask.** The stops that the round before reached and that nobody has asked about yet are split by network. Each network gets one `POST /v1/patterns-by-stops`, all at the same time, with its own stops, the hours of interest and the lines that the core already has. The answer has every other line that can be boarded there, with all its trips in those hours.
-2. **Ride.** Every line at a newly reached stop is followed once from its first such stop, always on the earliest trip that can be caught.
-3. **Walk.** From the stops reached by a ride the core adds the walks to other stops, which it computed when it linked them. A change takes 60 seconds on top of its walk.
+1. **Fetch patterns.** The core groups marked stops it has yet to query by graph. It sends one `POST /v1/patterns-by-stops` per affected graph in parallel, specifying the stops, schedule window and patterns it already holds.
+2. **Scan patterns.** The core scans each relevant pattern once from its first marked stop. At each boarding opportunity it checks whether the traveller can catch an earlier trip.
+3. **Apply transfers.** From stops reached by transit, the core follows precomputed walking transfers. A transfer requires 60 seconds in addition to the walk. Improved boarding times mark stops for the next round.
 
-The search ends when a round reaches nothing new or after 11 rounds (10 changes). What arrives more than 20 minutes after the best arrival so far is not followed any further, so the rounds get smaller again. (Why not at once is told [below](#from-arrivals-to-departures).)
+The search stops when no marked stops remain or it reaches the transfer limit, at most 11 rounds for 10 transfers. The first search can continue up to 20 minutes beyond the best arrival to collect patterns for [later departures](#later-departures).
 
-A line, in the timetable of a graph, is a *pattern*: trips with the same stops, in which none overtakes another. That is why the first trip to leave a stop is always the right one to take. [The graph](graphs.md#patterns) takes care of it.
+### Request batching
 
-### Why the calls stay few
+A graph accepts up to 10,000 stop IDs per request. A pattern response covers the full stop sequence for trips in the requested interval, even if the request names only one stop. Within a search the core can reuse each pattern at other stops and across rounds. It need not query the same stops again unless it extends the schedule window.
 
-- One question per network and round, whatever the number of stops, up to 10,000.
-- The answer depends on the line and the hours, not on the stop that was asked about. A line that came in round 1 is complete for all rounds that follow.
-- No line is sent twice and no stop is asked about twice, unless the hours grow.
+### Schedule window
 
-### How many hours to load
+The initial schedule window spans 3 hours plus the time to cover the direct distance at 30 km/h, subject to the search horizon. A trip outside that window might improve an arrival beyond it. The core also needs to consider slower itineraries with fewer transfers.
 
-A search starts with the timetable of the next 3 hours, plus the length of the trip at 30 km/h. If the best arrival is later than that, or there is none, something faster could be missing. An option with fewer changes may arrive later than the best one, so 30 minutes for each of its changes count too. The core then asks for the missing hours and at least two more, one call per network for all the stops so far, and searches again. A trip of any length gets its real best arrival this way, and short ones do not pay for it.
+For the initial departure the core allows 30 minutes beyond the fastest arrival per transfer on the fastest itinerary. For later departures the allowance falls to 2 minutes per transfer. If no arrival is available, the core targets twice the current span. When the window falls short, the core extends it to cover the required interval, adding at least two hours unless it reaches the horizon. It fetches the additional interval for all previously queried stops in one request per relevant graph and repeats the search.
 
-## From arrivals to departures
+The horizon depends on whether the direct walk provides an alternative. With a walk, the search can load an initial span beyond the departure window. Without a walk it can look for the next departure up to 24 hours from the requested time.
 
-The first search says: leave now, be there at 12:32. It does not say that leaving twenty minutes later is just as good. So for each arrival the same rounds run backward, from the destination at that time, and find the **latest departure**. Two trips that use the same train differ only in how long you wait, and this takes the one without the wait. The backward search looks only at stops that the forward one reached in time, so it needs no line that is not there.
+## Latest departure for each arrival
 
-**Later departures** come from the same pair of searches, started 2 minutes after the departure of the fastest option, until there is one option more than was asked for or the search window is over (3 hours by default). The one too many shows whether the last one is [worth its effort](#what-is-offered). The first search goes on past its best arrival for them: most stops that a later departure needs are then part of its own rounds, and need no more calls.
+An earliest arrival of 12:32 need not require an immediate departure. A later bus might connect to the same train and save twenty minutes of waiting. For each qualifying arrival, the core runs the rounds backwards from the destination to find the **latest departure** that still achieves that arrival with the allowed number of transit legs. It considers only stops reached in time by the forward search and uses the patterns already available.
 
-Between two cities a search reaches most stops of a region, and one for each departure would do so again and again. But the first one has seen every journey that arrives until it stopped. So the core runs one search back from that moment, which tells for each stop the latest time to be there and still arrive. The searches for the departures that follow keep to the stops where they are in time: some hundreds instead of a hundred thousand. When the next departure arrives later than that moment, the core searches in full again.
+## Later departures
 
-**Arrive by** swaps the two directions. The rounds that ask the graphs run back from the destination, and the forward ones give the earliest arrival for each departure.
+The next search starts 2 minutes after the departure of the fastest option. The core looks beyond the last available result slot because another departure can displace an itinerary with excessive walking or a duplicate train. The departure window defaults to 3 hours. A separate limit bounds the number of searches, including retries.
 
-## What is offered
+A long-distance search can reach most stops in a region. Repeating that work for each later departure would be expensive. After a sufficiently large unrestricted search, the core can reuse the interval it has already explored.
 
-Every option of a search is best for its number of changes. Not all of them are worth showing:
+1. A backward scan from the end of that interval computes the latest time at each stop that still permits arrival within the interval.
+2. Subsequent forward searches prune stops they cannot reach by those times. They can reuse the stored patterns without querying graphs.
+3. If the interval cannot cover the required arrivals, the core resumes an unrestricted search and fetches missing patterns as needed.
 
-- an option has to save at least 2 minutes for every change that it has more than another one, counting both a later departure and an earlier arrival;
-- next to an option with no more changes, the time that it saves has to be worth its effort: at most two minutes more of it for every minute saved. Effort is time on the way, and walking counts twice. A longer ride does not count, since a slow train can be the cheaper one. Without this rule the first answer can be one minute on a bus and then three kilometres on foot, because that arrives before the next direct bus. A later departure can take an earlier one out in this way. The search only knows the first arrival, so what is left out may have hidden a journey that arrives a little later with less to walk: the core then searches once more from the same time, only with stops that are nearer to the two ends;
-- an option with fewer changes than the fastest may arrive up to 30 minutes later for each change it spares;
-- a journey that walks as far as the direct walk is left out;
-- the direct walk itself is shown when it is at most 2 km or gets there first.
+This can reduce the search from hundreds of thousands of stops to hundreds. With `arrive_by`, the directions reverse. The core queries graphs during a backward search from the arrival deadline and scans forwards to find the earliest arrival for each departure.
 
-If nothing leaves in the search window and there is no walk either, the answer is the next departure within 24 hours.
+## Itinerary selection
 
-A change is marked as tight when a small delay breaks it and the next departure costs more than 30 minutes.
+The first search considers improvements in arrival time as the number of transfers increases. Later searches add at most one candidate each. The core applies the following rules to the standard transit options.
 
-## With shared vehicles
+- Against an option with no more transfers, a candidate must save time. The saving is the sum of any later departure and any earlier arrival. Each extra transfer requires at least 2 minutes of savings.
+- Each minute saved justifies at most two additional minutes of effort compared with an option with no more transfers. The core counts travel time with walking weighted twice and discounts additional time on public transport. A slower train, for example, might be cheaper.
+- In the initial search an option with fewer transfers than the fastest may arrive up to 30 minutes later per transfer avoided.
+- The total walk must be shorter than the direct walk. The direct walk itself qualifies if it is at most 2 km or arrives at least as early as the fastest transit option.
 
-With `sharing_modes` the core also looks for the stops that a shared bicycle, kick scooter, moped or car brings within 15 minutes. They join the ones in walking distance for a search of their own, which runs first; the others then find its lines already there. It takes up to four searches, because what is free depends on when somebody gets there. A journey with a vehicle is offered on top of the others when it saves at least 5 minutes. The fastest trip from door to door on each kind of vehicle needs no timetable at all. [Streets and vehicles](streets.md#shared-vehicles) has the rules.
+A short bus trip followed by a three-kilometre walk might beat the next direct bus by only a minute. The effort rule can eliminate that itinerary once the later departure is known. Because the earliest arrival can mask a slower option with less walking, the core can repeat the search from the same time with tighter limits on access and egress duration.
 
-What is free now may be gone soon: vehicles found on the street count for the next 30 minutes, after that only stations do.
+If the departure window contains no option and no direct walk is available, the core can return the next departure within 24 hours. It flags a tight connection when little time remains after the transfer walk and missing the connection would cost more than 30 minutes, as far as the loaded timetable establishes.
 
-## With the traveller's own vehicle
+## Shared vehicles
 
-`own_vehicle` asks for a bicycle, a kick scooter or a car of the traveller. What it may be used for makes a search of its own each, at the same time as the usual one, so the journeys without it stay exactly those of a request that does not ask:
+With `sharing_modes`, the core includes stops reachable in 15 minutes by shared bicycle, kick scooter, moped or car. A separate search combines them with stops within walking distance. It runs first so the standard search can reuse its patterns. The core also computes the fastest direct ride for each requested mode without consulting timetables.
 
-- **The whole way** needs no timetable. It is one search over the streets.
-- **Left near a stop.** The core finds all parking places within reach of the vehicle, and from each the stops within a short walk. A station counts as a whole, so a place on one side serves the platforms of the other. These stops, with the time that the ride takes, are the beginning of a usual search. For a vehicle that waits somewhere, `parked_at`, the same runs at the other end.
-- **On board.** The search asks the graphs only for trips that take a bicycle, and may also ride between two stops, up to 15 minutes.
+Availability depends on the pickup time at each end. Within 30 minutes the core uses current vehicle and dock availability. Later it considers rental stations by mode without relying on current stock. Up to four searches cover the combinations at the origin and destination.
 
-Without traffic a car beats everything else, so a plan would drive into the middle of the city and take the metro for one stop. Two rules keep it a way to a train: the car stays at least a third of the way from the destination, and it is not driven past it.
+A transit itinerary using a shared vehicle must save at least 5 minutes over alternatives on foot, plus the allowance for extra transfers. The core also compares effort with direct rides. See [Shared vehicles](streets.md#shared-vehicles).
 
-A journey that leaves the vehicle near a stop has to be worth it: it must save time against the journeys on foot in the same answer. When none does, the core searches once more with rides half as long, because a long ride that arrives a little earlier can hide a short one that is the better offer. The way back is never dropped for being slow, since the traveller has to fetch the vehicle anyway.
+## The traveller's own vehicle
 
-## From on board
+With `own_vehicle` the core considers the requested uses of the traveller's bicycle, kick scooter or car. Separate transit searches run alongside the standard search so its results stay independent of vehicle-specific filters.
 
-With `on_board` the request names a trip instead of an origin. That one run becomes a line of its own, which begins at a stop that exists only for this search. Staying on, getting off and changing are then rides like any others, and the search needs no special case. If the vehicle should already have left its next stop, it is taken to be that much late from there on.
+- **Direct travel.** A bicycle or kick scooter route to the destination requires only a street search.
+- **Parking near a stop.** The core finds parking within range and nearby stops within walking distance. A parking location can serve all platforms of a station. The access times include the vehicle trip. With `parked_at` the core instead plans egress via the parked vehicle.
+- **Bicycle on board.** The core requests only trips that explicitly permit bicycles. The traveller can cycle between transit legs for up to 15 minutes.
 
-## When a network does not answer
+Without traffic data, driving almost to the destination and taking the metro for a single stop can appear unrealistically fast. The core therefore limits car parking to locations at least a third of the direct journey distance from the destination and no farther from the origin than the destination is.
 
-A call has 5 seconds. A network that fails is not asked again in this plan, and `warnings` names it. The lines that it sent before stay in the search. If only the last call fails, the one for the shapes, the rides stay and are drawn as straight lines, as long as another network has answered. When none of the networks answered the error is `graph_unavailable`. The next plan asks again, because nothing is remembered.
+Outbound parking must save time over the alternatives on foot. If the search finds candidates but rejects them all, it retries with access durations limited to half the ride allowance. A long drive or cycle can otherwise mask a shorter one. A return journey must retrieve the vehicle, so arriving sooner without it does not disqualify that journey. The core can still prefer walking to the vehicle over taking transit to it.
 
-## The same train twice
+## Starting on board
 
-Networks overlap. A train can be in the feed of its region and in the national one, sometimes with other times. TransitMesh merges nothing in advance. It compares when an answer is put together, and takes two departures for one train only when they have the same number, leave at most 2 minutes and 1 km apart and go the same way, because hiding a train is worse than showing it twice. The rules are in the [contract](../contracts.md#36-grpc-api), how they are applied is in the [README of the core](../../core/README.md#one-train-in-several-feeds).
+With `on_board` the traveller identifies a trip instance (a trip on a specific service date) in place of the origin. The core moves that instance to a separate pattern starting at a synthetic stop reserved for this search. The normal scan can then represent staying on board, alighting and transferring. If the vehicle's departure time at the next stop has passed, the core delays that departure to the current time and shifts subsequent times accordingly.
 
-## Watching it work
+## Graph failures
 
-`timing` in every answer has the total time, the time spent waiting for the graphs, the number of rounds and calls, and per network its role (`endpoint` or `bridge`), calls and milliseconds. `graph_ms` adds up all the calls, `graph_wall_ms` is the time actually waited, which is less because calls overlap. The core logs the same for every plan, with the time of each call.
+A graph call times out after 5 seconds. If a pattern request fails, the search stops querying that graph and records the failure in `warnings`. Patterns already received remain usable. If only a segment request fails, the core keeps the itineraries, joins that graph's stops with straight lines and omits real-time details for the affected legs. If every queried graph fails, including during segment retrieval, the core returns `graph_unavailable`. A failure does not exclude the graph from future plans.
 
-`rounds` counts those of every search that can ask the graphs, the ones for later departures too. The searches back are not in it. A plan with 26 rounds is not a journey with 26 rides.
+## Duplicate trains
 
-## How it is tested
+Regional and national feeds can list the same train at slightly different times. The core compares departures while assembling results. To avoid suppressing distinct trains, it requires matching train numbers, departures within 2 minutes and 1 km of each other and compatible onward calls. The [contract](../contracts.md#36-grpc-api) defines the rules. The [core README](../../core/README.md#one-train-in-several-feeds) describes the implementation.
 
-`core/tests/plan_oracle.rs` compares the planner with an exhaustive search on random networks: every journey can be travelled, none is missed and none is beaten by another. It does so for leaving after, arriving by and from on board. `core/tests/plan_multi_graph.rs` runs three networks whose ids collide on purpose, with one of them slow, down or missing.
+## Timing and diagnostics
+
+The `timing` field reports total time, graph wait time, calls and rounds. For each graph it gives the role (`endpoint` or `bridge`), call count and time in milliseconds. `graph_ms` sums individual call durations. Concurrent calls overlap, so `graph_wall_ms` can be lower. The core also logs plan totals and per-call durations.
+
+`rounds` counts rounds in the primary search direction across departures and retries, including scans that reuse patterns. It excludes the reverse scans for reconstructing itineraries. A count of 26 rounds need not imply 26 transit legs.
+
+## Tests
+
+`core/tests/plan_oracle.rs` compares the planner with an independent exhaustive search on small random networks. It checks feasibility, missed options and dominance for departure, arrival deadline and on-board requests. `core/tests/plan_multi_graph.rs` exercises three networks with deliberately overlapping IDs, including cases with a slow, failed or missing graph.

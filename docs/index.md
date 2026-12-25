@@ -159,7 +159,7 @@ TransitMesh is a prototype.
 - The planner does not support fares, on-demand services or wheelchair routing.
 - The minimum transfer time is 60 seconds plus walking time at every station. The GTFS importer ignores `transfers.txt`, `levels.txt` and `frequencies.txt`.
 - Driving times exclude traffic delays. Cycling times ignore gradients.
-- The core may exclude networks reachable only by a long detour. See [graph selection](internals/search.md#which-networks-are-asked).
+- The core may exclude networks reachable only by a long detour. See [graph selection](internals/search.md#graph-selection).
 - At a daylight saving time transition, times for trips on the previous or following service day can be off by an hour.
 - The public APIs provide no user accounts or per-client rate limits. Configure a [reverse proxy](deploy.md#public-access) before exposing the core to the internet.
 - The web app is available only in Italian.
