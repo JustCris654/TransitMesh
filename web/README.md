@@ -78,8 +78,8 @@ TM_GEOCODER_URL=http://127.0.0.1:4000 npm run dev   # with addresses, see "Addre
    A journey that leaves before that last departure and did not fit in the
    five itineraries stays out of the list.
 4. The first itinerary is selected as soon as it arrives. The map fits the
-   whole selected itinerary and draws its legs (walks dashed, rail in purple
-   with white sleepers, other lines in their GTFS colour or the operator's,
+   whole selected itinerary and draws its legs (walks dashed, rail with contrasting
+   sleepers, lines in their GTFS colour or the operator's,
    stops as circles with names on hover, a "⇄" marker at each network change).
    Clicking a card selects it and lists its steps: boarding and alighting
    stops, operator, intermediate stops, waits, changes of stop and the
