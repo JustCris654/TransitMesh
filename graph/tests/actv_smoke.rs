@@ -5,7 +5,6 @@ mod common;
 
 use std::path::PathBuf;
 
-use chrono::{Datelike, Weekday};
 use common::*;
 use tm_graph::{Feed, FeedMeta};
 
@@ -44,9 +43,8 @@ fn actv_feed_loads_and_answers() {
 
     assert_stored_patterns_never_overtake(&feed);
 
-    // Weekday morning around Mestre station, on a Monday whose Sunday is in the feed.
-    let mut days = info.valid_from.succ_opt().unwrap().iter_days();
-    let date = days.find(|day| day.weekday() == Weekday::Mon).unwrap();
+    // Weekday morning around Mestre station.
+    let date = first_monday(&feed);
     let stop_ids = stops_near(&feed, MESTRE_STATION, 700.0);
     let response = patterns_of(&feed, stop_ids.clone(), date, (hm(7, 0), hm(9, 0)));
     assert!(

@@ -8,7 +8,7 @@ use axum::{
     http::{Request, StatusCode},
     Router,
 };
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate, Weekday};
 use tm_contract::graph::{
     PatternsByStopsRequest, PatternsByStopsResponse, TripSegment, TripSegmentRef, TripSegmentsRequest,
 };
@@ -88,6 +88,12 @@ pub async fn post_raw(app: &Router, uri: &str, body: impl Into<Body>) -> (Status
 
 pub async fn post(app: &Router, uri: &str, body: Value) -> (StatusCode, Value) {
     post_raw(app, uri, body.to_string()).await
+}
+
+/// The first Monday that has the day before it in the timetable too.
+pub fn first_monday(feed: &Feed) -> NaiveDate {
+    let mut days = feed.info.valid_from.iter_days().skip(1);
+    days.find(|day| day.weekday() == Weekday::Mon).unwrap()
 }
 
 /// What a search gets from these stops between `from` and `to`, checked.
