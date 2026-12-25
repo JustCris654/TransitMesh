@@ -237,6 +237,7 @@ impl Index {
                     arrival: call.arrival.map(Prediction::At),
                     departure: call.departure.map(Prediction::At),
                     skipped: call.is_cancelled,
+                    is_assigned: false,
                 })
             })
             .collect();
@@ -509,6 +510,7 @@ fn added_calls(feed: &Feed, calls: &[Call]) -> Option<Vec<CallUpdate>> {
                 arrival: call.arrival.or(call.aimed_arrival).map(Prediction::At),
                 departure: call.departure.or(call.aimed_departure).map(Prediction::At),
                 skipped: call.is_cancelled,
+                is_assigned: false,
             })
         })
         .filter(|call| call.arrival.is_some() || call.departure.is_some())

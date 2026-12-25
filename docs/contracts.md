@@ -825,7 +825,9 @@ the rules under **Age** below say which changes still hold.
   listed in another one (2.6), with its new times. It keeps its whole stop
   sequence, so positions stay the same: a skipped stop is in both `no_pickup`
   and `no_drop_off`. A canceled run is in no pattern. An added one has a pattern
-  of its own.
+  of its own. A platform assigned by GTFS Realtime within the same station
+  applies at the given `stop_sequence`, even if the run visits that platform
+  again later.
 - **Matching.** A source names a run by its `trip_id` and service date; without
   a date it is the run nearest to now. When the feed does not have the
   `trip_id`, or the source gives none, the route, the direction, the date and

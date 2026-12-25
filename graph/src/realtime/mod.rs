@@ -75,6 +75,8 @@ pub struct CallUpdate {
     /// another platform of the planned station: the run stops there instead.
     pub stop_sequence: Option<u32>,
     pub stop_id: Option<String>,
+    /// The source explicitly assigns this platform at `stop_sequence`.
+    pub is_assigned: bool,
     /// Without any prediction, and not skipped: the timetable holds again from
     /// here on.
     pub arrival: Option<Prediction>,
