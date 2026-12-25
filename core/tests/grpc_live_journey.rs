@@ -301,6 +301,9 @@ async fn a_refresh_follows_the_journey() {
     assert_eq!(change(missed), Some((-60, Lost)));
     assert_eq!(others(missed), ["B2 08:30 false"]);
     assert_eq!(missed.alternatives[0].realtime_state(), RealtimeState::Unspecified);
+    // Hours too late the two hours count from when the traveller is there.
+    let night = &stack.refresh("22:45", &rides[..1]).await.rides[0];
+    assert_eq!(others(night), ["N1 00:30 true"]);
     stack.set(vec![late_by("B2", 120)]);
     let next = &stack.refresh("08:02", &rides).await.rides[0].alternatives[0];
     assert_eq!((next.realtime_state(), &next.departure[11..16]), (RealtimeState::Updated, "08:32"));

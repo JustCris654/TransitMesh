@@ -2343,15 +2343,19 @@ here: the JSON API has the three calls it had before the gRPC API, and no later 
   known.
 - **Arrival.** The last arrival plus the last walk, only while every ride can be
   taken and no change is lost.
-- **Alternatives.** The rules of 3.3, between the two places of the ride and from
-  the moment when the traveller can be there, or now if that is later, for
-  departures up to two hours after the end of the last ride asked about. That moment
-  is `ready_at`, or the best known arrival of the ride before plus the walk. A
-  canceled or missed ride has them too. When the ride before it cannot be taken or is
-  not known there are none: when the traveller is there depends on what they take
-  instead of that one. When its change is lost, they are for who gets on it all the
-  same: ask again with what the traveller takes instead. When the ride after it cannot
-  be taken or is not known, none of them has `keeps_connections`.
+- **Alternatives.** The rules of 3.3 apply between the two places of the ride.
+  The search starts when the traveller can be at the stop (`ready_at` or the
+  best known arrival of the preceding ride plus the walk), or now if later.
+  It ends two hours after the last ride for which the core looks for
+  alternatives has arrived, or after the traveller can be at its stop if that
+  is later. A canceled or missed ride can have alternatives.
+  There are none if the traveller is already on board, this ride or the
+  preceding one is not known, the preceding ride cannot be taken, or this ride
+  leaves more than 24 hours before or after the traveller can be at its stop.
+  After a lost connection, the next ride's alternatives assume the traveller
+  still caught this ride. Ask again with the ride they actually took.
+  If the next ride is not known or cannot be taken, none of the alternatives
+  has `keeps_connections`.
 - **Catching one.** `walk_before_s` counts from where the ride before ends, but for
   the first ride from the stop of that ride, where the traveller is at `ready_at`:
   the core does not know the origin. So one rule holds here and in a plan: the
