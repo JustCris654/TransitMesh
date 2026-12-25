@@ -6,7 +6,8 @@ import { geocoder } from './api/geocoder.ts'
 import { CoverageLegend } from './components/coverage-legend.tsx'
 import { Credits } from './components/credits.tsx'
 import { GuidanceBoundary } from './components/guidance/boundary.tsx'
-import { fitItinerary, MapView } from './components/map-view.tsx'
+import { fitItinerary } from './components/map-layout.ts'
+import { MapView } from './components/map-view.tsx'
 import { PlannerForm } from './components/planner-form.tsx'
 import { ResultsPanel } from './components/results-panel.tsx'
 import { useAddressNames } from './hooks/use-address-names.ts'
@@ -303,6 +304,7 @@ export function App() {
       ) : (
         <>
           <CoverageLegend
+            compact={!!(endpoints.origin || endpoints.destination)}
             coverage={coverage}
             unavailableGraphs={unavailableGraphs}
             isVisible={isCoverageVisible}

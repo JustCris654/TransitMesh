@@ -9,7 +9,6 @@ import {
   type GeoJSONSource,
   type MapMouseEvent,
   type MapOptions,
-  type PaddingOptions,
 } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
@@ -17,9 +16,10 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { Bbox, Itinerary, LatLon, MapStop, Mode, SharingSystem } from '../api/contract.ts'
 import type { Endpoint, EndpointRole } from '../lib/endpoints.ts'
 import { MODE_PATHS } from '../lib/mode-paths.ts'
-import { getItineraryBbox, toItineraryFeatures } from '../lib/map-features.ts'
+import { toItineraryFeatures } from '../lib/map-features.ts'
 import { toCoverageFeatures, type CoverageEntry } from '../lib/networks.ts'
 import { addSharingLayers, addTransitVehicleLayers, useSharing, useTransitVehicles } from './live-layers.tsx'
+import { fitItinerary, getFitPadding } from './map-layout.ts'
 import { addMapImages } from './map-images.ts'
 import { createPointMenuPopup } from './map-point-menu.tsx'
 import { addNetworkStopsLayer, findNetworkStop, useNetworkStops } from './network-stops-layer.ts'
@@ -493,17 +493,6 @@ function createRentalElement({ mode, label }: { mode: Mode; label: string }) {
 function isMarkerEvent(event: MapMouseEvent) {
   const target = event.originalEvent.target
   return target instanceof Element && target.closest('.maplibregl-marker') !== null
-}
-
-export function fitItinerary(map: MapLibreMap, itinerary: Itinerary) {
-  const bbox = getItineraryBbox(itinerary)
-  if (bbox) map.fitBounds(bbox, { padding: getFitPadding(), maxZoom: 17, duration: 700 })
-}
-
-/** Keeps fitted content clear of the side panel (desktop) or bottom sheet (mobile). */
-function getFitPadding(): PaddingOptions {
-  if (window.innerWidth >= 768) return { top: 64, right: 64, bottom: 64, left: 448 }
-  return { top: 48, right: 32, bottom: Math.round(window.innerHeight * 0.55), left: 32 }
 }
 
 /** Opens a popup on the side where it fits best, and moves the map when it still does not fit. */
