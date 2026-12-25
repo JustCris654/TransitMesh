@@ -126,7 +126,8 @@
               </OperatingPeriod>
               <UicOperatingPeriod id="saturdays" version="1">
                 <FromDate>2026-11-15T00:00:00</FromDate>
-                <ToDate>2026-12-31T00:00:00</ToDate>
+                <ToDate>2027-01-01T00:00:00</ToDate>
+                <!-- One bit short, as some publishers write: nothing runs on the day without one. -->
                 <ValidDayBits>00000010000001000000100000010000001000000100000</ValidDayBits>
               </UicOperatingPeriod>
             </operatingPeriods>
