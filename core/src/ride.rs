@@ -329,6 +329,10 @@ impl Router<'_> {
         if !is_allowed {
             return None;
         }
+        // A vehicle already at its destination need not go out to the street and back.
+        if from.query == to.query {
+            return Some(0);
+        }
         let mm = from.along_mm.abs_diff(to.along_mm);
         let ms = self.time(access, mm, self.travel == Travel::Walk)?;
         Some(self.off_street_ms(from) + ms + self.off_street_ms(to))
@@ -665,7 +669,9 @@ impl Router<'_> {
                     };
                     let mut points = vec![start.snap.query];
                     let mut edge = None;
-                    if self.straight(&start.snap, &end.snap).is_none() {
+                    if start.snap.query != end.snap.query
+                        && self.straight(&start.snap, &end.snap).is_none()
+                    {
                         points.push(start.snap.point);
                         between(self.graph, &start.snap, &end.snap, &mut points);
                         points.push(end.snap.point);
