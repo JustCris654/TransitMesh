@@ -48,6 +48,8 @@ TM_GEOCODER_URL=http://127.0.0.1:4000 npm run dev   # with addresses, see "Addre
    coordinates and as a place (`from_place`, `to_place`): the journey starts or ends
    at any of its stops, without a walk. An address, a point of the map, a dragged
    pin and the ends of an example are only coordinates.
+   "La mia posizione" asks for one fix to set A. The position is never used for
+   reverse geocoding.
 2. "Parti alle" takes "Adesso" (the core's clock) or a date and time in the
    feed time zone; "Arriva entro" makes it the latest arrival. Below it, "Finestra di ricerca" sets `search_window_s` (3, 6 or
    12 hours, default 3 h) and "A piedi da e verso le fermate" sets
