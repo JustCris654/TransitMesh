@@ -1,5 +1,6 @@
 //! Reads an OSM PBF extract into the usable ways and the points they join.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use osmpbf::{Blob, BlobDecode, BlobReader, Element, PrimitiveBlock};
@@ -46,6 +47,9 @@ pub struct RawOsm {
     pub no_bicycles: NoBicycles,
 }
 
+/// Barrier node, index of its link, and access with only motor barriers applied.
+type Gate = (u32, usize, Access);
+
 impl RawOsm {
     pub fn push_way(&mut self, access: Access, way: Way, refs: impl IntoIterator<Item = u32>) {
         self.refs.extend(refs);
@@ -55,12 +59,18 @@ impl RawOsm {
         self.way_info.push(way);
     }
 
-    /// Adds a way whose points at `barriers` stop motor traffic. Each becomes
-    /// two points at the same place, joined by a way for everybody else.
-    fn push_barred_way(&mut self, access: Access, way: Way, mut refs: &[u32], barriers: &[usize]) {
+    /// Split each barrier into two points joined only for those who may pass.
+    fn push_barred_way(
+        &mut self,
+        access: Access,
+        way: Way,
+        mut refs: &[u32],
+        barriers: &[(usize, Access)],
+        gates: &mut Vec<Gate>,
+    ) {
         let mut first = None;
         let mut passed = 0;
-        for &at in barriers {
+        for &(at, link) in barriers {
             let (before, after) = refs.split_at(at - passed);
             let beyond = self.points.len() as u32;
             self.points.push(self.points[after[0] as usize]);
@@ -74,13 +84,62 @@ impl RawOsm {
                 let part = first.into_iter().chain(before.iter().copied()).chain([near]);
                 self.push_way(access, way, part);
             }
-            self.push_way(access.without_road(), way, [near, far]);
+            let open = if link.is_road() {
+                access
+            } else {
+                access.without_road()
+            };
+            if link != open {
+                gates.push((after[0], self.way_access.len(), open));
+            }
+            self.push_way(link, way, [near, far]);
             first = Some(far);
             refs = &after[1..];
             passed = at + 1;
         }
         if !refs.is_empty() {
             self.push_way(access, way, first.into_iter().chain(refs.iter().copied()));
+        }
+    }
+
+    /// A closed gate must not strand people inside an area. Join the parts
+    /// reachable without gates, then keep just enough links to get out.
+    fn keep_exits(&mut self, gates: &[Gate], usable: impl Fn(Access) -> bool) {
+        let shut = |&&(_, way, open): &&Gate| usable(open) && !usable(self.way_access[way]);
+        let closed: Vec<_> = gates.iter().filter(shut).collect();
+        if closed.is_empty() {
+            return;
+        }
+        let mut parent: Vec<u32> = (0..self.points.len() as u32).collect();
+        fn root(parent: &mut [u32], mut i: u32) -> u32 {
+            while parent[i as usize] != i {
+                let next = parent[i as usize];
+                parent[i as usize] = parent[next as usize];
+                i = parent[i as usize];
+            }
+            i
+        }
+        let mut join = |a, b| {
+            let (a, b) = (root(&mut parent, a), root(&mut parent, b));
+            parent[a as usize] = b;
+            a != b
+        };
+        let mut start = 0;
+        for (&end, &access) in self.way_ends.iter().zip(&self.way_access) {
+            if usable(access) {
+                for pair in self.refs[start..end as usize].windows(2) {
+                    if !pair.contains(&MISSING) {
+                        join(pair[0], pair[1]);
+                    }
+                }
+            }
+            start = end as usize;
+        }
+        for &(_, way, open) in closed {
+            let end = self.way_ends[way] as usize;
+            if join(self.refs[end - 2], self.refs[end - 1]) {
+                self.way_access[way] = open;
+            }
         }
     }
 }
@@ -90,8 +149,8 @@ impl RawOsm {
 struct Block {
     ids: Vec<i64>,
     points: Vec<PointE7>,
-    /// Positions in `points` of what stops motor traffic.
-    barriers: Vec<u32>,
+    /// Positions in `points` of barriers, with who may pass.
+    barriers: Vec<(u32, Access)>,
     /// As [`RawOsm::marks`].
     marks: Vec<(u32, Kind)>,
     /// With the names in `names`.
@@ -517,7 +576,9 @@ pub fn read_pbf(path: &Path) -> Result<RawOsm, String> {
     let mut blobs = BlobReader::from_path(path).map_err(error)?;
     let mut raw = RawOsm::default();
     let mut ids: Vec<i64> = Vec::new();
-    let mut barriers: Vec<u32> = Vec::new();
+    let mut barriers = Vec::new();
+    let mut gates: Vec<Gate> = Vec::new();
+    let mut arms = HashMap::<u32, usize>::new();
     let mut names = NameIndex::default();
     loop {
         let batch = blobs
@@ -527,6 +588,16 @@ pub fn read_pbf(path: &Path) -> Result<RawOsm, String> {
             .map_err(error)?;
         if batch.is_empty() {
             raw.names = names.finish();
+            drop(ids);
+            // At a junction the gate can belong to a driveway beside the public way.
+            // Two ways that meet end to end are one way, split at its gate.
+            for &(node, way, open) in &gates {
+                if arms[&node] > 2 {
+                    raw.way_access[way] = open;
+                }
+            }
+            raw.keep_exits(&gates, Access::is_walkable);
+            raw.keep_exits(&gates, Access::allows_bicycle);
             return Ok(raw);
         }
         let mut blocks = batch
@@ -545,7 +616,7 @@ pub fn read_pbf(path: &Path) -> Result<RawOsm, String> {
             .map_err(error)?;
         for block in &mut blocks {
             let nodes_before = ids.len() as u32;
-            barriers.extend(block.barriers.iter().map(|i| nodes_before + i));
+            barriers.extend(block.barriers.iter().map(|&(i, a)| (nodes_before + i, a)));
             raw.marks.extend(block.marks.iter().map(|&(i, kind)| (nodes_before + i, kind)));
             // The names of all blocks are in one table from here on.
             let found = std::mem::take(&mut block.names).finish();
@@ -567,29 +638,36 @@ pub fn read_pbf(path: &Path) -> Result<RawOsm, String> {
             raw.bbox = raw.bbox.or(block.bbox);
         }
         // Per way its attributes, its points and which of them are barriers.
-        type Resolved = (Access, Way, Vec<u32>, Vec<usize>);
+        type Resolved = (Access, Way, Vec<u32>, Vec<(usize, Access)>);
         let ways: Vec<Vec<Resolved>> = blocks
             .into_par_iter()
             .map(|block| {
                 let ways = block.ways.iter();
                 ways.map(|(access, way, nodes)| {
                     let refs = node_indices(&ids, nodes);
-                    let barred = if access.is_road() {
-                        let is_barrier = |&at: &usize| barriers.binary_search(&refs[at]).is_ok();
-                        (0..refs.len()).filter(is_barrier).collect()
-                    } else {
-                        Vec::new()
+                    let at_barrier = |(at, node): (usize, &u32)| {
+                        let i = barriers.binary_search_by_key(node, |b| b.0).ok()?;
+                        Some((at, access.through(barriers[i].1)))
                     };
+                    let barred = refs.iter().enumerate().filter_map(at_barrier).collect();
                     (*access, *way, refs, barred)
                 })
                 .collect()
             })
             .collect();
-        for (access, way, refs, barred) in ways.into_iter().flatten() {
+        for (access, way, refs, mut barred) in ways.into_iter().flatten() {
+            barred.retain(|&(at, link)| {
+                let is_end = at == 0 || at + 1 == refs.len();
+                *arms.entry(refs[at]).or_default() += if is_end { 1 } else { 2 };
+                link != access
+            });
+            if !access.is_open() {
+                continue;
+            }
             if barred.is_empty() {
                 raw.push_way(access, way, refs);
             } else {
-                raw.push_barred_way(access, way, &refs, &barred);
+                raw.push_barred_way(access, way, &refs, &barred, &mut gates);
             }
         }
     }
@@ -606,7 +684,8 @@ fn read_block(block: &PrimitiveBlock) -> Block {
         }
         Element::Way(w) if w.raw_refs().len() >= 2 => {
             let access = way_access(w.tags());
-            if access.is_open() {
+            // Private ways also make a junction at a gate.
+            if access.is_open() || w.tags().any(|(key, _)| key == "highway") {
                 let (way, name) = way_info(w.tags());
                 let way = way.named(out.names.index_of(name));
                 out.ways.push((access, way, w.refs().collect()));
@@ -622,12 +701,26 @@ impl Block {
         &mut self,
         id: i64,
         point: PointE7,
-        tags: impl IntoIterator<Item = (&'a str, &'a str)> + Clone,
+        tags: impl Iterator<Item = (&'a str, &'a str)> + Clone,
     ) {
         let i = self.ids.len() as u32;
         self.marks.extend(mark(tags.clone()).map(|kind| (i, kind)));
-        if stops_motors(tags) {
-            self.barriers.push(i);
+        if tags.clone().any(|(key, _)| key == "barrier") {
+            // A permit gate can be the normal way in and out for residents.
+            // Only a pedestrian prohibition closes a gate on foot.
+            let modes = tags.clone().filter(|&(k, v)| {
+                matches!(
+                    (k, v),
+                    ("foot", "no" | "private") | ("bicycle" | "bicycle:pushing", _)
+                )
+            });
+            let access = way_access(modes.chain([("highway", "residential")]));
+            let access = if stops_motors(tags) {
+                access.without_road()
+            } else {
+                access
+            };
+            self.barriers.push((i, access));
         }
         self.ids.push(id);
         self.points.push(point);
@@ -712,7 +805,14 @@ mod tests {
                 points: vec![[0, 0], [10, 0], [20, 0], [30, 0]],
                 ..RawOsm::default()
             };
-            raw.push_barred_way(road, Way::default(), &[0, 1, 2, 3], barriers);
+            let barriers: Vec<_> = barriers.iter().map(|&at| (at, link)).collect();
+            raw.push_barred_way(
+                road,
+                Way::default(),
+                &[0, 1, 2, 3],
+                &barriers,
+                &mut Vec::new(),
+            );
             let mut start = 0;
             let ends = raw.way_ends.iter().map(|&end| end as usize);
             let ways: Vec<(Access, Vec<u32>)> = ends

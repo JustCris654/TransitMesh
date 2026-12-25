@@ -223,9 +223,14 @@ through traffic keeps off them. Where a primary or secondary road has no limit,
 `lit` or a `sidewalk` make it a road in town, else it counts as one with
 70 km/h.
 
-A bollard, a block or a gate closed by its access tags stops cars and mopeds:
-the road is cut there into two vertices at the same place, joined by a link of
-no length for everybody else.
+A barrier cuts a street into two vertices at the same place. A link of no
+length joins them for those who may pass. Bollards and blocks stop motor
+traffic by default. On a gate only `foot=no` or `foot=private` closes the way
+on foot. A bicycle follows the gate's bicycle tags and can be pushed where a
+walk is allowed unless pushing is prohibited. At a junction the gate may belong
+to a driveway, so it leaves the walking and cycling links open. Elsewhere a
+gate closes a shortcut but the last link out of an area stays open.
+Restrictions on the way itself still hold.
 
 What the network does not know:
 
