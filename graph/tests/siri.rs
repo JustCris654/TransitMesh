@@ -297,6 +297,10 @@ fn changes_add_up_until_the_journeys_are_over() {
     server.sends(&second, "07:53:00").unwrap();
     assert_eq!(server.trips("07:53:00").len(), 1);
     assert!(server.sends(&part, "07:53:00").is_err());
+    // A failed delivery does not withdraw the last answer.
+    let failed = delivery("EstimatedTimetable", "<Status>0</Status>");
+    assert!(server.sends(&failed, "07:54:00").is_err());
+    assert_eq!(server.trips("07:54:00").len(), 1);
 }
 
 #[test]

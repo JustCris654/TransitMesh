@@ -30,8 +30,10 @@ pub fn read(body: &[u8], mut each: impl FnMut(&str, &Value)) -> Result<bool, Str
     let mut visit = |name: &str, value: &Value| {
         match name {
             "MoreData" => more_data |= is_true(value),
-            "Status" if text_of(value).as_deref() == Some("false") => {
-                return Err("the server answered with Status false".to_string());
+            "Status" => {
+                if matches!(text_of(value).as_deref(), Some("false" | "0")) {
+                    return Err("the server answered with Status false".to_string());
+                }
             }
             _ => each(name, value),
         }
