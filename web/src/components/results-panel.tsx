@@ -88,6 +88,12 @@ export function ResultsPanel({
   }
 
   const { itineraries, timing, warnings } = planState.response
+  const notes = (
+    <>
+      <Warnings warnings={warnings} />
+      <TimingNote timing={timing} isMock={isMock} />
+    </>
+  )
   if (selectedItinerary && isDetailOpen)
     return (
       <>
@@ -100,8 +106,7 @@ export function ResultsPanel({
           onStart={onStart}
           onGoBack={onGoBack}
         />
-        <Warnings warnings={warnings} />
-        <TimingNote timing={timing} isMock={isMock} />
+        {notes}
       </>
     )
 
@@ -119,8 +124,7 @@ export function ResultsPanel({
             })}
           </span>
         </div>
-        <Warnings warnings={warnings} />
-        <TimingNote timing={timing} isMock={isMock} />
+        {notes}
       </>
     )
 
@@ -135,8 +139,7 @@ export function ResultsPanel({
       {ownVehicle && itineraries.every(({ vehicle_use }) => vehicle_use === null) && <p className="results__hint">{describeMissingOwn(ownVehicle)}</p>}
       <ItineraryList itineraries={itineraries} selectedItinerary={selectedItinerary} referenceDate={referenceDate} onOpen={onOpen} />
       <MoreItineraries more={planState.more} onMore={onMore} />
-      <Warnings warnings={warnings} />
-      <TimingNote timing={timing} isMock={isMock} />
+      {notes}
     </>
   )
 }
