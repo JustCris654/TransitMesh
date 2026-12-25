@@ -8,7 +8,7 @@ import type { Direction } from '../lib/more-itineraries.ts'
 import { describeWarning } from '../lib/networks.ts'
 import { MAX_RIDE_MAX_S, type ParkedVehicle } from '../lib/own-vehicle-choice.ts'
 import { OWN_VEHICLE_WORDS } from '../lib/own-vehicle.ts'
-import { describeEmptyResultsHint } from '../lib/search-options.ts'
+import { describeEmptyResultsHint, MAX_SEARCH_WINDOW_OPTION_S } from '../lib/search-options.ts'
 import { ItineraryDetail } from './itinerary-detail.tsx'
 import { ItineraryList } from './itinerary-list.tsx'
 
@@ -139,7 +139,7 @@ export function ResultsPanel({
       </h2>
       {ownVehicle && itineraries.every(({ vehicle_use }) => vehicle_use === null) && <p className="results__hint">{describeMissingOwn(ownVehicle)}</p>}
       <ItineraryList itineraries={itineraries} selectedItinerary={selectedItinerary} referenceDate={referenceDate} arrivalLimitMs={arrivalLimitMs} onOpen={onOpen} />
-      <MoreItineraries more={planState.more} onMore={onMore} />
+      <MoreItineraries more={planState.more} windowS={planState.request.search_window_s} onMore={onMore} />
       {notes}
     </>
   )
@@ -156,7 +156,7 @@ const MORE_BUTTONS: [Direction, string, string][] = [
   ['later', '↓ Dopo', 'Cerca itinerari dopo questi'],
 ]
 
-type MoreProps = { more: MoreState | null; onMore: (direction: Direction) => void }
+type MoreProps = { more: MoreState | null; windowS?: number; onMore: (direction: Direction) => void }
 
 /** Read the button just before React inserts the new rows, after any scrolling while waiting. */
 class MoreItineraries extends Component<MoreProps> {
@@ -175,7 +175,7 @@ class MoreItineraries extends Component<MoreProps> {
   }
 
   render() {
-    const { more, onMore } = this.props
+    const { more, windowS, onMore } = this.props
     const isLoading = more?.status === 'loading'
     return (
       <div className="results__more">
@@ -195,16 +195,17 @@ class MoreItineraries extends Component<MoreProps> {
             {isLoading && more.direction === direction ? 'Cerco…' : label}
           </button>
         ))}
-        <span role="status">{more && describeMore(more)}</span>
+        <span role="status">{more && describeMore(more, windowS)}</span>
       </div>
     )
   }
 }
 
-function describeMore(more: MoreState) {
+function describeMore(more: MoreState, windowS?: number) {
   if (more.status === 'loading') return null
   if (more.status === 'error') return 'Ricerca non riuscita, riprova.'
   const place = more.direction === 'earlier' ? 'prima' : 'dopo'
+  if (more.added === 0 && windowS === MAX_SEARCH_WINDOW_OPTION_S) return `Niente altro ${place}.`
   if (more.added === 0) return `Niente altro ${place}: prova una finestra di ricerca più ampia.`
   return more.added === 1 ? `1 itinerario in più ${place}` : `${more.added} itinerari in più ${place}`
 }
