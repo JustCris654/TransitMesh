@@ -80,7 +80,7 @@ curl -fsS http://127.0.0.1:8080/health | grep -q '"status":"ok"'
 
 A timetable ends one day, and many publishers replace theirs every few weeks. `GET /info` has the first and the last day of each. To change one, put the new file in its place and restart its graph. The core takes the new stops within a second or so of the graph being ready, or within ten when the graph is in the list of `TM_GRAPHS`.
 
-The repository has a script that does this every night, for as many networks as you like. It needs `python3`, and a catalog that says where each file comes from. For the stack above, save this as `data/border/feeds.json` in the repository:
+The repository has a script that does this every night, for as many networks as you like. It needs `python3`, a catalog that says where each file comes from, and the program `tm-graph` on this machine: the script loads every new file with it before the file is used. The guide builds it, `cargo build --release -p tm-graph` in the repository does it alone, and `--binary PATH` after `renew` names one that is somewhere else. For the stack above, save this as `data/border/feeds.json` in the repository:
 
 ```json
 {
@@ -129,12 +129,18 @@ unchanged: 2
 When a publisher has a new file, its line says until when it holds, such as `renewed: longwy: until 2027-07-03, 410 stops`. Then let cron run the same line every night. The user needs to write in the data directory, cron to find `docker` in its `PATH`, and Compose to know the secret, for example from a file `.env` next to `compose.yml`. For each network the script:
 
 1. asks the publisher for the file, only if it changed;
-2. refuses it when it cannot be read, when it ends before the one in use, or when more than 30% of the stops are missing, or of the trips of a working day. If there is a release build of `tm-graph`, the file also has to load there. A timetable that is over gives way to any that is not;
+2. refuses it when it cannot be read, when it ends before the one in use, or when more than 30% of the stops are missing, or of the trips of a working day. It also has to load in `tm-graph`. Without that program a new NeTEx file is always refused, because nothing else can read it, and a GTFS file is only compared. A timetable that is over gives way to any that is not;
 3. keeps it aside until its first day, if that is still to come;
 4. puts it in the place of the old one, which goes to `previous/`, and restarts that graph alone. The network is missing from the plans while its graph starts, from less than a second to a few seconds;
 5. waits until the graph is ready. After 5 minutes without that the old file comes back.
 
-It prints what it renewed, refused or left waiting, and every timetable that ends within 14 days. The exit code is 1 when somebody has to look. A refused file is reported every night until the publisher posts another one; to take it as it is, run `gtfs --force --only ID` in place of `renew`, and restart its graph. To go back to an old one, copy it from `previous/` and restart.
+It prints what it renewed, refused or left waiting, and every timetable that ends within 14 days. The exit code is 1 when somebody has to look. A refused file is reported every night until the publisher posts another one; to take it as it is, download it again without any comparison and restart its graph:
+
+```bash
+python3 scripts/feeds.py --catalog data/border/feeds.json gtfs --force --only longwy
+```
+
+To go back to an old one, copy it from `previous/` and restart.
 
 The map changes too, but slowly. Download it again when you like, make the [parking places](more-data.md#the-travellers-own-bicycle-or-car) from it again, and restart the core.
 

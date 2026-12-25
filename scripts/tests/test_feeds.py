@@ -184,6 +184,21 @@ class NetexTest(unittest.TestCase):
             with open(source, "rb") as a, open(os.path.join(tmp, "gtfs/nx.zip"), "rb") as b:
                 self.assertEqual(a.read(), b.read())
 
+    def test_a_catalog_of_ones_own_needs_no_operator_and_no_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            texts = ("service", "feed_name", "licence_name", "licence_url", "attribution")
+            source = os.path.join(REPO, "graph/tests/fixtures/tiny-netex/shared.xml")
+            one = feed("nx", format="netex", url=f"file://{source}", file="data/nx.xml", **{k: k for k in texts})
+            catalog = os.path.join(tmp, "catalog.json")
+            with open(catalog, "w", encoding="utf-8") as f:
+                json.dump({"feeds": [one]}, f)
+            cmd = ["--catalog", catalog, "--data-dir", tmp, "gtfs", "--force", "--only", "nx"]
+            run = subprocess.run(
+                [sys.executable, os.path.join(SCRIPTS, "feeds.py"), *cmd], capture_output=True, text=True
+            )
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertTrue(os.path.exists(os.path.join(tmp, "nx.xml")))
+
     def test_page_instead_of_netex_is_not_kept(self):
         with tempfile.TemporaryDirectory() as tmp:
             page = os.path.join(tmp, "page.html")
