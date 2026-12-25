@@ -540,6 +540,29 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
         );
     }
 
+    // The position changes only the departure from A, and at 08:04 none.
+    let feed = load_fixture();
+    let position = Arc::new(Snapshot {
+        trips: vec![],
+        ..seen(&[], Some((2, 0.5)))
+    });
+    let overlay = |minutes| {
+        let now = DateTime::from_timestamp(MIDNIGHT + i64::from(hm(8, minutes)), 0).unwrap();
+        tm_graph::realtime::overlay::Overlay::build(
+            &feed,
+            std::slice::from_ref(&position),
+            None,
+            1,
+            now,
+        )
+    };
+    assert!(overlay(4).runs.is_empty());
+    let early = overlay(-2);
+    let run = early.run("R1_0800", date(DATE)).unwrap();
+    use tm_contract::realtime::RealtimeState::{Scheduled, Updated};
+    assert_eq!(run.state, Updated);
+    assert_eq!(run.stop_states, [Updated, Scheduled, Scheduled]);
+
     // Halfway to B and late, the bus still needs the ride from B to C.
     let (state, app) = start(load_fixture());
     let position = Snapshot {
@@ -550,6 +573,15 @@ async fn the_place_of_the_vehicle_tells_which_stops_it_has_left() {
     let times = departures(&app).await;
     assert!(times[1] > hm(8, 27));
     assert!(times[2] - times[1] >= 600 - 15, "{times:?}");
+
+    // An hour after the last stop, the bus parked at A will not run again.
+    let (state, app) = start(load_fixture());
+    let parked = Snapshot {
+        trips: vec![],
+        ..seen(&[], Some((1, 0.0)))
+    };
+    apply(&state, hm(9, 20), parked);
+    assert!(board(&app, "A", hm(9, 20), hm(9, 30)).await.is_empty());
 
     // Another bus of the run stands at A.
     let (state, app) = start(load_fixture());
@@ -1176,6 +1208,13 @@ async fn a_run_that_two_trips_have_is_listed_once() {
     let response = patterns(&app, all_day()).await;
     assert!(runs(&response, "MORNING").is_empty());
     assert_eq!(from_a(night(0)).await, ["NIGHT updated"]);
+
+    // A position alone can rule out boarding both copies.
+    let mut position = seen(&[], Some((2, 0.5)));
+    position.trips.clear();
+    position.vehicles[0].trip.as_mut().unwrap().trip_id = Some("R1_0800_BIS".into());
+    apply(&state, hm(7, 58), position);
+    assert!(from_a(eight).await.is_empty());
 
     // Once their predictions differ, both departures belong on the board.
     let mut later = late("MORNING", DATE);

@@ -36,6 +36,8 @@ The loaded timetable stays as it is. What differs is an overlay on top of it:
 - a cancelled trip is hidden, an added one gets a pattern;
 - a trip on time stays where it is.
 
+A vehicle position can show that a bus has already left a stop, even when the source gives no trip update. The graph checks the departures next to the vehicle before copying a run. It keeps a run from a position alone only when a boarding time changes. The search, departure boards, trip details and refresh then use the same updated times.
+
 Delays need no special case in the search this way: it reads patterns, and a late bus is simply in another one. Without that split a late bus could be overtaken inside its pattern, and the search would be wrong.
 
 The overlay is built aside and swapped in one step. An answer names the version it was made with, the other calls of the same plan ask for that version, and the graph keeps the last two. So a plan sees one state of the world, unless two updates arrive while it runs.

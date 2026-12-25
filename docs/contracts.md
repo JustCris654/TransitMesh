@@ -865,7 +865,12 @@ the rules under **Age** below say which changes still hold.
   minutes away from the timetable does not count: the trip has the timetable, and
   no vehicle.
 - **Place of the vehicle.** The position of the vehicle, if it is not more than
-  3 minutes old, limits every time, whatever the source predicts. Of several
+  3 minutes old, limits every time, whatever the source predicts. Without
+  a trip update, a position that changes a boarding time makes the run
+  and the stops whose times change `updated`. The delay at the next stop
+  carries on to the stops after it. A position alone does not count if the
+  planned departure from the stop where the vehicle is or heads for was
+  more than 20 minutes before the position. Of several
   vehicles of a run the last one under way counts, and one at the first stop
   only without another: it can have been left there. Some sources name the last
   stop until the vehicle is at the next one, others the next one while it is
@@ -2311,7 +2316,7 @@ here: the JSON API has the three calls it had before the gRPC API, and no later 
   whatever happens to them. A trip that the feed does not have on that date (2.9),
   or not with these stops, is `STATE_UNKNOWN`; a feed that does not answer, or
   that the core does not have now, is `STATE_UNAVAILABLE`. Neither fails the
-  call. A ride has the same times and alerts as its leg in a new plan.
+  call. A ride has the same predictions and alerts as its leg in a new plan.
   A vehicle is shown only when its trip and service date both match the ride.
 - **Real time** at one stop is enough for `STATE_LIVE`, while a leg is `updated`
   only with the first or the last one: some sources predict neither. `departure`
