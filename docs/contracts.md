@@ -194,29 +194,29 @@ Restart the core after downgrading a graph to such a version.
 
 ## 2. Graph API (`graph/`)
 
-Consumed only by the core. All paths except `/health` are under `/v1`. Bodies
-are shown as JSON; 1.3 has the binary form.
+Only the core calls this API. Transit queries use the `/v1` prefix. The health check uses
+`/health`. The examples use JSON. Section 1.3 describes binary encoding.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/health` | Liveness and readiness. |
-| GET | `/v1/feed` | Feed metadata: name, timezone, bbox, validity, licence, version. |
-| GET | `/v1/stops[?bbox=..]` | Boarding stops, all or within a bbox (core links them at startup). |
-| GET | `/v1/routes` | All routes with mode, names and colours. |
-| GET | `/v1/calendar?from=..[&to=..]` | Service-day resolution: active `service_id`s per date. |
-| POST | `/v1/patterns-by-stops` | **The RAPTOR round call**: every pattern serving a set of stops, with its trips and stop times in a time window, in one request. |
-| POST | `/v1/trip-segments` | Stops and shape geometry between two stops of given trips (final itinerary legs). |
-| GET | `/v1/trips?limit=..` | One page of trips, all or of one route, day or direction. |
-| GET | `/v1/trips/{trip_id}` | One trip: route, stop times, geometry. |
-| GET | `/v1/stops/{stop_id}?date=..` | One stop: the routes that serve it, its departures on one day. |
-| GET | `/v1/alerts` | The alerts in force now. |
-| GET | `/v1/vehicles` | The last known positions of the vehicles. |
-| POST | `/v1/departures` | The next departures of a set of stops in a time window, whatever their service day. |
+| GET | `/v1/feed` | Feed name, time zone, bounding box, validity period, licence and version. |
+| GET | `/v1/stops[?bbox=..]` | All boarding stops or those in a bounding box. The core links stops at startup. |
+| GET | `/v1/routes` | Routes with modes, names and colours. |
+| GET | `/v1/calendar?from=..[&to=..]` | Active `service_id` values for each date. |
+| POST | `/v1/patterns-by-stops` | Patterns serving the requested stops, with trips and stop times for a specified window, in one request per RAPTOR round. |
+| POST | `/v1/trip-segments` | Stops and geometry between boarding and alighting for selected transit legs. |
+| GET | `/v1/trips?limit=..` | One page of trips, optionally filtered by route, date or direction. |
+| GET | `/v1/trips/{trip_id}` | Route, stop times and geometry for a trip. |
+| GET | `/v1/stops/{stop_id}?date=..` | Routes serving a stop and departures on a service date. |
+| GET | `/v1/alerts` | Currently active alerts. |
+| GET | `/v1/vehicles` | Latest known vehicle positions. |
+| POST | `/v1/departures` | Departures from specified stops within a time window across service dates. |
 
 ### 2.1 `GET /health`
 
-`status` is `"loading"` (HTTP 200) while the GTFS is being loaded and `"ok"`
-once queries can be answered. While loading, every `/v1` endpoint returns 503
+The graph returns HTTP 200 with `status` set to `"loading"` while it loads the feed and
+`"ok"` when it can serve queries. During loading, all `/v1` endpoints return 503
 `not_ready`.
 
 <!-- example: common.health -->
@@ -230,18 +230,17 @@ once queries can be answered. While loading, every `/v1` endpoint returns 503
 
 ### 2.2 `GET /v1/feed`
 
-- `bbox`: bbox of all stops served by at least one trip.
-- `valid_from` / `valid_to`: first and last date (inclusive) on which any
-  service is active, from `calendar.txt` + `calendar_dates.txt`, without the
-  dates before `feed_start_date` of `feed_info.txt`.
-- `feed_version`: first 12 hex chars of the SHA-256 of the feed file. The core
-  must drop cached patterns when it changes.
-- `feed_id`, `name` and `licence` are graph configuration (`TM_FEED_ID` and the
-  like) because a feed has neither a name for people nor a licence; everything
-  else comes from the feed. Not configured, `name` is the `feed_id`,
-  `licence.name` is `"not stated"` with an empty `url`, and `attribution`, the
-  text the frontend shows, is the `publisher_name`.
-- `counts.patterns` is the number of patterns the graph built (2.6).
+- `bbox` encloses all stops served by at least one trip.
+- `valid_from` and `valid_to` are the first and last dates with active service, inclusive.
+  For GTFS, the graph combines `calendar.txt` and `calendar_dates.txt` and excludes dates
+  before `feed_start_date` in `feed_info.txt`.
+- `feed_version` contains the first 12 hexadecimal characters of the feed file's SHA-256
+  digest. The core must discard cached patterns when this value changes.
+- Graph configuration (`TM_FEED_ID` and related variables) supplies `feed_id`, the display
+  `name` and the `licence`. By default, `name` equals `feed_id`, `licence.name` is
+  `"not stated"`, `url` is empty and the `attribution` that clients display is the
+  `publisher_name`. The graph derives the other fields from the feed.
+- `counts.patterns` gives the number of patterns built at load time (2.6).
 
 <!-- example: graph.feed.response -->
 ```json
@@ -270,14 +269,18 @@ once queries can be answered. While loading, every `/v1` endpoint returns 503
 }
 ```
 
-(`counts.patterns` above is illustrative.)
+The example value of `counts.patterns` is illustrative.
 
 ### 2.3 `GET /v1/stops`
 
-Query: optional `bbox=min_lon,min_lat,max_lon,max_lat`. Without it, all stops
-are returned (ACTV: 2 230, about 300 kB). Only boarding locations (GTFS
-`location_type` empty or `0`) are returned; stations and entrances never are.
-Sorted by `stop_id`. Invalid bbox: 400.
+The graph returns boarding locations (GTFS `location_type` empty or `0`) in `stop_id` order.
+It excludes stations and entrances. Specify `bbox=min_lon,min_lat,max_lon,max_lat` to
+restrict the result to a bounding box. An invalid bounding box returns 400. Omit the
+parameter to retrieve all stops.
+
+The ACTV figures here and in 2.4 were published on 16 December 2026 in commit 892bf70d.
+The counts match the feed example above. The full stops response contained 2 230 stops and
+occupied about 300 kB. The hardware and measured build were not recorded.
 
 `GET /v1/stops?bbox=12.24,45.49,12.25,45.50`
 
@@ -307,28 +310,30 @@ Sorted by `stop_id`. Invalid bbox: 400.
 }
 ```
 
-`stop_routes` has one entry per stop, in the order of `stops`: the routes with at
-least one trip at the stop on any day, as ascending positions in the list of
-`GET /v1/routes` (2.4). Older graphs may omit it; the core then cannot find
-their stops by name (3.6).
+`stop_routes` contains one entry per stop in the same order as `stops`. Each entry lists the
+routes with at least one trip serving that stop on any date. The values are ascending
+indices into the response from `GET /v1/routes` (2.4). Older graphs may omit this field. The
+core cannot search those stops by name (3.6).
 
-`stop_timezones` names the stops in another timezone than that of the feed (2.2),
-as ascending positions in `stops`; the one above is made up. It is left out when
-there are none, as in most feeds. The timezone is the `stop_timezone` of the
-stop, else the one of its station; a name that is no IANA timezone counts as
-none. All times of this API stay on the clock of the feed: the core needs it for
-the offsets of its own answers (1).
+`stop_timezones` identifies stops whose time zone differs from the feed's (2.2), in
+ascending index order within `stops`. The example uses a fictitious override. The graph
+omits the field if no stop qualifies. It uses the stop's `stop_timezone`, falling back to
+the parent station's time zone, and treats invalid IANA names as missing. Graph times remain
+on the feed's service-day clock. The core uses these overrides to format local UTC offsets
+(1).
 
 ### 2.4 `GET /v1/routes`
 
-All routes, sorted by `route_id`. Small (ACTV: 96 routes); the core may fetch
-it once at startup. `agency_name` is the `agency_name` of the route's
-agency in `agency.txt` (the only agency when `agency_id` is empty or
-unknown); older graphs may omit it, which reads as `null`. The same `Route` objects are embedded in
-`/v1/patterns-by-stops` responses.
+The graph returns all routes sorted by `route_id`. The core may fetch this list once at
+startup. For the ACTV dataset described in 2.3, the graph returned 96 routes.
 
-`bicycles: true`, left out when false, says that at least one trip of the route takes a
-bicycle (2.7).
+`agency_name` comes from the route operator's `agency_name` in `agency.txt`. If `agency_id`
+is empty or unknown, the graph uses the sole agency if the feed has only one. Older graphs
+may omit the field, which the core interprets as `null`. Responses from
+`/v1/patterns-by-stops` embed the same `Route` objects.
+
+The graph includes `bicycles: true` if at least one trip on the route permits bicycles
+(2.7). It omits the field otherwise.
 
 <!-- example: graph.routes.response -->
 ```json
@@ -362,10 +367,10 @@ bicycle (2.7).
 
 ### 2.5 `GET /v1/calendar`
 
-Query: `from=YYYY-MM-DD` (required), `to=YYYY-MM-DD` (optional, defaults to
-`from`, inclusive, at most 31 days after `from`, else 400). One entry per date
-in order. A date outside the feed validity is not an error: it has
-`in_feed_range: false` and usually no services.
+Supply `from=YYYY-MM-DD` and optionally `to=YYYY-MM-DD`. The end date defaults to `from` and
+must fall between the start date and 31 days after `from`, inclusive. An invalid range
+returns 400. The response contains one entry per date in chronological order. Dates outside
+the feed's validity period have `in_feed_range: false` and usually no active services.
 
 `GET /v1/calendar?from=2026-11-30&to=2026-12-01`
 
@@ -391,71 +396,80 @@ in order. A date outside the feed validity is not an error: it has
 
 ### 2.6 `POST /v1/patterns-by-stops` (one call per RAPTOR round)
 
-**Patterns.** At load time the graph groups trips into patterns: trips with
-the same `route_id`, the exact same stop sequence and the same boarding and
-alighting restrictions, further split so that no trip overtakes another (for
-every stop index, departures are non-decreasing in trip order). This is exactly
-a RAPTOR "route". `pattern_id` is opaque.
+**Pattern construction.** At load time the graph groups trips by `route_id`, exact stop
+sequence and boarding and alighting restrictions. It splits each group into patterns so that
+arrival and departure times at every stop are non-decreasing in trip order, including across
+service dates. Each pattern corresponds to a RAPTOR "route". Treat `pattern_id` as opaque.
 
 **Request.**
 
 | Field | Type | Rule |
 | --- | --- | --- |
-| `stop_ids` | string[] | 1 to 10 000 ids (more: 413). Unknown ids are reported, not an error. |
-| `date` | `YYYY-MM-DD` | Reference service date. All times in request and response are relative to it. |
-| `from_time`, `to_time` | int | Inclusive window on the reference date. `to_time >= from_time` and `to_time - from_time <= 129600` (36 h), else 400. |
-| `exclude_pattern_ids` | string[] | Optional. Patterns the caller already holds; they are omitted from the response. |
-| `alighting` | bool | Optional, default false. For a search back in time: selects the patterns that can be left at one or more of `stop_ids` instead of those that can be boarded there. |
-| `realtime_version` | int | Optional. `realtime_version` of an earlier response, to go on with the same real-time state (2.11). |
-| `bicycles` | bool | Optional, default false. Only the trips that take a bicycle (2.7). |
+| `stop_ids` | string[] | Supply 1 to 10 000 IDs. An empty list returns 400 and a longer list returns 413. The graph reports unknown IDs without rejecting the request. |
+| `date` | `YYYY-MM-DD` | Reference date for all request and response times. |
+| `from_time`, `to_time` | int | Inclusive window relative to the reference date. Both `to_time >= from_time` and `to_time - from_time <= 129600` (36 h) must hold, otherwise the graph returns 400. |
+| `exclude_pattern_ids` | string[] | Optional. The graph omits these previously retrieved patterns. |
+| `alighting` | bool | Optional, defaults to false. Set to true for a backward search to select patterns that allow alighting at any of the requested `stop_ids`. |
+| `realtime_version` | int | Optional. Supply the `realtime_version` from an earlier response to reuse the same real-time snapshot (2.11). |
+| `bicycles` | bool | Optional, defaults to false. Set to true to include only trips that permit bicycles (2.7). |
 
-**Semantics.** The response contains every pattern that can be boarded at one
-or more of `stop_ids`, except excluded ones: a pattern that only ends there, or
-only lets people off, is of no use to a search that stands at the stop (with
-`alighting`, one that only starts there or only takes people on). Each comes
-with those trips of the pattern that
+**Pattern selection.** By default, the graph selects every pattern that allows boarding at
+one or more of the requested `stop_ids`. A trip ending at a stop or allowing only alighting
+there does not qualify at that stop. With `alighting`, the reverse applies. A trip starting
+at a stop or allowing only boarding there does not qualify. The graph removes excluded
+patterns and patterns with no qualifying trips.
 
-1. run on an active service of service date `date - 1`, `date` or `date + 1`, and
-2. after shifting their times onto the reference date (`+86400` for `date + 1`,
-   `-86400` for `date - 1`, which is why times can be negative), have a time
-   span `[departures[0], arrivals[last]]` that intersects `[from_time, to_time]`.
+**Trip selection.** A trip must satisfy both conditions.
 
-A trip can appear at most once per service date; trips of different service
-dates are distinct entries (`service_date` tells them apart). Two trips of one
-pattern that are at every stop at the same moment are one departure for a
-traveller, and only one is there: some feeds have the runs after midnight in the
-timetable of the evening before (28:36) and again in that of the day (04:36), and
-some have two vehicles of a line that go together. It is the one that real time
-knows, then the one of the earliest service date, then the first by `trip_id`. Two
-trains with different numbers stay two, and so do two runs of one service date of
-which one is canceled or skips a stop. When both runs have predictions, they
-remain one departure only if their times, stops and restrictions agree. Trip selection is
-per pattern, not per requested stop, so a pattern fetched in round 1 is valid
-for every later round of the same search. Patterns with no selected trips are
-omitted. Each pattern lists its full stop sequence; `arrivals` and
-`departures` have the same length as `stop_ids`, and trips are sorted by
-`departures[0]`, then `trip_id`. The core refuses an answer that breaks either
-rule, as it does a failed call. `routes` holds every route referenced by the
-returned patterns, once each.
+1. Its service is active on `date - 1`, `date` or `date + 1`.
+2. Its interval `[departures[0], arrivals[last]]` intersects `[from_time, to_time]` after
+   conversion to the reference clock. The graph adds `+86400` seconds for `date + 1` and
+   `-86400` seconds for `date - 1`. The latter shift can produce negative times.
 
-**Restrictions.** A pattern may carry two lists of 0-based positions in its
-`stop_ids`, ascending and left out when empty: at a `no_pickup` position no trip
-of the pattern can be boarded (GTFS `pickup_type` 1), at a `no_drop_off`
-position none can be left (`drop_off_type` 1). Stops on request (types 2 and 3)
-are ordinary stops. The last position is never in `no_pickup` and the first is
-never in `no_drop_off`, because there the restriction means nothing.
+The graph selects trips for the whole pattern. A pattern fetched in round 1 therefore
+remains valid at every stop in later rounds of the same search.
 
-**Bicycles.** With `bicycles` the answer is that of a graph that has no other trips: a
-pattern keeps its `pattern_id` and has fewer trips, and of two trips that are one
-departure the one that is left counts. So a search with a bicycle holds its own patterns
-and does not mix them with those of another one.
+**Duplicate departures.** A trip appears at most once per service date. The `service_date`
+distinguishes instances on different dates. The graph treats trips in the same pattern with
+identical scheduled times at every stop on the reference clock as one departure. For
+example, a feed may list the same departure at 28:36 on the previous service day and 04:36
+on the next, or list two vehicles travelling together.
 
-**Trains.** `trip_short_name` of a trip is the number of the train, by the rules
-of 2.10. It is left out when there is none.
+The graph prefers the instance with real-time data, then the earliest service date, then the
+first `trip_id` in sort order. The following exceptions preserve distinct departures.
 
-**Real time.** Times are the best known ones (2.11), and the window applies to
-them. `realtime_version` names the state the answer was made with; `null` when
-the graph has none and answers from the timetable.
+- Trains with different numbers remain distinct.
+- On the same service date, an instance with a cancellation or skipped stop cannot replace
+  another instance.
+- If both instances have predictions, the graph merges them only when their states, times,
+  stops and restrictions agree.
+
+**Response order and validation.** Each pattern includes the full stop sequence. The
+`arrivals` and `departures` arrays must each have the same length as `stop_ids`. The graph
+sorts trips by `departures[0]`, then `trip_id`. The core treats a violation of either rule
+as a failed graph call. The `routes` list contains each referenced route exactly once.
+
+**Restrictions.** The graph represents restrictions as ascending lists of 0-based indices
+into `stop_ids` and omits empty lists.
+
+- `no_pickup` lists stops where boarding is prohibited on all trips in the pattern (GTFS
+  `pickup_type` 1). The last stop is never in `no_pickup`.
+- `no_drop_off` lists stops where alighting is prohibited (GTFS `drop_off_type` 1). The
+  first stop is never in `no_drop_off`.
+
+The graph treats request stops (types 2 and 3) as ordinary stops.
+
+**Bicycles.** With `bicycles` enabled, the graph filters trips before resolving duplicate
+departures. A filtered pattern retains its `pattern_id` but may contain fewer trips. If only
+one of two duplicates permits bicycles, the graph keeps that trip. The core stores filtered
+patterns separately from those of other searches.
+
+**Trains.** The graph includes `trip_short_name` only when a train number is available under
+the rules in 2.10.
+
+**Real-time data.** The window applies to the best available times (2.11). The response
+identifies the snapshot in `realtime_version`, or returns `null` when the graph uses only
+the timetable.
 
 <!-- example: graph.patterns_by_stops.request -->
 ```json
@@ -470,7 +484,7 @@ the graph has none and answers from the timetable.
 }
 ```
 
-Response (one pattern and two of its trips shown):
+The following response shows one pattern and two of its trips.
 
 <!-- example: graph.patterns_by_stops.response -->
 ```json
@@ -521,37 +535,38 @@ Response (one pattern and two of its trips shown):
 }
 ```
 
-### 2.7 `POST /v1/trip-segments` (legs of the answer)
+### 2.7 `POST /v1/trip-segments` (itinerary legs)
 
-Called once per `/plan`, after the search, for all transit legs of all
-returned itineraries and their `alternatives` (3.3), and once per
-`RefreshItinerary` that asks for `alternatives` (3.6). At most 200 segments (more:
-413).
+After each `/plan` search, the core batches the transit legs of selected itineraries and
+their `alternatives` (3.3) by graph. It also requests segments for alternative departures
+when `RefreshItinerary` requests `alternatives` (3.6). Each request may contain at most 200
+segments. Larger requests return 413.
 
-- `from_index` / `to_index`: 0-based positions in the trip's stop sequence
-  (identical to its pattern's `stop_ids`). `from_index < to_index <= last`,
-  else 400. Unknown `trip_id`: 404 (whole request fails).
-- Response `segments` has the same order and length as the request.
-- `stop_ids`: stops from `from_index` to `to_index`, both inclusive.
-- `geometry`: the GTFS shape cut between the two stops (by
-  `shape_dist_traveled` when present, else by projecting the stops onto the
-  shape), starting and ending at the stop coordinates. If the trip has no
-  shape, straight lines through the stops and `from_shape: false`.
-- `service_date` (optional): the one of the ride in the pattern (2.6). With it
-  the answer has the real-time state of that run, taken from the state that the
-  optional `realtime_version` names (2.11); without it the timetable.
-- `realtime_state`: `scheduled`, `updated`, `canceled` (the run does not serve
-  one of the two stops) or `added`.
-- `scheduled_departure` (at `from_index`), `scheduled_arrival` (at `to_index`):
-  the timetable on the clock of `service_date`, only when `updated`.
-- `stop_states`: one per entry of `stop_ids`; `canceled` where the run does not
-  stop.
-- `alerts` (2.12): those about the trip, its route, its agency, one of the two
-  stops, their stations or the whole feed that are in force during the ride.
-- `bicycles`: `true` when the feed says that the trip takes a bicycle that is not
-  folded: `bikes_allowed` 1 in GTFS; in NeTEx a value that begins with `cyclesAllowed` in
-  the `LuggageCarriageFacilityList` of the `facilities` of the journey, else of its line.
-  Left out when the feed says no or nothing, and for a run that is only in real time.
+- `from_index` and `to_index` are 0-based indices into the trip's stop sequence (its
+  pattern's `stop_ids`). The graph requires `from_index < to_index <= last` and returns 400
+  otherwise. An unknown `trip_id` fails the entire request with 404.
+- The response `segments` match the request in length and order.
+- `stop_ids` lists stops from `from_index` to `to_index`, inclusive.
+- `geometry` follows the GTFS shape between the two stops, beginning and ending at their
+  coordinates. The graph uses `shape_dist_traveled` when available and otherwise projects
+  the stops onto the shape. Without a shape it connects the stops with straight lines and
+  returns `from_shape: false`.
+- Supply the optional `service_date` from the pattern trip (2.6) to retrieve the trip
+  instance's real-time status. The optional `realtime_version` selects a snapshot (2.11).
+  Without a date, the graph uses the timetable.
+- `realtime_state` is `scheduled`, `updated`, `canceled` (the trip instance skips either
+  endpoint or is canceled altogether) or `added`.
+- `scheduled_departure` at `from_index` and `scheduled_arrival` at `to_index` give scheduled
+  times on the service-day clock of `service_date` only for an `updated` segment.
+- `stop_states` contains one entry per element of `stop_ids`. The state is `canceled` at
+  stops the trip instance does not serve.
+- `alerts` (2.12) includes alerts active during the ride that apply to the trip, route,
+  agency, boarding or alighting stop, either parent station or the entire feed.
+- `bicycles` is `true` only if the feed explicitly permits unfolded bicycles. GTFS requires
+  `bikes_allowed` 1. NeTEx requires a value beginning with `cyclesAllowed` in the
+  `LuggageCarriageFacilityList` of the journey's `facilities` or, as a fallback, its line's
+  facilities. The graph omits the field for a prohibition, missing information or a trip
+  instance added solely through real-time data.
 
 <!-- example: graph.trip_segments.request -->
 ```json
@@ -602,25 +617,28 @@ returned itineraries and their `alternatives` (3.3), and once per
 
 ### 2.8 `GET /v1/trips`
 
-One page of trips, for the public mobility API.
+This endpoint supplies one page of trips to the public mobility API.
 
 | Query | Rule |
 | --- | --- |
-| `limit` | Required, 1 to 5000. |
-| `date` | Optional. Only the trips whose service is active on this date. |
-| `route_id` | Optional. Only the trips of this route. Unknown route: 404. |
-| `direction_id` | Optional, `0` or `1`. |
-| `after` | Optional. A `trip_id`: the page starts with the trip that follows it. |
+| `limit` | Required. Page size from 1 to 5000, inclusive. |
+| `date` | Optional. Include only trips with active service on this date. |
+| `route_id` | Optional. Restrict results to this route. An unknown route returns 404. |
+| `direction_id` | Optional. Select direction `0` or `1`. |
+| `after` | Optional. Resume after this `trip_id` in the sort order. |
 
-Trips are sorted by `trip_id`, or by `start_time`, then `trip_id`, when
-`route_id` is set. The last page is the one with fewer than `limit` trips; to
-get the next page, send the last `trip_id` as `after` with the other parameters
-unchanged. With `route_id`, `after` must be a trip of that route, else 400.
-`start_time` (departure from the first stop) and `end_time` (arrival at the
-last stop) are graph times of the trip's own service day. `short_name` is the
-number of the train, by the rule of `trip_short_name` in 2.10. Trips the graph
-cannot use (fewer than two stop times, a repeated `stop_sequence`, no time at the
-first or last stop, times that go back by more than 5 minutes) are not listed.
+By default, the graph sorts by `trip_id`. With `route_id`, it sorts by `start_time`, then
+`trip_id`. To retrieve the next page, set `after` to the last `trip_id` and leave all other
+parameters unchanged. Stop when a page contains fewer than `limit` trips. With `route_id`,
+`after` must identify a trip on that route or the graph returns 400.
+
+`start_time` is the departure from the first stop and `end_time` is the arrival at the last
+stop, both on the trip's own service-day clock. `short_name` gives the train number under
+the rules for `trip_short_name` in 2.10.
+
+The graph excludes trips with fewer than two stop times, repeated `stop_sequence` values,
+missing times at the first or last stop, or times that move backwards by more than 5
+minutes.
 
 `GET /v1/trips?date=2026-12-16&limit=2`
 
@@ -654,29 +672,30 @@ first or last stop, times that go back by more than 5 minutes) are not listed.
 
 ### 2.9 `GET /v1/trips/{trip_id}`
 
-One trip with its route, all its stop times and its geometry from the first to
-the last stop (built as in 2.7). Ids in a path are percent-encoded. Optional
-query `date=YYYY-MM-DD`: 404 when the trip does not run on that date; a
-canceled trip is found. Unknown `trip_id`: 404.
+The graph returns a trip, its route, all stop times and the geometry from the first to the
+last stop (2.7). Percent-encode IDs in paths. An unknown `trip_id` returns 404. The optional
+`date=YYYY-MM-DD` selects a trip instance. If the trip has no service on that date, the
+graph returns 404. Canceled instances remain available.
 
-With a `date` the answer has the real-time state of that run (2.11):
+Supply `date` for real-time information (2.11).
 
-- `realtime_state`: of the trip, and of each stop (`canceled`: the trip does not
-  stop there).
-- `arrival`, `departure`: always the timetable. `realtime_arrival`,
-  `realtime_departure`: the best known times at the stops that are `updated` or
-  `added`, else `null`.
-- `scheduled_stop_id`: the stop of the timetable where the trip calls at another
-  platform of the station, left out elsewhere. `stop` is the one where it calls.
-- A trip that only the real-time data has is found with its date. Its
-  `service_id` is empty, and its `arrival` and `departure` are the predicted
-  ones.
-- `alerts` (2.12): those about the trip, its route (also at one stop only), its
-  agency or the whole feed, in force during the run, or now without a `date`.
+- `realtime_state` describes the trip as a whole and each stop individually. At a stop,
+  `canceled` means the trip instance does not serve that stop.
+- `arrival` and `departure` give scheduled times for timetabled trips. `realtime_arrival`
+  and `realtime_departure` give the best available times at `updated` or `added` stops and
+  are `null` elsewhere.
+- When the trip uses a different platform at the same station, `scheduled_stop_id`
+  identifies the scheduled platform and `stop` identifies the actual platform. The graph
+  omits the scheduled ID elsewhere.
+- A trip added solely through real-time data requires its service date. Its `service_id` is
+  empty and `arrival` and `departure` contain predictions.
+- `alerts` (2.12) includes alerts for the trip, its route (including restrictions to a
+  particular stop), its agency or the entire feed. The graph selects alerts active during
+  the trip instance, or currently active alerts if the request omits `date`.
 
-`bicycles` is that of 2.7, with or without a `date`.
+The rules for `bicycles` in 2.7 apply with or without `date`.
 
-`GET /v1/trips/AUT_ACTV_799_33759?date=2026-12-16` (two of its stops shown)
+`GET /v1/trips/AUT_ACTV_799_33759?date=2026-12-16` (two stops shown)
 
 <!-- example: graph.trip.response -->
 ```json
@@ -745,32 +764,33 @@ With a `date` the answer has the real-time state of that run (2.11):
 
 ### 2.10 `GET /v1/stops/{stop_id}`
 
-One boarding stop with the routes that serve it and its departures on one
-service day. Query: `date=YYYY-MM-DD` (required). Unknown `stop_id`, or the id
-of a station or entrance: 404.
+The graph returns a boarding stop, the routes serving it and its departures on the required
+service date (`date=YYYY-MM-DD`). An unknown `stop_id` or the ID of a station or entrance
+returns 404.
 
-- `routes`: the routes with at least one trip at the stop, on any day, sorted
-  by `route_id`.
-- `departures`: the trips of service date `date` (no other service date) that
-  take passengers at the stop, so not those that end there, also when real time
-  cuts them short. Times are graph times of `date`, sorted by `departure`, then
-  `trip_id`. A trip that passes twice is listed twice, but one that has the stop
-  several times in a row stands there and is listed once, when it leaves. Of two
-  trips that are one departure only one is listed (2.6): a run that `date` has at
-  04:36 and the day before at 28:36 is in the list of the day before. When
-  the clock changes between service days, those departures fall at different
-  instants and both are listed, each on its own date. Empty on a date without service.
-- `trip_short_name`: the number of the train (`route_type` 2 or 100 to 199),
-  without the line that some feeds write before it (`RE_80 - 25528`).
-  `null` for any other vehicle, metro included, where the feeds have codes of the
-  operator, and for an added trip. A changed run keeps the number of its trip.
-- Real time (2.11): `arrival` and `departure` are the best known times,
-  `scheduled_arrival` and `scheduled_departure` the timetable (`null` for an
-  added trip). A trip that is canceled, or skips the stop, is listed with its
-  timetable times and `realtime_state` `canceled`.
-- `alerts` (2.12): those about the stop (also for one route only), its station,
-  an agency of its routes or the whole feed that are in force at some moment of
-  `date`.
+- `routes` lists all routes with at least one trip at the stop on any date, sorted by
+  `route_id`.
+- `departures` covers only the service date `date`. It includes trips that allow boarding
+  here and excludes trips terminating here, including those cut short by a real-time update.
+  Times use the service-day clock of `date`. The graph sorts by `departure`, then `trip_id`.
+  The list is empty on dates without service.
+- Separate visits to the same stop produce separate departures. Consecutive entries at the
+  same stop represent a single visit and produce one departure when the vehicle leaves.
+- The graph lists duplicate departures once (2.6). For example, a departure listed at 04:36
+  on `date` and 28:36 the previous day normally appears only on the previous day. If a DST
+  transition puts those departures at different instants, the graph lists each on its own
+  service date.
+- `trip_short_name` gives the train number (`route_type` 2 or 100 to 199). For a name
+  such as `RE_80 - 25528`, the graph keeps the text after the last space-hyphen-space
+  separator. The field is
+  `null` for added trips and other modes, including metro, where the feed may supply
+  operator codes. Updated trips retain their train numbers.
+- With real-time data (2.11), `arrival` and `departure` give the best available times.
+  `scheduled_arrival` and `scheduled_departure` give scheduled times (`null` for added
+  trips). Canceled trips and skipped stops appear at their scheduled times with
+  `realtime_state` set to `canceled`.
+- `alerts` (2.12) includes alerts active at any time on `date` for the stop (including
+  route-specific alerts), its station, an agency serving the stop or the entire feed.
 
 `GET /v1/stops/6027?date=2026-12-16` (two departures shown)
 
@@ -828,127 +848,144 @@ of a station or entrance: 404.
 
 ### 2.11 Real-time data
 
-A graph started with `--realtime` reads one or more sources and lays what they
-say over the timetable. The timetable itself never changes. With no source,
-every endpoint answers from the timetable alone. When sources go silent,
-the rules under **Age** below say which changes still hold.
+A graph started with `--realtime` polls one or more sources and overlays their updates on an
+immutable timetable. Without a source, every endpoint uses only the timetable. The retention
+rules below apply when sources omit an update or stop responding.
 
-- **Runs.** Real-time data is about one run: a trip on one service date. A run
-  whose times or stops differ from the timetable is left out of its pattern and
-  listed in another one (2.6), with its new times. It keeps its whole stop
-  sequence, so positions stay the same: a skipped stop is in both `no_pickup`
-  and `no_drop_off`. A canceled run is in no pattern. An added one has a pattern
-  of its own. A platform assigned by GTFS Realtime within the same station
-  applies at the given `stop_sequence`, even if the run visits that platform
-  again later.
-- **Matching.** A source names a run by its `trip_id` and service date; without
-  a date it is the run nearest to now. When the feed does not have the
-  `trip_id`, or the source gives none, the route, the direction, the date and
-  the time of the first departure count, if they name one trip only; an update
-  with a known `trip_id` for the same run wins. Some sources give a run that
-  starts after 24:00 the date of the next day: when the run of the day before is
-  less than an hour from now, it is that one. Predictions for a run that starts
-  more than 12 h from now are ignored. The times in a SIRI timetable tell the
-  service date, so neither rule is for them. An added run more than 3 days from
-  now is ignored.
-- **Patterns** of real-time runs keep every rule of 2.6. Their ids are never
-  used again for other runs.
-- **Predictions.** A stop without a prediction has the delay of the last one
-  before it, and gives way to the next prediction when that is earlier. The
-  stops before the first prediction keep the timetable until the run has left. A
-  single delay for the whole run counts from the stop where the vehicle is or
-  heads for; without a position, from the first one whose time has not gone by.
-  Times never go back along a run: a stop is never earlier than the one before it.
-  A prediction more than 12 h away from the timetable is ignored.
-  GTFS Realtime `NO_DATA` at the current stop or one ahead withdraws
-  predictions from that stop on, up to the next prediction. It leaves
-  the times of stops already passed alone.
-- **Stops already passed.** A source leaves out the stops that the vehicle has
-  passed, but also others: often it drops a stop when the predicted time has
-  gone by, with the vehicle still on its way there. Once a run has left, a stop
-  before the first prediction therefore keeps the time that it had in the last
-  state with the run: the last prediction of its own.
-- **The next round.** Some sources keep the trip when its vehicle begins again.
-  What they say about a stop that a position had shown behind the vehicle, and
-  that the run left more than 10 minutes ago, both by its last times and by the
-  timetable, does not count: the run stays as it was.
-- **Boats on another run.** Sources put a boat on the run before or after its
-  own, about an hour from it, while boats are hardly ever half an hour late. An
-  update with the next stop of a ferry, or in the end the last one, more than 30
-  minutes away from the timetable does not count: the trip has the timetable, and
-  no vehicle.
-- **Place of the vehicle.** The position of the vehicle, if it is not more than
-  3 minutes old, limits every time, whatever the source predicts. Without
-  a trip update, a position that changes a boarding time makes the run
-  and the stops whose times change `updated`. The delay at the next stop
-  carries on to the stops after it. A position alone does not count if the
-  planned departure from the stop where the vehicle is or heads for was
-  more than 20 minutes before the position. Of several
-  vehicles of a run the last one under way counts, and one at the first stop
-  only without another: it can have been left there. Some sources name the last
-  stop until the vehicle is at the next one, others the next one while it is
-  still at the last, so the coordinates tell which of the two it has left; less
-  than 50 m from a stop it is there. A source can also name a stop while its
-  vehicle is already past the one after it, or no stop of the trip. So from one
-  position to the next, up to 3 minutes later, the vehicle does not go back, and
-  the stop that it was on its way to is behind it when it was there or the
-  straight way between the two leads less than 50 m by it. Of a stop that the
-  run serves twice the source means the one next to the last place of the
-  vehicle, up to 3 stops from it, or else the visit nearest in time, unless it
-  gives a `stop_sequence` that has this stop. A position at or before a stop
-  that is planned more than 20 minutes later does not count: sources name the
-  last stop before the run has begun, or one near by that comes much later in
-  the trip. A stop behind the vehicle is never later than the moment of the
-  position, also when the graph never saw a prediction for it: no list of
-  departures from now on has it. The vehicle does not leave the stop where it
-  is, or come to one ahead, before that moment. At its first stop, and a ferry
-  at any stop, it leaves a minute after it at the earliest: vehicles wait there.
-  While it stays the stops after it become as late, up to the next prediction.
-  To the stop that it comes to next it needs as much of the planned time as it
-  has of the way, kept between a minute and the time that the straight way takes
-  at 17 m/s; to its first stop it needs the latter, but only while it comes
-  nearer: sources also have vehicles on a run that stand or drive elsewhere. It
-  then stands at the stop for 15 seconds at least. A ferry leaves at most a
-  minute before its planned departure, whatever the source predicts. Before its
-  planned departure a run has left its first stop
-  only when the position names a later one. Until then it leaves there at the
-  planned time at the earliest, whatever the source predicts, and the stops that
-  the source has before the timetable are as much later, up to the timetable.
-- **Versions.** Each new state has a `realtime_version`. The graph keeps the
-  last two, so that all calls of one search see the same state: the core sends
-  back the version of its first answer. The graph answers with the current state
-  when it does not know the version, or gets none.
-- **Runs left out.** Sources lose a run for some minutes while its vehicle goes
-  on, often when it is about to leave. It keeps its times and its states for 10
-  minutes after the last answer that had it. Fresh vehicle positions still
-  limit those times but do not renew the predictions. When its vehicle waited
-  at its first stop it is still there: up to 20 minutes after the planned
-  departure the run leaves in a minute, and the stops after it are as late. A
-  new word about it, also a cancellation, counts at once. When it comes back, up
-  to 5 minutes after its end, the stops that it has passed still have their
-  times. An added run or a cancellation is taken back at once by an answer of
-  its source without it.
-- **Age.** A source that stops answering, or whose data is old, counts for 5
-  more minutes. After that its predictions are those of runs left out, and when
-  no source of the graph answers any more these trips have the timetable again.
-  An empty GTFS Realtime message older than 5 minutes counts as silence.
-  Its added runs and cancellations hold until the run is over: they do not get
-  old. The stops that a run skips do not hold: they go together with its
-  predictions.
+**Trip instances and patterns.** If the times or stops of a trip instance change, the graph
+removes it from its scheduled pattern for that date and publishes the updated instance in a
+separate pattern (2.6). Stop indices remain stable. Skipped stops remain in the sequence
+with boarding and alighting prohibited through `no_pickup` and `no_drop_off`, subject to the
+endpoint rules in 2.6. A GTFS Realtime platform reassignment within a station applies at the
+specified `stop_sequence`, even when the trip visits that platform again.
+
+Canceled instances appear in no pattern. The graph groups added and updated instances into
+real-time patterns by route, direction, stops and restrictions, preserving the ordering
+rules in 2.6. Their IDs include the snapshot version and are never reused for other instances.
+
+**Matching updates to trips.**
+
+- The graph matches a known `trip_id` and service date. Without a date, it selects the
+  closest active instance on the current, previous or next service date, within 12 h of
+  the current time. If the `trip_id` is missing or unknown, the route, service date, first
+  departure time and direction (if supplied) must identify a unique trip. An update with
+  a known `trip_id` takes precedence over an indirect match.
+- Some sources report the calendar date for departures at or after 24:00. If the previous
+  service day's instance is within an hour of the current time, the graph uses that
+  instance. It ignores timing predictions for trips starting more than 12 h in the future.
+  This cutoff does not exclude cancellations or updates identifying skipped stops. Neither
+  date adjustment nor cutoff applies when a SIRI timetable establishes the exact service
+  date.
+- The graph ignores added instances more than 3 days from the current time.
+
+**Predictions.** The graph propagates the most recent delay to stops without predictions. An
+earlier prediction at a subsequent stop limits the derived times. Before the trip starts,
+stops preceding the first prediction retain their scheduled times. A trip-wide delay applies
+from the vehicle's current or next stop, or from the first stop whose time has not passed if
+no position is available.
+
+Arrival and departure times never decrease along the trip. The graph ignores a prediction
+more than 12 h from the scheduled time. GTFS Realtime `NO_DATA` at the current or a
+subsequent stop withdraws predictions from that stop up to the next prediction. It preserves
+times at stops already passed.
+
+**Missing and inconsistent updates.**
+
+- After departure, stops preceding the first prediction retain their last known times from
+  the previous snapshot containing the trip instance. A source may drop a prediction as soon
+  as its time passes, even if the vehicle has yet to reach the stop.
+- A source may continue to report the previous trip after the vehicle starts its next trip.
+  The graph ignores a report placing the vehicle back at a stop more than one stop behind
+  its recorded progress if both the scheduled and last known departures there were more than
+  10 minutes ago.
+- A ferry may be assigned to an adjacent trip, often about an hour away. If the predicted
+  departure at the next stop (or the final stop if none remains) differs from the schedule
+  by more than 30 minutes, the graph discards the update and the vehicle association and
+  uses the timetable.
+
+**Vehicle positions.** A position at most 3 minutes old constrains predictions. Without a
+trip update, the graph uses a position only if it changes a boarding time. The trip instance
+and affected stops become `updated`. The graph propagates delay at the next stop to
+subsequent stops. A position alone is insufficient if the scheduled departure at the current
+or next stop preceded the measurement by more than 20 minutes.
+
+The graph resolves a vehicle's progress as follows.
+
+- If several vehicles report the same trip instance, the graph uses the one furthest back
+  among those already under way. It uses a vehicle at the first stop only if no other
+  vehicle qualifies.
+- A source may report the previous stop, the next stop, a stop already passed or no matching
+  stop. The graph uses the coordinates to determine which stop the vehicle has left. A
+  vehicle within 50 m of a stop is at that stop.
+- For successive positions at most 3 minutes apart, the graph uses prior progress to avoid
+  moving the vehicle backwards. It treats the stop the vehicle was approaching as passed if
+  the vehicle has since left that stop or the straight segment between positions passes
+  within 50 m of it.
+- For repeated visits, a matching `stop_sequence` takes precedence. Otherwise the graph
+  favours the visit closest to the previous position in the sequence, within 3 stops, then
+  the visit closest in time.
+- The graph ignores a position at or approaching a stop if its scheduled departure is more
+  than 20 minutes after the measurement. A nearby stop may belong to a much later part of
+  the trip.
+
+**Timing constraints from positions.**
+
+- Stops behind the vehicle have times no later than the measurement, even without earlier
+  predictions. They no longer appear as future departures. The vehicle cannot leave its
+  current stop or reach a subsequent stop before the measurement.
+- At the first stop, or at any stop for a ferry, the earliest departure is one minute after
+  the measurement. While the vehicle waits, the graph propagates the delay up to the next
+  prediction.
+- The graph estimates remaining travel time to the next stop from the scheduled travel time
+  and the fraction of the distance remaining. It bounds the result between one minute and
+  the straight-line travel time at 17 m/s. Either value may be the lower bound. For an
+  approach to the first stop it uses the straight-line time only if the vehicle has moved
+  at least 20 m closer since the previous measurement. The minimum dwell time on arrival
+  is 15 seconds.
+- With a qualifying position, a ferry may leave a stop at most one minute early, even if a
+  fresh prediction indicates an earlier departure.
+- Before the scheduled first departure, only a position indicating a later stop establishes
+  that the vehicle has departed. Until then, the first departure cannot precede its
+  scheduled time. The graph shifts early predictions at subsequent stops by the same delay,
+  up to their scheduled times.
+
+**Snapshot versions.** Each new snapshot has a `realtime_version`. The graph retains the two
+most recent versions. To reuse a snapshot throughout a search, the core sends the version
+from the first response in subsequent requests. If the version is absent or unknown, the
+graph uses the current snapshot.
+
+**Omitted trip instances.** A source may temporarily omit a trip instance. The graph retains
+its predicted times and states for up to 10 minutes after the last response containing it.
+Fresh positions constrain those times without extending the retention period.
+
+- If the vehicle was waiting at its first stop, the graph keeps the departure at least one
+  minute in the future for up to 20 minutes after scheduled departure and delays subsequent
+  stops accordingly.
+- New updates, including cancellations, take effect immediately. If the instance reappears
+  up to 5 minutes after the trip ends, the graph retains times for stops already passed.
+- A fresh response from the originating source that omits an added trip or cancellation
+  immediately withdraws that addition or cancellation.
+
+**Stale sources.** When a source stops responding or supplies stale data, the graph retains
+its last valid snapshot for 5 minutes. An empty GTFS Realtime message older than 5 minutes
+counts as silence. After this interval, the rules for omitted trip instances apply. If all
+sources fall silent, affected scheduled trips revert to the timetable. Additions and
+cancellations from a silent source remain valid until the trip ends. Skipped stops expire
+with the predictions.
 
 ### 2.12 `GET /v1/alerts`
 
-The alerts in force now, sorted by `alert_id`. No parameters.
+This endpoint takes no parameters and returns currently active alerts sorted by `alert_id`.
 
-- `header`, `description`, `url`: Italian or English first, when the source has
-  more languages.
-- `effect`: `no_service`, `reduced_service`, `significant_delays`, `detour`,
+- For multilingual `header`, `description` and `url` values, the graph prefers Italian or
+  English.
+- `effect` is one of `no_service`, `reduced_service`, `significant_delays`, `detour`,
   `additional_service`, `modified_service`, `stop_moved` or `other`.
-- `starts_at`, `ends_at`: unix times of the current period; `null`: no known
-  limit.
-- `targets`: what the alert is about, any of these. Everything that is set in a
-  target must match: a route and a stop mean that route at that stop.
-  `agency_name` is the one of the routes. Empty: the whole feed.
+- `starts_at` and `ends_at` bound the current active period in Unix seconds. A `null` value
+  indicates an unknown bound.
+- `targets` lists the entities affected. All specified fields within a target must match. A
+  route and a stop together restrict the alert to that route at that stop. `agency_name`
+  matches the agency name on the route. An empty list applies to the whole feed.
 
 <!-- example: graph.alerts.response -->
 ```json
@@ -972,13 +1009,16 @@ The alerts in force now, sorted by `alert_id`. No parameters.
 
 ### 2.13 `GET /v1/vehicles`
 
-The last known position of every vehicle, sorted by `vehicle_id`. No parameters.
-`route_id`, `trip_id` and `stop_id` are ids of this graph, or `null` when the
-source names none that the graph knows. `service_date` is the one of the run of
-`trip_id`, `null` when no run is near now. `stop_id` is the stop that the source
-names: the next one or the one where the vehicle stands, in some sources the last
-one until it is at the next. `bearing` is in degrees clockwise from north,
-`measured_at` a unix time.
+This endpoint takes no parameters and returns the latest known position of each vehicle,
+sorted by `vehicle_id`.
+
+- `route_id`, `trip_id` and `stop_id` identify entities within this graph. The graph can
+  infer a route from a matched trip. It returns `null` for any ID it cannot resolve.
+- `service_date` identifies the service date of the reported `trip_id`. It is `null` when
+  the graph cannot match the vehicle to a trip instance.
+- `stop_id` is the stop reported by the source. Depending on the source, this may be the
+  next stop, the current stop or the last stop until the vehicle reaches the next one.
+- `bearing` is in degrees clockwise from north. `measured_at` is a Unix timestamp.
 
 <!-- example: graph.vehicles.response -->
 ```json
@@ -1002,29 +1042,28 @@ one until it is at the next. `bearing` is in degrees clockwise from north,
 
 ### 2.14 `POST /v1/departures`
 
-The departures of a set of stops in a time window, from every service day that
-has one there, in one request.
+This endpoint returns departures from multiple stops in a single time window, across all
+service dates that contribute departures.
 
 | Field | Type | Rule |
 | --- | --- | --- |
-| `stop_ids` | string[] | 1 to 200 ids (more: 413). |
-| `from`, `to` | int | Unix times. `from` is part of the window, `to` is not. `to >= from` and `to - from <= 129600` (36 h), else 400. |
-| `max_per_line` | int | Optional, at least 1: only the first departures of the window for each stop, route and headsign. Canceled ones do not count: they are listed until the limit is reached. |
+| `stop_ids` | string[] | Supply 1 to 200 IDs. An empty list returns 400 and a longer list returns 413. |
+| `from`, `to` | int | Unix seconds, inclusive of `from` and exclusive of `to`. Both `to >= from` and `to - from <= 129600` (36 h) must hold, otherwise the graph returns 400. |
+| `max_per_line` | int | Optional, at least 1. Limit the earliest departures in the window separately for each combination of stop, route and headsign. The graph includes canceled departures until the limit is reached but excludes them from the count. |
 
-- `departures`: one list for each entry of `stop_ids`, in their order. An
-  unknown stop, or a station or entrance, has an empty one.
-- The entries are those of 2.10, with the same rules, and the `service_date` of
-  the run. Their times are graph times of that date. The window applies to the
-  best known departure, so a late trip is listed as long as it is to come, and a
-  canceled one is listed at the time of the timetable. A list is sorted by the
-  moment of departure, then `trip_id`.
-- `onward_stop_ids`: of a train with a `trip_short_name`, its stops after this
-  one, in order, also those that it skips. Left out for every other departure. The
-  core compares trains of different feeds with it (3.6).
-- `routes`: every route of `departures`, once each, sorted by `route_id`.
-- `alerts` (2.12): those about one of the stops (also for one route only), their
-  stations, one of `routes`, its agency or the whole feed that are in force at
-  some moment of the window.
+- `departures` contains one list per entry in `stop_ids`, in request order. Unknown stops,
+  stations and entrances each produce an empty list.
+- Entries follow the rules in 2.10 and include the trip instance's `service_date`. Times use
+  that date's service-day clock. The window applies to the best available departure time, so
+  delayed trips remain visible until departure and canceled trips appear at their scheduled
+  times. The graph sorts each list by departure instant, then `trip_id`.
+- For a train with a `trip_short_name`, `onward_stop_ids` lists all subsequent stops in
+  order, including skipped stops. The graph omits this field for other departures. The core
+  uses it to compare trains across feeds (3.6).
+- `routes` lists each route in `departures` once, sorted by `route_id`.
+- `alerts` (2.12) includes alerts active at any time in the window for any requested stop
+  (including route-specific alerts), its station, a route in `routes`, its agency or the
+  whole feed.
 
 <!-- example: graph.departures.request -->
 ```json
@@ -1036,7 +1075,7 @@ has one there, in one request.
 }
 ```
 
-Response (at 23:30, two departures of the first stop shown):
+This example shows two departures from the first stop in a window starting at 23:30.
 
 <!-- example: graph.departures.response -->
 ```json
