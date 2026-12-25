@@ -613,10 +613,9 @@ runs on an Apple M4 Max that was also running other builds, ACTV
 for the multi-graph behaviour, `tests/plan_registration.rs` the same graphs
 registered at runtime against a core started with `tm_core::start` (swap
 during a plan, removal, auth, synchronous checks, conflicts); `registry` has
-unit tests for the entry transitions. `raptor` has
-unit tests on hand-made patterns; `tests/plan_transit.rs` covers `/plan`
+unit tests for the entry transitions. `tests/plan_transit.rs` covers `/plan`
 with transit (single ride, transfer with a walk, no service day,
-after-midnight trip, per-request `search_window_s` and `max_access_m`,
+after-midnight trip, per-request `search_window_s`,
 origin = destination, 502 on graph failures). `tests/plan_oracle.rs` compares
 `/plan` with a brute-force reference search on random networks: every
 itinerary can be travelled, the earliest arrivals are there with their latest

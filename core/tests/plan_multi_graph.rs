@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use common::*;
+use tm_contract::graph::Pattern;
 use tm_contract::plan::{GraphPlanStatus, GraphRole, InfoResponse, PlanResponse, WarningCode};
 use tm_contract::{ErrorBody, ErrorCode, Mode};
 use tm_core::mock_graph::{self, MockGraph, MockGraphData, MockWire};
@@ -339,6 +340,43 @@ async fn segments_failure_falls_back_to_straight_lines() {
         .expect("rail leg still offered");
     let tm_contract::Geometry::LineString { coordinates } = &rail.geometry;
     assert_eq!(coordinates.len(), 2);
+}
+
+/// Each graph is asked on its own clock.
+#[tokio::test]
+async fn graphs_of_two_timezones_are_asked_for_the_same_time() {
+    let (mocks, router) = ready(|data| data[1].feed.timezone = "Europe/London".into()).await;
+    plan(&router, &nw_to_sw()).await;
+    let [rome, london] = [0, 1].map(|g: usize| {
+        let first = mocks[g].asked.lock().unwrap()[0].clone();
+        (first.from_time, first.to_time)
+    });
+    assert_eq!(london, (rome.0 - 3600, rome.1 - 3600));
+}
+
+/// The search finds trips by their order and their times, so it does without a graph
+/// that sends wrong ones.
+#[tokio::test]
+async fn a_graph_with_bad_trips_is_left_out() {
+    let spoils: [fn(&mut Pattern); 2] = [
+        |line| line.trips.reverse(),
+        |line| line.trips.iter_mut().for_each(|trip| trip.departures.truncate(1)),
+    ];
+    for spoil in spoils {
+        // Next to a good line, which goes with it.
+        let (_mocks, router) = ready(|data| {
+            let patterns = &mut data[1].patterns;
+            patterns.push(Pattern { pattern_id: "BAD".into(), ..patterns[0].clone() });
+            spoil(&mut patterns[1]);
+        })
+        .await;
+        let plan = plan(&router, &nw_to_sw()).await;
+        let [warning] = &plan.warnings[..] else { panic!("{plan:#?}") };
+        assert_eq!(warning.graph_id.as_deref(), Some("rail-b"));
+        assert!(warning.message.contains("bad trips"), "{}", warning.message);
+        let mut legs = plan.itineraries.iter().flat_map(|i| &i.legs);
+        assert!(legs.all(|l| l.mode != Mode::Rail), "{plan:#?}");
+    }
 }
 
 #[tokio::test]

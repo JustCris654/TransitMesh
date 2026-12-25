@@ -28,7 +28,7 @@ use tm_contract::graph::{FeedInfo, Route, ServiceDay};
 use tm_contract::plan::GraphRole;
 use tm_contract::Bbox;
 
-use crate::geo::{haversine_m, LocalProjection};
+use crate::geo::{grown, haversine_m, overlap};
 use crate::graph_client::GraphClient;
 use crate::stops::{GraphIdx, LinkedStops};
 
@@ -95,23 +95,14 @@ pub fn graphs_in_corridor(
     let is_inside = |p| haversine_m(origin, p) + haversine_m(p, destination) <= limit;
     // The corridor is not longer than `limit`, so nothing in it is farther than
     // half of that from its middle. The rest is for the curve of the Earth.
-    let reach = 0.51 * limit;
     let [lon, lat] = [0, 1].map(|i| (origin[i] + destination[i]) / 2.0);
-    let metres = LocalProjection::new(lat);
-    let (dlon, dlat) = (
-        reach / metres.metres_per_deg_lon(),
-        reach / metres.metres_per_deg_lat(),
-    );
-    let is_near = |[west, south, east, north]: [f64; 4]| {
-        west <= lon + dlon && east >= lon - dlon && south <= lat + dlat && north >= lat - dlat
-    };
+    let around = grown([lon, lat, lon, lat], 0.51 * limit);
     (0..linked.graph_count())
         .map(|g| {
-            coverage[g].is_some_and(is_near)
+            coverage[g].is_some_and(|stops| overlap(stops, around))
                 && linked
                     .linked_in(g as GraphIdx)
-                    .map(|s| linked.stop(s))
-                    .filter(|s| is_inside([s.lon, s.lat]))
+                    .filter(|&stop| is_inside(linked.point(stop)))
                     .take(MIN_CORRIDOR_STOPS)
                     .count()
                     == MIN_CORRIDOR_STOPS
@@ -155,52 +146,26 @@ pub fn select_graphs(
 mod tests {
     use super::*;
 
-    fn adj(n: usize, edges: &[(GraphIdx, GraphIdx)]) -> Vec<BTreeSet<GraphIdx>> {
-        let mut a = vec![BTreeSet::new(); n];
-        for &(x, y) in edges {
-            a[x as usize].insert(y);
-            a[y as usize].insert(x);
-        }
-        a
-    }
-
-    use GraphRole::{Bridge, Endpoint};
-
-    #[test]
-    fn endpoint_graphs_only_when_nothing_bridges() {
-        // Lido-like trip: only graph 0 near both ends, the others have no
-        // stops in the corridor.
-        let roles = select_graphs(
-            [0, 0],
-            &[true, false, false],
-            &adj(3, &[(0, 1), (0, 2)]),
-            &[true; 3],
-        );
-        assert_eq!(roles, [Some(Endpoint), None, None]);
-    }
-
     #[test]
     fn bridges_need_corridor_stops_and_a_link() {
-        // 0 = city buses at the origin, 2 = buses at the destination,
-        // 1 = rail between them, 3 = rail elsewhere (no link), 4 = in the
-        // corridor but only linked through 3.
-        let a = adj(5, &[(0, 1), (1, 2), (3, 4)]);
-        let roles = select_graphs([0, 2], &[true; 5], &a, &[true; 5]);
-        assert_eq!(
-            roles,
-            [Some(Endpoint), Some(Bridge), Some(Endpoint), None, None]
-        );
-        // A chain of bridges: 0 - 1 - 2 with only 0 an endpoint.
-        let roles = select_graphs([0], &[true; 3], &adj(3, &[(0, 1), (1, 2)]), &[true; 3]);
-        assert_eq!(roles, [Some(Endpoint), Some(Bridge), Some(Bridge)]);
-    }
-
-    #[test]
-    fn unusable_graphs_are_skipped() {
-        let a = adj(3, &[(0, 1), (1, 2)]);
-        let roles = select_graphs([0, 2], &[true; 3], &a, &[true, false, true]);
-        assert_eq!(roles, [Some(Endpoint), None, Some(Endpoint)]);
-        let roles = select_graphs([0], &[true; 3], &a, &[false, true, true]);
-        assert_eq!(roles, [None, None, None]);
+        use GraphRole::{Bridge, Endpoint};
+        // Buses at both ends, trains between them, and two graphs that are linked
+        // only with each other.
+        let mut adjacency = vec![BTreeSet::new(); 5];
+        for (a, b) in [(0, 1), (1, 2), (3, 4)] {
+            adjacency[a].insert(b as GraphIdx);
+            adjacency[b].insert(a as GraphIdx);
+        }
+        let (bridge, end) = (Some(Bridge), Some(Endpoint));
+        let roles = |ends: &[GraphIdx], in_corridor: [bool; 5], usable: [bool; 5]| {
+            select_graphs(ends.iter().copied(), &in_corridor, &adjacency, &usable)
+        };
+        let all = [true; 5];
+        let without = |g: usize| std::array::from_fn(|i| i != g);
+        assert_eq!(roles(&[0, 2], all, all), [end, bridge, end, None, None]);
+        assert_eq!(roles(&[0], all, all), [end, bridge, bridge, None, None]);
+        assert_eq!(roles(&[0], without(1), all), [end, None, None, None, None]);
+        assert_eq!(roles(&[0], all, without(1)), [end, None, None, None, None]);
+        assert_eq!(roles(&[0], all, without(0)), [None; 5]);
     }
 }

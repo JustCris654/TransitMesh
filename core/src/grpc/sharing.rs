@@ -137,11 +137,7 @@ fn system(s: &System) -> v1::SharingSystem {
         name: s.name.clone(),
         modes: s.modes.iter().map(|m| mode(m) as i32).collect(),
         url: s.website.clone(),
-        licence: Some(v1::Licence {
-            name: s.licence.name.clone(),
-            url: s.licence.url.clone(),
-            attribution: s.licence.attribution.clone(),
-        }),
+        licence: Some(convert::licence(s.licence.clone())),
         bbox: s.bbox.map(convert::bounding_box),
         vehicle_count: s.vehicles.len() as u32,
         station_count: s.stations.len() as u32,

@@ -346,6 +346,10 @@ async fn single_ride() {
     // with those of the second one) + segments.
     assert_eq!(plan1.timing.graph_calls, 4);
     assert_eq!(mock.call_count() - before, 4);
+    // The second round leaves out the two patterns that the first one got.
+    let asked = std::mem::take(&mut *mock.asked.lock().unwrap());
+    let excluded = asked.iter().map(|request| request.exclude_pattern_ids.len());
+    assert_eq!(excluded.collect::<Vec<_>>(), [0, 2]);
 
     // The calendar answer is cached across requests and not counted.
     let before = mock.call_count();

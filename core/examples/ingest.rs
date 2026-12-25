@@ -10,8 +10,9 @@ use std::time::Instant;
 use tm_contract::graph::PatternsByStopsResponse;
 use tm_contract::wire::{encode, AlignedVec, ValidatedArchive};
 use tm_core::planner::load_street_graph;
+use tm_core::Params;
 use tm_core::raptor::{PatternStore, Search};
-use tm_core::stops::{LinkParams, LinkedStops, StopIdx, StopWalk};
+use tm_core::stops::{LinkedStops, StopIdx, StopWalk};
 use tm_graph::{query, Feed, FeedMeta};
 
 const ITERATIONS: usize = 200;
@@ -26,14 +27,8 @@ fn main() {
     // The street network only matters for transfers: any extract will do.
     let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/grid.osm.pbf");
     let street = load_street_graph(fixture.as_ref()).unwrap();
-    let link = LinkParams {
-        stop_snap_radius_m: 500.0,
-        max_transfer_m: 1000.0,
-        max_cross_transfer_m: 1000.0,
-        walk_speed_mps: 1.3,
-    };
     let stops = query::stops_in_bbox(&feed, None).stops;
-    let linked = LinkedStops::link_graphs(&street, vec![stops], link);
+    let linked = LinkedStops::link_graphs(&street, vec![stops], &Params::default());
 
     println!("{date}, 08:00 + 3 h, median ms of {ITERATIONS} runs");
     println!("stops patterns   trips | rkyv: read     add  search | JSON: read     add  search");

@@ -245,8 +245,7 @@ impl StopSearch {
         let groups = group(stops, &mut units, alone, name_reach_m);
         // Whole places, so that no stop leaves those of its name for a nearer hub.
         let groups = group(stops, &mut units, groups, hub_reach_m);
-        let point = |stop: StopIdx| [stops.stop(stop).lon, stops.stop(stop).lat];
-        let heads: Vec<[f64; 2]> = groups.iter().map(|m| point(units[m[0]].head)).collect();
+        let heads: Vec<[f64; 2]> = groups.iter().map(|m| stops.point(units[m[0]].head)).collect();
         let town_of = localities.towns_of(&heads);
 
         let town_words = town_names.iter().map(|t| t.iter().flatten().flat_map(|w| spellings(w)));
@@ -306,7 +305,7 @@ impl StopSearch {
             place_names.push(keys.iter().map(|key| key_hash(key)).chain(in_town).collect());
             places.push(Place {
                 name: place_name(stops, &units, &members, namesake).into(),
-                point: point(leader.head),
+                point: stops.point(leader.head),
                 town: town.map(|t| localities.towns[t].clone()),
                 modes: modes.into_iter().collect(),
                 routes: routes.len() as u32,
@@ -627,10 +626,7 @@ fn group(
     groups: impl IntoIterator<Item = Vec<usize>>,
     reach_m: fn(&Unit, &Unit) -> Option<f64>,
 ) -> Vec<Vec<usize>> {
-    let point = |u: &Unit| {
-        let s = stops.stop(u.head);
-        [s.lon, s.lat]
-    };
+    let point = |u: &Unit| stops.point(u.head);
     let mut places: Vec<Vec<usize>> = Vec::new();
     let mut by_cell: HashMap<[i32; 2], Vec<usize>> = HashMap::new();
     for group in groups {

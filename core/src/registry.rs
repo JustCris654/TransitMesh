@@ -624,7 +624,7 @@ impl Worker {
                     let result = fetch_graph_snapshot(&client)
                         .await
                         .map_err(|e| e.to_string())
-                        .and_then(|s| s.validate().map(|()| s));
+                        .and_then(|s| s.timezone().map(|_| s));
                     (job, result)
                 })
             })

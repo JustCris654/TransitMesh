@@ -16,7 +16,7 @@ use tm_contract::{Bbox, Mode, ServiceTime};
 
 use crate::access::Profile;
 use crate::geo::{contains, grown, haversine_m, overlap, union};
-use crate::plan::{street_leg, DirectWalk, MIN_GAIN_PER_CHANGE_S};
+use crate::plan::{place_at, street_leg, DirectWalk, MIN_GAIN_PER_CHANGE_S};
 use crate::raptor::Journey;
 use crate::rental::{Fleet, Limits, Returns, Spots, Trip};
 use crate::ride::{Motion, Paces, Part, Places, VertexSet};
@@ -836,13 +836,13 @@ impl Rental {
         let pick_up = match self.pick_up {
             PickUp::Vehicle(v) => {
                 let v = &self.system.vehicles[v];
-                self.on_street([v.lon, v.lat])
+                place_at("", [v.lon, v.lat])
             }
             PickUp::Station(s, _) => self.at_station(s),
         };
         let give_back = match (self.station, after.first()) {
             (Some(s), _) => self.at_station(s),
-            (None, Some(walk)) => self.on_street(walk.geometry[0]),
+            (None, Some(walk)) => place_at("", walk.geometry[0]),
             (None, None) => to.clone(),
         };
         let mut legs = Vec::new();
@@ -866,21 +866,8 @@ impl Rental {
         let station = &self.system.stations[station];
         let name = if station.name.is_empty() { &self.system.name } else { &station.name };
         Place {
-            name: name.clone(),
             station_id: Some(station.id.clone()),
-            ..self.on_street([station.lon, station.lat])
-        }
-    }
-
-    fn on_street(&self, [lon, lat]: [f64; 2]) -> Place {
-        Place {
-            name: String::new(),
-            lat,
-            lon,
-            stop_id: None,
-            feed_id: None,
-            station_id: None,
-            parking: None,
+            ..place_at(name.as_str(), [station.lon, station.lat])
         }
     }
 }
