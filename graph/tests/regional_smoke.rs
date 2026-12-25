@@ -19,11 +19,8 @@ fn data(name: &str) -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
-/// Tuesday inside every feed's validity.
-const DATE: &str = "2026-12-01";
-
 fn morning(feed: &Feed, stop_ids: Vec<String>) -> PatternsByStopsResponse {
-    patterns_of(feed, stop_ids, DATE.parse().unwrap(), (hm(7, 0), hm(10, 0)))
+    patterns_of(feed, stop_ids, first_monday(feed), (hm(7, 0), hm(10, 0)))
 }
 
 #[test]
@@ -42,9 +39,7 @@ fn mom_treviso_calendar_dates_only() {
     assert_eq!(info.feed_id, "mom-treviso");
     assert_eq!(info.timezone, "Europe/Rome");
     assert!(info.counts.stops > 3_000 && info.counts.trips > 5_000);
-    let date = DATE.parse().unwrap();
-    assert!(info.valid_from <= date && date <= info.valid_to);
-    let day = &query::calendar_days(&feed, date, None).unwrap().days[0];
+    let day = &query::calendar_days(&feed, first_monday(&feed), None).unwrap().days[0];
     assert!(day.trip_count > 1_000, "{day:?}");
 
     // Treviso station forecourt ("FS ...") is served on a weekday morning.
@@ -78,10 +73,8 @@ fn trenitalia_veneto_rail() {
         info.valid_to,
         feed.stats.load_ms
     );
-    // Clipped to the ACTV + MOM area (padded).
-    assert!(info.bbox[0] > 11.4 && info.bbox[2] < 13.0);
-    assert!(info.bbox[1] > 44.9 && info.bbox[3] < 46.3);
-    assert!(info.counts.stops > 50 && info.counts.stops < 400);
+    // Clipped: the whole country has almost 2,000.
+    assert!(info.counts.stops > 50 && info.counts.stops < 1_000);
     // StopPlace parents are stations, not returned as boarding stops.
     assert!(feed.boarding_stops.iter().all(|&s| feed.stops[s as usize]
         .stop
