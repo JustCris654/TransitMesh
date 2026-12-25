@@ -355,7 +355,10 @@ class RenewTest(unittest.TestCase):
             self.assertEqual(renew("20261226"), ["failed", "waiting", "waiting"])
             self.write_feed(source, "20261201", "20261202")
             self.assertEqual(renew("20261227"), ["refused", "waiting"])
-            self.assertEqual(renew("20261230"), ["refused", "renewed"])
+            with zipfile.ZipFile(source, "w") as z:
+                z.writestr("stops.txt", b"stop_id,stop_lat,stop_lon\n\xff,45,12\n")
+            self.assertEqual(renew("20261230"), ["failed", "refused", "renewed"])
+            self.assertFalse(os.path.exists(os.path.join(data, "next/gtfs/x.zip.part")))
             used = os.path.join(data, "gtfs/x.zip")
             self.assertEqual(content(used), good)
             with open(source, "wb") as f:
