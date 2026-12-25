@@ -744,90 +744,23 @@ pub struct OwnVehicleUses {
 mod tests {
     use super::*;
 
-    fn request(max: Option<u8>) -> PlanRequest {
-        PlanRequest {
-            from: Some(LatLon {
-                lat: 45.48,
-                lon: 12.23,
-            }),
-            to: LatLon {
-                lat: 45.44,
-                lon: 12.32,
-            },
-            from_place: None,
-            to_place: None,
-            on_board: None,
-            departure: None,
-            arrive_by: false,
-            max_itineraries: max,
-            search_window_s: None,
-            max_access_m: None,
-            sharing_modes: Vec::new(),
-            own_vehicle: None,
-            max_transfers: None,
-            avoid_modes: Vec::new(),
-            walk_speed_mps: None,
-            leg_alternatives: false,
-            walk_steps: false,
-        }
-    }
-
+    /// What is out of bounds is in `core/tests/plan_api.rs`.
     #[test]
-    fn itinerary_cap_bounds() {
-        assert_eq!(request(None).itinerary_cap(), Ok(3));
-        assert_eq!(request(Some(5)).itinerary_cap(), Ok(5));
-        assert!(request(Some(2)).itinerary_cap().is_err());
-        assert!(request(Some(6)).itinerary_cap().is_err());
-    }
-
-    #[test]
-    fn search_window_bounds() {
-        let window = |s| PlanRequest {
-            search_window_s: s,
-            ..request(None)
-        };
-        assert_eq!(window(None).search_window(), Ok(DEFAULT_SEARCH_WINDOW_S));
-        assert_eq!(window(None).search_window(), Ok(10_800));
-        assert_eq!(window(Some(1800)).search_window(), Ok(1800));
-        assert_eq!(window(Some(43_200)).search_window(), Ok(43_200));
-        assert_eq!(
-            window(Some(1799)).search_window(),
-            Err("search_window_s must be between 1800 and 43200, got 1799".into())
-        );
-        assert!(window(Some(43_201)).search_window().is_err());
-    }
-
-    #[test]
-    fn access_limit_bounds() {
-        let access = |m| PlanRequest {
-            max_access_m: m,
-            ..request(None)
-        };
-        assert_eq!(access(None).access_limit(), Ok(DEFAULT_ACCESS_M));
-        assert_eq!(access(None).access_limit(), Ok(1000));
-        assert_eq!(access(Some(100)).access_limit(), Ok(100));
-        assert_eq!(access(Some(5000)).access_limit(), Ok(5000));
-        assert_eq!(
-            access(Some(99)).access_limit(),
-            Err("max_access_m must be between 100 and 5000, got 99".into())
-        );
-        assert!(access(Some(5001)).access_limit().is_err());
-    }
-
-    #[test]
-    fn walk_speed_bounds() {
-        let speed = |mps| PlanRequest {
-            walk_speed_mps: mps,
-            ..request(None)
-        };
-        assert_eq!(speed(None).walk_speed(), Ok(1.3));
-        assert_eq!(speed(Some(0.5)).walk_speed(), Ok(0.5));
-        assert_eq!(speed(Some(2.0)).walk_speed(), Ok(2.0));
-        assert_eq!(
-            speed(Some(2.1)).walk_speed(),
-            Err("walk_speed_mps must be between 0.5 and 2, got 2.1".into())
-        );
-        assert!(speed(Some(f64::NAN)).walk_speed().is_err());
+    fn a_request_has_a_value_for_what_it_leaves_out() {
+        let json = r#"{"to": {"lat": 45.44, "lon": 12.32}}"#;
+        let mut request: PlanRequest = serde_json::from_str(json).unwrap();
+        assert_eq!(request.itinerary_cap(), Ok(3));
+        assert_eq!(request.search_window(), Ok(10_800));
+        assert_eq!(request.access_limit(), Ok(1000));
+        assert_eq!(request.walk_speed(), Ok(1.3));
+        request.search_window_s = Some(1799);
+        let message = "search_window_s must be between 1800 and 43200, got 1799";
+        assert_eq!(request.search_window(), Err(message.into()));
+        request.max_access_m = Some(99);
+        assert!(request.access_limit().unwrap_err().starts_with("max_access_m must"));
+        // JSON does not have this one, gRPC does.
+        request.walk_speed_mps = Some(f64::NAN);
+        assert!(request.walk_speed().unwrap_err().starts_with("walk_speed_mps must"));
     }
 
     #[test]

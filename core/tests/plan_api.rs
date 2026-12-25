@@ -164,7 +164,9 @@ async fn plan_validation_errors() {
         ("max_transfers", serde_json::json!(0), 200),
         ("max_transfers", serde_json::json!(99), 200),
         ("max_transfers", serde_json::json!(-1), 400),
+        ("walk_speed_mps", serde_json::json!(0.4), 400),
         ("walk_speed_mps", serde_json::json!(0.5), 200),
+        ("walk_speed_mps", serde_json::json!(2.0), 200),
         ("walk_speed_mps", serde_json::json!(2.1), 400),
         (
             "avoid_modes",
