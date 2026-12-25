@@ -44,7 +44,7 @@ A line, in the timetable of a graph, is a *pattern*: trips with the same stops, 
 
 ### How many hours to load
 
-A search starts with the timetable of the next 1.5 hours, plus the length of the trip at 30 km/h. If the best arrival is later than that, or there is none, something faster could be missing. An option with fewer changes may arrive later than the best one, so 30 minutes for each of its changes count too. The core then asks for the missing hours, one call per network for all the stops so far, and searches again. A trip of any length gets its real best arrival this way, and short ones do not pay for it.
+A search starts with the timetable of the next 3 hours, plus the length of the trip at 30 km/h. If the best arrival is later than that, or there is none, something faster could be missing. An option with fewer changes may arrive later than the best one, so 30 minutes for each of its changes count too. The core then asks for the missing hours and at least two more, one call per network for all the stops so far, and searches again. A trip of any length gets its real best arrival this way, and short ones do not pay for it.
 
 ## From arrivals to departures
 
