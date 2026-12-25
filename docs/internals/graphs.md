@@ -14,7 +14,7 @@ The `feed_version` is the start of the hash of the files. It tells the core when
 
 RAPTOR follows a line once and trusts that the first trip to leave a stop is the first at every stop after it. Timetables do not promise that: an express can pass a slow train of the same line.
 
-So the graph groups the trips by line, stops, and where boarding or alighting is forbidden, and then sorts each group into lanes: a trip goes into the first lane where it neither overtakes nor is overtaken, and if there is none it opens a new one. Each lane is a pattern. In the feed of the buses and trams of Venice this turns 943 groups into 950 patterns, so the price is small.
+So the graph groups the trips by line, stops, and where boarding or alighting is forbidden, and then sorts each group into lanes: a trip goes into the first lane where it neither overtakes nor is overtaken, and if there is none it opens a new one. Each lane is a pattern. In the feed of a city with buses and trams this turns 943 groups into 950 patterns, so the price is small.
 
 The times of a pattern are one block of numbers, trip by trip. Because trips are in order, the ones in a time window are found with two binary searches.
 

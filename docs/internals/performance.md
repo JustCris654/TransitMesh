@@ -18,21 +18,17 @@ In short: over ten networks the median journey takes 4.9 ms, the slowest of the 
 
 ## Calls of a plan
 
-Three graphs (Venice, Treviso, the railway) under a core with the streets of the whole north-east, over HTTP on one machine, a Wednesday at 08:00, five itineraries. "First" is the first plan of the pair; the very first of all also asks for the three calendars. The rounds are those of all searches that can ask the graphs.
+Three graphs (Venice, Treviso, the railway) under a core with the streets of the whole north-east, over HTTP on one machine, a Wednesday at 08:00, five itineraries each. The rounds are those of all searches that can ask the graphs.
 
-| Pair | run | total ms | graph ms | wall ms | calls | per graph | rounds | itineraries | >= 2 graphs |
-| --- | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: |
-| Piazzale Roma -> Padova | first | 4 | 4 | 2 | 23 | actv 9/2, mom 7/1, rail 7/1 | 20 | 5 | 3 |
-| Piazzale Roma -> Padova | repeat | 3 | 3 | 1 | 20 | actv 8/1, mom 6/0, rail 6/0 | 20 | 5 | 3 |
-| Mestre -> Treviso | first | 3 | 2 | 2 | 19 | actv 9/1, mom 6/0, rail 4/0 | 19 | 5 | 3 |
-| Mestre -> Treviso | repeat | 3 | 2 | 2 | 19 | actv 9/1, mom 6/0, rail 4/0 | 19 | 5 | 3 |
-| Treviso -> Padova | first | 4 | 4 | 2 | 27 | actv 9/1, mom 10/1, rail 8/0 | 18 | 5 | 0 |
-| Treviso -> Padova | repeat | 4 | 3 | 2 | 27 | actv 9/1, mom 10/1, rail 8/0 | 18 | 5 | 0 |
-| Mestre station -> Piazzale Roma | first | 1 | 1 | 1 | 10 | actv 5/0, mom 2/0, rail 3/0 | 16 | 5 | 0 |
-| Mestre station -> Piazzale Roma | repeat | 1 | 1 | 1 | 10 | actv 5/0, mom 2/0, rail 3/0 | 16 | 5 | 0 |
-| Lido S.M. Elisabetta -> Malamocco | first | 0 | 0 | 0 | 3 | actv 3/0 | 11 | 5 | 0 |
+| Journey | Total | Waited for graphs | Calls | Rounds | Itineraries over two networks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Venice to Padova | 4 ms | 2 ms | 23 | 20 | 3 of 5 |
+| Mestre to Treviso | 3 ms | 2 ms | 19 | 19 | 3 of 5 |
+| Treviso to Padova | 4 ms | 2 ms | 27 | 18 | none |
+| Mestre to Venice | 1 ms | 1 ms | 10 | 16 | none |
+| Along the Lido | under 1 ms | under 1 ms | 3 | 11 | none |
 
-`per graph` is calls and milliseconds. The last column counts the itineraries that use two networks or more. With one network more the calls go up, the waiting hardly does, because the calls of a round overlap.
+With one network more the calls go up. The waiting hardly does, because the calls of a round overlap.
 
 ```bash
 scripts/fetch-data.sh
@@ -41,6 +37,10 @@ cargo test --release -p tm-core --test interregional_real -- --ignored --nocaptu
 
 The test plans on 16 December 2026, so it needs timetables that hold on that day. For newer ones change `DEPARTURE` in it.
 
-## The whole country
+## With a vehicle of one's own
 
-The street network of Italy (67.6 million nodes) loads in 4 to 7 seconds and leaves the core with 4.2 GB. The 44 graphs take about 2.7 GB together; the largest, the buses of Tuscany with 209,000 trips, has 0.9 GB and loaded in 5 seconds on a machine with 22 threads. The core with the stops of all 44 linked has not been measured.
+A plan with `own_vehicle` makes more searches at once. Medians over 300 random journeys around the large towns, with the ten networks: 8 ms without a vehicle, 11 ms with a bicycle that is left near a stop or in all three uses, 19 ms with a car. 95% of them need less than 20, 29, 27 and 44 ms. A request that does not ask for a vehicle pays nothing. The [README of the core](../../core/README.md#journeys-on-a-vehicle-of-ones-own) has the numbers for a whole country and for many clients.
+
+## A whole country
+
+With the 44 networks of the whole of Italy and its 67.6 million nodes the core is ready in 5.3 seconds, and the process has 4.25 GB on macOS. When a network changes, it builds the next planner in 1.1 seconds. The 44 graphs take about 2.7 GB together. The largest, the buses of Tuscany with 209,000 trips, has 0.9 GB and loaded in 5 seconds on a machine with 22 threads.

@@ -12,7 +12,7 @@ A stop whose walk alone is as long as the walk to the destination is dropped, be
 
 ## Which networks are asked
 
-A plan inside Venice should not wait for the buses of Bologna. The core chooses the networks of each plan from what it has in memory, without a call:
+A plan inside one town should not wait for the buses of another. The core chooses the networks of each plan from what it has in memory, without a call:
 
 1. **Endpoint networks** have a stop near the origin or the destination.
 2. **The corridor** is an ellipse around the two places: a stop `s` is in it when `d(origin, s) + d(s, destination)` is at most 1.5 times the distance between them, plus 2 km.
@@ -73,6 +73,18 @@ With `sharing_modes` the core also looks for the stops that a shared bicycle, ki
 
 What is free now may be gone soon: vehicles found on the street count for the next 30 minutes, after that only stations do.
 
+## With the traveller's own vehicle
+
+`own_vehicle` asks for a bicycle, a kick scooter or a car of the traveller. What it may be used for makes a search of its own each, at the same time as the usual one, so the journeys without it stay exactly those of a request that does not ask:
+
+- **The whole way** needs no timetable. It is one search over the streets.
+- **Left near a stop.** The core finds all parking places within reach of the vehicle, and from each the stops within a short walk. A station counts as a whole, so a place on one side serves the platforms of the other. These stops, with the time that the ride takes, are the beginning of a usual search. For a vehicle that waits somewhere, `parked_at`, the same runs at the other end.
+- **On board.** The search asks the graphs only for trips that take a bicycle, and may also ride between two stops, up to 15 minutes.
+
+Without traffic a car beats everything else, so a plan would drive into the middle of the city and take the metro for one stop. Two rules keep it a way to a train: the car stays at least a third of the way from the destination, and it is not driven past it.
+
+A journey that leaves the vehicle near a stop has to be worth it: it must save time against the journeys on foot in the same answer. When none does, the core searches once more with rides half as long, because a long ride that arrives a little earlier can hide a short one that is the better offer. The way back is never dropped for being slow, since the traveller has to fetch the vehicle anyway.
+
 ## From on board
 
 With `on_board` the request names a trip instead of an origin. That one run becomes a line of its own, which begins at a stop that exists only for this search. Staying on, getting off and changing are then rides like any others, and the search needs no special case. If the vehicle should already have left its next stop, it is taken to be that much late from there on.
@@ -83,7 +95,7 @@ A call has 5 seconds. A network that fails is not asked again in this plan, and 
 
 ## The same train twice
 
-Networks overlap. The trains of South Tyrol are in the feed of the province and in the national one, sometimes with other times. TransitMesh merges nothing in advance. It compares when an answer is put together, and takes two departures for one train only when they have the same number, leave at most 2 minutes and 1 km apart and go the same way, because hiding a train is worse than showing it twice. The rules are in the [contract](../contracts.md#36-grpc-api), how they are applied is in the [README of the core](../../core/README.md#one-train-in-several-feeds).
+Networks overlap. A train can be in the feed of its region and in the national one, sometimes with other times. TransitMesh merges nothing in advance. It compares when an answer is put together, and takes two departures for one train only when they have the same number, leave at most 2 minutes and 1 km apart and go the same way, because hiding a train is worse than showing it twice. The rules are in the [contract](../contracts.md#36-grpc-api), how they are applied is in the [README of the core](../../core/README.md#one-train-in-several-feeds).
 
 ## Watching it work
 

@@ -1,0 +1,48 @@
+{
+  "request": {
+    "bbox": {
+      "minLon": 5.755,
+      "minLat": 49.505,
+      "maxLon": 5.785,
+      "maxLat": 49.525
+    },
+    "pageSize": 2
+  },
+  "response": {
+    "stations": [
+      {
+        "systemId": "vertuose",
+        "stationId": "stn_7ETnNmt9zunEbfMeBNkBEq",
+        "name": "PEM - Gare",
+        "lat": 49.512969,
+        "lon": 5.769733,
+        "vehicles": [
+          {
+            "mode": "MODE_BICYCLE",
+            "count": 5
+          }
+        ],
+        "freeDocks": 10,
+        "isRenting": true,
+        "isReturning": true
+      },
+      {
+        "systemId": "vertuose",
+        "stationId": "stn_EzGAWLAtCSkNSncUqyKDk9",
+        "name": "Mairie Herserange",
+        "lat": 49.518792,
+        "lon": 5.784818,
+        "vehicles": [
+          {
+            "mode": "MODE_BICYCLE",
+            "count": 2
+          }
+        ],
+        "freeDocks": 6,
+        "isRenting": true,
+        "isReturning": true
+      }
+    ],
+    "nextPageToken": "dmVydHVvc2UAc3RuX0V6R0FXTEF0Q1NrTlNuY1VxeUtEazk"
+  }
+}

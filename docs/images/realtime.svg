@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 300"><style>text{font-family:'Atkinson Hyperlegible Next','Helvetica Neue',Arial,sans-serif;font-size:16px}.b{font-weight:650}.m{font-family:'Atkinson Hyperlegible Mono',Menlo,Consolas,monospace;font-size:14.5px}.q{font-size:15px}path,line,polyline{fill:none}.box,.stop{stroke-width:2}.arrow{stroke-width:1.8}.walk{stroke-width:3;stroke-dasharray:0.1 7;stroke-linecap:round}.street{stroke-width:1.5}.n{stroke-width:5;stroke-linecap:round;stroke-linejoin:round}.bg,.box{fill:#ffffff}.area{fill:#f3f5f8}.box{stroke:#1a2230}.area{stroke:#dce1e8}text{fill:#1a2230}.q{fill:#566173}.arrow,.head{stroke:#1a2230}.walk{stroke:#566173}.street{stroke:#dce1e8}.stop{fill:#ffffff;stroke:#1a2230}.n1{stroke:#c43d50}.f1{fill:#c43d50}.n2{stroke:#007a86}.f2{fill:#007a86}.n3{stroke:#7b52ab}.f3{fill:#7b52ab}.n4{stroke:#a85f00}.f4{fill:#a85f00}.nq{stroke:#566173}.ni{stroke:#1554b5}text.on{fill:#ffffff}@media (prefers-color-scheme:dark){.bg,.box{fill:#14181f}.area{fill:#1d232c}.box{stroke:#e4e8ee}.area{stroke:#333c49}text{fill:#e4e8ee}.q{fill:#a3adbb}.arrow,.head{stroke:#e4e8ee}.walk{stroke:#a3adbb}.street{stroke:#333c49}.stop{fill:#14181f;stroke:#e4e8ee}.n1{stroke:#ff8c98}.f1{fill:#ff8c98}.n2{stroke:#56c5d0}.f2{fill:#56c5d0}.n3{stroke:#bb9af0}.f3{fill:#bb9af0}.n4{stroke:#f0b04f}.f4{fill:#f0b04f}.nq{stroke:#a3adbb}.ni{stroke:#93b8ff}text.on{fill:#14181f}}</style><rect width="880" height="300" class="bg"/>
+<text x="10" y="32" class="b">Real time</text>
+<text x="10" y="54" class="q">what the source says now</text>
+<path d="M230 36H860" class="street"/>
+<rect x="586" y="18" width="68" height="36" rx="6" class="f1"/>
+<text x="620" y="42" text-anchor="middle" class="b on">8:24</text>
+<text x="10" y="132" class="b">Timetable</text>
+<text x="10" y="154" class="q">as it was published</text>
+<path d="M230 136H860" class="street"/>
+<rect x="286" y="118" width="68" height="36" rx="6" class="box" stroke-dasharray="5 5" style="fill:none"/>
+<text x="320" y="142" class="q" text-anchor="middle">8:10</text>
+<rect x="486" y="118" width="68" height="36" rx="6" class="box"/>
+<text x="520" y="142" text-anchor="middle">8:20</text>
+<rect x="746" y="118" width="68" height="36" rx="6" class="box"/>
+<text x="780" y="142" text-anchor="middle">8:30</text>
+<text x="10" y="242" class="b">The search sees</text>
+<text x="10" y="264" class="q">both together</text>
+<path d="M230 246H860" class="street"/>
+<rect x="486" y="228" width="68" height="36" rx="6" class="box"/>
+<text x="520" y="252" text-anchor="middle">8:20</text>
+<rect x="586" y="228" width="68" height="36" rx="6" class="f1"/>
+<text x="620" y="252" text-anchor="middle" class="b on">8:24</text>
+<rect x="746" y="228" width="68" height="36" rx="6" class="box"/>
+<text x="780" y="252" text-anchor="middle">8:30</text>
+<path d="M320 116C320 60 420 34 582 36" class="walk"/>
+</svg>

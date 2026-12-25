@@ -114,15 +114,12 @@ class UsageTest(unittest.TestCase):
     def test_sharing_catalog_is_consistent(self):
         systems = feeds.load_catalog(os.path.join(REPO, feeds.SHARING_CATALOG))["systems"]
         self.assertEqual(len({s["id"] for s in systems}), 5)
-        with open(os.path.join(REPO, "docs", "data-licences.md"), encoding="utf-8") as f:
-            licences = f.read()
         for s in systems:
             feeds.check_feed(s)
             for key in ("name", "website", "operator", "area", "licence_name", "attribution", "notes"):
                 self.assertTrue(s[key], f"{s['id']}: {key}")
             for key in ("url", "licence_url"):
                 self.assertRegex(s[key], r"^https://[^@?]+$", s["id"])
-            self.assertIn(f"- `{s['id']}`: `{s['attribution']}`", licences)
 
     def test_venice_is_closed_to_bicycles_and_the_ways_to_it_are_open(self):
         with open(os.path.join(REPO, "feeds", "venice-no-bicycles.geojson"), encoding="utf-8") as f:
@@ -151,15 +148,15 @@ class UsageTest(unittest.TestCase):
         with open(os.path.join(REPO, rel), encoding="utf-8") as f:
             cat = json.load(f)
         self.assertEqual(len(cat["feeds"]), expected_count, rel)
-        with open(os.path.join(REPO, "docs", "data-licences.md"), encoding="utf-8") as f:
-            licences = f.read()
         self.assertLessEqual(set(cat.get("compose") or {}), {"file", "data_dir", "region", "project", "no_bicycles_file"}, rel)
         ids, ports, services, files = set(), set(), set(), set()
         for f in cat["feeds"]:
             feeds.check_feed(f)
             self.assertEqual(f.get("usage"), "open", f["id"])
-            self.assertIn(f"- `{f['id']}`: `{f['attribution']}`", licences)
-            self.assertIn(f["licence_url"], licences, f["id"])
+            # The graphs pass these on to every client: nothing else has them.
+            for key in ("licence_name", "attribution"):
+                self.assertTrue(f[key], f"{f['id']}: {key}")
+            self.assertRegex(f["licence_url"], r"^https?://", f["id"])
             self.assertNotIn("request_headers", f, f["id"])
             self.assertNotIn("terms", f, f["id"])
             self.assertNotIn("terms_url", f, f["id"])
@@ -186,6 +183,21 @@ class NetexTest(unittest.TestCase):
             self.assertIn("prepared: none (file used as published)", report)
             with open(source, "rb") as a, open(os.path.join(tmp, "gtfs/nx.zip"), "rb") as b:
                 self.assertEqual(a.read(), b.read())
+
+    def test_a_catalog_of_ones_own_needs_no_operator_and_no_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            texts = ("service", "feed_name", "licence_name", "licence_url", "attribution")
+            source = os.path.join(REPO, "graph/tests/fixtures/tiny-netex/shared.xml")
+            one = feed("nx", format="netex", url=f"file://{source}", file="data/nx.xml", **{k: k for k in texts})
+            catalog = os.path.join(tmp, "catalog.json")
+            with open(catalog, "w", encoding="utf-8") as f:
+                json.dump({"feeds": [one]}, f)
+            cmd = ["--catalog", catalog, "--data-dir", tmp, "gtfs", "--force", "--only", "nx"]
+            run = subprocess.run(
+                [sys.executable, os.path.join(SCRIPTS, "feeds.py"), *cmd], capture_output=True, text=True
+            )
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertTrue(os.path.exists(os.path.join(tmp, "nx.xml")))
 
     def test_page_instead_of_netex_is_not_kept(self):
         with tempfile.TemporaryDirectory() as tmp:

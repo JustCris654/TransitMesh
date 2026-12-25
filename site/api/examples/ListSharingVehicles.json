@@ -1,0 +1,42 @@
+{
+  "request": {
+    "bbox": {
+      "minLon": 5.755,
+      "minLat": 49.505,
+      "maxLon": 5.785,
+      "maxLat": 49.525
+    },
+    "pageSize": 2
+  },
+  "response": {
+    "vehicles": [
+      {
+        "lat": 49.515835,
+        "lon": 5.767309,
+        "rental": {
+          "systemId": "vertuose",
+          "systemName": "Vertuose",
+          "mode": "MODE_BICYCLE",
+          "vehicleId": "vhcl_EqfccJ32pzV8LoV7LnYCoF",
+          "motorized": true,
+          "rangeM": 47520,
+          "webUrl": "https://vertuose.ecovelo.mobi/#/trip/start"
+        }
+      },
+      {
+        "lat": 49.518792,
+        "lon": 5.784818,
+        "rental": {
+          "systemId": "vertuose",
+          "systemName": "Vertuose",
+          "mode": "MODE_BICYCLE",
+          "vehicleId": "vhcl_Gw5WoHxR4wP87fDJMMSVUi",
+          "motorized": true,
+          "rangeM": 69120,
+          "webUrl": "https://vertuose.ecovelo.mobi/#/trip/start"
+        }
+      }
+    ],
+    "nextPageToken": "dmVydHVvc2UAdmhjbF9HdzVXb0h4UjR3UDg3ZkRKTU1TVlVp"
+  }
+}

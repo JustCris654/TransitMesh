@@ -1,0 +1,83 @@
+{
+  "request": {},
+  "response": {
+    "bbox": {
+      "minLon": 5.5749071,
+      "minLat": 49.3820489,
+      "maxLon": 6.5340087,
+      "maxLat": 50.1852719
+    },
+    "timezone": "Europe/Berlin",
+    "feeds": [
+      {
+        "feedId": "luxembourg",
+        "name": "Luxembourg",
+        "validFrom": "2026-12-23",
+        "validTo": "2027-07-02",
+        "licence": {
+          "name": "CC0 1.0",
+          "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "attribution": "Administration des transports publics, Luxembourg"
+        },
+        "bbox": {
+          "minLon": 5.742422,
+          "minLat": 49.384246,
+          "maxLon": 6.514831,
+          "maxLat": 50.180615
+        },
+        "stopCount": 4976,
+        "modes": [
+          "MODE_BUS",
+          "MODE_TRAM"
+        ],
+        "connectedFeeds": [
+          "longwy"
+        ]
+      },
+      {
+        "feedId": "longwy",
+        "name": "TGL Longwy",
+        "validFrom": "2026-06-29",
+        "validTo": "2027-07-03",
+        "licence": {
+          "name": "Licence Ouverte 2.0",
+          "url": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+          "attribution": "TGL, réseau de transport du Grand Longwy"
+        },
+        "bbox": {
+          "minLon": 5.647135,
+          "minLat": 49.40398,
+          "maxLon": 5.9379,
+          "maxLat": 49.551195
+        },
+        "stopCount": 410,
+        "modes": [
+          "MODE_BUS"
+        ],
+        "connectedFeeds": [
+          "luxembourg"
+        ]
+      }
+    ],
+    "attributions": [
+      "© OpenStreetMap contributors (ODbL)",
+      "Administration des transports publics, Luxembourg"
+    ],
+    "ownVehicles": [
+      {
+        "mode": "MODE_BICYCLE",
+        "uses": [
+          "USE_WHOLE_WAY",
+          "USE_PARK"
+        ]
+      },
+      {
+        "mode": "MODE_SCOOTER",
+        "uses": [
+          "USE_WHOLE_WAY",
+          "USE_PARK"
+        ]
+      }
+    ]
+  }
+}
