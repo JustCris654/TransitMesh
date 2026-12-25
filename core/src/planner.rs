@@ -58,10 +58,14 @@ use crate::zones::zone_of_place;
 const MIN_HEADWAY_S: ServiceTime = 120;
 
 /// Hours of timetable that a search starts with: this, and some per metre
-/// between the two ends (30 km/h). Most plans need no more; asking for more of
-/// it later takes longer than having it from the start.
-const SPAN_S: ServiceTime = 5400;
+/// between the two ends (30 km/h). Most plans need no more, also for their later
+/// departures; asking for more of it later takes longer than having it from the start.
+const SPAN_S: ServiceTime = 3 * 3600;
 const SPAN_S_PER_M: f64 = 0.12;
+
+/// Hours of timetable added when they do not suffice. The search starts again then, so
+/// it is better to do it once.
+const MORE_SPAN_S: ServiceTime = 2 * 3600;
 
 /// An option may arrive this much after the fastest one for every change it has
 /// less.
@@ -1893,7 +1897,7 @@ impl Planner {
             if known >= needed.min(end) {
                 break;
             }
-            let stops = store.extend(&self.stops, needed.min(end));
+            let stops = store.extend(&self.stops, needed.max(known + MORE_SPAN_S).min(end));
             self.fetch(&stops, Some(known), store, pg, stats).await?;
         }
         let found = there.found();

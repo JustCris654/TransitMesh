@@ -2482,7 +2482,7 @@ Per `POST /plan` (departure resolved to local service date `D` and time `t`):
    With `on_board` there are only egress stops: one `GET /v1/trips/{trip_id}`
    tells the stops of the vehicle, and round 1 is the ride on it.
 2. Round 1: `POST /v1/patterns-by-stops` with the access stops, `date = D`,
-   and a window from `t` that covers a trip of this distance (1.5 h plus the
+   and a window from `t` that covers a trip of this distance (3 h plus the
    distance at 30 km/h).
 3. Round k > 1: one more `POST /v1/patterns-by-stops` with the stops marked in
    round k-1 whose patterns are not yet known in this search, passing the
