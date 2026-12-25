@@ -6,7 +6,7 @@ import { geocoder } from './api/geocoder.ts'
 import { CoverageLegend } from './components/coverage-legend.tsx'
 import { Credits } from './components/credits.tsx'
 import { GuidanceBoundary } from './components/guidance/boundary.tsx'
-import { MapView } from './components/map-view.tsx'
+import { fitItinerary, MapView } from './components/map-view.tsx'
 import { PlannerForm } from './components/planner-form.tsx'
 import { ResultsPanel } from './components/results-panel.tsx'
 import { useAddressNames } from './hooks/use-address-names.ts'
@@ -222,6 +222,7 @@ export function App() {
   }
 
   function handleOpenItinerary(key: string) {
+    if (map && selectedItinerary && key === selectedKey) fitItinerary(map, selectedItinerary)
     setSelectedKey(key)
     setIsDetailOpen(true)
   }
