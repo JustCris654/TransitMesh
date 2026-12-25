@@ -1,5 +1,5 @@
-// Asks a running core for the answers of the examples again, with grpcurl:
-// `node api/record.mjs 127.0.0.1:8080`. The core is the one of docs/index.md.
+// Refresh the example responses with grpcurl against the core from docs/index.md.
+// Run `node api/record.mjs 127.0.0.1:8080`.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -11,7 +11,7 @@ const protoDir = join(here, '../../proto/transitmesh/v1')
 const { services } = readProto(Object.fromEntries(readdirSync(protoDir).map((f) => [f, readFileSync(join(protoDir, f), 'utf8')])))
 const LONGEST_LIST = 2
 
-/** An answer that can be read: two items of each list, and the start of each line. */
+/** Shorten lists and encoded polylines for display in the API reference. */
 function shorten(value, key) {
   if (key === 'points') return value.length > 24 ? `${value.slice(0, 24)}...` : value
   if (Array.isArray(value)) return value.slice(0, key === 'legs' || key === 'steps' ? 4 : LONGEST_LIST).map((v) => shorten(v))

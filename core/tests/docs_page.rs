@@ -31,7 +31,7 @@ async fn serves_the_page_and_the_api_description() {
     // their names in the descriptor set.
     for part in [
         "PlannerService",
-        "The best journeys between two points.",
+        "Itineraries for the requested journey",
         "MobilityService",
         "One stop, with the routes that serve it",
     ] {
