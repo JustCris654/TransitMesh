@@ -46,7 +46,7 @@ const SECTIONS = [
       ['docs/internals/index.md', 'Architecture'],
       ['docs/internals/plan-in-motion.md', 'Journey search in motion'],
       ['docs/internals/search.md', 'Search algorithm'],
-      ['docs/internals/graphs.md', 'Timetable import'],
+      ['docs/internals/graphs.md', 'Timetables and real-time updates'],
       ['docs/internals/streets.md', 'Streets and vehicles'],
       ['docs/internals/hot-reload.md', 'Graph registration and hot reload'],
       ['docs/internals/performance.md', 'Performance and memory'],
