@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use common::*;
 use serde_json::{json, Value};
 use tm_contract::mobility::TripsResponse;
-use tm_graph::{app, AppState, Feed, FeedMeta};
+use tm_graph::{app, AppState};
 
 const ODD_STOP: &str = "S/1 ?&#%+è";
 const ODD_STOP_PATH: &str = "S%2F1%20%3F%26%23%25%2B%C3%A8";
@@ -22,28 +22,22 @@ fn mobility_app() -> axum::Router {
 }
 
 fn load_mobility_app() -> axum::Router {
-    let dir = copy_fixture("mobility");
-    let append = |file: &str, rows: &str| {
-        let path = dir.join(file);
-        let text = std::fs::read_to_string(&path).unwrap();
-        std::fs::write(&path, format!("{}\n{rows}", text.trim_end())).unwrap();
+    let stops = |text: String| format!("{}\n{ODD_STOP},Odd,45.49,12.25,,,\n", text.trim_end());
+    let times = |text: String| {
+        format!(
+            "{}\n{ODD_TRIP},07:00:00,07:01:00,{ODD_STOP},1,\n{ODD_TRIP},07:10:00,07:10:00,B,2,\n\
+             {ODD_TRIP},07:20:00,07:20:00,{ODD_STOP},3,\n",
+            text.trim_end()
+        )
     };
-    append("stops.txt", &format!("{ODD_STOP},Odd,45.49,12.25,,,\n"));
-    append(
-        "stop_times.txt",
-        &format!(
-            "{ODD_TRIP},07:00:00,07:01:00,{ODD_STOP},1,\n{ODD_TRIP},07:10:00,07:10:00,B,2,\n\
-             {ODD_TRIP},07:20:00,07:20:00,{ODD_STOP},3,\n"
-        ),
-    );
-    let trips = std::fs::read_to_string(dir.join("trips.txt")).unwrap();
-    let mut trips: Vec<String> = trips.lines().map(|l| format!("{l},")).collect();
-    trips[0] += "trip_short_name";
-    trips.push(format!("X9,WK,{ODD_TRIP},Loop,,,,9001"));
-    std::fs::write(dir.join("trips.txt"), trips.join("\n")).unwrap();
-    let feed = Feed::load(&dir, FeedMeta::new("tiny"));
-    std::fs::remove_dir_all(&dir).unwrap();
-    app(AppState::ready(feed.unwrap()))
+    let trips = |text: String| {
+        let mut trips: Vec<String> = text.lines().map(|l| format!("{l},")).collect();
+        trips[0] += "trip_short_name";
+        trips.push(format!("X9,WK,{ODD_TRIP},Loop,,,,9001"));
+        trips.join("\n")
+    };
+    let feed = load_edited(&[("stops.txt", &stops), ("stop_times.txt", &times), ("trips.txt", &trips)]);
+    app(AppState::ready(feed))
 }
 
 /// Follows the `after` cursor to the end, `limit` trips at a time.
@@ -245,19 +239,13 @@ async fn stop_detail_has_routes_and_departures_of_the_day() {
 
 #[tokio::test]
 async fn a_bus_that_stands_at_a_stop_leaves_it_once() {
-    let dir = copy_fixture("standing");
-    let path = dir.join("stop_times.txt");
-    let text = std::fs::read_to_string(&path).unwrap();
     // After B at 08:10, B twice again, then B only to get off. C, the end, twice.
     let end = "R1_SA_0800,08:20:00,08:20:00,C,3,\n";
     let stands = "R1_SA_0800,08:11:00,08:11:00,B,3,\nR1_SA_0800,08:12:00,08:12:00,B,4,\n\
                   R1_SA_0800,08:13:00,08:13:00,B,5,,1\nR1_SA_0800,08:20:00,08:20:00,C,6,\n\
                   R1_SA_0800,08:20:00,08:20:00,C,7,\n";
-    assert!(text.contains(end));
-    std::fs::write(&path, text.replace(end, stands)).unwrap();
-    let feed = Feed::load(&dir, FeedMeta::new("tiny"));
-    std::fs::remove_dir_all(&dir).unwrap();
-    let app = app(AppState::ready(feed.unwrap()));
+    let feed = load_edited(&[("stop_times.txt", &|text| text.replace(end, stands))]);
+    let app = app(AppState::ready(feed));
 
     for (stop, expected) in [("B", vec![hm(8, 12)]), ("C", vec![])] {
         let (_, body) = get(&app, &format!("/v1/stops/{stop}?date=2026-12-05")).await;

@@ -1,14 +1,18 @@
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use axum::{
     body::Body,
     http::{Request, StatusCode},
     Router,
 };
-use tm_contract::graph::PatternsByStopsResponse;
-use tm_graph::{app, AppState, Feed, FeedMeta};
+use chrono::{Datelike, NaiveDate, Weekday};
+use tm_contract::graph::{
+    PatternsByStopsRequest, PatternsByStopsResponse, TripSegment, TripSegmentRef, TripSegmentsRequest,
+};
+use tm_graph::{app, query, AppState, Feed, FeedMeta};
 use serde_json::Value;
 use tower::ServiceExt;
 
@@ -21,14 +25,33 @@ pub fn load_fixture() -> Feed {
 }
 
 /// A copy of the fixture to change; the test removes it.
-pub fn copy_fixture(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("tm-graph-{name}-{}", std::process::id()));
+pub fn copy_fixture() -> PathBuf {
+    static COPIES: AtomicU32 = AtomicU32::new(0);
+    let n = COPIES.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("tm-graph-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for entry in std::fs::read_dir(fixture_dir()).unwrap() {
         let entry = entry.unwrap();
         std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
     }
     dir
+}
+
+/// New text of a file of the fixture, from the old one.
+pub type Edit<'a> = (&'a str, &'a dyn Fn(String) -> String);
+
+/// The fixture with some of its files changed.
+pub fn load_edited(edits: &[Edit]) -> Feed {
+    let dir = copy_fixture();
+    for (file, edit) in edits {
+        let old = std::fs::read_to_string(dir.join(file)).unwrap();
+        let new = edit(old.clone());
+        assert_ne!(old, new, "{file}");
+        std::fs::write(dir.join(file), new).unwrap();
+    }
+    let feed = Feed::load(&dir, FeedMeta::new("tiny"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    feed.unwrap()
 }
 
 pub fn fixture_app() -> Router {
@@ -65,6 +88,61 @@ pub async fn post_raw(app: &Router, uri: &str, body: impl Into<Body>) -> (Status
 
 pub async fn post(app: &Router, uri: &str, body: Value) -> (StatusCode, Value) {
     post_raw(app, uri, body.to_string()).await
+}
+
+/// The first Monday that has the day before it in the timetable too.
+pub fn first_monday(feed: &Feed) -> NaiveDate {
+    let mut days = feed.info.valid_from.iter_days().skip(1);
+    days.find(|day| day.weekday() == Weekday::Mon).unwrap()
+}
+
+/// What a search gets from these stops between `from` and `to`, checked.
+pub fn patterns_of(
+    feed: &Feed,
+    stop_ids: Vec<String>,
+    date: NaiveDate,
+    (from_time, to_time): (i32, i32),
+) -> PatternsByStopsResponse {
+    let request = PatternsByStopsRequest {
+        stop_ids,
+        date,
+        from_time,
+        to_time,
+        exclude_pattern_ids: Vec::new(),
+        alighting: false,
+        realtime_version: None,
+        bicycles: false,
+    };
+    let response = query::patterns_by_stops(feed, None, &request).unwrap();
+    assert_pattern_invariants(&response);
+    response
+}
+
+/// The first trip of each of the first patterns, from its first to its last stop.
+pub fn whole_rides(feed: &Feed, response: &PatternsByStopsResponse) -> Vec<TripSegment> {
+    let ride = |p: &tm_contract::graph::Pattern| TripSegmentRef {
+        trip_id: p.trips[0].trip_id.clone(),
+        service_date: None,
+        from_index: 0,
+        to_index: p.stop_ids.len() as u32 - 1,
+    };
+    let request = TripSegmentsRequest {
+        segments: response.patterns.iter().take(10).map(ride).collect(),
+        realtime_version: None,
+    };
+    query::trip_segments(feed, None, &request).unwrap().segments
+}
+
+pub fn stops_near(feed: &Feed, (lat, lon): (f64, f64), radius_m: f64) -> Vec<String> {
+    let stops = feed.boarding_stops.iter().map(|&s| &feed.stops[s as usize].stop);
+    stops
+        .filter(|s| {
+            let dx = (s.lon - lon) * lat.to_radians().cos() * 111_320.0;
+            let dy = (s.lat - lat) * 111_320.0;
+            (dx * dx + dy * dy).sqrt() <= radius_m
+        })
+        .map(|s| s.stop_id.clone())
+        .collect()
 }
 
 /// Asserts the error body shape and returns the code.
@@ -135,7 +213,7 @@ pub fn assert_pattern_invariants(response: &PatternsByStopsResponse) {
                 a.trip_id
             );
         }
-        let mut seen: Vec<(&str, chrono::NaiveDate)> = pattern
+        let mut seen: Vec<(&str, NaiveDate)> = pattern
             .trips
             .iter()
             .map(|t| (t.trip_id.as_str(), t.service_date))
@@ -160,7 +238,7 @@ pub async fn assert_departures_are_those_of_the_stops(
     midnight: i64,
     stop_ids: &[&str],
 ) {
-    let date: chrono::NaiveDate = date.parse().unwrap();
+    let date: NaiveDate = date.parse().unwrap();
     let mut timetables: Vec<Vec<(i64, Value)>> = Vec::new();
     for stop_id in stop_ids {
         let mut timetable = Vec::new();

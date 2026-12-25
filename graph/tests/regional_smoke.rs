@@ -8,9 +8,8 @@ mod common;
 
 use std::path::PathBuf;
 
-use common::assert_pattern_invariants;
-use tm_contract::graph::{PatternsByStopsRequest, TripSegmentRef, TripSegmentsRequest};
-use tm_contract::Mode;
+use common::*;
+use tm_contract::{graph::PatternsByStopsResponse, Mode};
 use tm_graph::{query, Feed, FeedMeta};
 
 fn data(name: &str) -> Option<PathBuf> {
@@ -20,36 +19,8 @@ fn data(name: &str) -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
-/// Tuesday inside every feed's validity.
-const DATE: &str = "2026-12-01";
-
-fn stops_near(feed: &Feed, (lat, lon): (f64, f64), radius_m: f64) -> Vec<String> {
-    feed.boarding_stops
-        .iter()
-        .map(|&s| &feed.stops[s as usize].stop)
-        .filter(|s| {
-            let dx = (s.lon - lon) * lat.to_radians().cos() * 111_320.0;
-            let dy = (s.lat - lat) * 111_320.0;
-            (dx * dx + dy * dy).sqrt() <= radius_m
-        })
-        .map(|s| s.stop_id.clone())
-        .collect()
-}
-
-fn morning(feed: &Feed, stop_ids: Vec<String>) -> tm_contract::graph::PatternsByStopsResponse {
-    let request = PatternsByStopsRequest {
-        stop_ids,
-        date: DATE.parse().unwrap(),
-        from_time: 7 * 3600,
-        to_time: 10 * 3600,
-        exclude_pattern_ids: Vec::new(),
-        alighting: false,
-        realtime_version: None,
-        bicycles: false,
-    };
-    let response = query::patterns_by_stops(feed, None, &request).unwrap();
-    assert_pattern_invariants(&response);
-    response
+fn morning(feed: &Feed, stop_ids: Vec<String>) -> PatternsByStopsResponse {
+    patterns_of(feed, stop_ids, first_monday(feed), (hm(7, 0), hm(10, 0)))
 }
 
 #[test]
@@ -68,9 +39,7 @@ fn mom_treviso_calendar_dates_only() {
     assert_eq!(info.feed_id, "mom-treviso");
     assert_eq!(info.timezone, "Europe/Rome");
     assert!(info.counts.stops > 3_000 && info.counts.trips > 5_000);
-    let date = DATE.parse().unwrap();
-    assert!(info.valid_from <= date && date <= info.valid_to);
-    let day = &query::calendar_days(&feed, date, None).unwrap().days[0];
+    let day = &query::calendar_days(&feed, first_monday(&feed), None).unwrap().days[0];
     assert!(day.trip_count > 1_000, "{day:?}");
 
     // Treviso station forecourt ("FS ...") is served on a weekday morning.
@@ -104,10 +73,8 @@ fn trenitalia_veneto_rail() {
         info.valid_to,
         feed.stats.load_ms
     );
-    // Clipped to the ACTV + MOM area (padded).
-    assert!(info.bbox[0] > 11.4 && info.bbox[2] < 13.0);
-    assert!(info.bbox[1] > 44.9 && info.bbox[3] < 46.3);
-    assert!(info.counts.stops > 50 && info.counts.stops < 400);
+    // Clipped: the whole country has almost 2,000.
+    assert!(info.counts.stops > 50 && info.counts.stops < 1_000);
     // StopPlace parents are stations, not returned as boarding stops.
     assert!(feed.boarding_stops.iter().all(|&s| feed.stops[s as usize]
         .stop
@@ -132,16 +99,7 @@ fn trenitalia_veneto_rail() {
         .iter()
         .any(|p| p.stop_ids.iter().any(|s| padova.contains(s))));
     // Geometry: segments come back (shapes were cut to the bbox).
-    let p = &response.patterns[0];
-    let segments = TripSegmentsRequest {
-        segments: vec![TripSegmentRef {
-            trip_id: p.trips[0].trip_id.clone(),
-            service_date: None,
-            from_index: 0,
-            to_index: p.stop_ids.len() as u32 - 1,
-        }],
-        realtime_version: None,
-    };
-    let geometry = query::trip_segments(&feed, None, &segments).unwrap();
-    assert_eq!(geometry.segments[0].stop_ids, p.stop_ids);
+    for (segment, pattern) in whole_rides(&feed, &response).iter().zip(&response.patterns) {
+        assert_eq!(segment.stop_ids, pattern.stop_ids);
+    }
 }

@@ -5,9 +5,8 @@ mod common;
 
 use std::path::PathBuf;
 
-use common::assert_pattern_invariants;
-use tm_contract::graph::{PatternsByStopsRequest, TripSegmentRef, TripSegmentsRequest};
-use tm_graph::{query, Feed, FeedMeta};
+use common::*;
+use tm_graph::{Feed, FeedMeta};
 
 fn actv_path() -> Option<PathBuf> {
     let path = std::env::var_os("TM_GTFS_PATH")
@@ -44,21 +43,10 @@ fn actv_feed_loads_and_answers() {
 
     assert_stored_patterns_never_overtake(&feed);
 
-    // Weekday morning around Mestre station, on a Monday whose Sunday is in the feed.
-    let date = first_weekday_on_or_after(info.valid_from.succ_opt().unwrap(), chrono::Weekday::Mon);
-    let stop_ids = nearest_stops(&feed, MESTRE_STATION, 50);
-    let request = PatternsByStopsRequest {
-        stop_ids,
-        date,
-        from_time: 7 * 3600,
-        to_time: 9 * 3600,
-        exclude_pattern_ids: Vec::new(),
-        alighting: false,
-        realtime_version: None,
-        bicycles: false,
-    };
-    let response = query::patterns_by_stops(&feed, None, &request).unwrap();
-    assert_pattern_invariants(&response);
+    // Weekday morning around Mestre station.
+    let date = first_monday(&feed);
+    let stop_ids = stops_near(&feed, MESTRE_STATION, 700.0);
+    let response = patterns_of(&feed, stop_ids.clone(), date, (hm(7, 0), hm(9, 0)));
     assert!(
         response.patterns.len() > 10,
         "{} patterns",
@@ -67,13 +55,7 @@ fn actv_feed_loads_and_answers() {
     assert!(response.unknown_stop_ids.is_empty());
 
     // Just after midnight: trips of the previous service date shifted by -24 h.
-    let night = PatternsByStopsRequest {
-        from_time: 0,
-        to_time: 2 * 3600,
-        ..request.clone()
-    };
-    let response = query::patterns_by_stops(&feed, None, &night).unwrap();
-    assert_pattern_invariants(&response);
+    let response = patterns_of(&feed, stop_ids, date, (0, hm(2, 0)));
     let previous_day = date.pred_opt().unwrap();
     assert!(
         response
@@ -85,26 +67,8 @@ fn actv_feed_loads_and_answers() {
     );
 
     // Full-length geometry of a few returned trips follows ACTV shapes.
-    let segments: Vec<TripSegmentRef> = response
-        .patterns
-        .iter()
-        .take(10)
-        .map(|p| TripSegmentRef {
-            trip_id: p.trips[0].trip_id.clone(),
-            service_date: None,
-            from_index: 0,
-            to_index: p.stop_ids.len() as u32 - 1,
-        })
-        .collect();
-    let request = TripSegmentsRequest {
-        segments,
-        realtime_version: None,
-    };
-    let geometry = query::trip_segments(&feed, None, &request).unwrap();
-    assert!(
-        geometry.segments.iter().all(|s| s.from_shape),
-        "ACTV trips all have shapes"
-    );
+    let rides = whole_rides(&feed, &response);
+    assert!(rides.iter().all(|s| s.from_shape), "ACTV trips all have shapes");
 }
 
 fn assert_stored_patterns_never_overtake(feed: &Feed) {
@@ -118,30 +82,4 @@ fn assert_stored_patterns_never_overtake(feed: &Feed) {
             );
         }
     }
-}
-
-fn first_weekday_on_or_after(
-    date: chrono::NaiveDate,
-    weekday: chrono::Weekday,
-) -> chrono::NaiveDate {
-    use chrono::Datelike;
-    date.iter_days().find(|d| d.weekday() == weekday).unwrap()
-}
-
-fn nearest_stops(feed: &Feed, (lat, lon): (f64, f64), count: usize) -> Vec<String> {
-    let mut stops: Vec<(f64, &str)> = feed
-        .boarding_stops
-        .iter()
-        .map(|&s| {
-            let stop = &feed.stops[s as usize].stop;
-            let dx = (stop.lon - lon) * lat.to_radians().cos();
-            ((dx * dx + (stop.lat - lat).powi(2)), stop.stop_id.as_str())
-        })
-        .collect();
-    stops.sort_by(|a, b| a.0.total_cmp(&b.0));
-    stops
-        .into_iter()
-        .take(count)
-        .map(|(_, id)| id.to_string())
-        .collect()
 }

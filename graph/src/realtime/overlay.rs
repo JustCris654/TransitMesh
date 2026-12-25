@@ -140,15 +140,14 @@ pub struct Overlay {
 }
 
 impl Overlay {
-    /// `before` are the overlays kept until now, the current one first.
+    /// `before` is the current one.
     pub fn build(
         feed: &Feed,
         snapshots: &[Arc<Snapshot>],
-        before: &[Arc<Overlay>],
+        before: Option<&Overlay>,
         version: u32,
         now: DateTime<Utc>,
     ) -> Overlay {
-        let before = before.first().map(Arc::as_ref);
         let clock = Clock {
             tz: feed.tz(),
             now,
@@ -420,8 +419,7 @@ fn read_run(
             let place = seen.map(|&(_, place)| place);
             let before = before.and_then(|o| o.last_known(&run.trip_id, date));
             let before = before.filter(|b| b.trip == run.trip);
-            let rec = &feed.trips[trip as usize];
-            let (pattern, row) = (&feed.patterns[rec.pattern as usize], rec.row as usize);
+            let (pattern, row) = feed.timetable(trip);
             let planned = pattern.departures(row);
             let now = (clock.now.timestamp() - clock.start_of(date)) as ServiceTime;
             // Before its planned departure only the position tells that a run has left.
@@ -469,7 +467,7 @@ fn find_run(feed: &Feed, clock: &Clock, r: &TripRef) -> Option<(u32, NaiveDate)>
     let trip = |t: u32| &feed.trips[t as usize];
     let runs_on = |t: u32, date| feed.calendar.runs_on(trip(t).service, date);
     let times = |t: u32| {
-        let (pattern, row) = (&feed.patterns[trip(t).pattern as usize], trip(t).row as usize);
+        let (pattern, row) = feed.timetable(t);
         (pattern.first_departure(row), pattern.last_arrival(row))
     };
     // Seconds from now to the run: 0 when it is under way.
@@ -487,7 +485,7 @@ fn find_run(feed: &Feed, clock: &Clock, r: &TripRef) -> Option<(u32, NaiveDate)>
         }
         // Without a known id the rest must name one trip.
         let start = r.start_time?;
-        let route = route_index(feed, r.route_id.as_deref()?)?;
+        let route = feed.route_index(r.route_id.as_deref()?)?;
         let trips = &feed.route_trips[route as usize];
         let is_direction =
             |t: u32| r.direction_id.is_none() || trip(t).direction_id == r.direction_id;
@@ -550,7 +548,7 @@ fn wire_vehicle(
         Some((id, feed.trips[trip as usize].route, None))
     });
     let route = found.map(|(_, route, _)| route);
-    let stated = || route_index(feed, v.trip.as_ref()?.route_id.as_deref()?);
+    let stated = || feed.route_index(v.trip.as_ref()?.route_id.as_deref()?);
     wire::Vehicle {
         vehicle_id: v.vehicle_id.clone(),
         label: v.label.clone(),
@@ -567,20 +565,13 @@ fn wire_vehicle(
     }
 }
 
-fn route_index(feed: &Feed, route_id: &str) -> Option<u32> {
-    let found = feed
-        .routes
-        .binary_search_by(|r| r.route_id.as_str().cmp(route_id));
-    found.ok().map(|r| r as u32)
-}
-
 fn is_ferry(feed: &Feed, route: u32) -> bool {
     feed.routes[route as usize].mode == Mode::Ferry
 }
 
 fn timetable_run(feed: &Feed, index: u32, date: NaiveDate) -> Run {
     let trip = &feed.trips[index as usize];
-    let (pattern, row) = (&feed.patterns[trip.pattern as usize], trip.row as usize);
+    let (pattern, row) = feed.timetable(index);
     Run {
         trip_id: trip.trip_id.clone(),
         date,
@@ -610,8 +601,8 @@ fn cancel(run: &mut Run) {
 /// A run that its source has lost while it waits at its first stop: it leaves in a minute.
 fn wait_at_first_stop(feed: &Feed, clock: &Clock, run: &mut Run) {
     let (Some(trip), Some((_, place))) = (run.trip, &run.seen) else { return };
-    let trip = &feed.trips[trip as usize];
-    let planned = feed.patterns[trip.pattern as usize].first_departure(trip.row as usize);
+    let (pattern, row) = feed.timetable(trip);
+    let planned = pattern.first_departure(row);
     let on_clock = |at: i64| (at - clock.start_of(run.date)) as ServiceTime;
     let now = on_clock(clock.now.timestamp());
     let is_waiting = run.reached == 0
@@ -633,10 +624,9 @@ fn wait_at_first_stop(feed: &Feed, clock: &Clock, run: &mut Run) {
 
 /// Whether the timetable still tells when and where the run stops.
 fn is_on_time(feed: &Feed, run: &Run) -> bool {
-    let Some(trip) = run.trip.map(|t| &feed.trips[t as usize]) else {
+    let Some((pattern, row)) = run.trip.map(|t| feed.timetable(t)) else {
         return false;
     };
-    let (pattern, row) = (&feed.patterns[trip.pattern as usize], trip.row as usize);
     !run.stop_states.contains(&RealtimeState::Canceled)
         && run.stops == pattern.stops
         && run.arrivals == pattern.arrivals(row)
@@ -668,9 +658,9 @@ fn place_of(
 ) -> Option<Place> {
     let seen_at = vehicle.measured_at.min(clock.now.timestamp()) - clock.start_of(date);
     let seen_at = seen_at as ServiceTime;
+    let (pattern, row) = feed.timetable(trip);
     let trip = &feed.trips[trip as usize];
-    let pattern = &feed.patterns[trip.pattern as usize];
-    let planned = pattern.departures(trip.row as usize);
+    let planned = pattern.departures(row);
     let known = before.and_then(|o| o.last_known(&trip.trip_id, date));
     let known = known.filter(|k| k.stops.len() == planned.len());
     let last = known.and_then(|k| k.seen.as_ref());
@@ -734,7 +724,7 @@ fn place_of(
         let time = if next == 0 {
             fastest
         } else {
-            let time = pattern.arrivals(trip.row as usize)[next] - planned[next - 1];
+            let time = pattern.arrivals(row)[next] - planned[next - 1];
             f64::from(time) * to(next) / (to(next) + to(next - 1)).max(1.0)
         };
         seen_at + time.clamp(fastest.min(60.0), fastest.max(60.0)) as ServiceTime
@@ -1009,7 +999,7 @@ fn added_run(feed: &Feed, clock: &Clock, update: &TripUpdate) -> Option<Run> {
     let planned = feed.trip_by_id.get(&trip_id);
     let planned = planned.map(|&t| &feed.trips[t as usize]);
     let route = match &update.trip.route_id {
-        Some(id) => route_index(feed, id)?,
+        Some(id) => feed.route_index(id)?,
         None => planned?.route,
     };
     let at = |prediction| match prediction {
