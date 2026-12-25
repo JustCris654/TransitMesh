@@ -448,7 +448,10 @@ def download(feed, url, data_dir, outputs, known=None):
 
 
 def check_file(feed, path):
-    return validate_netex(path) if is_netex(feed) else validate(path)
+    try:
+        return validate_netex(path) if is_netex(feed) else validate(path)
+    except UNREADABLE + (gzip.BadGzipFile, EOFError) as e:
+        raise FeedError(f"cannot read {path}: {e}") from e
 
 
 def set_bicycles(source, target, rules):
