@@ -11,12 +11,14 @@ export function ItineraryList({
   itineraries,
   selectedItinerary,
   referenceDate,
+  arrivalLimitMs,
   onOpen,
 }: {
   itineraries: Itinerary[]
   /** The one drawn on the map. */
   selectedItinerary: Itinerary | null
   referenceDate: string | null
+  arrivalLimitMs: number | null
   onOpen: (key: string) => void
 }) {
   return (
@@ -27,6 +29,7 @@ export function ItineraryList({
           <li key={key}>
             <button type="button" className="itinerary-card" aria-current={itinerary === selectedItinerary || undefined} onClick={() => onOpen(key)}>
               <ItinerarySummary itinerary={itinerary} referenceDate={referenceDate} />
+              {arrivalLimitMs !== null && Date.parse(itinerary.arrival) > arrivalLimitMs && <span className="alert-count">dopo l'orario richiesto</span>}
               <LegChips legs={itinerary.legs} />
               {itinerary.legs.some((leg) => leg.tight_change) && <span className="alert-count">Cambio stretto</span>}
               <AlertCount count={collectAlerts(itinerary.legs).length} />
