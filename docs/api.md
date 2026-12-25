@@ -44,11 +44,11 @@ For an app, generate the client from the proto files with the tools of your lang
 
 ## Pages
 
-A list comes in pages. Send the `next_page_token` of an answer as `page_token` of the next request, with the other fields unchanged, until it comes back empty. A token stays valid when a network changes.
+A list comes in pages. Send the `next_page_token` of an answer as `page_token` of the next request, with the other fields unchanged, until it comes back empty. A token usually stays valid when a network changes. `ListRouteTrips` can refuse one with `INVALID_ARGUMENT` when the line has other trips now: start again from the first page. The [contract](contracts.md#36-grpc-api) has the rule.
 
 ## Errors
 
-A call that fails has a gRPC status, and in the trailer `tm-error-code` the [code of the error](contracts.md#11-errors), which says more:
+A call that fails has a gRPC status, and in the trailer `tm-error-code` the [code of the error](contracts.md#11-errors), which says more. An error of gRPC itself has only the status: a call that takes longer than its own `grpc-timeout`, a message that is too large or cannot be decoded, a method that does not exist ([contract](contracts.md#36-grpc-api)).
 
 - `INVALID_ARGUMENT`, `invalid_request`: a field is missing, malformed or out of range.
 - `NOT_FOUND`, `not_found`: there is no such stop, line, trip or network.

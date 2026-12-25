@@ -4,7 +4,7 @@ The core has one street network, built from an extract of OpenStreetMap when it 
 
 ## The network
 
-The map has a node wherever a street bends. A search cares only about the places where there is a choice, so the core keeps junctions as vertices and stores the bends in between as the shape of an edge. For north-east Italy that turns 15.7 million nodes into 2.3 million vertices and 3.0 million edges, and the way on the map stays exact.
+The map has a node wherever a street bends. A search cares only about the places where there is a choice, so the core keeps junctions as vertices and stores the bends in between as the shape of an edge. For a region with some large towns that turns 15.7 million nodes into 2.3 million vertices and 3.0 million edges, and the way on the map stays exact.
 
 One network serves everybody. Each edge says in 10 bits who may use it, in which direction and how fast, next to its length in the same 32-bit word. A search for a bicycle and one for a car read the same data with other eyes.
 
