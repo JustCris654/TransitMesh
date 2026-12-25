@@ -267,10 +267,6 @@ export function App() {
     if (planState.status === 'success') guidance.start({ itinerary, request: { ...planState.request, own_vehicle: undefined }, timeZone, isResumed: false })
   }
 
-  function handleRetry() {
-    if (planState.status !== 'idle') runSearch(planState.request)
-  }
-
   return (
     <div className="app">
       <MapView
@@ -350,8 +346,6 @@ export function App() {
               sampleTrips={sampleTrips}
               feeds={feeds}
               validity={validity}
-              // The error box of a refused search already names the valid dates.
-              showValidityWarning={planState.status !== 'error'}
               // The warnings under the results name them too.
               showMissingNetworks={planState.status !== 'success'}
               getSearchScope={getSearchScope}
@@ -376,7 +370,6 @@ export function App() {
                 isMock={apiClient.config.isMockEnabled}
                 onOpen={handleOpenItinerary}
                 onBack={() => setIsDetailOpen(false)}
-                onRetry={handleRetry}
                 onStart={handleStart}
                 onGoBack={handleGoBack}
                 onMore={(direction) => void searchMore({ current: planState, direction, timeZone })}

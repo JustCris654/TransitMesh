@@ -25,7 +25,6 @@ export interface ResultsPanelProps {
   /** Select an itinerary and show its steps. */
   onOpen: (key: string) => void
   onBack: () => void
-  onRetry: () => void
   /** Start the guidance of an itinerary. */
   onStart: (itinerary: Itinerary) => void
   /** Look for the way back to the own vehicle, where an itinerary leaves it. */
@@ -45,7 +44,6 @@ export function ResultsPanel({
   isMock,
   onOpen,
   onBack,
-  onRetry,
   onStart,
   onGoBack,
   onMore,
@@ -73,7 +71,7 @@ export function ResultsPanel({
         <strong>{title}</strong>
         {hint && <span>{hint}</span>}
         {isRetryable && (
-          <button type="button" className="button button--ghost" onClick={onRetry}>
+          <button type="submit" form="planner" className="button button--ghost">
             Riprova
           </button>
         )}
