@@ -301,8 +301,12 @@ async fn predictions_follow_the_specification() {
                 update("R1_0810_FAST", Some(DATE), vec![call(2, at(hm(8, 50))), call(3, None)]),
                 // Late at A, nothing for B, nearly on time at C.
                 update("R1_0805_SLOW", Some(DATE), vec![call(1, delay(1500)), call(3, delay(120))]),
-                // A time that no trip can have.
-                update("R1_0900", Some(DATE), vec![call(10, Some(Prediction::At(0)))]),
+                // An impossible time at B does not end the delay from A.
+                update(
+                    "R1_0900",
+                    Some(DATE),
+                    vec![call(10, delay(300)), call(20, at(hm(33, 10)))],
+                ),
                 // By route and start, as the feed does not have the id. By
                 // stop, with one stop left to serve.
                 TripUpdate {
@@ -339,7 +343,7 @@ async fn predictions_follow_the_specification() {
     assert_eq!(departures("R1_0800"), &[hm(8, 0), hm(8, 0), hm(8, 10)]);
     assert_eq!(departures("R1_0810_FAST"), &[hm(8, 10), hm(8, 50), hm(8, 50)]);
     assert_eq!(departures("R1_0805_SLOW"), &[hm(8, 30), hm(8, 42), hm(8, 42)]);
-    assert_eq!(departures("R1_0900"), &[hm(9, 0), hm(9, 10), hm(9, 20)]);
+    assert_eq!(departures("R1_0900"), &[hm(9, 5), hm(9, 15), hm(9, 25)]);
     assert!(runs(&response, "R1_BACK_0830").is_empty());
 }
 
