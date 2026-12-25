@@ -2301,6 +2301,7 @@ here: the JSON API has the three calls it had before the gRPC API, and no later 
   or not with these stops, is `STATE_UNKNOWN`; a feed that does not answer, or
   that the core does not have now, is `STATE_UNAVAILABLE`. Neither fails the
   call. A ride has the same times and alerts as its leg in a new plan.
+  A vehicle is shown only when its trip and service date both match the ride.
 - **Real time** at one stop is enough for `STATE_LIVE`, while a leg is `updated`
   only with the first or the last one: some sources predict neither. `departure`
   and `arrival` are then those of the timetable, as the `realtime_state` of each

@@ -369,9 +369,9 @@ fn update(seen: &Seen, in_force: &[Alert]) -> v1::RideUpdate {
 
 /// The vehicle of a run, the one heard last if there are several.
 fn vehicle_of<'a>(vehicles: &'a [Vehicle], trip_id: &str, date: NaiveDate) -> Option<&'a Vehicle> {
-    let of_run = vehicles.iter().filter(|v| {
-        v.trip_id.as_deref() == Some(trip_id) && v.service_date.is_none_or(|d| d == date)
-    });
+    let of_run = vehicles
+        .iter()
+        .filter(|v| v.trip_id.as_deref() == Some(trip_id) && v.service_date == Some(date));
     of_run.max_by_key(|v| v.measured_at)
 }
 

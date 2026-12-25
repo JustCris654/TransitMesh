@@ -508,6 +508,13 @@ async fn a_refresh_names_the_right_call_run_and_vehicle() {
         stop_sequence: None,
         measured_at: MIDNIGHT + 1800,
     };
+    // A newer position names the trip but no run in this timetable.
+    let unmatched = Vehicle {
+        vehicle_id: "8".into(),
+        trip: Some(late("N1", "2025-12-15", "A", 0).trip),
+        measured_at: vehicle.measured_at + 1,
+        ..vehicle.clone()
+    };
     let alert = |alert_id: &str, from: i64, stop_id: &str| Alert {
         alert_id: alert_id.into(),
         header: alert_id.into(),
@@ -517,12 +524,19 @@ async fn a_refresh_names_the_right_call_run_and_vehicle() {
         active: vec![(Some(from), None)],
         targets: vec![AlertTarget { stop_id: Some(stop_id.into()), ..AlertTarget::default() }],
     };
-    set_realtime(&stack.city, Snapshot {
-        trips: vec![late("N1", DAY_BEFORE, "A", 120)],
-        vehicles: vec![vehicle],
-        alerts: vec![alert("moved", 0, "C"), alert("elsewhere", 0, "B"), alert("late", 1 << 40, "C")],
-        ..Snapshot::default()
-    });
+    set_realtime(
+        &stack.city,
+        Snapshot {
+            trips: vec![late("N1", DAY_BEFORE, "A", 120)],
+            vehicles: vec![vehicle, unmatched],
+            alerts: vec![
+                alert("moved", 0, "C"),
+                alert("elsewhere", 0, "B"),
+                alert("late", 1 << 40, "C"),
+            ],
+            ..Snapshot::default()
+        },
+    );
     let night = ride("city", "N1", [0, 2], 0);
     let before = ItineraryRide { service_date: DAY_BEFORE.into(), ..night.clone() };
     for (ride, expected, has_vehicle) in [
@@ -531,7 +545,9 @@ async fn a_refresh_names_the_right_call_run_and_vehicle() {
     ] {
         let answer = stack.refresh("00:20", &[ride]).await;
         let [night] = &answer.rides[..] else { panic!("{answer:?}") };
-        assert_eq!((line(night), night.vehicle.is_some()), (expected, has_vehicle));
+        assert_eq!(line(night), expected);
+        let id = night.vehicle.as_ref().map(|v| v.vehicle_id.as_str());
+        assert_eq!(id, has_vehicle.then_some("7"));
         assert_eq!(answer.realtime_age_s.is_some(), has_vehicle);
         assert_eq!(night.arrival()[..10] == *DAY, has_vehicle);
         // The alert at B is about a stop where the bus only passes.
