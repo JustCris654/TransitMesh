@@ -43,9 +43,10 @@ There is nothing to convert. A graph takes the zip as it was published and finds
 
 ## Start the core and the first network
 
-Start the core with the map and a secret. The empty `TM_GRAPHS` says that every network will announce itself:
+Start the core with the map and a secret. The empty `TM_GRAPHS` says that every network will announce itself. With `127.0.0.1` in its address only this computer reaches it, so the secret of this page is good enough here. Choose one of your own before other machines can reach the core:
 
 ```bash
+TM_CORE_ADDR=127.0.0.1:8080 \
 TM_OSM_PATH=data/border/streets.osm.pbf \
 TM_REGISTER_TOKEN=a-long-secret \
 TM_GRAPHS= \
@@ -56,7 +57,7 @@ In a second terminal start the graph of Luxembourg. It needs the same secret, th
 
 ```bash
 TM_REGISTER_TOKEN=a-long-secret \
-  target/release/tm-graph --port 8081 \
+  target/release/tm-graph --addr 127.0.0.1:8081 \
   --feed data/border/luxembourg.zip --feed-id luxembourg --name "Luxembourg" \
   --licence-name "CC0 1.0" --licence-url https://creativecommons.org/publicdomain/zero/1.0/ \
   --attribution "Administration des transports publics, Luxembourg" \
@@ -97,7 +98,7 @@ Leave everything running, and start the graph of Longwy in a third terminal. It 
 
 ```bash
 TM_REGISTER_TOKEN=a-long-secret \
-  target/release/tm-graph --port 8082 \
+  target/release/tm-graph --addr 127.0.0.1:8082 \
   --feed data/border/longwy.zip --feed-id longwy --name "TGL Longwy" \
   --licence-name "Licence Ouverte 2.0" --licence-url https://www.etalab.gouv.fr/licence-ouverte-open-licence/ \
   --attribution "TGL, réseau de transport du Grand Longwy" \

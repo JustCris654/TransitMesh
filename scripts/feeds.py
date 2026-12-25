@@ -587,7 +587,7 @@ def process_feed(feed, args, state, poly):
     lines += [
         f"[{feed['id']}]",
         f"usage: {usage(feed)}",
-        f"operator: {feed['operator']}",
+        f"operator: {feed.get('operator', 'not stated')}",
         f"feed_name: {feed['feed_name']}",
         f"service: {feed['service']} port {feed['port']}{' (optional)' if feed.get('optional') else ''}",
         f"url: {url}",
@@ -653,8 +653,9 @@ def cmd_gtfs(args):
         + (f", {len(failed)} optional failed" if failed else ""),
         "",
     ]
-    with open(args.report, "w", encoding="utf-8") as f:
-        f.write("\n".join(head + report))
+    if args.report:
+        with open(args.report, "w", encoding="utf-8") as f:
+            f.write("\n".join(head + report))
     for line in head[:-1]:
         log(line)
     if failed:
@@ -1450,7 +1451,7 @@ def main():
     g = sub.add_parser("gtfs")
     g.add_argument("--force", action="store_true")
     g.add_argument("--only")
-    g.add_argument("--report", required=True)
+    g.add_argument("--report", help="file for what was done with each feed")
     g.set_defaults(fn=cmd_gtfs)
 
     load = argparse.ArgumentParser(add_help=False)
