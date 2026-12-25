@@ -1,40 +1,41 @@
-# TransitMesh Benchmark Results
+# TransitMesh benchmark results
 
-Generated 2026-12-23T09:20:58.133Z by `bench/` (departure `2026-12-16T08:00:00+01:00`, Node v26.13.1).
+The `bench/` client recorded these results at 2026-12-23T09:20:58.133Z with a default departure of `2026-12-16T08:00:00+01:00` and Node v26.13.1.
 
 ## Summary
 
-`docker compose up` with the ten feeds of `feeds/catalog.json` (`tm-core`, 10 `tm-graph` services, the web app) and the walkable ways of the whole north-east extract (160 MB).
-Measured on an Apple M4 Max (14 cores, 36 GB; Docker Desktop with all the cores and 31 GB), with the benchmark client on the same machine.
+The benchmark used `docker compose up` with the ten feeds in `feeds/catalog.json`, `tm-core`, 10 `tm-graph` services and the web app. The street network covered the walkable ways in the full north-east Italy extract (160 MB). The client ran on the same Apple M4 Max (14 cores, 36 GB). Docker Desktop had access to all cores and 31 GB of memory. The release build predates the search and timetable optimisations. The exact revision was not recorded.
 
-- **Single-client latency (34 OD pairs):** median p50 **4.9 ms**, median p95 **5.6 ms**. Urban pairs take 1.3 to 6.7 ms, the longest interregional ones 12 to 22 ms (Trento to Venezia: p50 21.5 ms).
-- **Concurrent throughput:** **516 req/s** with 4 clients (p50 6.0 ms, p95 21.5 ms) and **929 req/s** with 16 clients (p50 13.2 ms, p95 47.1 ms), with **0 errors**.
-- **Startup time** (core and the three Veneto feeds): ready in **2.1 s**, 1.0 s for the graphs in parallel and then 1.1 s for `tm-core`. There is no offline build step: every process reads its GTFS or OSM file at start.
-- **Memory** (same three feeds): 686 MB idle, of which 568 MB for `tm-core` and its street network of the whole north-east. After the load test the ten graphs together hold about 430 MB and the core 1.0 GB.
-- **Itinerary output:** no dominated option on any pair. Of the three pairs where nothing runs, two answer with no itinerary and the night one with the first bus of the morning.
+- **Single-client latency.** Across 34 origin-destination pairs, the median p50 was **4.9 ms** and the median p95 was **5.6 ms**. Median latency for urban and short-distance cases ranged from 1.3 to 6.7 ms. The longest interregional cases took about 12 to 22 ms, with a p50 of 21.5 ms from Trento to Venezia.
+- **Throughput.** The core served **516 req/s** with 4 clients (p50 6.0 ms, p95 21.5 ms) and **929 req/s** with 16 clients (p50 13.2 ms, p95 47.1 ms), with **0 errors**.
+- **Startup.** The core and three Veneto feeds were ready in **2.1 s**. The graphs started in parallel in 1.0 s, followed by `tm-core` in 1.1 s. Each service read its GTFS or OSM file at startup without an offline build step.
+- **Memory.** The same three-feed deployment used 686 MB at idle, including 568 MB for `tm-core` and the entire regional street network. After the load test, the ten graphs together used about 430 MB and the core used 1.0 GB.
+- **Itinerary quality.** No pair produced a dominated transit itinerary. Of three cases testing gaps in service or coverage, two returned no itinerary. The night request returned the first bus of the morning.
 
-## Methodology and caveats
+## Method and limitations
 
-1. **What is timed.** Client-side wall time of `POST /plan`, through the port that Docker publishes. The core calls the graphs over the network of the compose stack, so the numbers include one container hop per search round.
-2. **Search.** Defaults of the core and of the request: up to 10 changes, 5 itineraries, 1.3 m/s, 1000 m of access, egress and transfer walk, 60 s to change vehicles, 3 h search window (extended when it holds too few itineraries).
-3. **Sample size.** N=30 per pair after 1700 warm-up requests (50 per pair), so p95 is the second-highest sample. Concurrent load runs closed-loop clients for 20 s per level, cycling over the pairs: short urban searches and long interregional ones are mixed, hence the distance between p50 and p95.
-4. **Date.** Departure on Wednesday 2026-12-16 at 08:00, inside the validity of the feeds. The ferry feed (`actv-nav`) starts on 2026-12-24: its pairs depart on 2027-01-07, and on the other dates the core reports that the feed has no service.
-5. **Startup and memory.** Measured by `measure-tm.sh` on a separate stack of the core and the three Veneto feeds, over 3 cold starts with a warm page cache: `VmRSS` after 5 s of rest, `VmHWM` for the peak.
+1. **Timing.** The client measured elapsed time through receipt of the `POST /plan` response body on Docker's published port. Measurements include graph calls over the Compose network. Calls within a round can overlap.
+2. **Search settings.** The benchmark allowed up to 10 transfers and requested up to 5 itineraries. The walking speed was 1.3 m/s. Access, egress and transfer walks each had a 1000 m limit. Transfers required 60 s in addition to the walk. The departure window was 3 h. When no departure fell within the window and no direct walk was available, the core could return the next departure.
+3. **Sampling.** The client recorded 30 samples per pair after 1700 warm-up requests (50 per pair). The second-highest sample determines p95. Each concurrent load level ran for 20 s. Each client waited for a response before sending its next request. The mix of short urban and long interregional searches contributes to the gap between p50 and p95.
+4. **Service dates.** The default departure was Wednesday 2026-12-16 at 08:00. Individual cases override the date or time. The ferry feed (`actv-nav`) began on 2026-12-24, so the ferry cases used 2027-01-07. The core reported missing ferry coverage for relevant queries before the feed started.
+5. **Startup and memory.** `measure-tm.sh` tested the core and three Veneto feeds separately across 3 cold container starts with a warm page cache. It sampled `VmRSS` after 5 s at idle and used `VmHWM` for peak resident memory.
 
 
 ## Startup and memory
 
-Median (min-max) over 3 TransitMesh runs, cold start of fresh containers, page cache warm.
+Each value is the median (minimum-maximum) of 3 cold starts with fresh containers and a warm page cache.
 
 | Metric | TransitMesh (core + 3 graphs) |
 | --- | --- |
-| Startup to ready (total) | 2.1 (1.9-2.1) s |
-| Graphs ready (3 services) | 1 (0.8-1) s (actv 0.9 (0.7-0.9) s, mom 0.9 (0.8-0.9) s, tren 1 (0.8-1) s) |
-| Core ready (after graphs) | 1.1 (1.1-1.1) s |
-| Peak RSS during startup | 818 (809-821) MB total (core 580 (570-581), actv 183 (182-184), mom 34 (34-34), tren 21 (21-21)) |
-| Idle RSS after start | 686 (664-701) MB total (core 568 (546-583), actv 77 (77-77), mom 24 (24-24), tren 17 (17-17)) |
+| Total time to readiness | 2.1 (1.9-2.1) s |
+| Time until all 3 graphs were ready | 1 (0.8-1) s (actv 0.9 (0.7-0.9) s, mom 0.9 (0.8-0.9) s, tren 1 (0.8-1) s) |
+| Additional time until the core was ready | 1.1 (1.1-1.1) s |
+| Sum of individual peak RSS values | 818 (809-821) MB total (core 580 (570-581), actv 183 (182-184), mom 34 (34-34), tren 21 (21-21)) |
+| Idle RSS after startup | 686 (664-701) MB total (core 568 (546-583), actv 77 (77-77), mom 24 (24-24), tren 17 (17-17)) |
 
-## Query latency, single client (ms, client-side wall time, 30 runs per pair after 1700 warm-up requests)
+## Single-client latency
+
+The client measured elapsed time in milliseconds for 30 requests per pair after 1700 warm-up requests.
 
 | Pair | p50 (ms) | p95 (ms) | min (ms) | max (ms) | mean (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -72,20 +73,24 @@ Median (min-max) over 3 TransitMesh runs, cold start of fresh containers, page c
 | Cavalese → Predazzo, 23:30 (nothing runs) | 2.1 | 2.6 | 1.9 | 3.0 | 2.2 |
 | Montebelluna FS → Valdobbiadene, Christmas (nothing runs) | 6.1 | 7.0 | 5.7 | 7.8 | 6.2 |
 | Asolo → Treviso centro (no stop within 1000 m) | 1.0 | 1.2 | 0.7 | 1.2 | 1.0 |
-| **median over pairs** | 4.9 | 5.6 | 4.4 | 6.1 | 4.9 |
+| **Median across pairs** | 4.9 | 5.6 | 4.4 | 6.1 | 4.9 |
 
-## Concurrent load (closed loop, 20 s per level, requests cycle over the 34 pairs, client on the same machine)
+## Concurrent load
+
+Local clients ran in a closed loop for 20 s per load level, cycling through all 34 pairs.
 
 | Clients | Throughput (req/s) | p50 (ms) | p95 (ms) | Errors |
 | ---: | ---: | ---: | ---: | ---: |
 | 4 | 516.1 | 6.0 | 21.5 | 0 |
 | 16 | 929.2 | 13.2 | 47.1 | 0 |
 
-## Itinerary output (one request per pair, 2026-12-16T08:00:00+01:00, 5 itineraries max)
+## Itinerary quality
 
-Effective walking speed over all returned walk legs (107220 m total): 1.30 m/s.
+Each pair received one request with a default departure of 2026-12-16T08:00:00+01:00 and a limit of 5 itineraries.
 
-| Pair | Itineraries | Dominated | Earliest arrival | Min transfers | Fastest (min) | Max walk leg (m) |
+Across all walking legs (107220 m in total), the effective walking speed was 1.30 m/s.
+
+| Pair | Itineraries | Dominated | Earliest arrival | Fewest transfers | Shortest duration (min) | Longest walk (m) |
 | --- | ---: | ---: | :---: | ---: | ---: | ---: |
 | Piazzale Roma → Padova (Corso Garibaldi) | 5 | 0 | 08:48 | 0 | 40 | 794 |
 | Mestre Piazza Ferretto → Treviso centro | 5 | 0 | 09:04 | 0 | 49 | 939 |
@@ -122,7 +127,7 @@ Effective walking speed over all returned walk legs (107220 m total): 1.30 m/s.
 | Montebelluna FS → Valdobbiadene, Christmas (nothing runs) | 0 | 0 | - | - | - | 0 |
 | Asolo → Treviso centro (no stop within 1000 m) | 0 | 0 | - | - | - | 0 |
 
-Itineraries per pair (departure-arrival, minutes, transfers, walk metres, legs):
+Each entry lists departure and arrival times, duration in minutes, transfers, walking distance in metres and the sequence of legs.
 
 <details><summary>Piazzale Roma → Padova (Corso Garibaldi)</summary>
 
@@ -450,13 +455,13 @@ Warnings: graph_out_of_range
 
 <details><summary>Montebelluna FS → Valdobbiadene, Christmas (nothing runs)</summary>
 
-- (none)
+- No itinerary returned.
 
 </details>
 
 <details><summary>Asolo → Treviso centro (no stop within 1000 m)</summary>
 
-- (none)
+- No itinerary returned.
 
 </details>
 
