@@ -181,7 +181,7 @@ impl Index {
         let end = end.unwrap_or_else(|| self.matcher.day_start(date) + 2 * i64::from(DAY));
         let entry = Entry {
             value: update,
-            recorded_at: self.time(journey, "RecordedAtTime").unwrap_or(now),
+            recorded_at: self.time(journey, "RecordedAtTime").map(|at| at.min(now)),
             expires_at: end + JOURNEY_MARGIN_S,
         };
         Some((key, entry))
@@ -266,7 +266,8 @@ impl Index {
         if !is_position(lat, lon) {
             return None;
         }
-        let measured_at = self.time(activity, "RecordedAtTime").unwrap_or(now);
+        let recorded_at = self.time(activity, "RecordedAtTime").map(|at| at.min(now));
+        let measured_at = recorded_at.unwrap_or(now);
         let ids = journey_ids(journey, &["VehicleJourneyRef"]);
         let known = ids.iter().find_map(|id| self.named_run(feed, id));
         let trip = known.or_else(|| {
@@ -298,7 +299,7 @@ impl Index {
         let valid_until = self.time(activity, "ValidUntilTime");
         let entry = Entry {
             value: Some(vehicle),
-            recorded_at: measured_at,
+            recorded_at,
             expires_at: valid_until.unwrap_or(measured_at + VEHICLE_VALIDITY_S),
         };
         Some((vehicle_id, entry))
@@ -315,7 +316,7 @@ impl Index {
             text(situation, "Progress").is_some_and(|p| p.eq_ignore_ascii_case("closed"));
         let entry = Entry {
             value: (!is_closed).then(|| situation.clone()),
-            recorded_at: recorded_at.unwrap_or(now),
+            recorded_at: recorded_at.map(|at| at.min(now)),
             expires_at: ends.and_then(|e| e.into_iter().max()).unwrap_or(i64::MAX),
         };
         Some((text(situation, "SituationNumber")?, entry))
