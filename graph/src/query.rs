@@ -1,7 +1,6 @@
 //! Read-only queries over a loaded [`Feed`], one per graph endpoint.
 
 use std::collections::{BTreeMap, HashSet};
-use std::ops::RangeInclusive;
 
 use chrono::{Days, NaiveDate};
 use tm_contract::{
@@ -169,7 +168,8 @@ pub fn patterns_by_stops(
 
     // Trips of service date `date + offset` run `offset` days later on the reference clock.
     let day = |offset| shift_date(request.date, offset).unwrap_or(request.date);
-    let dates = day(-1)..=day(1);
+    let range = day(-1)..=day(1);
+    let dates = |d: &NaiveDate| range.contains(d);
     let service_days = [-1, 0, 1].map(|offset| {
         let date = day(offset);
         let replaced = overlay.and_then(|o| o.replaced_on(date));
@@ -334,7 +334,7 @@ pub(crate) fn is_copy(
     overlay: Option<&Overlay>,
     trip: &TripRec,
     date: NaiveDate,
-    dates: &RangeInclusive<NaiveDate>,
+    dates: &impl Fn(&NaiveDate) -> bool,
     with_bicycle: bool,
 ) -> bool {
     let live = |trip: &TripRec, date| {
@@ -348,7 +348,7 @@ pub(crate) fn is_copy(
     let index = |row: usize| pattern.trips[row];
     pattern.copies(trip.row as usize).any(|(row, days)| {
         let other = &feed.trips[index(row) as usize];
-        let Some(on) = shift_date(date, -days).filter(|on| dates.contains(on)) else {
+        let Some(on) = shift_date(date, -days).filter(dates) else {
             return false;
         };
         (!with_bicycle || other.bicycles)

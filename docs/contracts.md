@@ -743,8 +743,9 @@ of a station or entrance: 404.
   `trip_id`. A trip that passes twice is listed twice, but one that has the stop
   several times in a row stands there and is listed once, when it leaves. Of two
   trips that are one departure only one is listed (2.6): a run that `date` has at
-  04:36 and the day before at 28:36 is in the list of the day before. Empty on a
-  date without service.
+  04:36 and the day before at 28:36 is in the list of the day before. When
+  the clock changes between service days, those departures fall at different
+  instants and both are listed, each on its own date. Empty on a date without service.
 - `trip_short_name`: the number of the train (`route_type` 2 or 100 to 199),
   without the line that some feeds write before it (`RE_80 - 25528`).
   `null` for any other vehicle, metro included, where the feeds have codes of the
