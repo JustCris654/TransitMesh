@@ -1,7 +1,7 @@
 import type { MapLibreMap } from 'maplibre-gl'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { apiClient } from './api/client.ts'
-import type { Itinerary, LatLon, MapStop, OwnVehicleUses, PlanRequest, PlanResponse } from './api/contract.ts'
+import type { Itinerary, LatLon, OwnVehicleUses, PlanRequest, PlanResponse } from './api/contract.ts'
 import { geocoder } from './api/geocoder.ts'
 import { CoverageLegend } from './components/coverage-legend.tsx'
 import { Credits } from './components/credits.tsx'
@@ -20,6 +20,8 @@ import {
   getNextRole,
   toMapEndpoint,
   toStopEndpoint,
+  toStopRef,
+  type Board,
   type Endpoint,
   type EndpointPair,
   type EndpointRole,
@@ -68,6 +70,7 @@ export function App() {
   const { state: planState, search, searchMore, reset } = usePlan({ onSuccess: handlePlanSuccess })
   const [endpoints, setEndpoints] = useState<EndpointPair>({ origin: null, destination: null })
   useAddressNames(endpoints, setEndpoints)
+  const departuresRef = useRef<((stop: Board) => void) | null>(null)
   const resultsRef = useRef<HTMLElement>(null)
   const [isDepartureNow, setIsDepartureNow] = useState(true)
   const [departureInput, setDepartureInput] = useState(() => toDateTimeInputValue({ epochMs: Date.now(), timeZone }))
@@ -155,7 +158,7 @@ export function App() {
 
   /** «Parti da qui» / «Arriva qui» of a stop popup: that role exactly, whatever is already set. */
   const handleUseStop = useCallback(
-    ({ role, stop }: { role: EndpointRole; stop: MapStop }) => updateEndpoints((pair) => ({ ...pair, [role]: toStopEndpoint(stop) })),
+    ({ role, stop }: { role: EndpointRole; stop: Board }) => updateEndpoints((pair) => ({ ...pair, [role]: toStopEndpoint(stop) })),
     [updateEndpoints],
   )
 
@@ -235,8 +238,8 @@ export function App() {
     return {
       from: origin.point,
       to: destination.point,
-      from_place: origin.place,
-      to_place: destination.place,
+      from_place: toStopRef(origin.place),
+      to_place: toStopRef(destination.place),
       departure: isDepartureNow ? undefined : (toDepartureParam(departureInput) ?? undefined),
       arrive_by: isArriveBy,
       max_itineraries: MAX_ITINERARIES,
@@ -287,6 +290,7 @@ export function App() {
         isSharingVisible={isSharingVisible && !guided}
         sharingSystems={sharingSystems}
         onMapClick={handleMapClick}
+        departuresRef={departuresRef}
         onUseStop={handleUseStop}
         onUsePoint={handleUsePoint}
         onStopsZoomChange={setIsStopsZoom}
@@ -354,6 +358,7 @@ export function App() {
               // The warnings under the results name them too.
               showMissingNetworks={isPrevious || planState.status !== 'success'}
               getSearchScope={getSearchScope}
+              onDepartures={(stop) => departuresRef.current?.(stop)}
               onPickPlace={handlePickPlace}
               onPickTrip={handlePickTrip}
               onClear={handleClear}

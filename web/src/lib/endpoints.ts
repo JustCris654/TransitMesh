@@ -6,6 +6,8 @@ import { getStopOperator } from './network-stops.ts'
 
 export type EndpointRole = 'origin' | 'destination'
 
+export type Board = MapStop | StopPlace
+
 export interface Endpoint {
   point: LatLon
   label: string
@@ -14,7 +16,7 @@ export interface Endpoint {
   /** `true` when `label` names a place, `false` for a bare map point. */
   isNamed: boolean
   /** Set when a stop or a station was chosen: any of its stops is the end, and not only `point`. */
-  place?: StopRef
+  place?: Board
 }
 
 export interface EndpointPair {
@@ -28,23 +30,25 @@ export function toMapEndpoint(point: LatLon): Endpoint {
 }
 
 /** Endpoint set from a network stop of the map: `MESTRE CENTRO A1`, `ACTV · 6027`. */
-export function toStopEndpoint(stop: MapStop): Endpoint {
+export function toStopEndpoint(stop: Board): Endpoint {
+  if ('stops' in stop) return toPlaceEndpoint(stop)
   return {
     point: { lat: stop.lat, lon: stop.lon },
     label: stop.name.trim() || `Fermata ${stop.stop_id}`,
     detail: `${getStopOperator(stop)} · ${stop.stop_id}`,
     isNamed: true,
-    place: toStopRef(stop),
+    place: stop,
   }
 }
 
 /** Endpoint found by name: `VENEZIA MESTRE`, `Venezia · Trenitalia`. */
 export function toPlaceEndpoint(place: StopPlace): Endpoint {
-  return { point: { lat: place.lat, lon: place.lon }, label: place.name, detail: formatPlaceDetail(place), isNamed: true, place: toStopRef(place.stops[0]) }
+  return { point: { lat: place.lat, lon: place.lon }, label: place.name, detail: formatPlaceDetail(place), isNamed: true, place }
 }
 
-function toStopRef({ feed_id, stop_id }: MapStop): StopRef {
-  return { feed_id, stop_id }
+export function toStopRef(place?: Board): StopRef | undefined {
+  const stop = place && 'stops' in place ? place.stops[0] : place
+  return stop && { feed_id: stop.feed_id, stop_id: stop.stop_id }
 }
 
 /** `Venezia · ACTV, Trenitalia`: the town of a place, as many have the same name, and who stops there. */

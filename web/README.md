@@ -4,7 +4,7 @@ React + TypeScript (Vite) app of TransitMesh, in Italian: a full-screen MapLibre
 map on OSM raster tiles. It calls the core with gRPC-web (binary format,
 `proto/transitmesh/v1/`): `PlannerService.GetInfo`,
 `PlannerService.Plan`, `MobilityService.ListStopsInBbox`, `SearchStops`,
-`GetStop`, `GetTrip` and `ListRoutes`, all
+`GetStop`, `ListDepartures`, `GetTrip` and `ListRoutes`, all
 of `SharingService`, and `RealtimeService.ListVehiclePositions`. The sharing
 and real-time services are optional: without them (`UNIMPLEMENTED`, or no
 data) the app says nothing about shared vehicles and live positions.
@@ -105,11 +105,17 @@ is a light dashed rectangle in the operator colour; the legend (top right,
 top left on phones) names them with their modes and has the "Aree delle reti"
 switch. With several graphs the map opens on the union of the coverages.
 
-A click on a stop opens its popup: network, stop id, "Parti da qui" /
+"Tabellone" at a place found by name asks `ListDepartures` for all its stops
+together, so the core can list a train only once across feeds. The board shows
+the next departures within 24 hours, with the network on each row when several
+serve the place. An older core falls back to the main stop.
+
+A click on a map stop opens its popup with network, stop id, "Parti da qui" /
 "Arriva qui" and, from `GetStop`, the next departures (5, on a phone 3) with
 their delays, the canceled trips (`soppressa`) and the alerts of the stop, read
 again every 30 s while the popup is open. `src/lib/next-departures.ts` joins the service days around midnight.
-Without `GetStop` the popup has no departures.
+Without `GetStop` the popup has no departures. On the focused map, move with
+the arrow keys and press Enter to inspect the point under the ring.
 
 Live layers, each with its switch in the legend (the switch shows only when
 the core has such data):

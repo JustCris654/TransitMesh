@@ -71,6 +71,37 @@ select {
   border: 0;
 }
 
+.map-aim {
+  display: none;
+  position: absolute;
+  top: 50%;
+  left: calc(50% + 200px);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--ink);
+  outline: 2px solid var(--surface);
+  border-radius: 50%;
+}
+
+.map:has(canvas:focus-visible) + .map-aim {
+  display: block;
+}
+
+.map-aim span {
+  position: absolute;
+  top: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 220px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--surface);
+  font-size: 0.8rem;
+}
+
 /* Panel */
 
 .panel {
@@ -309,6 +340,16 @@ select {
   flex-direction: column;
   min-width: 0;
   line-height: 1.25;
+}
+
+.endpoint__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.endpoint__heading .button {
+  min-height: 24px;
 }
 
 .endpoint__title {
@@ -2055,6 +2096,11 @@ select {
 
   .legend.is-covered {
     visibility: hidden;
+  }
+
+  .map-aim {
+    left: 50%;
+    top: 22vh;
   }
 
   .panel {
