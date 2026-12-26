@@ -30,7 +30,7 @@ w = md.append
 
 # ---- lifecycle ----
 w("## Startup and memory\n")
-w(f"Each value is the median (minimum-maximum) of {len(tm_life)} cold starts with fresh containers and a warm page cache.\n")
+w(f"The table reports the median and range (minimum to maximum) across {len(tm_life)} cold starts with fresh containers and a warm page cache.\n")
 tm_core_peak = [r["peak_rss_mb"]["core"] for r in tm_life]
 tm_graph_peak_sum = [sum(r["peak_rss_mb"][k] for k in ("actv", "mom", "tren")) for r in tm_life]
 tm_total_peak = [a + b for a, b in zip(tm_core_peak, tm_graph_peak_sum)]
@@ -68,7 +68,7 @@ w("")
 # ---- quality ----
 Q = bench["quality"]
 ws = bench["walk_speed"]
-w(f"## Itinerary quality\n\nEach pair received one request with a default departure of {meta['departure']} and a limit of {meta['itineraries']} itineraries.\n")
+w(f"## Itinerary quality\n\nThe client sent one request per pair. The default departure was {meta['departure']} and the limit was {meta['itineraries']} itineraries.\n")
 w(f"Across all walking legs ({ws['distance_m']} m in total), the effective walking speed was {ws['speed_mps']:.2f} m/s.\n")
 w("| Pair | Itineraries | Dominated | Earliest arrival | Fewest transfers | Shortest duration (min) | Longest walk (m) |")
 w("| --- | ---: | ---: | :---: | ---: | ---: | ---: |")
@@ -85,7 +85,7 @@ for p in pairs:
     if q["warnings"]:
         w(f"Warnings: {', '.join(q['warnings'])}\n")
     for it in q["itineraries"]:
-        w(f"- {it['dep']}-{it['arr']} ({it['min']} min, {it['transfers']} transfers, walk {it['walk_m']} m): {it['legs']}")
+        w(f"- {it['dep']}-{it['arr']} ({it['min']} min, transfers {it['transfers']}, {it['walk_m']} m on foot) | {it['legs']}")
     if not q["itineraries"]:
         w("- No itinerary returned.")
     w("\n</details>\n")
