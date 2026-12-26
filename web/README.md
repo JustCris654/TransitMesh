@@ -26,12 +26,12 @@ TM_GEOCODER_URL=http://127.0.0.1:4000 npm run dev   # with addresses, see "Addre
 
 Enter a station or stop name in the origin (A) or destination (B) field. Include the municipality to narrow the results, as in "duomo milano". The fields support arrow keys, Enter and Escape. For similar matches, `SearchStops` favours locations near the map centre unless the map is zoomed out beyond roughly 100 km across a phone screen.
 
-A **place** groups stops that represent the same station or stop. Selecting a search result or a stop in a popup sends both coordinates and a place reference (`from_place` or `to_place`). A journey can start or end at any stop in that place without a walk. Addresses, map points, dragged pins and example endpoints supply only coordinates.
+A **place** groups stops that represent the same station or stop. Selecting a search result or a stop in a popup sends both coordinates and a place reference (`from_place` or `to_place`). A journey can start or end at any stop in that place without a walk. For addresses, map points, dragged pins and examples, the app sends only coordinates.
 
-- Click the map to set the origin and then the destination. Drag either pin to move it. Once both endpoints are set, another click opens a menu to choose which to replace.
+- Click the map to set the origin and then the destination. Drag either pin to move it. Once both fields are set, another click opens a menu to choose which to replace.
 - Right-click or long-press for "Parti da qui" or "Arriva qui". Each action changes only the corresponding field. A stop popup offers the same two actions.
 - "La mia posizione" requests a single position fix for A. The app never sends that fix for reverse geocoding.
-- "Esempi" fills in both endpoints, departure date and time, search window and access distance. Examples in `src/lib/sample-trips.ts` include Milano → Brindisi, Trento → Napoli, Como → Firenze and Genova → Bari. When `GetInfo` supplies a bounding box, both endpoints must lie inside it. If no national example fits, the app offers Mestre → Treviso where coverage permits, including in the mock. Select "Cerca" to search.
+- "Esempi" sets the origin and destination, departure date and time, search window and access distance. Examples in `src/lib/sample-trips.ts` include Milano → Brindisi, Trento → Napoli, Como → Firenze and Genova → Bari. When `GetInfo` supplies a bounding box, both locations must lie inside it. If no national example fits, the app offers Mestre → Treviso where coverage permits, including in the mock. Select "Cerca" to search.
 
 ### Search options
 
@@ -46,7 +46,7 @@ A **place** groups stops that represent the same station or stop. Selecting a se
 
 ### Itinerary cards
 
-Each card shows departure and arrival times, duration, transfers including network changes (`2 cambi (1 di rete)`) and walking distance. Leg chips show walking minutes or the transit mode, operator (ACTV / MOM / Trenitalia) and route name in the route colour. The app hides endpoint walks of 0 m. A dashed amber "⇄ Cambio rete" chip marks a walk between networks. The day indicators `+1` and `−1` refer to the day after and before the requested date respectively.
+Each card shows departure and arrival times, duration, transfers including network changes (`2 cambi (1 di rete)`) and walking distance. Leg chips show walking minutes or the transit mode, operator (ACTV / MOM / Trenitalia) and route name in the route colour. The app hides walks of 0 m at the origin and destination. A dashed amber "⇄ Cambio rete" chip marks a walk between networks. The day indicators `+1` and `−1` refer to the day after and before the requested date respectively.
 
 For a transit leg (ride) with real-time data, the card displays predicted times, a live indicator and a status such as `+4 min`, `in orario`, `2 min in anticipo` or `corsa aggiunta`. The alert count covers the itinerary (`⚠ 2 avvisi`).
 
@@ -63,7 +63,7 @@ The directions list boarding and alighting stops, operators, intermediate stops,
 - A shared vehicle ride appears as a dotted magenta line beginning at a circular marker. The step identifies the operator, vehicle and pickup and return stations. It includes remaining range and price when available and links to the operator's Android or iOS app or website.
 - The scheduled time appears struck through below a prediction. Expand a service alert to read its full text, validity period and link.
 
-Below the results, `timing` reports total and graph time in milliseconds and the graph call count. With multiple graphs it also reports calls and milliseconds per graph. The app displays `warnings` about unavailable graphs or missing timetable coverage above the results.
+Below the results, `timing` reports total and graph time in milliseconds and the graph call count. With multiple graphs it also reports calls and milliseconds per graph. The app displays `warnings` about unavailable graphs or missing timetable coverage above the timing information.
 
 ## Map and departures
 
@@ -86,9 +86,9 @@ The legend offers switches for live layers when the core has corresponding data.
 
 OSM attribution remains visible on the map as required by the tile policy. The side panel footer credits the sources in use and links to available licences. `getCredits` in `src/lib/networks.ts` combines feeds from `GetInfo` with sharing system licences. If a plan or stop list includes a `feed_id` absent from `GetInfo`, the app requests `GetInfo` again once to update credits, legend and timetable validity.
 
-`Plan` rejects dates outside every feed's validity. If it finds no itinerary, it also rejects dates outside all feeds near either endpoint. For partial coverage the app identifies missing timetables ("Per questa data mancano gli orari di MOM").
+`Plan` rejects dates outside every feed's validity. If it finds no itinerary, it also rejects dates outside all feeds near the origin or all feeds near the destination. For partial coverage the app identifies missing timetables ("Per questa data mancano gli orari di MOM").
 
-The app shows errors in Italian with a hint and a "Riprova" button for retryable failures. "Dettagli tecnici" preserves the server message. For `date_out_of_range` the app extracts validity dates from the message. For `outside_coverage` it identifies the endpoint outside the street network. The app retries a failed `GetInfo` every 5 s during startup.
+The app shows errors in Italian with a hint and a "Riprova" button for retryable failures. "Dettagli tecnici" preserves the server message. For `date_out_of_range` the app extracts validity dates from the message. For `outside_coverage` it indicates whether the origin or destination lies outside street coverage. The app retries a failed `GetInfo` every 5 s during startup.
 
 ## The traveller's own vehicle
 
@@ -140,13 +140,13 @@ Without a position signal, guidance estimates progress by time. It qualifies an 
 
 "Sono alla fermata", "Sono a bordo" and "Sono sceso" let travellers correct the inferred state or use guidance without granting location access.
 
-The browser stores the itinerary in `localStorage` until guidance ends, for at most 12 hours. On reload the app resumes guidance and estimates the traveller's current progress. If it cannot read or resume a saved journey, it deletes the record and opens the planner. Increment `VERSION` in `src/lib/guided-journey.ts` when changing the stored format.
+The browser keeps the itinerary in `localStorage` until guidance ends. On reload the app resumes guidance and estimates the traveller's current progress only if the saved record is less than 12 hours old. If it cannot read or resume a saved journey, it deletes the record and opens the planner. Increment `VERSION` in `src/lib/guided-journey.ts` when changing the stored format.
 
 ### Engine and polling
 
 The pure function in `src/guidance/engine.ts` takes the current state and an event and returns the next state and messages. The provisional thresholds are in `src/guidance/settings.ts`. The session in `src/guidance/session.ts` connects the engine to device services (`src/device/`) and the core.
 
-The session calls `RefreshItinerary` for remaining rides every 20 to 60 s and uses `GetTrip` to obtain the route geometry before and after each ride. A refresh includes the destination and, when available, the time the traveller reached the stop. It omits the phone's current position. Requests pause while the page is hidden and stop half an hour after the journey ends. If the core lacks `RefreshItinerary`, the app uses `GetTrip` and `ListVehiclePositions` and replans from the next stop.
+The session normally calls `RefreshItinerary` for remaining rides every 20 to 60 s and uses `GetTrip` once per ride to obtain the route geometry before and after the selected segment. A refresh includes the destination and, when available, the time the traveller reached the stop. It omits the phone's current position. Requests pause while the page is hidden and stop half an hour after the journey ends. If the core lacks `RefreshItinerary`, the app uses `GetTrip` and `ListVehiclePositions` and replans from the next stop.
 
 Engine tests use simulated travellers (`src/guidance/simulation.ts`) with position fixes every 1 to 10 seconds, including errors and interruptions.
 
@@ -180,7 +180,7 @@ Keep wire format handling in `src/api/client.ts`. The client converts generated 
 
 A failed request produces an `ApiError`. The client uses a recognised `tm-error-code` trailer from the core when available. Otherwise it applies these rules in order.
 
-- Connection failures, unavailable services and proxy HTTP 404, 429 or 502 to 504 responses map to `network`.
+- Connection failures, a gRPC unavailable status and proxy HTTP 404, 429 or 502 to 504 responses map to `network`.
 - Other HTTP 5xx responses map to `internal`.
 - An unimplemented method maps to `not_found`. Remaining failures map to `bad_response`.
 
@@ -224,8 +224,8 @@ The fixture also exercises `graph_out_of_range` warnings and `outside_coverage`,
 | Path | Responsibility |
 | --- | --- |
 | `src/api/` | Defines app types and configuration, implements the gRPC-web and geocoder clients, maps failures to `ApiError` and contains generated messages, Italian error text and mocks. |
-| `src/lib/` | Provides helpers for time zones, formatting, legs, colours, network transfers, vehicles, delays, alerts, operators, coverage, credits, geometry, map features, live polling, endpoints, search sections, options and timetable validity. |
+| `src/lib/` | Provides helpers for time zones, formatting, legs, colours, network transfers, vehicles, delays, alerts, operators, coverage, credits, geometry, map features, live polling, origin and destination selection, search sections, options and timetable validity. |
 | `src/guidance/` | Implements the engine, route tracking, messages, display state, session management, recording, replay and simulated travellers. |
 | `src/device/` | Handles positioning, screen wake locks, sound and vibration. |
-| `src/hooks/` | `useInfo` retries startup requests and refreshes unknown `feed_id` values. `usePlan` manages cancellable requests. `useSharingSystems` loads rental systems. `usePlaceSearch` queries stops and addresses independently. `useAddressNames` labels map points. `useGuidedJourney`, `useGuidance` and `useGuidanceMap` connect guidance to React. |
+| `src/hooks/` | `useInfo` retries startup requests and refreshes unknown `feed_id` values. `usePlan` manages requests that the user can cancel. `useSharingSystems` loads rental systems. `usePlaceSearch` queries stops and addresses independently. `useAddressNames` labels map points. `useGuidedJourney`, `useGuidance` and `useGuidanceMap` connect guidance to React. |
 | `src/components/` | Renders the map, layers, popups, legend, planner form, search field, itinerary list, details and leg chips. The guidance screen in `guidance/` loads as a separate chunk. |
