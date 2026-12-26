@@ -17,7 +17,7 @@ The document identifies the service, so the graph uses the same parser for all t
 
 ## Requests
 
-The graph polls SIRI Lite endpoints with HTTP GET and accepts XML or JSON. Subscriptions would require the server to connect to the graph. The public endpoints below require no POST requests. The graph supports neither mechanism.
+The graph polls SIRI Lite endpoints with HTTP GET and accepts XML or JSON. It does not support subscriptions, which would require the server to connect to the graph, or POST requests, which the public endpoints below do not require.
 
 The URL determines how the graph interprets each delivery.
 
@@ -48,11 +48,11 @@ The graph tries an exact ID match first, then looks for a unique local ID after 
 
 A trip instance is a trip on a particular service date. The graph starts with `DataFrameRef` and adjusts the date by a day if scheduled times indicate a closer match. It uses predicted times if scheduled times are absent. Without a service date, the graph derives the date from the times.
 
-For a cancellation without times or a date, the graph uses the last instance associated with the ID, otherwise today's instance or a departure after midnight on the previous service day's clock. For an undated vehicle report without call times, it selects the instance nearest to the current time. The graph omits scheduled journeys on dates when the trip does not operate.
+For a cancellation without times or a date, the graph uses the last instance associated with the ID, otherwise today's instance or the previous service day's instance if the trip starts at or after 24:00. For an undated vehicle report without call times, it selects the instance nearest to the current time. The graph omits scheduled journeys on dates when the trip does not operate.
 
 Where several routes share a line number, the graph assigns an added trip to the route serving the most calls. It cannot infer a unique route from that number alone for a vehicle on an unknown journey.
 
-For an unfamiliar journey ID (such as a `DatedServiceJourney` or control centre identifier), the graph compares scheduled calls on candidate routes. It requires a unique best match with more than half the calls matching and a time difference of less than a minute per matching call. Scheduled times distinguish repeated visits to a stop. The graph remembers the association until different scheduled times indicate a different instance.
+For an unfamiliar journey ID (such as a `DatedServiceJourney` or control centre identifier), the graph compares scheduled calls on candidate routes. It requires a unique best match with more than half the calls matching and a time difference of less than a minute per matching call. Scheduled times distinguish repeated visits to a stop. The graph can reuse the association in later reports unless the scheduled times indicate a different instance.
 
 VM and SX can refer to these journeys without call times. ET must establish the association first. Subsequent vehicle reports can then use it. Alerts can use it immediately because the graph retains the original situations. The graph omits unmatched items.
 
@@ -69,7 +69,7 @@ VM and SX can refer to these journeys without call times. ET must establish the 
 | Times without an offset | Interpret the time in the feed's time zone. |
 | `Occupancy`, VM `Delay`, `PredictionInaccurate` | Ignore these fields. |
 | `Summary`, `Description` | Prefer Italian, then English, then the first text. Include texts from SIRI 2.1 `PublishingActions`. |
-| `InfoLink` | Use the `Uri` and apply the same language preference to the `Label`. Discard links without an `http` or `https` URL. |
+| `InfoLink` | Use the `Uri` and apply the same language preference to the `Label`. Discard a link if its `Uri` lacks an `http` or `https` URL. |
 | `Affects` | Match operators and networks as agencies, lines, journeys, stop points and stop places with their platforms. Restrict a line or journey to its listed stops and omit the target if none match. A network listing lines targets those lines. Absent targets or `AllLines` without a named network cover the feed. Consequence targets take precedence because they may be more specific, such as a line at a stop instead of the entire stop. |
 | First `Condition` in the consequences | Set the alert effect. If the condition is unknown, `Severity` of `severe` or `verySevere` indicates significant delays. |
 

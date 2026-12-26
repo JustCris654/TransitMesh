@@ -18,7 +18,7 @@ In the Docker benchmark published on 23 December 2026, the median p50 latency ac
 
 ## Graph calls per plan
 
-The release build used the street network of north-east Italy and three graph services in the same process, connected over loopback HTTP. The feeds were ACTV in Venice, MOM in Treviso and Trenitalia Veneto. Each request specified Wednesday at 08:00 and up to five itineraries. The table shows the first request for each pair, published on 23 December 2026. Only the first pair incurred the initial calendar queries. Rounds include searches for later departures.
+The release build used the street network of north-east Italy and three graph services in the same process, connected over loopback HTTP. The feeds were ACTV in Venice, MOM in Treviso and Trenitalia Veneto. Each request specified a Wednesday departure at 08:00 and up to five itineraries. The results, published on 23 December 2026, cover the first request for each pair. Only the first pair incurred the initial calendar queries. Rounds include searches for later departures.
 
 | Journey | Total | Graph wait | Calls | Rounds | Itineraries using at least two networks |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -39,7 +39,7 @@ The test uses 16 December 2026 as the service date. If your feeds cover a differ
 
 ## The traveller's own vehicle
 
-With `own_vehicle` the core runs additional searches in parallel. The following figures come from 300 random journeys around major cities in north-east Italy with ten feeds, published on 24 December 2026. A local client sent one request at a time.
+With `own_vehicle` the core runs additional searches in parallel. The measurements published on 24 December 2026 cover 300 random journeys around major cities in north-east Italy using ten feeds. A local client sent one request at a time.
 
 | Vehicle use | p50 | p95 |
 | --- | ---: | ---: |
