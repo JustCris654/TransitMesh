@@ -31,7 +31,7 @@ A **place** groups stops that represent the same station or stop. A **pattern** 
 | `stop_search` | Groups stops across feeds by name and proximity. Supports lookup by name and municipality, stop or area. Area results prioritise rail service, then route count. |
 | `locality` | Assigns each place to an Italian municipality by testing its location against administrative boundaries. |
 | `graphs` | Maintains graph adjacency and selects graphs for each plan. Each `RegionalGraph` holds a client, feed metadata, routes, time zone and calendar cache. |
-| `graph_client` | Identifies calls by graph ID and accumulates per-graph and total timings in `CallStats` across parallel tasks. Requests rkyv with JSON fallback (contract 1.3). The `get` and `post` methods support endpoints whose types implement `WireType`. |
+| `graph_client` | Identifies calls by graph ID and accumulates per-graph and total timings in `CallStats` across parallel tasks. Requests rkyv with JSON fallback (contract section 1.3). The `get` and `post` methods support endpoints whose types implement `WireType`. |
 | `raptor` | Runs the round-based `Search`. Each `PatternStore` batches queries by graph and retains rkyv responses for a search. It resolves stop IDs on insertion and reads trips in place through `StoredPattern`. `RunOnBoard` isolates the traveller's current trip instance. |
 | `alternatives` | Finds alternative departures and assesses tight connections using stored patterns during planning and refresh. |
 | `same_train` | Identifies duplicate trains across feeds or versions for departure lists, alternative departures and itineraries. |
@@ -41,20 +41,20 @@ A **place** groups stops that represent the same station or stop. A **pattern** 
 | `limit` | Bounds concurrent `/plan` searches, queue length and total request time. A stalled search releases its slot while it waits. |
 | `metrics` | Counts responses and serves metrics on `TM_METRICS_ADDR`. Each scrape also retrieves graph metrics. |
 | `registry` | Tracks static and registered graphs by `feed_id`, including states, snapshots and `graphs_version`. A single worker builds and publishes planner generations. |
-| `grpc` | Serves gRPC and gRPC-web on the HTTP port. `mod` configures services and reflection. `planner` implements `PlannerService` with `RefreshItinerary` in `refresh`. `mobility`, `sharing` and `realtime` implement `MobilityService`, `SharingService` and `RealtimeService`. The latter caches graph responses for 10 s. `convert` maps contract types to proto messages. |
+| `grpc` | Serves gRPC and gRPC-web on the HTTP port. `mod` configures services and reflection. `planner` implements `PlannerService` with `RefreshItinerary` in `refresh`. `mobility`, `sharing` and `realtime` implement `MobilityService`, `SharingService` and `RealtimeService`. The latter caches graph responses for 10 s and invalidates cached data when the timetable changes. `convert` maps contract types to proto messages. |
 | `sharing` | Maintains system snapshots in `mod`, parses GBFS 1.1, 2.x and 3.0 in `gbfs`, applies geofencing in `zones` and runs a task per system in `poll`. |
 | `docs` | Serves the gRPC reference at `GET /` from `docs/index.html` without a build step. The page uses the descriptor set at runtime. The server exposes the descriptor set and `.proto` files under `/docs/`. |
 | `admin` | Handles `/admin/graphs`, including constant-time bearer token checks, synchronous `POST` validation, `GET` and `DELETE`. |
 
 ## Municipalities and place search
 
-The core loads Italian municipal boundaries from `TM_BOUNDARIES_PATH` (`docs/contracts.md` 1.2) once into `locality::Localities` and shares them across generations. `StopSearch::build` assigns each place the municipality of its main stop. A ray east from the stop crosses the boundary an odd number of times if the stop lies inside. This test handles enclaves without assembling boundary ways into rings.
+The core loads Italian municipal boundaries from `TM_BOUNDARIES_PATH` (`docs/contracts.md`, section 1.2) once into `locality::Localities` and shares them across generations. `StopSearch::build` assigns each place the municipality of its main stop. A ray east from the stop crosses the boundary an odd number of times if the stop lies inside. This test handles enclaves without assembling boundary ways into rings.
 
 The boundaries come from the same OpenStreetMap extract as the streets, avoiding another download and licence. The importer keeps Italian and alternative names where available. Using the nearest settlement node would misclassify stops near borders. ISTAT boundaries would require a separate file, format and projection.
 
 ### Measurements
 
-Unless stated otherwise, the measurements in this README were published on 23 December 2026 on an Apple M4 Max. They predate the search and timetable optimisations in #75 and #77. The exact build revisions were not recorded.
+Unless stated otherwise, the measurements in this README used an Apple M4 Max and were published on 23 December 2026. They predate the search and timetable optimisations in #75 and #77. The exact build revisions were not recorded.
 
 The regional test used the ten feeds of north-east Italy. The national test used 219 777 stops across Italy.
 
@@ -78,7 +78,7 @@ The municipality matched ISTAT's 2026 boundaries for 99.2% of the 158 526 places
 
 Each poll parses and rebuilds the affected `System` on a blocking thread. The task publishes a new `Snapshot` through an `Arc`, independently of planner generations. A failed request retains the previous document and triggers a retry after 30 s. The core drops vehicle and station status after ten minutes without a successful read or three times the `ttl`, whichever is longer.
 
-`System::updated_at` records the last successful read or the publisher's `last_updated` if earlier. A successful read of old data preserves the data and exposes its age. The core logs health transitions once. It skips malformed entries individually except for zones, which it accepts or rejects as a set.
+For vehicle and station status, the core takes the earlier of the successful read time and the publisher's `last_updated`. When both documents are available, `System::updated_at` reports the older of those two timestamps. A successful read of old data preserves the data and exposes its age. The core logs health transitions once. It skips malformed entries individually except for zones, which it accepts or rejects as a set.
 
 Each request retains one `Arc` from `AppState::sharing().snapshot()`. Indices into `System::vehicles` and `stations` are valid only within that snapshot. The vehicle list excludes reserved and disabled vehicles and pickups prohibited by geofencing.
 
@@ -157,7 +157,7 @@ The initial walk identifies reachable vehicles. Each vehicle seeds the search wi
 
 `Returns::Anywhere { except }` and `Fleet::no_ride` represent operator zones as vertex sets. The search cannot detect a boundary between junctions. `Limits::max_walk_ms` limits walks to pickups and stations and walks from return stations. For a street return, the search selects the return point that minimises total time.
 
-`trip` uses A* with the profile's maximum speed to bound travel time. For the same endpoints and limits, its duration agrees with `access` and `egress`. The core can therefore defer path reconstruction until after the timetable search. The path distinguishes `Walk`, `Push` and `Ride` segments.
+`trip` uses A* with the profile's maximum speed to bound travel time. For the same origin, destination and limits, its duration agrees with `access` and `egress`. The core can therefore defer path reconstruction until after the timetable search. The path distinguishes `Walk`, `Push` and `Ride` segments.
 
 ```rust
 let stops = Places::new(&graph, linked.snaps.clone()); // once per generation
@@ -182,9 +182,9 @@ The task groups vehicles by mode, applicable zone rules and return method. A veh
 
 ### The traveller's own vehicle
 
-For `own_vehicle` (contract 3.3), `Own::new` prepares the requested uses of the traveller's bicycle, kick scooter or car in parallel.
+For `own_vehicle` (contract section 3.3), `Own::new` prepares the requested uses of the traveller's bicycle, kick scooter or car in parallel.
 
-- **Direct travel.** A* in `Ride` mode finds the route to the destination, including sections where a bicycle must be pushed. Ordinary direct trips support bicycles and kick scooters. With `parked_at` the vehicle route starts at the parking location and supplies the final leg after retrieval. For any vehicle, a sufficiently short walk to the parked vehicle can yield an itinerary without transit (`Own::without_transit`). Transit must beat that alternative.
+- **Direct travel.** An A* search in `Ride` mode finds the route to the destination, including sections where a bicycle must be pushed. Ordinary direct trips support bicycles and kick scooters. With `parked_at` the vehicle route starts at the parking location and supplies the final leg after retrieval. For any vehicle, a sufficiently short walk to the parked vehicle can yield an itinerary without transit (`Own::without_transit`). Transit must beat that alternative.
 - **Parking near a stop.** A search from the origin finds all `Spots` within `max_ride_s`. Walks from each facility determine the fastest access to each stop. With `parked_at`, egress combines a walk from each eligible stop to the vehicle with the same onward vehicle route.
 - **Bicycle on board.** Forward and backward searches from the origin and destination identify stops served by trips that carry bicycles. Where walking is at least as fast, the traveller pushes the bicycle to or from the stop.
 
@@ -274,11 +274,11 @@ The Italy extract (651 MB PBF, 67.6 M nodes) produced 9.58 M vertices and a stre
 
 [Search algorithm](../docs/internals/search.md) explains the routing decisions. The following functions implement them.
 
-1. `Planner::plan` validates the request. `prepare` snaps the origin and destination to streets and computes walks. For `from_place` and `to_place`, `StopSearch::place_of` identifies stops with a walk of 0 m regardless of `max_access_m`. If both endpoints specify the same place, the standard access and egress lists are empty.
-2. The core skips the standard transit search if either endpoint has no eligible stops or the shortest access and egress walks together cover at least the direct walking distance. `select` chooses graphs. `service_check` queries calendars and caches results per graph and date.
+1. `Planner::plan` validates the request. `prepare` snaps the origin and destination to streets and computes walks. For `from_place` and `to_place`, `StopSearch::place_of` identifies stops with a walk of 0 m regardless of `max_access_m`. If the origin and destination specify the same place, the standard access and egress lists are empty.
+2. The core skips the standard transit search if it has no eligible access stops or no eligible egress stops or the shortest access and egress walks together cover at least the direct walking distance. `select` chooses graphs. `service_check` queries calendars and caches results per graph and date.
 3. `transit_search` calls `options` for the initial and later departures. Each call pairs the primary search with scans in the opposite direction. `fetch` queries graphs in parallel within a round. The `PatternStore` excludes `avoid_modes` when adding responses. With a custom `walk_speed_mps` the core recomputes transfer durations from distance.
 4. The search tracks `ride` and `ready` times separately. An earlier arrival on foot must not suppress a transit arrival because only a transit leg can precede egress in this search.
-5. Subsequent requests to a graph specify the first response's `realtime_version`. If the graph has discarded that version, it uses the current overlay (contract 2.11).
+5. Subsequent requests to a graph specify the first response's `realtime_version`. If the graph has discarded that version, it uses the current overlay (contract section 2.11).
 6. With `leg_alternatives`, `alternatives.rs` finds other trips in the ride's feed between stops in the same two places, listing each train once.
 7. The core batches `POST /v1/trip-segments` requests by graph for selected rides and alternative departures. Walking legs retain their search durations so consecutive legs remain contiguous.
 
@@ -292,11 +292,11 @@ The core removes the trip instance from its scheduled or updated pattern and cre
 
 With `own_vehicle`, `Planner::plan` can run `by_transit` three times concurrently for standard transit, parking and bicycle carriage. Each search has its own `Prepared`, `PatternStore` and `PlanGraphs`. The vehicle-specific searches use `OwnSearch`. This preserves the standard results even if a vehicle search fails.
 
-The searches cannot share a store. Later departures can require different time bounds, and `PatternStore::with_bicycle` filters trips without changing the enclosing `pattern_id`. The bicycle carriage search queries only graphs with at least one route advertising `bicycles`. After `describe`, `keep_with_bicycle` rejects itineraries containing rides without explicit `bicycles` permission, including responses from graphs that ignore the filter.
+The searches cannot share a store. Later departures can require different time bounds, and `PatternStore::with_bicycle` filters trips without changing the enclosing `pattern_id`. The bicycle carriage search (`on_board` within the vehicle uses) queries only graphs with at least one route advertising `bicycles`. After `describe`, `keep_with_bicycle` rejects itineraries containing rides without explicit `bicycles` permission, including responses from graphs that ignore the filter.
 
 `Own::is_worth_it` compares vehicle options with direct vehicle travel. Outbound parking must also improve on the direct walk and transit with walking access. Returning without a parked vehicle or leaving a bicycle behind would defeat the purpose of the other searches. The functions `end_legs` and `ridden_legs` replace the corresponding walks with vehicle legs.
 
-With `sharing_modes`, `Planner::fed_options` estimates whether pickup at each endpoint falls within 30 minutes of the current time. If an itinerary requires a different availability assumption, the core tries that combination. If the search finds no itinerary, it tries the remaining combinations, up to four searches in total. For later pickup at the origin the forward search can start at the end of the 30-minute interval.
+With `sharing_modes`, `Planner::fed_options` estimates separately for access and egress whether travel starts within 30 minutes of the current time. If an itinerary requires a different availability assumption, the core tries that combination. If the search finds no itinerary, it tries the remaining combinations, up to four searches in total. For later pickup at the origin the forward search can start at the end of the 30-minute interval.
 
 Shared vehicle itineraries supplement `max_itineraries` when they meet the time and effort thresholds in `fleets::saves_time` and `Fed::spares_effort`. The core retains the standard options it would return without `sharing_modes`.
 
@@ -306,15 +306,15 @@ Each plan produces an info log entry with totals and per-call durations in milli
 
 ## Startup and registration
 
-`tm_core::start(config)` returns an `AppState` in the loading state and starts `registry::run_worker`, the only task that builds planners. See [Graph registration and hot reload](../docs/internals/hot-reload.md) and contract 3.5. Startup rejects duplicate static graph IDs and graphs that report a `feed_id` different from their configured ID.
+`tm_core::start(config)` returns an `AppState` in the loading state and starts `registry::run_worker`, the only task that builds planners. See [Graph registration and hot reload](../docs/internals/hot-reload.md) and contract section 3.5. Startup rejects duplicate static `feed_id` values and graphs that report a `feed_id` different from their configured ID.
 
 During a reload, a failed snapshot fetch or unknown time zone marks the affected entry `failed`. The core continues to serve its previous snapshot if available. A failed planner build leaves the serving planner intact and marks the entries that supplied new snapshots `failed`.
 
 ## One train in several feeds
 
-Both `sta` and `trenord` list trains that also appear in `trenitalia`. The `italo` feed can contain several versions of a train with different connections. The core compares departures during response assembly, avoiding any startup merge. The rules in `same_train.rs` require matching numbers and compatible onward calls with small tolerances for time and station location (contract 3.6). Conservative matching reduces the risk of hiding a distinct train.
+Both `sta` and `trenord` list trains that also appear in `trenitalia`. The `italo` feed can contain several versions of a train with different connections. The core compares departures during response assembly, avoiding any startup merge. The rules in `same_train.rs` require matching numbers and compatible onward calls with small tolerances for time and station location (contract section 3.6). Conservative matching reduces the risk of hiding a distinct train.
 
-- **Departure lists.** `list_trains_once` in `grpc/mobility.rs` compares onward stops from the graphs (contract 2.14). These help distinguish a feed ending at a border from a train that splits en route. Scheduled times provide a common reference when only one feed reports a delay.
+- **Departure lists.** `list_trains_once` in `grpc/mobility.rs` compares onward stops from the graphs (contract section 2.14). These help distinguish a feed ending at a border from a train that splits en route. Scheduled times provide a common reference when only one feed reports a delay.
 - **Alternative departures.** Candidates come from the same feed as the ride and already connect the same places. The comparison can therefore use train number and departure time.
 - **Itineraries.** A shorter walk or a delay can make two versions of the same train appear useful. The search may even transfer between versions at a feed boundary. It reserves extra result slots for repeated train numbers and looks one option beyond the limit for a better copy. `drop_copies` compares the assembled legs using scheduled times and real-time status.
 - **Travel on board.** `RunOnBoard` in `raptor.rs` removes matching versions from their patterns to prevent a transfer to the same train. A version continuing beyond the original terminus also starts at the synthetic vehicle stop. Its separate pattern prevents early alighting. It departs with the original instance because the search favours later departures, and inherits at least the same delay. A version covering only the final section is a fallback. It uses the departure time of the other versions at its first stop because the terminating instance supplies no onward dwell time.
@@ -323,9 +323,9 @@ Duplicates can remain when a train changes number at a border or the published t
 
 ## Itinerary refresh
 
-`RefreshItinerary` (contract 3.6) updates the rides of a selected itinerary without repeating the search. The core requests each ride's trip in parallel (`GET /v1/trips/{id}`). Vehicles and alerts come from `RealtimeService` responses cached for 10 s.
+`RefreshItinerary` (contract section 3.6) updates the rides of a selected itinerary without repeating the search. The core requests trip details in parallel for rides from known feeds (`GET /v1/trips/{id}`). Vehicles and alerts come from `RealtimeService` responses cached for 10 s.
 
-The core batches `patterns-by-stops` requests by graph for eligible rides when the client requests `alternatives` or the transfer margin requires checking the cost of a missed connection. The same logic in `alternatives.rs` informs the planner's `tight_change` flag. A refresh also distinguishes a missed connection from a non-negative margin below the minimum transfer time. Batched `trip-segments` requests supply real-time status for the returned `alternatives`.
+The core batches `patterns-by-stops` requests by graph for eligible rides when the client requests `alternatives` or the transfer margin requires checking the cost of a missed connection. The same logic in `alternatives.rs` informs the planner's `tight_change` flag. A negative margin means a lost connection. A non-negative margin below the minimum transfer time always indicates a tight connection. The core omits the transfer assessment if the ride or its predecessor is unusable as defined in contract section 3.6, or for a first ride already in progress. Batched `trip-segments` requests supply real-time status for the returned `alternatives`.
 
 With a destination, the core can use A* to evaluate the final walk from stops in the last place. With `own_vehicle` it accounts for walking to the parked vehicle and travelling onwards, or cycling from the alighting stop. Alternative departures must also accept bicycles when the traveller carries one on board. The client supplies the itinerary with each request. The core neither retains it between requests nor logs it.
 

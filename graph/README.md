@@ -52,13 +52,13 @@ Malformed or truncated XML, a failed zip or gzip checksum, nesting deeper than 1
 
 The importer cannot resolve `HolidayTypes` or calendar selectors such as `WeeksOfMonth`, `MonthOfYear`, `DayOfMonth`, `DayOfYear` and `Seasons`. It logs these day types and uses only explicitly assigned dates for them. An exception applies when `NotHoliday`, `WorkingDay` or `SchoolDay` accompanies `DaysOfWeek`. The specified weekdays apply even on holidays.
 
-The importer ignores on-demand `FlexibleLine` services, `TemplateServiceJourney` (counted in the log), `HeadwayJourneyGroup` and `Call` records, frame and object validity conditions, interchanges, fares and other facilities. None of the datasets below uses the latter two journey structures.
+The importer ignores on-demand `FlexibleLine` services and counts skipped `TemplateServiceJourney` records in the log. It also ignores frame and object validity conditions, interchanges, fares and other facilities. The importer does not support `HeadwayJourneyGroup` or `Call` records. None of the datasets below uses them.
 
 ### Import measurements
 
 The following measurements and the query benchmarks below predate the search and timetable optimisations in #75 and #77. Publication dates identify the results. The exact build revisions were not recorded.
 
-The table reports median load times and peak memory over 5 runs on an Apple M4 Max running other builds, published on 23 December 2026. Each Norwegian dataset includes the national stop registry. This single 400 MB file accounts for most of the load time for the first two operators.
+The table reports median load times and peak memory over 5 runs on an Apple M4 Max running other builds. The results were published on 23 December 2026. Each Norwegian dataset includes the national stop registry. This single 400 MB file accounts for most of the load time for the first two operators.
 
 | Dataset | Trips | XML | NeTEx load, peak | GTFS load, peak |
 | --- | --- | --- | --- | --- |
@@ -87,7 +87,7 @@ The graph logs the first failure in a sequence and retains the last valid snapsh
 
 A trip instance is a trip on a specific service date. If a source omits an instance, the graph can retain its predicted times for up to 10 minutes from the last report. If all sources fall silent, the graph reverts to scheduled times. An added or canceled instance persists until its source withdraws it by omission or the trip ends.
 
-Each source must correspond to the loaded feed. For an unknown trip ID, the graph can match a unique trip by route, direction, date and first departure (contract 2.11). This accommodates sources that adopt new IDs before the static feed does. With `RUST_LOG=tm_graph=debug` the graph logs the number of matched updates and vehicles associated with known trips after each change.
+Each source must correspond to the loaded feed. For an unknown trip ID, the graph can match a unique trip by route, date, first departure and direction if supplied (contract section 2.11). This accommodates sources that adopt new IDs before the static feed does. With `RUST_LOG=tm_graph=debug` the graph logs the number of matched updates and vehicles associated with known trips after each change.
 
 Without sources, queries use only the static feed. In a release build with 1,432 ACTV bus and tram instances off schedule, median `patterns-by-stops` latency for 100 stops over 3 hours was 1.05 ms with updates and 0.93 ms without them. The comparison used 200 interleaved requests, published on 23 December 2026. The hardware was not recorded.
 
@@ -103,7 +103,7 @@ The feed catalogues list open sources under `realtime`. Both `scripts/dev.sh` an
 
 Graph API errors use the contract's JSON error body. Unknown paths and unsupported methods both return 404 `not_found`.
 
-The graph API defaults to JSON. Clients with the same rkyv schema can request binary responses and send binary requests (contract 1.3). The `WireFormat` and `WireBody` extractors and the `WireResponse` type in `tm_contract::http` handle negotiation for the handlers in `src/api.rs`. The graph parses POST bodies as JSON unless `Content-Type` is `application/x-rkyv`.
+The graph API defaults to JSON. Clients with the same rkyv schema can request binary responses and send binary requests (contract section 1.3). The `WireFormat` and `WireBody` extractors and the `WireResponse` type in `tm_contract::http` handle negotiation for the handlers in `src/api.rs`. The graph parses POST bodies as JSON unless `Content-Type` is `application/x-rkyv`.
 
 ## Implementation
 
@@ -122,14 +122,14 @@ Each `pattern_id` has the form `{route_id}:{n}`. The graph numbers patterns dete
 
 - `src/mobility.rs` serves trip lists, trip and stop details, and departures for multiple stops. FIFO ordering permits two binary searches per pattern, stop position and service date for a departure window.
 - `src/query.rs` handles planner queries. Two binary searches per pattern and service date bound the candidate rows by first departure `<= to` and running maximum of last arrival `>= from`. The graph then checks service availability.
-- For both pattern queries and departure lists, `is_copy` checks candidate duplicates against the calendar, train numbers and real-time updates (contract 2.6). In bicycle queries an ineligible trip cannot suppress an eligible trip. In a Rome feed examined on 24 December 2026, duplicates accounted for a quarter of departures between 3 and 6 in the morning. The hardware and build revision were not recorded.
+- For both pattern queries and departure lists, `is_copy` checks candidate duplicates against the calendar, train numbers and real-time updates (contract section 2.6). In bicycle queries an ineligible trip cannot suppress an eligible trip. In a Rome feed examined on 24 December 2026, duplicates accounted for a quarter of departures between 3 and 6 in the morning. The hardware and build revision were not recorded.
 - `src/geometry.rs` uses `shape_dist_traveled` if both stop times and shape points supply distances, the resulting cuts lie within 500 m of every stop on the requested segment and the segment spans at least half the sum of straight-line distances between consecutive stops. This detects incompatible units. Otherwise the graph projects stops onto the shape in sequence, choosing the earliest pass within 50 m of the closest. If projection fails the 500 m limit or the shape is missing, the graph joins stops with straight lines and reports `from_shape: false`.
 
 ### Real-time processing
 
 In `src/realtime/` the graph combines source snapshots (`Snapshot`) into an `Overlay` whenever the inputs change. It builds the overlay outside the request path and swaps an `Arc`, leaving the feed immutable.
 
-- The graph matches each update to a trip instance. Without a service date it selects the instance nearest to the current time, up to 12 h away.
+- For a scheduled trip without a service date in the update, the graph selects the closest active instance within 12 h of the current time on the current, previous or next service date.
 - For each affected service date, `patterns-by-stops` suppresses changed instances in scheduled patterns. Updated instances appear in separate FIFO patterns named `{route_id}:rt{version}.{n}`. Canceled instances remain hidden. An on-time instance with unchanged stops keeps its scheduled pattern and carries its real-time state.
 - Vehicle coordinates help determine whether the vehicle has passed the reported stop or adjacent stops. This can override a prediction. A position alone produces an update only when a boarding time changes.
 - `gtfs_rt.rs` decodes messages using types generated from the official `proto/gtfs-realtime.proto`. The HTTP client is in `fetch.rs`. The task in `poll.rs` polls all sources and builds the overlay. To add a format, define a `Kind` and a parser from bytes to `Snapshot`.
@@ -148,11 +148,11 @@ Two tests require real datasets and are ignored by default.
 - `tests/regional_smoke.rs` loads MOM Treviso (`calendar_dates.txt` only, 4 358 stops, 1 185 patterns, 0.5 s) and clipped Trenitalia Veneto (150 stations, 379 patterns, 0.1 s). Run `cargo test --release -p tm-graph --test regional_smoke -- --ignored --nocapture`.
 - `tests/netex_real.rs` compares Norwegian NeTEx feeds with the corresponding GTFS feeds. Its header lists the downloads.
 
-The smoke test figures and the ACTV calendar and geometry checks below were published on 16 December 2026. The hardware and build revisions were not recorded.
+The smoke test figures were published on 16 December 2026. The hardware and build revisions were not recorded. The Trenitalia figures apply to the feed clipped to the ACTV and MOM area.
 
 ## Performance (ACTV, `feed_version` e51d7f890eb9)
 
-`cargo run --release -p tm-graph --example bench -- FEED` measures in-process queries without HTTP, then serialisation and deserialisation of each response in JSON and rkyv. The rkyv read measures validation. The table gives median times in milliseconds over 200 runs on an Apple M4 Max running other builds, published on 23 December 2026. Queries used the stops nearest Mestre station for service on Monday 2026-12-07.
+`cargo run --release -p tm-graph --example bench -- FEED` measures in-process queries without HTTP, then serialisation and deserialisation of each response in JSON and rkyv. The rkyv read measures validation. The table gives median times in milliseconds over 200 runs on an Apple M4 Max running other builds. The results were published on 23 December 2026. Queries used the stops nearest Mestre station for service on Monday 2026-12-07.
 
 | Case | Patterns | Query | JSON write / read | JSON | rkyv write / read | rkyv |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -169,7 +169,7 @@ The feed loaded in 0.5 s and used 44 MB of heap after a peak of 140 MB. On Linux
 
 ## Checks on the real feed
 
-The following checks used ACTV `feed_version` f38f3460291c.
+These checks used a release build with ACTV `feed_version` f38f3460291c. The results were published on 16 December 2026. The exact build revision was not recorded.
 
 | Calendar date | Active service | Trips |
 | --- | --- | ---: |
