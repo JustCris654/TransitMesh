@@ -1,8 +1,8 @@
 # TransitMesh benchmark
 
-Use the benchmark to measure startup time, memory, latency, throughput and itinerary quality on a running TransitMesh deployment, or to compare two builds. The [published results](results/results.md) and [latency chart](results/latency.png) cover the ten feeds in `feeds/catalog.json` running in Docker. The measurements date from 23 December 2026 and predate the search and timetable optimisations in #75 and #77.
+Use the benchmark to measure startup time, memory, latency, throughput and itinerary quality on a running TransitMesh deployment, or to compare two builds. The [report](results/results.md) and [latency chart](results/latency.png) cover the ten feeds in `feeds/catalog.json` running in Docker. The startup and memory tests use the three Veneto feeds. The measurements date from 23 December 2026 and predate the search and timetable optimisations in #75 and #77.
 
-Run the client on the same machine as the services. Install Node >= 22.18 for native TypeScript execution and Python 3. The client needs no package installation.
+Run the client on the same machine as the services. Install Python 3 and Node >= 22.18. Node runs the TypeScript files directly. The client needs no package installation.
 
 ## Workload and metrics
 
@@ -38,7 +38,7 @@ node bench/bench.ts --tm http://127.0.0.1:8080 --lifecycle before-lifecycle.json
 node bench/bench.ts compare before.json after.json
 ```
 
-`compare` prints a Markdown table of values for each build and percentage changes. It classifies pairs as better, worse or mixed based on earliest arrival, lost or gained itineraries and the count of dominated itineraries. An undominated transit option is lost if the other build has no comparable option with as few transfers or fewer. The comparison allows one minute of slack in departure and arrival times when matching options. An earliest arrival difference of at least one minute counts separately.
+`compare` prints a Markdown table of values for each build and percentage changes. It classifies pairs as better, worse or mixed based on earliest arrival, lost or gained itineraries and the count of dominated itineraries. An undominated transit itinerary counts as lost if the other build has no transit itinerary that departs at most one minute earlier, arrives at most one minute later and requires no more transfers. An earliest arrival difference of at least one minute counts separately.
 
 Run on an otherwise idle machine. Compare a build with itself first to estimate the noise in latency measurements.
 
