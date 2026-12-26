@@ -1,25 +1,15 @@
 # Tiny GTFS fixture
 
-Hand-written feed for `graph/tests`. Every row exists for a test:
+This hand-written feed exercises the importer and query handlers in `graph/tests`. Every row exists for a test.
 
-- `STA` is a station (`location_type=1`, never returned), `A` is its child; `F` is served by no trip.
-- `stops.txt` starts with a UTF-8 BOM; `routes.txt` is not sorted by `route_id`.
-- `WK` runs Mon-Fri from Sun 2026-11-15 (so `valid_from` is Mon 2026-11-16) and is removed on Tue
-  2026-12-08, when `HOL` (only in `calendar_dates.txt`) runs; `HOL` also runs on 2027-01-02,
-  which makes that day `valid_to`.
-- Route `R1`, A -> B -> C: `R1_0810_FAST` overtakes `R1_0805_SLOW` at B, so they land in
-  different patterns. `R1_LATE` (24:30-25:00, Mon-Fri) is overtaken by the next day's
-  `R1_0035_FAST` once shifted by one day, so they are split too.
-- `R1_0900` has its stop times out of order and no time at B (interpolated to 09:10).
-- `R1_0800` has `shape_dist_traveled` (cut by distance); the other `SH1` trips are projected.
-- `R1_BACK_0830` runs C -> B -> A without a shape (straight-line geometry).
-- Route `X9` runs only on Sun 2026-12-20 (service `XP`), A -> B -> C. `X9_0700` and `X9_0730` cannot
-  be boarded at B and share a pattern: the restrictions of `X9_0700` at its first and last stop mean
-  nothing. `X9_0800` has B on request (types 2 and 3, no restriction) and its `shape_dist_traveled`
-  is in kilometres while `SH1` has metres, so its shape is cut by projection. Its `stop_headsign`
-  changes along the way, so its headsign is its last stop. `X9_0830` cannot be left at B.
-- `X9_0900` reaches C two minutes before it leaves B: C is moved to 09:12. Its headsign is only in
-  `stop_times.txt`.
-- `bikes_allowed` has every value: only the trips with 1 take a bicycle.
-- `X9_BROKEN` has a single stop time and `X9_GARBLED` goes back in time by a day: both are dropped at
-  load.
+- **Stops.** The graph returns `A`, a child of station `STA`, but omits the station itself (`location_type=1`). No trip serves `F`.
+- **File parsing.** `stops.txt` starts with a UTF-8 BOM. The rows in `routes.txt` are out of `route_id` order.
+- **Calendar.** The weekday service `WK` starts its validity period on Sunday 2026-11-15, so `valid_from` is Monday 2026-11-16. On Tuesday 2026-12-08, `HOL` replaces the weekday service. Only `calendar_dates.txt` defines `HOL`. Its second service date, 2027-01-02, determines `valid_to`.
+- **Overtaking.** On route `R1` from A via B to C, `R1_0810_FAST` overtakes `R1_0805_SLOW` at B. The graph assigns the trips to separate patterns. On weekdays `R1_LATE` runs from 24:30 to 25:00. The following service day's `R1_0035_FAST` can overtake it after the date shift, so those trips also need separate patterns.
+- **Interpolation.** The stop times for `R1_0900` appear out of sequence. After sorting them, the graph interpolates the missing time at B as 09:10.
+- **Geometry.** The graph uses `shape_dist_traveled` to extract segments of `R1_0800` and projects stops onto the shape for the other `SH1` trips. The return trip `R1_BACK_0830` runs from C via B to A without a shape, so the graph joins stops with straight lines.
+- **Boarding and alighting.** Route `X9` runs from A via B to C only on Sunday 2026-12-20 (service `XP`). Both `X9_0700` and `X9_0730` prohibit boarding at B. They share a pattern because the restrictions on alighting at the first stop and boarding at the last stop of `X9_0700` have no effect. Passengers cannot alight from `X9_0830` at B.
+- **Request stops and units.** On `X9_0800`, B is a request stop. The graph treats types 2 and 3 as unrestricted. The trip reports `shape_dist_traveled` in kilometres while `SH1` uses metres, so the graph falls back to projection. The `stop_headsign` varies by stop, so the graph uses the final stop name as the trip headsign.
+- **Time correction.** On `X9_0900` the arrival at C precedes departure from B by two minutes. The graph moves the arrival to 09:12. Only `stop_times.txt` supplies the headsign.
+- **Bicycles.** The fixture covers all values of `bikes_allowed`. Only 1 permits bicycles on board.
+- **Invalid trips.** The importer skips `X9_BROKEN` because it has only one stop time and `X9_GARBLED` because its times go backwards by almost a day.

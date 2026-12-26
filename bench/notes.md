@@ -1,18 +1,17 @@
 ## Summary
 
-`docker compose up` with the ten feeds of `feeds/catalog.json` (`tm-core`, 10 `tm-graph` services, the web app) and the walkable ways of the whole north-east extract (160 MB).
-Measured on an Apple M4 Max (14 cores, 36 GB; Docker Desktop with all the cores and 31 GB), with the benchmark client on the same machine.
+The benchmark used `docker compose up` with the ten feeds in `feeds/catalog.json`, `tm-core`, 10 `tm-graph` services and the web app. The street network covered the walkable ways in the full north-east Italy extract (160 MB). The client ran on the same Apple M4 Max (14 cores, 36 GB). Docker Desktop had access to all cores and 31 GB of memory. The release build predates the optimisations in #75 and #77. Its revision was not recorded.
 
-- **Single-client latency (34 OD pairs):** median p50 **4.9 ms**, median p95 **5.6 ms**. Urban pairs take 1.3 to 6.7 ms, the longest interregional ones 12 to 22 ms (Trento to Venezia: p50 21.5 ms).
-- **Concurrent throughput:** **516 req/s** with 4 clients (p50 6.0 ms, p95 21.5 ms) and **929 req/s** with 16 clients (p50 13.2 ms, p95 47.1 ms), with **0 errors**.
-- **Startup time** (core and the three Veneto feeds): ready in **2.1 s**, 1.0 s for the graphs in parallel and then 1.1 s for `tm-core`. There is no offline build step: every process reads its GTFS or OSM file at start.
-- **Memory** (same three feeds): 686 MB idle, of which 568 MB for `tm-core` and its street network of the whole north-east. After the load test the ten graphs together hold about 430 MB and the core 1.0 GB.
-- **Itinerary output:** no dominated option on any pair. Of the three pairs where nothing runs, two answer with no itinerary and the night one with the first bus of the morning.
+- **Single-client latency.** Across 34 origin-destination pairs, the median p50 was **4.9 ms** and the median p95 was **5.6 ms**. Median latency for urban and short-distance cases ranged from 1.3 to 6.7 ms. The longest interregional cases took about 12 to 22 ms, with a p50 of 21.5 ms from Trento to Venezia.
+- **Throughput.** The core served **516 req/s** with 4 clients (p50 6.0 ms, p95 21.5 ms) and **929 req/s** with 16 clients (p50 13.2 ms, p95 47.1 ms), with **0 errors**.
+- **Startup.** The core and three Veneto feeds were ready in **2.1 s**. The graphs started in parallel in 1.0 s, followed by `tm-core` in 1.1 s. Each service read its GTFS or OSM file at startup without an offline build step.
+- **Memory.** The same three-feed deployment used 686 MB at idle, including 568 MB for `tm-core` and the entire regional street network. After the load test, the ten graphs together used about 430 MB and the core used 1.0 GB.
+- **Itinerary quality.** No pair produced a dominated transit itinerary. Of three cases testing gaps in service or coverage, two returned no itinerary. The night request returned the first bus of the morning.
 
-## Methodology and caveats
+## Method and limitations
 
-1. **What is timed.** Client-side wall time of `POST /plan`, through the port that Docker publishes. The core calls the graphs over the network of the compose stack, so the numbers include one container hop per search round.
-2. **Search.** Defaults of the core and of the request: up to 10 changes, 5 itineraries, 1.3 m/s, 1000 m of access, egress and transfer walk, 60 s to change vehicles, 3 h search window (extended when it holds too few itineraries).
-3. **Sample size.** N=30 per pair after 1700 warm-up requests (50 per pair), so p95 is the second-highest sample. Concurrent load runs closed-loop clients for 20 s per level, cycling over the pairs: short urban searches and long interregional ones are mixed, hence the distance between p50 and p95.
-4. **Date.** Departure on Wednesday 2026-12-16 at 08:00, inside the validity of the feeds. The ferry feed (`actv-nav`) starts on 2026-12-24: its pairs depart on 2027-01-07, and on the other dates the core reports that the feed has no service.
-5. **Startup and memory.** Measured by `measure-tm.sh` on a separate stack of the core and the three Veneto feeds, over 3 cold starts with a warm page cache: `VmRSS` after 5 s of rest, `VmHWM` for the peak.
+1. **Timing.** The client measured the time from sending `POST /plan` to Docker's published port until it had received the full response body. This includes the core's calls to the graphs over the Compose network, which overlap within a round.
+2. **Search settings.** The benchmark allowed up to 10 transfers and requested up to 5 itineraries. The walking speed was 1.3 m/s. Access, egress and transfer walks each had a 1000 m limit. Transfers required 60 s in addition to the walk. The departure window was 3 h. When no departure fell within the window and no direct walk was available, the core could return the next departure.
+3. **Sampling.** The client recorded 30 samples per pair after 1700 warm-up requests (50 per pair). The second-highest sample determines p95. Each concurrent load level ran for 20 s. Each client waited for a response before sending its next request. The mix of short urban and long interregional searches contributes to the gap between p50 and p95.
+4. **Service dates.** The default departure was Wednesday 2026-12-16 at 08:00. Individual cases override the date or time. The ferry feed (`actv-nav`) began on 2026-12-24, so the ferry cases used 2027-01-07. The core reported missing ferry coverage for relevant queries before the feed started.
+5. **Startup and memory.** `measure-tm.sh` tested the core and three Veneto feeds separately across 3 cold container starts with a warm page cache. It sampled `VmRSS` after 5 s at idle and used `VmHWM` for peak resident memory.

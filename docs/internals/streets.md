@@ -1,53 +1,51 @@
 # Streets and vehicles
 
-The core has one street network, built from an extract of OpenStreetMap when it starts. It serves walks, the links between stops, and rides on shared vehicles. This page has the ideas; the rules, limits and measurements are in the [README of the core](../../core/README.md#street-network).
+At startup the core builds a single street network from an OpenStreetMap (OSM) extract. The journey planner uses it for walking, transfers between stops, shared vehicles and the traveller's own vehicle. The [core README](../../core/README.md#street-network) documents the routing rules, limits and measurements.
 
-## The network
+## Street graph
 
-The map has a node wherever a street bends. A search cares only about the places where there is a choice, so the core keeps junctions as vertices and stores the bends in between as the shape of an edge. For a region with some large towns that turns 15.7 million nodes into 2.3 million vertices and 3.0 million edges, and the way on the map stays exact.
+OSM nodes describe bends as well as junctions. The core retains junctions, way endpoints and other routing features as vertices and stores intermediate points as edge geometry. This preserves the shape of the route while reducing the number of vertices a search must visit. For [north-east Italy](../../core/README.md#size-and-speed) it turns 15.7 million nodes into 2.3 million vertices and 3.0 million edges (December 2026).
 
-One network serves everybody. Each edge says in 10 bits who may use it, in which direction and how fast, next to its length in the same 32-bit word. A search for a bicycle and one for a car read the same data with other eyes.
+Each edge encodes permissions, directions and speed classes in 10 bits alongside the length in a single 32-bit word. Walking, cycling and driving searches apply different rules to the same data. The core stores street names and features such as stairs, crossings and bridges separately so that only the walking directions code needs to read them.
 
-Names, stairs, crossings and bridges are kept apart, because only the directions for a walk need them.
+## Walking routes and transfers
 
-## Walks
+The core chooses the algorithm according to how many destinations a search must reach.
 
-Three kinds of walk come from two classic algorithms:
+- **Access and egress.** Bounded Dijkstra searches from the origin and destination find all stops within walking distance.
+- **Transfers.** When building a planner, the core runs bounded searches from stops to precompute walks to nearby stops, up to 1 km by default.
+- **Point-to-point routes.** A* finds the direct walk and reconstructs the geometry of individual walking legs.
 
-- from a point to **all stops** in reach, with Dijkstra and a limit on the distance. This finds the first and the last stops of a journey;
-- from every stop to **all other stops** within 1 km, the same way, computed for all stops at once when a planner is built. These are the changes;
-- from one point to **one other**, with A*, for the direct walk and for the line of a walk on the map.
+Walking distance is symmetric. The default walking speed is 1.3 m/s unless the request specifies another speed.
 
-A walk is as long in one direction as in the other, at 1.3 m/s unless the request says otherwise.
+When snapping a point to the network, the core prefers nearby streets in large connected components. It falls back to smaller components, such as isolated courtyards or platforms, if necessary. This reduces the risk of starting a route on an isolated path.
 
-A point is linked to the nearest street that is part of a large connected piece of the network. Courtyards and fenced platforms count only when there is nothing else near.
+## Walking directions
 
-## Directions
+With `walk_steps` the core returns structured manoeuvres, headings, way types, names and locations along the path. Clients can render instructions in the traveller's language.
 
-With `walk_steps` a walk comes with instructions. The core sends data and no sentences: turn, direction, kind of way, name, position on the line. The client finds the words, in any language.
-
-An instruction is there where somebody could go wrong. A side street that nobody would take makes none, otherwise a walk through a town would have forty. Sidewalks rarely have a name in OpenStreetMap, so they get the one of the street next to them, marked as such, so that a client can say "along" and not "into".
+The core issues an instruction only where the traveller could go wrong. It omits side roads that nobody would take by mistake. Otherwise a walk through a town would contain dozens of instructions. OSM often lacks names for pavements, so the core infers names from nearby parallel streets. It marks inferred names so clients can distinguish walking "along" a street from turning "into" it.
 
 ## Shared vehicles
 
-The core reads public [GBFS](https://gbfs.org) systems itself. They belong to the streets, not to a timetable. One task for each system polls it, builds its new state aside and swaps it in, and a second one links the vehicles to the streets. A plan takes both states once and never waits for a poll.
+Shared vehicles belong to the streets, not to a timetable, so the core polls public [GBFS](https://gbfs.org) systems itself. Each system has a polling task that publishes an updated snapshot. A separate task links the vehicles to the streets. A search uses the available snapshot without waiting for a poll.
 
-A journey on a shared vehicle is a walk, a ride and a walk. One search looks at all vehicles at once: it starts from every vehicle that can be walked to, each with the time that the walk took, and lets the rider get off wherever the operator allows it. A search for each vehicle would do the same work hundreds of times.
+A rental consists of a walk to pickup, a ride and a walk from the return point. Running a separate street search for every vehicle would repeat much of the work. Instead, the core starts a search from all reachable pickups in a group of interchangeable vehicles, each with the time spent walking there.
 
-The rules of the operators count: zones where a ride may not end or pass, stations that must have a free dock, the range that is left. Where an operator says nothing, a vehicle found on the street may be left on a street in the area of its system, and one found at a station goes back to a station.
+The search accounts for areas where riding or returning a vehicle is prohibited, dock availability and remaining range. When the operator specifies no return rule, a street pickup permits a street return within the service area, and a station pickup requires a station return.
 
 ## The traveller's own vehicle
 
-The places to park come from OpenStreetMap too, in [a file of their own](../more-data.md#the-travellers-own-bicycle-or-car): stands for bicycles, park and rides, and public car parks beside a station. Every planner links them to its stops. A station or a landing stage without a stand on the map is still offered for a bicycle, with the remark that no place is known there, because most stations have none on the map and somebody will find a post.
+The core reads bicycle stands, park-and-ride facilities and public car parks from a [separate OSM extract](../more-data.md#the-travellers-own-bicycle-or-car). Each planner generation links eligible facilities to nearby stops. Many stations lack mapped bicycle stands. The core can still suggest parking a bicycle at a rail or metro station or a ferry landing, but indicates that no facility is known.
 
-Where riding is not allowed a bicycle is pushed, at walking speed, and the answer says on which stretches. Where even that is forbidden, by `bicycle:pushing=no` on the map or by an [area of the configuration](../configuration.md#areas-without-bicycles), the street does not exist for it.
+Where riding is prohibited but pushing is permitted, the search uses walking speed and the itinerary identifies the sections where the traveller must push. A `bicycle:pushing=no` tag can prohibit pushing. A [configured exclusion area](../configuration.md#areas-without-bicycles) excludes both riding and pushing.
 
-A street for the vehicle has to be within 200 metres of where the way on it starts or ends. Otherwise the core does not guess a way over a canal or a field.
+For each leg on the traveller's vehicle, the core must find a suitable street within 200 metres of each point where the traveller starts or stops riding. This limits the risk of inferring access across a canal or field.
 
-## What the network does not know
+## Routing limitations
 
-- Hills. A climb costs as much as a flat street.
-- Forbidden turns. A car or a moped can be sent through one.
-- Traffic, free places in a car park, and streets that close at certain hours.
+- The model ignores elevation. Climbing costs as much as travelling the same distance on level ground.
+- The model ignores turn restrictions, so car and moped routes can include forbidden turns.
+- The core has no traffic or parking occupancy data and ignores time-dependent closures.
 
-It is a network for reaching a stop, and no navigation for drivers.
+These limitations matter particularly for drivers. The model supports access to public transport and lacks the information needed for driving directions.

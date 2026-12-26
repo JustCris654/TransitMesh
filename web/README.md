@@ -1,23 +1,15 @@
-# TransitMesh web
+# TransitMesh web app
 
-React + TypeScript (Vite) app of TransitMesh, in Italian: a full-screen MapLibre
-map on OSM raster tiles. It calls the core with gRPC-web (binary format,
-`proto/transitmesh/v1/`): `PlannerService.GetInfo`,
-`PlannerService.Plan`, `MobilityService.ListStopsInBbox`, `SearchStops`,
-`GetStop`, `ListDepartures`, `GetTrip` and `ListRoutes`, all
-of `SharingService`, and `RealtimeService.ListVehiclePositions`. The sharing
-and real-time services are optional: without them (`UNIMPLEMENTED`, or no
-data) the app says nothing about shared vehicles and live positions.
-Addresses come from a Pelias geocoder that runs apart, also optional: see
-"Addresses and places".
+The Italian-language TransitMesh client uses React, TypeScript and Vite. Its full-screen MapLibre map displays OpenStreetMap (OSM) raster tiles. The app calls the core, the journey planning service, over binary gRPC-web (`proto/transitmesh/v1/`).
 
-`npm ci && npm run dev` starts it on http://localhost:5173 and passes the gRPC-web
-calls on to a core on :8080. [Use TransitMesh](../docs/index.md) says how to run one,
-and `scripts/dev.sh` starts everything together ([Deploy](../docs/deploy.md)).
-The UI follows `GetInfo`: the map opens on the area of all networks, and the panel
-names them.
+- The app uses `PlannerService.GetInfo` for network metadata, `PlannerService.Plan` for journey planning and `RefreshItinerary` for live guidance.
+- The app uses `MobilityService.ListStopsInBbox`, `SearchStops`, `GetStop`, `ListDepartures`, `GetTrip` and `ListRoutes` for stops, departure boards and trip details.
+- The app calls every method of `SharingService`. It also calls `RealtimeService.ListVehiclePositions`. It hides the corresponding layers when a service is unavailable (`UNIMPLEMENTED`) or has no data.
+- An optional Pelias geocoder provides address search. See "Addresses and places".
 
-Other scripts:
+Run `npm ci && npm run dev` to start the development server at http://localhost:5173. It proxies gRPC-web requests to the core on port 8080. The [guide](../docs/index.md) explains how to start a core. For the [example deployment](../docs/deploy.md), `scripts/dev.sh` starts the whole stack. The app uses `GetInfo` to set the initial map extent and list the available networks in the side panel.
+
+Use these commands for development and testing.
 
 ```bash
 npm test        # vitest: helpers, networks, API client and errors, mock contract invariants
@@ -28,361 +20,212 @@ VITE_TM_MOCK=true npm run dev   # offline: no Rust services, see "Mock"
 TM_GEOCODER_URL=http://127.0.0.1:4000 npm run dev   # with addresses, see "Addresses and places"
 ```
 
-## Click path
+## Journey planning
 
-1. Type the name of a station or a stop, also with its town ("duomo milano"), in
-   the origin (A) and destination (B) fields (`SearchStops`; arrows, Enter and
-   Escape work, and of places alike the nearest to the centre of the map comes
-   first, unless the map shows more than about 100 km), or click the map for the
-   origin, then the destination, or pick one of the "Esempi": ready-made trips
-   across Italy (`src/lib/sample-trips.ts`: Milano → Brindisi, Trento → Napoli,
-   Campione d'Italia → Firenze, Genova → Napoli, ...) that set origin,
-   destination, date and time, search window and access walk at once, then
-   "Cerca". Only trips with both ends inside the `GetInfo` bbox show; a
-   Veneto-only stack or the mock gets Mestre → Treviso instead. Pins can be
-   dragged; a third click opens the point menu. A right click (a long press on
-   touch screens) opens a small menu at that point, "Parti da qui" / "Arriva
-   qui", which sets exactly that slot and leaves the other one as it is (on a
-   network stop it opens the stop's popup, with the same two buttons). A stop or
-   station, found by name or chosen in its popup, goes into the request with its
-   coordinates and as a place (`from_place`, `to_place`): the journey starts or ends
-   at any of its stops, without a walk. An address, a point of the map, a dragged
-   pin and the ends of an example are only coordinates.
-   "La mia posizione" asks for one fix to set A. The position is never used for
-   reverse geocoding.
-2. "Parti alle" takes "Adesso" (the core's clock) or a date and time in the
-   feed time zone; "Arriva entro" makes it the latest arrival. Below it, "Finestra di ricerca" sets `search_window_s` (3, 6 or
-   12 hours, default 3 h) and "A piedi da e verso le fermate" sets
-   `max_access_m` (500 m to 5 km, default 1 km). "Cerca" sends `Plan`
-   with `max_itineraries: 5` (the contract's maximum) and both values, so 3 to
-   5 itineraries come back when they exist. "Cambi" limits the changes
-   (`max_transfers`), "Passo" sets the walking speed (`walk_speed_mps`, left out
-   for the normal one), and a mode switched off under "Mezzi pubblici" goes into
-   `avoid_modes`; the row lists what the feeds run. "Mezzi condivisi" lets the journey
-   use bicycles, kick scooters, mopeds or cars (`sharing_modes`): only what a
-   sharing system of the core rents is offered, nothing is chosen at first, and
-   the browser remembers the choice. "Il tuo mezzo" does the same for a bicycle, a
-   kick scooter or a car of the traveller: see "Own vehicle".
-3. Each card shows departure and arrival, total time, changes (and how many
-   switch network: `2 cambi (1 di rete)`), walking distance and one chip per
-   leg: walk minutes, or mode icon, operator (ACTV / MOM / Trenitalia) and
-   line name on the line colour. A walk of 0 m, at a stop where the journey starts
-   or ends, is not shown. A walk between two networks is a dashed amber
-   "⇄ Cambio rete" chip. `+1` marks a time on the day after the
-   searched date, `−1` one on the day before.
-   A line with real-time data carries the live mark and its delay in words:
-   `+4 min`, `in orario`, `2 min in anticipo`, `corsa aggiunta`;
-   the times are then the predicted ones. `⚠ 2 avvisi` counts the service
-   alerts of the journey.
-   "Prima" and "Dopo" under the cards add itineraries on either side: the same
-   request with `arrive_by` one second before the first arrival, or with a
-   departure one second after the last one (`src/lib/more-itineraries.ts`).
-   A journey that leaves before that last departure and did not fit in the
-   five itineraries stays out of the list.
-4. The first itinerary is selected as soon as it arrives. The map fits the
-   whole selected itinerary and draws its legs (walks dashed, rail with contrasting
-   sleepers, lines in their GTFS colour or the operator's,
-   stops as circles with names on hover, a "⇄" marker at each network change).
-   Clicking a card selects it and lists its steps: boarding and alighting
-   stops, operator, intermediate stops, waits, changes of stop and the
-   "Cambio rete A → B" box with the transfer's walking distance and time.
-   "Altre partenze" lists the other departures between the two stops of a ride,
-   or others of the same places (`leg_alternatives`), the delay of those that are
-   live, and which of them arrives too late for the rest of the journey. "Cambio
-   stretto" warns of a change that a small delay can break (`tight_change`) and
-   names the next departure. Both say when it leaves from another stop: another
-   platform for a train is none.
-   A ride on a shared vehicle is a magenta dotted line that starts at a round
-   marker. Its step names the operator, the vehicle and the stations of pick-up
-   and return, the range left and the price when the operator gives them, and
-   links to the rental: the operator's app on Android and iOS, else its site.
-   Under a predicted time the timetable's is struck through, and the alerts of
-   a line open on their full text, period and link.
-5. Under the results: the core's `timing` (total ms, graph ms, graph calls)
-   and, with several graphs, calls and ms per graph. The plan's `warnings` (a
-   network without a timetable on that date, or not answering) show above it.
+### Origin and destination
 
-Networks on the map: the coverage of each graph (`feeds[].bbox` of `GetInfo`)
-is a light dashed rectangle in the operator colour; the legend (top right,
-top left on phones) names them with their modes and has the "Aree delle reti"
-switch. With several graphs the map opens on the union of the coverages.
+Enter a station or stop name in the origin (A) or destination (B) field. Include the municipality to narrow the results, as in "duomo milano". The fields support arrow keys, Enter and Escape. For similar matches, `SearchStops` favours locations near the map centre unless the map is zoomed out beyond roughly 100 km across a phone screen.
 
-"Tabellone" at a place found by name asks `ListDepartures` for all its stops
-together, so the core can list a train only once across feeds. The board shows
-the next departures within 24 hours, with the network on each row when several
-serve the place. An older core falls back to the main stop.
+A **place** groups stops that represent the same station or stop. Selecting a stop or station by name or in a popup sends both coordinates and a place reference (`from_place` or `to_place`). A journey can start or end at any stop in that place without a walk. For addresses, map points, dragged pins and examples, the app sends only coordinates.
 
-A click on a map stop opens its popup with network, stop id, "Parti da qui" /
-"Arriva qui" and, from `GetStop`, the next departures (5, on a phone 3) with
-their delays, the canceled trips (`soppressa`) and the alerts of the stop, read
-again every 30 s while the popup is open. `src/lib/next-departures.ts` joins the service days around midnight.
-Without `GetStop` the popup has no departures. On the focused map, move with
-the arrow keys and press Enter to inspect the point under the ring.
+- Click the map to set the origin and then the destination. Drag either pin to move it. Once both fields are set, another click opens a menu to choose which to replace.
+- Right-click or long-press for "Parti da qui" or "Arriva qui". Each action changes only the corresponding field. A stop popup offers the same two actions.
+- "La mia posizione" requests a single position fix for A. The app never sends that fix for reverse geocoding.
+- "Esempi" sets the origin and destination, departure date and time, search window and access distance. Examples in `src/lib/sample-trips.ts` include Milano → Brindisi, Trento → Napoli, Como → Firenze and Genova → Bari. When `GetInfo` supplies a bounding box, both locations must lie inside it. If no national example fits, the app offers Mestre → Treviso where coverage permits, including in the mock. Select "Cerca" to search.
 
-Live layers, each with its switch in the legend (the switch shows only when
-the core has such data):
+### Search options
 
-| Layer | From zoom | Refresh | What |
+"Parti alle" accepts "Adesso" (the core's current time) or a date and time in the planning time zone. "Arriva entro" sets an arrival deadline.
+
+- "Finestra di ricerca" sets `search_window_s` to 3, 6 or 12 hours (default 3 h). "A piedi da e verso le fermate" sets `max_access_m` from 500 m to 5 km (default 1 km).
+- "Cerca" sends both values in `Plan` with `max_itineraries: 5`. The contract accepts limits from 3 to 5. The limit caps the standard results and does not guarantee a minimum number of itineraries.
+- "Cambi" sets the transfer limit (`max_transfers`). "Passo" sets `walk_speed_mps`. The app omits the field at the normal pace.
+- "Mezzi pubblici" lists modes available in the timetables (feeds). Deselected modes populate `avoid_modes`.
+- "Mezzi condivisi" offers only the bicycles, kick scooters, mopeds and cars available from configured sharing systems (`sharing_modes`). The initial selection is empty. The browser remembers subsequent choices.
+- "Il tuo mezzo" covers the traveller's own bicycle, kick scooter or car. See "The traveller's own vehicle".
+
+### Itinerary cards
+
+Each card shows departure and arrival times, duration, transfers with the number between networks (`2 cambi (1 di rete)`) and walking distance. Leg chips show walking minutes or the transit mode, operator (ACTV / MOM / Trenitalia) and route name in the route colour. The app hides walks of 0 m at the origin and destination. A dashed amber "⇄ Cambio rete" chip marks a walk between networks. The day indicators `+1` and `−1` refer to the day after and before the requested date respectively.
+
+For a transit leg (ride) with real-time data, the card displays predicted times, a live indicator and a status such as `+4 min`, `in orario`, `2 min in anticipo` or `corsa aggiunta`. The alert count covers the itinerary (`⚠ 2 avvisi`).
+
+"Prima" and "Dopo" extend the list. The earlier request enables `arrive_by` and sets the arrival deadline one second before the earliest arrival. The later request starts one second after the latest departure (`src/lib/more-itineraries.ts`). A departure omitted from the first five results can remain absent if it precedes the latest departure already shown.
+
+### Selected itinerary
+
+The app initially selects the first itinerary and fits the map to its entire route. Select another card to change the route and expand the directions. Dashed lines represent walks and contrasting sleepers identify rail lines. Transit legs use GTFS colours with operator colours as a fallback. Stop circles show names on hover. Each transfer between networks has a "⇄" marker.
+
+The directions list boarding and alighting stops, operators, intermediate stops, waits and walks between stops. The "Cambio rete A → B" box gives the walking distance and transfer time.
+
+- "Altre partenze" lists alternative departures between the same stops or other stops in the same places (`leg_alternatives`). It shows live delays and flags alternatives that miss a subsequent connection.
+- "Cambio stretto" warns that a small delay could break a connection (`tight_change`) and identifies the next departure if available. Both displays flag a different departure stop, except for a platform change at the same railway station.
+- A shared vehicle ride appears as a dotted magenta line beginning at a circular marker. The step identifies the operator, vehicle and pickup and return stations. It includes remaining range and price when available and links to the operator's Android or iOS app or website.
+- The scheduled time appears struck through below a prediction. Expand a service alert to read its full text, validity period and link.
+
+Below the results, `timing` reports total and graph time in milliseconds and the graph call count. With multiple graphs it also reports calls and milliseconds per graph. The app displays `warnings` about unavailable graphs or missing timetable coverage above the timing information.
+
+## Map and departures
+
+The legend lists networks and modes at the top right on desktop and top left on phones. "Aree delle reti" toggles dashed rectangles in operator colours for each graph's coverage (`feeds[].bbox` from `GetInfo`). The map opens on the union of the coverage areas.
+
+"Tabellone" requests `ListDepartures` for the stops of a place selected by name. Grouping stops allows the core to identify duplicate trains across feeds. The board covers the next 24 hours and identifies each departure's network when several serve the place. If the method is unavailable the app falls back to the main stop.
+
+Select a map stop to open a popup with its network, stop ID, "Parti da qui" and "Arriva qui". When `GetStop` is available, the popup lists upcoming departures (5 on desktop, 3 on phones), delays, canceled trips (`soppressa`) and stop alerts. It refreshes every 30 s while open and visible. `src/lib/next-departures.ts` combines adjacent service days around midnight. Without `GetStop` the stop popup omits departures. With keyboard focus on the map, use the arrow keys to pan and Enter to inspect the point under the ring.
+
+The legend offers switches for live layers when the core has corresponding data.
+
+| Layer | Minimum zoom | Refresh | Display and interaction |
 | --- | --- | --- | --- |
-| "Mezzi in tempo reale" | 11 | 15 s | Buses, trams and trains in the colour of their line, an arrow for the heading, the line name from zoom 13. A click names operator, vehicle and age of the position. |
-| "Mezzi condivisi" | 14 | 60 s | Vehicles (round) and stations (square, with the number of free vehicles; grey when there is none). A click names operator, type, range, price, free docks and links to the rental. Close vehicles are clustered up to zoom 16; a click on a cluster zooms in. |
+| "Mezzi in tempo reale" | 11 | 15 s | Vehicles use route colours and a heading arrow. Route names appear from zoom 13. Select a vehicle for its operator, identifier and position age. |
+| "Mezzi condivisi" | 14 | 60 s | Circles mark vehicles. Squares show station availability and turn grey when empty. Select a marker for operator, type, range, pricing, free docks and rental links. Nearby vehicles form clusters up to zoom 16. Select a cluster to zoom in. |
 
-`src/lib/area-poller.ts` asks only for the visible box: after a move, then at
-the interval, one request at a time, never while the tab is hidden or the map
-is too far out. A core that answers `UNIMPLEMENTED` is not asked again.
+`src/lib/area-poller.ts` requests the visible area after a map movement and then at the configured interval. Each poller allows one outstanding request and pauses while the tab is hidden or the map is below the zoom threshold. A response of `UNIMPLEMENTED` disables further polling for that operation.
 
-Attribution: the map always shows that of OpenStreetMap, unfolded, as the policy
-of its tiles wants. The panel footer credits every source in use, each with a
-link to its licence, built from the `GetInfo` feeds and the licences of the
-sharing systems (`getCredits` in `src/lib/networks.ts`). If a
-plan or a stop list mentions a `feed_id` not yet in `GetInfo` (for example a
-graph registered after startup), the app calls `GetInfo` again once and
-updates credits, legend and timetable validity.
+### Attribution and errors
 
-Dates: `Plan` refuses a date outside every feed, or outside all those at one end
-of a journey that it does not find; any other feed without a timetable is left out,
-and the form says which ("Per questa data mancano gli orari di MOM").
+OSM attribution remains visible on the map as required by the tile policy. The side panel footer credits the sources in use and links to available licences. `getCredits` in `src/lib/networks.ts` combines feeds from `GetInfo` with sharing system licences. If a plan or stop list includes a `feed_id` absent from `GetInfo`, the app requests `GetInfo` again once to update credits, legend and timetable validity.
 
-Errors are shown in Italian with a hint and, where a retry can help, a
-"Riprova" button; the raw server message stays under "Dettagli tecnici".
-`date_out_of_range` names the dates that have a timetable (from the message),
-`outside_coverage` says which end is off the street network. While `GetInfo`
-does not answer (core still starting) the app retries it every 5 s.
+`Plan` rejects dates outside every feed's validity. If it finds no itinerary, it also rejects dates outside all feeds near the origin or all feeds near the destination. For partial coverage the app identifies missing timetables ("Per questa data mancano gli orari di MOM").
 
-## Own vehicle
+The app shows errors in Italian with a hint and a "Riprova" button for retryable failures. "Dettagli tecnici" preserves the server message. For `date_out_of_range` the app extracts validity dates from the message. For `outside_coverage` it indicates whether the origin or destination lies outside street coverage. The app retries a failed `GetInfo` every 5 s during startup.
 
-"Il tuo mezzo" shows only what `own_vehicles` of `GetInfo` lists, and asks for it with
-`own_vehicle` (`src/lib/own-vehicle-choice.ts`). All uses of a vehicle are chosen at
-first, and one always stays. Their itineraries come in the same list, next to those
-without the vehicle.
+## The traveller's own vehicle
 
-- An own bicycle has the `mode` of a shared one: only `own_vehicle` of the leg tells
-  them apart (`isSharedLeg` in `src/lib/legs.ts`). It has its own colour. On the map it
-  is a full line, dashed where the vehicle is pushed.
-- The step says how long the vehicle stands still in that time and how far it is
-  pushed. With a car, card and step say "tempi senza traffico".
-- A parking place is a "P" on the map, or a "?" where none for bicycles is known. The
-  step lists what is known of it; the rest is left out, and never shown as a no.
-- A ride that takes bicycles says "Bici ammessa", in every itinerary. The others say
-  nothing: a "no" can also mean that the feed does not tell.
-- An itinerary with the bicycle on board says "bici a bordo": its line chips can be those
-  of one that leaves it at the station.
-- "Torna a riprenderla", where an itinerary leaves the vehicle, swaps the two ends and
-  asks for the way back from that place. "Dove l'ho lasciato" is then chosen in the form,
-  with the place, its stop and the time, and the longest time on the vehicle is not asked:
-  there is one way home. At a visit on a later day "Con me" is chosen, because the vehicle
-  is at home by then, and the place is the other choice.
-- The place is only in the `localStorage` of the browser and goes to the core with the
-  search. A line in the form says so, whatever vehicle is chosen, and "Cancellalo" deletes
-  it.
-- When no itinerary uses the chosen vehicle a line above the list says so.
-- The answer is a list without the vehicle and one per use of it, and each ends where it
-  is full: many trains at the station, one bus an hour at home. "Prima" and "Dopo" ask
-  for each list from its own end, with up to three searches at once.
+"Il tuo mezzo" offers the modes and uses listed in `own_vehicles` by `GetInfo`. The form initially selects all available uses and keeps at least one selected. `src/lib/own-vehicle-choice.ts` builds the `own_vehicle` request. The results list includes itineraries with and without the vehicle.
+
+- Shared and personal bicycles have the same `mode`. Use the leg's `own_vehicle` field to distinguish them (`isSharedLeg` in `src/lib/legs.ts`). The traveller's vehicle has a distinct colour and a solid line on the map, dashed where the traveller pushes it.
+- Each step shows stationary time and pushing distance. For cars, both card and step display "tempi senza traffico".
+- A "P" marks parking on the map. A "?" indicates that no bicycle facility is known. The step shows available details and leaves unknown attributes unspecified.
+- "Bici ammessa" appears on any ride that explicitly accepts bicycles. The app omits the label otherwise because a negative value can mean that the feed provides no information.
+- "bici a bordo" distinguishes carriage from parking when both itineraries have identical route chips.
+- "Torna a riprenderla" on an itinerary with parking swaps the origin and destination and sets up the return search via the parked vehicle. The form selects "Dove l'ho lasciato" and shows the location, stop and time. It omits the maximum ride time because there is only one way home from the vehicle. On a later day the form defaults to "Con me", assuming that the vehicle is back home, and keeps the parking location available.
+- The app stores the parking location only in the `localStorage` of the browser and sends it to the core only as part of a search. While a location is saved, the form states this for any selected vehicle. "Cancellalo" deletes the location.
+- If no itinerary uses the selected vehicle, a message appears above the list.
+- Standard results and each transit use can cover different time ranges. "Prima" and "Dopo" continue from each list's own boundary with up to three concurrent searches. Direct vehicle travel needs no separate pagination.
 
 ## Live guidance
 
-"Avvia" in the steps of an itinerary guides the traveller through it: on foot to
-the stop, while waiting, on board, at the stop to get off at and to the
-destination. It works while the page is open and the screen is on, and the page
-keeps the screen on, or says that it cannot. The position needs HTTPS or
-`localhost`. Journeys with a shared vehicle or the own one, or that start in more
-than 12 hours, have no "Avvia".
+"Avvia" starts guidance for the selected itinerary. It covers walking to the stop, waiting, travelling on board, alighting and reaching the destination. Guidance requires an open page and an active screen. The app tells the traveller if it cannot keep the screen awake. Geolocation requires HTTPS or `localhost`. The app hides "Avvia" for itineraries using shared vehicles or the traveller's own vehicle, departures at least 12 hours away and itineraries whose arrival time has passed.
 
-- One instruction at a time, large, over a map that follows the traveller: close
-  and turned to the walking direction on foot, else north up with what is to
-  come. A move by hand stops it, "Centra su di me" brings it back. The way
-  already covered is grey, and so is the mark when there is no signal.
-- On foot the instruction is the next turn, with its distance and an arrow, and
-  its corner is on the map; below it stand the goal and the time to spare. The
-  steps come from the core (`walk_steps`), the words from
-  `src/guidance/turns.ts`. A turn is told once, early enough for the pace, with
-  those that follow within 20 m; `CONTINUE` is not told, and of a manoeuvre that
-  the app does not know only the name of the street shows. A new walk that begins
-  behind the traveller starts with "Torna indietro". After three new walks in ten
-  minutes the turns are only shown. The first turns after a ride are told with the
-  stop, because they are over before it is sure that the traveller got off.
-- A plan that starts at a stop has no walk to it: when to leave counts from where
-  the traveller is, up to 2 km away. When it ends at a stop, whoever gets off there
-  has arrived, wherever they go next.
-- The chosen itinerary is the truth about the ride: whoever moves along the line
-  of the planned ride is on it. The position of the phone says where the
-  traveller is, the best known times say when the vehicles come. A trip without
-  real-time data has the timetable, and only the live mark is missing.
-- The alert to get off follows the position on the line, not the clock: it comes
-  when the vehicle leaves the stop before, or one stop earlier when the last hop
-  is short, and then once more at the last one. Sound and vibration come with few
-  messages (`src/guidance/messages.ts`). On an iPhone only the tones of an alert
-  ignore the silent switch, because what ignores it stops the music. A turn has
-  one soft tone there, over the music.
-- For a train the whole platform is the station, 300 m from its point. Where a
-  feed only sketches a railway with a few points, the line goes straight from
-  stop to stop, and nobody can leave it.
-- A ride that is missed, canceled or still not there 5 minutes after its time
-  gives way to the next departure of the same line. The app proposes other
-  journeys when nothing else leaves, when one arrives 5 minutes earlier, when
-  the stop was missed or when the traveller asks. After a missed stop it names
-  the next one where there is still time to press the button.
-- On board, a change that gets tight is told once, in the last ten minutes before
-  it. One that is lost, or whose ride is canceled, gives way to the next
-  departure, or to other journeys. These start from the vehicle (`on_board`), and
-  the ride goes on when one is chosen. The destination stays the place of the first
-  search, while the origin is where the traveller is. Two answers in a row must say
-  so, and then it stays said until the traveller is off: whether they are in time
-  after all shows on the way to the stop. A journey that was found disappears once
-  its first vehicle has left.
-- A train can go on as a trip of another feed or version, with the same number.
-  Two such rides in a row are one ride: nobody is told to get off (`goesOn` in
-  `src/guidance/state.ts`). A journey found from on board can begin on that other
-  trip too: the traveller is still on the same train.
-- The warning that the ride could be missed comes when there is a minute less to
-  spare than there was, or when the pace does not make it, not because the plan
-  is tight.
-- Without a signal the clock goes on: the alert says "dovrebbe essere", and comes
-  again, sure, once the position is back. No ride is given up then, nor in the
-  first seconds after a pause: the traveller can be on board, so the app asks.
-  Where the clock alone placed the traveller, the first position looks again.
-- The boats of the Grand Canal are little faster than a walker: "Sei a bordo"
-  comes after a minute on the way, or at the stop to get off at when it is there
-  sooner, and before their time only at a speed that nobody walks.
-- "Sono alla fermata", "Sono a bordo" and "Sono sceso" correct the app, and work
-  alone when the position is refused.
-- The journey is kept in `localStorage` until it ends (12 hours at most), so a
-  page loaded again goes on with it and finds out where the traveller is. What
-  cannot be read or started is deleted, and the planner opens as always. When the
-  shape of what is saved changes, raise `VERSION` in `src/lib/guided-journey.ts`.
+The screen shows one prominent instruction at a time over a map that follows the traveller. On foot the map zooms in and rotates to the walking direction. Otherwise it faces north and shows what lies ahead, such as the rest of the ride or the approaching vehicle. After the traveller moves the map, it stops following until they select "Centra su di me". The completed route appears grey, as does the position marker when the signal is lost.
 
-The engine (`src/guidance/engine.ts`) is a pure function: a state and an event
-give the next state and the messages. All its thresholds are starting values and
-are in `src/guidance/settings.ts`. `src/guidance/session.ts` connects it to the
-phone (`src/device/`) and to the core: `RefreshItinerary` for all rides to come
-every 20 to 60 s, and `GetTrip` once for each, because only it has the line
-before and after the ride. A refresh sends where the journey ends and since when
-the traveller is at the stop, but not where they are. Nothing is asked while the
-page is hidden, nor from half an hour after the end of the journey on. On a core
-without `RefreshItinerary`, `GetTrip` and `ListVehiclePositions` do the same, and
-other journeys start from the next stop. The tests of the engine move simulated
-travellers (`src/guidance/simulation.ts`), whose phone can give a position every 1
-to 10 seconds, with errors and pauses.
+### Walking and boarding
 
-"Registra il percorso per i test", before leaving, keeps every event with its
-positions in the IndexedDB of the browser. Nothing is sent: only the traveller
-can export the track as a file or delete it, at the end of a journey or before
-the next one. `replay` (`src/guidance/replay.ts`) plays such a file again:
+The walking display shows the next turn, distance, direction arrow and corresponding map location, followed by the destination and time margin. The core supplies `walk_steps` and `src/guidance/turns.ts` supplies the wording.
+
+- The app announces a turn once, adjusting the lead time to walking pace and grouping nearby turns within 20 m. It omits `CONTINUE` from announcements. For an unknown manoeuvre the display retains only the street name.
+- A recalculated walk that starts behind the traveller begins with "Torna indietro". After three recalculations in ten minutes, the app continues to display turns without alerts. It announces the first turns after a ride with the alighting stop because the traveller may pass them before the app detects alighting.
+- For an itinerary starting at a stop, the app estimates when to leave from the traveller's actual position up to 2 km away. When the destination is a stop, alighting there completes the journey.
+- The app infers boarding from movement along the selected ride's route. The phone supplies position. The best available predictions supply vehicle times. Without real-time data, guidance uses scheduled times and omits the live indicator.
+- For trains the app treats the platform area within 300 m of the station point as part of the station. With sparse rail geometry it uses straight segments between stops and disables route deviation detection.
+- The app warns of a possible missed departure when the margin has fallen by a minute or the current pace is insufficient. A tight initial schedule alone does not trigger a warning.
+- Slow ferries on the Grand Canal are difficult to distinguish from pedestrians. The app confirms boarding with "Sei a bordo" after a minute of travel or at the alighting stop if reached sooner. Before departure time it requires a speed inconsistent with walking.
+
+### Alighting and disruptions
+
+The alighting alert follows progress along the route. It normally sounds when the vehicle leaves the preceding stop. If the final section is short, it sounds one stop earlier and again when the vehicle leaves the preceding stop. A separate message follows at the alighting stop. Every message vibrates, but only the most urgent ones play a tone (`SIGNALS` in `src/guidance/messages.ts`). Where the phone cannot vibrate, as on iOS, turns, missed rides and the message at the alighting stop also play a tone. On iPhone, only alert tones override silent mode because doing so interrupts music. Turns use a soft tone that can play over music.
+
+If the traveller misses a ride, the operator cancels it or the vehicle is still absent 5 minutes after departure with no indication that it is approaching, the app looks for a later departure on the same line from the same stop that preserves onward connections. It proposes other itineraries if none is available, a different itinerary arrives 5 minutes earlier, the traveller misses the alighting stop or the traveller requests alternatives. After a missed stop the app identifies the next stop where the traveller still has time to press the stop button.
+
+While the traveller is on board, two consecutive updates must identify the same problem with the same connection. The app warns once about a tight connection during the final ten minutes before the transfer. Once it reports a lost connection, it retains that assessment until the traveller alights. It then reassesses the connection on the walk to the stop. A missed connection or canceled onward ride triggers a search for the next departure or another itinerary.
+
+Replanning uses the current vehicle (`on_board`) where possible. Selecting an alternative continues guidance from the traveller's current position and retains the original destination place. Proposals expire when their first vehicle departs.
+
+A train can continue under a different trip ID in another feed or version. The app checks the train number, scheduled times, station proximity and onward calls (`goesOn` in `src/guidance/state.ts`). It treats matching consecutive legs as a single ride and suppresses the intervening alighting alert. An itinerary planned from on board can also start on the other version of the train.
+
+### Signal loss and session recovery
+
+Without a position signal, guidance estimates progress by time. It qualifies an alert with "dovrebbe essere" and can confirm it when positioning resumes. During signal loss and immediately after a pause, the app avoids treating a ride as missed because the traveller may already be on board. It can ask the traveller to confirm. A new position prompts reassessment of estimates based solely on time.
+
+"Sono alla fermata", "Sono a bordo" and "Sono sceso" let travellers correct the inferred state or use guidance without granting location access.
+
+The browser keeps the itinerary in `localStorage` until guidance ends. If the saved record is less than 12 hours old, a reloaded page resumes guidance and works out where the traveller is. If it cannot read or resume a saved journey, it deletes the record and opens the planner. Increment `VERSION` in `src/lib/guided-journey.ts` when changing the stored format.
+
+### Engine and polling
+
+The pure function in `src/guidance/engine.ts` takes the current state and an event and returns the next state and messages. The provisional thresholds are in `src/guidance/settings.ts`. The session in `src/guidance/session.ts` connects the engine to device services (`src/device/`) and the core.
+
+The session normally calls `RefreshItinerary` for remaining rides every 20 to 60 s and uses `GetTrip` once per ride to obtain the route geometry before and after the selected segment. A refresh includes the destination and, before boarding, the time at which the traveller reached or will reach the stop. It never includes the phone's current position. Requests pause while the page is hidden and stop half an hour after the journey ends. If the core lacks `RefreshItinerary`, the app uses `GetTrip` and `ListVehiclePositions` and replans from the next stop.
+
+Engine tests use simulated travellers (`src/guidance/simulation.ts`) with position fixes every 1 to 5 seconds, including errors and interruptions.
+
+### Recording and replay
+
+Before departure, "Registra il percorso per i test" enables local recording of events and positions in IndexedDB. The app never uploads the recording. The traveller can export or delete it at the end of the journey or before starting another. Use `replay` in `src/guidance/replay.ts` to reproduce a session.
 
 ```ts
 replay(JSON.parse(readFileSync('traccia.json', 'utf8'))) // where the phase changed or something was said
 ```
 
-A track shows where somebody was: do not commit a real one.
+A real track reveals a person's movements. Never commit one.
 
 ## Addresses and places
 
-With a [Pelias](https://pelias.io) geocoder the two fields also find addresses,
-places and towns. The app calls it on its own (`src/api/geocoder.ts`); the core
-knows nothing of it. Without one the fields find only stops, and the app does
-not mention addresses.
+With [Pelias](https://pelias.io) configured, the origin and destination fields also search for addresses, landmarks and towns. Only `src/api/geocoder.ts` calls the geocoder. The core handles stop search independently. Without Pelias, the app searches only for stops and omits references to addresses.
 
-- The list has two sections, "Fermate e stazioni" and "Indirizzi e luoghi", with
-  five rows each and up to ten with "Mostra altri". Only the text decides which
-  comes first: the addresses when it starts with a kind of street ("via r",
-  "p.zza g") or has a house number after a word ("rosmini 12"), else the stops
-  (`looksLikeAddress` in `src/lib/place-search.ts`).
-- Each section fills when its source answers. A source that fails, or needs more
-  than 5 s, says so in its own section. A feature without a name or a position is
-  skipped, and so are whole regions and countries.
-- "senza numero civico" marks a street found in the place of a house number that
-  the geocoder does not know. A distance, from the centre of the map, shows only
-  on rows that say the same.
-- A point chosen on the map takes the name of the nearest address, when there is
-  one within 50 m. The point does not move, and a search under way goes on.
-- Only the `GetInfo` bbox is searched: elsewhere no journey can be planned.
-- The calls are `/v1/autocomplete`, with the centre of the map rounded to two
-  decimals, and `/v1/reverse`, which needs the point itself. The app neither logs
-  nor stores them, and keeps them out of the cache of the browser.
+- "Fermate e stazioni" and "Indirizzi e luoghi" initially show five results each. "Mostra altri" expands a section to ten. The query text alone determines the order. Addresses come first for a street prefix ("via r", "p.zza g") or a word followed by a house number ("rosmini 12"). Otherwise stops come first (`looksLikeAddress` in `src/lib/place-search.ts`).
+- Each section displays results or errors independently. Geocoder requests time out after 5 s. The app excludes features without names or coordinates and omits entire regions and countries.
+- "senza numero civico" identifies a street match when the requested house number is unavailable. Distance from the map centre distinguishes otherwise identical rows.
+- A selected map point takes the nearest address within 50 m as its label. The coordinates remain fixed and any active search continues.
+- Address search covers only the `GetInfo` bounding box, when available, because the core plans no journeys outside it. Requests to `/v1/autocomplete` round the map centre to two decimal places. Requests to `/v1/reverse` require the exact point. The app neither logs nor persists these requests and disables browser caching.
 
-The dev server needs only `TM_GEOCODER_URL`. A build gets
-`VITE_TM_GEOCODER_URL=/geocoder`, and the server that publishes it must pass
-`/geocoder/` on to the geocoder without that prefix, also when the app itself is
-below another path (`vite build --base /app/`). A server that logs the address of
-every request logs what people type: switch that off for `/geocoder/`.
+Set `TM_GEOCODER_URL` for the development server. For production, build with `VITE_TM_GEOCODER_URL=/geocoder` and proxy `/geocoder/` to Pelias with the prefix removed. This path remains relative to the origin even when the app uses a base path such as `vite build --base /app/`. Disable request URL logging for `/geocoder/` because the URLs contain search text or coordinates.
 
-"Dati e licenze" credits the sources that the geocoder declares at its
-`/attribution`: OpenStreetMap, ANNCSU, three regions, Who's On First and GeoNames.
-Another instance can have other sources: whoever runs one must check
-`ADDRESS_SOURCES` in `src/components/credits.tsx`.
+"Dati e licenze" credits sources declared by the example geocoder at `/attribution`, including OpenStreetMap, ANNCSU, three regions, Who's On First and GeoNames. Operators using another instance must check `ADDRESS_SOURCES` in `src/components/credits.tsx` against its sources.
 
 ## API client
 
-`src/api/client.ts` is the only module that knows the wire format. It converts
-the messages generated in `src/api/gen/` to the types of `src/api/contract.ts`
-(enums to strings, unset fields to `null`, encoded polylines to GeoJSON), and
-follows `next_page_token` to read all stops of the visible area.
+Keep wire format handling in `src/api/client.ts`. The client converts generated messages in `src/api/gen/` to the types in `src/api/contract.ts`. It maps enums to strings, absent optional values to `null` and encoded polylines to GeoJSON. It follows `next_page_token` to retrieve all stops in the visible area.
 
-A failed call becomes an `ApiError`. Its code is the `tm-error-code` trailer of
-the core. Without that trailer it is `network` when the core cannot be reached
-(no connection, or HTTP 429 or 502 to 504 from a proxy), `internal` for another
-HTTP 5xx, `not_found` when nothing serves the call at that address, else
-`bad_response`.
+A failed request produces an `ApiError`. The client uses a recognised `tm-error-code` trailer from the core when available. Otherwise it applies these rules in order.
 
-`src/api/gen/` is committed, because `Dockerfile.web` copies only `web/`. After
-a change in `proto/`, run `npm run generate` (`buf.gen.yaml`) and commit the
-result.
+- Connection failures, a gRPC unavailable status and proxy HTTP 404, 429 or 502 to 504 responses map to `network`.
+- Other HTTP 5xx responses map to `internal`.
+- An unimplemented method maps to `not_found`. Remaining failures map to `bad_response`.
+
+Commit `src/api/gen/` because `Dockerfile.web` copies only `web/`. After changing `proto/`, run `npm run generate` with the configuration in `buf.gen.yaml` and commit the generated files.
 
 ## Configuration
 
-Vite env vars, defaults in `.env` (override in `.env.local` or on the command
-line, e.g. `VITE_TM_MOCK=true npm run dev`):
+Vite reads defaults from `.env`. Override them in `.env.local` or on the command line, for example `VITE_TM_MOCK=true npm run dev`.
 
-| Variable | Default | Meaning |
+| Variable | Default | Behaviour |
 | --- | --- | --- |
-| `VITE_TM_MOCK` | `false` | `true`: answer every call from the fixture in `src/api/mock/` instead of the core. |
-| `VITE_TM_CORE_BASE_URL` | empty | Core base URL. Empty = same origin, i.e. the dev proxy below. The core sends CORS headers, so a full URL such as `http://127.0.0.1:8080` also works (e.g. for `vite preview` or a static build). |
-| `VITE_TM_MOCK_LATENCY_MS` | `450` | Simulated latency of mocked calls. |
-| `VITE_TM_TILE_URL` | OSM standard tiles | Raster tile URL template. |
-| `VITE_TM_REGION` | empty | Name of the area before the networks in the panel subtitle, for example `Italia`. |
-| `VITE_TM_GEOCODER_URL` | empty | Pelias geocoder of the addresses, for example `/geocoder`. Empty = the fields find only stops. |
-| `TM_CORE_URL` | `http://127.0.0.1:8080` | Dev-server proxy target for the gRPC-web calls (read by `vite.config.ts`). |
-| `TM_GEOCODER_URL` | unset | Dev-server proxy target for `/geocoder/`. It also sets `VITE_TM_GEOCODER_URL` to `/geocoder`, unless that has a value on the command line. |
+| `VITE_TM_MOCK` | `false` | Set to `true` to serve requests from `src/api/mock/`. |
+| `VITE_TM_CORE_BASE_URL` | empty | An empty value selects the current origin and the development proxy. The core sends CORS headers, so a full URL such as `http://127.0.0.1:8080` also works with `vite preview` or a static build. |
+| `VITE_TM_MOCK_LATENCY_MS` | `450` | Sets simulated latency for mock requests. |
+| `VITE_TM_TILE_URL` | OSM standard tiles | Specifies the raster tile URL template. |
+| `VITE_TM_REGION` | empty | Prefixes the network list in the panel subtitle with a region name such as `Italia`. |
+| `VITE_TM_GEOCODER_URL` | empty | Sets the Pelias base URL, for example `/geocoder`. An empty value enables stop search only. |
+| `TM_CORE_URL` | `http://127.0.0.1:8080` | Sets the gRPC-web development proxy target in `vite.config.ts`. |
+| `TM_GEOCODER_URL` | unset | Sets the development proxy target for `/geocoder/` and defaults `VITE_TM_GEOCODER_URL` to `/geocoder` unless overridden on the command line. |
 
 ## Mock
 
-Off by default; `VITE_TM_MOCK=true` turns it on (a "mock" badge appears next
-to the title) for demos and work without the Rust services.
-`src/api/mock/mock-network.ts` holds a small slice of the three networks:
-ACTV (bus 2, bus 7, tram T1 and T2, real Mestre coordinates; T1 stops and
-running times from the contract examples), two Trenitalia regional lines
-(Venezia S. Lucia - Mestre - Padova, Mestre - Treviso) and MOM line 1 in
-Treviso, with the real feeds' stop ids, names and coordinates, and the
-three-graph `GetInfo` of the real stack. `mock-core.ts` plans over it for any
-origin/destination with the contract's rules: contiguous legs, delayed first
-walk, rides on the invented shared vehicles of `mock-sharing.ts`, one itinerary for
-each use of an own vehicle where a train alone does the rest (with the parking places of
-`mock-parking.ts`; only the train to Padova takes bicycles),
-delays, a canceled, an added trip and alerts for the lines near the current
-time (press "Adesso"; MOM has no real-time data), the search by name and the
-departures of every stop, live positions of the trips
-under way (in service hours), the limits on changes and modes, the walking
-speed, the ends that are places, the other departures of a ride, `transfers`, `feed_id` / `agency_name`, per-graph
-`timing`, a walk-only
-option up to 2 km, a `graph_out_of_range` warning, and the
-`outside_coverage`, `date_out_of_range` and `invalid_request` errors.
-`mock-geocoder.ts` has a few addresses, places and towns around the network
-("via piave 12", "via piave 99" for a number that is not known, "via" for "Mostra
-altri").
-The interregional fixture: "Mestre centro" → "Treviso centro" gives bus ACTV
-→ train → bus MOM (two network changes); "Venezia" → "Padova stazione" the
-train alone. Points far from every stop
-give `itineraries: []`. The mock is loaded with a dynamic import, so it is a
-separate chunk that is never fetched when `VITE_TM_MOCK` is off.
+Set `VITE_TM_MOCK=true` to run the app without Rust services. A "mock" badge appears beside the title. The app loads the mock through a dynamic import, so the browser never fetches that chunk when `VITE_TM_MOCK` is off.
+
+`src/api/mock/mock-network.ts` contains a subset of three networks and a corresponding three-graph `GetInfo` response. The Trenitalia and MOM stops have the IDs, names and coordinates of the real feeds. The stop IDs of ACTV lines 2, 7 and T2 are invented.
+
+- ACTV includes buses 2 and 7 and trams T1 and T2 around Mestre. T1 uses stops and travel times from the contract examples.
+- Trenitalia covers Venezia S. Lucia via Mestre to Padova and Mestre to Treviso.
+- MOM supplies line 1 in Treviso.
+
+`mock-core.ts` plans between arbitrary coordinates on this fixture. It produces contiguous legs, delays the initial walk to avoid unnecessary waiting, accepts places as origins and destinations and applies transfer, mode and walking speed settings. Responses include alternative departures, `transfers`, `feed_id`, `agency_name` and per-graph `timing`. It offers a direct walk of up to 2 km.
+
+The mock supports stop search, departure boards and vehicle positions. Select "Adesso" for delays, a canceled trip, an added trip and alerts near the current time. MOM has no real-time data. The mock uses synthetic shared vehicles from `mock-sharing.ts` and parking locations from `mock-parking.ts`. For each use of the traveller's own vehicle it returns one itinerary, provided that a single train covers any transit section. Only the Padova train accepts bicycles.
+
+The fixture also exercises `graph_out_of_range` warnings and `outside_coverage`, `date_out_of_range` and `invalid_request` errors. The geocoder in `mock-geocoder.ts` supplies local addresses, landmarks and towns. Try "via piave 12" for a known house number, "via piave 99" for an unknown number and "via" for "Mostra altri".
+
+"Mestre centro" → "Treviso centro" combines an ACTV bus, a train and a MOM bus with two network transfers. "Venezia" → "Padova stazione" uses only the train. Points far from any stop can return `itineraries: []`.
 
 ## Layout
 
-| Path | What |
+| Path | Responsibility |
 | --- | --- |
-| `src/api/` | App types, config, gRPC-web client (errors → `ApiError`), geocoder client, generated messages, Italian error texts, mock. |
-| `src/lib/` | Pure helpers: time zones, formatting, legs/colours/network changes, shared and own vehicles, real-time delays and alerts, networks (operators, coverage, credits), geometry, map features, the poller of the live layers, endpoints, the sections of the search list, search options, feed validity. |
-| `src/guidance/` | Live guidance: engine, lines and progress on them, messages, what the screen says, session, recorder and replay, simulated travellers for the tests. |
-| `src/device/` | Position, screen kept on, sound and vibration. |
-| `src/hooks/` | `useInfo` (retried until the core answers, refetched on unknown `feed_id`), `usePlan` (abortable request state), `useSharingSystems`, `usePlaceSearch` (stops and addresses, each on its own), `useAddressNames` (of the points of the map), `useGuidedJourney`, `useGuidance`, `useGuidanceMap`. |
-| `src/components/` | Map and its layers, popups, coverage legend, planner form, search field, itinerary list/detail, leg chips; the screen of the guidance in `guidance/`, a chunk of its own. |
+| `src/api/` | Defines app types and configuration, implements the gRPC-web and geocoder clients, maps failures to `ApiError` and contains generated messages, Italian error text and mocks. |
+| `src/lib/` | Provides helpers for time zones, formatting, legs, colours, network transfers, vehicles, delays, alerts, operators, coverage, credits, geometry, map features, live polling, origin and destination selection, search sections, options and timetable validity. |
+| `src/guidance/` | Implements the engine, route tracking, messages, display state, session management, recording, replay and simulated travellers. |
+| `src/device/` | Handles positioning, screen wake locks, sound and vibration. |
+| `src/hooks/` | `useInfo` retries startup requests and refreshes unknown `feed_id` values. `usePlan` aborts an outstanding request on reset or when another search begins. `useSharingSystems` loads sharing systems. `usePlaceSearch` queries stops and addresses independently. `useAddressNames` labels map points. `useGuidedJourney`, `useGuidance` and `useGuidanceMap` connect guidance to React. |
+| `src/components/` | Renders the map, layers, popups, legend, planner form, search field, itinerary list, details and leg chips. The guidance screen in `guidance/` loads as a separate chunk. |

@@ -1,65 +1,65 @@
 # Graph registration and hot reload
 
-A graph can join a running core, come back with a new timetable, or leave, and no plan is dropped for it. This page says how. [The guide](../index.md#add-a-network-while-the-core-runs) has the commands, section 3.5 of the [API contract](../contracts.md#35-graph-registration-admingraphs) the calls with all their answers.
+The core can add a graph, replace its timetable or remove it while requests are in progress. A graph serves one timetable dataset (feed). The core links stops across feeds and uses those links to plan journeys. See the [guide](../index.md#add-a-network-while-the-core-runs) for commands and section 3.5 of the [API contract](../contracts.md#35-graph-registration-admingraphs) for registration requests and responses.
 
-## One picture at a time
+## Planner generations
 
-Everything that a plan needs about the networks is in one object, the `Planner`: the stops of all networks in one numbering, each linked to its street, the walks between them, which networks touch, and a client for each graph. It never changes once it is built.
+Each `Planner` holds a common index of stops across all feeds, links to the street network, walking transfers, graph adjacency and a client for each graph. These structures remain fixed for the lifetime of the planner.
 
-The core holds a pointer to the current planner. A request takes a copy of the pointer when it starts and uses only that. To change anything the core builds a new planner next to the old one and swaps the pointer:
+The core holds a reference to the current planner. Each request copies that reference once. While the current planner serves requests, the core builds the next generation and then replaces the reference in a single operation.
 
-- a plan under way finishes on the planner that it started with, and new ones use the next;
-- the old planner goes away with its last request;
-- a number for a stop means something only inside one planner, so nothing of a planner is ever kept across requests.
+- Requests already in progress finish on their original generation. Subsequent requests use the new generation.
+- The core releases the old planner when the last reference to it disappears.
+- Stop and graph indices are valid only within a generation. Never reuse them across requests.
 
-The streets are the largest thing in memory and do not depend on the networks. They are loaded once and shared by all planners, so a new planner costs only the stops and the walks.
+Generations can coexist without duplicating the street network, the largest data structure in memory. The core loads it once at startup and shares it across all planners.
 
-## How a graph joins
+## Registration and batching
 
 ![The graph registers its feed ID, URL and version. The core verifies the feed, returns "pending", batches registrations for half a second, fetches stops and routes, then builds and activates the new planner. By default the graph sends a heartbeat every 30 seconds. On shutdown it unregisters from cores that accepted its registration and have not since rejected it.](../images/registration.svg)
 
-The registration only says who the graph is and where. The core fetches the rest itself, through the calls that it needs for planning anyway. That keeps the message small and proves that the address works from where the core is.
+The graph sends only its identity, version and address. The core verifies the feed at that address and retrieves its data through the same API it uses for planning. This keeps registration requests small and checks that the core can reach the graph.
 
-One worker builds planners, so two builds never run at once. It waits half a second after the first message, because a stack that starts brings many graphs together and one build is enough for them all. Then it fetches the stops of the networks that are new or changed, in parallel, keeps those of the others, and also keeps their connections and what they said about their service days.
+A single worker serialises rebuilds. It waits half a second after the first change so that graphs starting together can share a rebuild. The worker fetches snapshots of new or changed feeds in parallel. For unchanged graphs it reuses snapshots, clients and cached calendar data.
 
-With three feeds, the buses of two towns and a regional railway, the core linked 6,738 stops and 27,152 walks in 34 ms (November 2026, on a laptop with an Intel Core Ultra 9 185H). A new network is in use 0.54 s after it has registered, and most of that is the wait.
+On 29 November 2026 a release build on an Intel Core Ultra 9 185H linked 6,738 stops and computed 27,152 walking transfers in 34 ms. MOM Treviso and Trenitalia Veneto registered with a core already serving ACTV. Activation took 0.54 s from registration, mostly the batching delay. The exact build revision was not recorded.
 
-## What can happen
+## Registry updates
 
-| What happens | What the core sees | What it does |
+| Event | Registry entry | Core action |
 | --- | --- | --- |
-| A new graph starts | An unknown `feed_id` | Builds with it |
-| A graph stops cleanly | `DELETE` | Builds without it |
-| It starts again, on a new file | An unknown `feed_id` | Builds with it, last in the order |
-| It crashed, and starts again on a new file | A known `feed_id`, another `feed_version` | Fetches its stops again, builds |
-| The core restarts | An unknown `feed_id`, at the next sign of life | Builds with it |
+| First registration | Unknown `feed_id` | Append the graph and rebuild the planner. |
+| Orderly shutdown | `DELETE` for a registered graph | Remove the graph and rebuild. |
+| Restart with a new file after removal | Unknown `feed_id` | Append the graph at the end of the list and rebuild. |
+| Restart with a new file after a crash | Known `feed_id` with a different `feed_version` | Refresh the snapshot and rebuild without changing the order. |
+| Core restart | Unknown `feed_id` on the next heartbeat from a registered graph | Register the graph again and rebuild. |
 
-The last case is why the core writes no list to disk. The graphs repeat their registration every 30 seconds, so the list fills by itself and nothing stale survives a restart.
+Graphs repeat registration every 30 seconds by default. These heartbeats reconstruct the registry after a core restart, so the core needs no persistent list of registrations.
 
-A graph that crashes sends nothing. It stays in the list, and every plan finds it silent and [goes on without it](search.md#when-a-network-does-not-answer) until it is back. It is not dropped after some time, on purpose: a short trouble of the network would then remove graphs that are well. `DELETE /admin/graphs/{feed_id}` removes one that will not come back.
+A missed heartbeat does not remove a graph. The core cannot distinguish a crash from a temporary network failure. Requests that need an unresponsive graph follow the [graph failure rules](search.md#graph-failures) until it recovers. If you retire a registered graph permanently, remove it with `DELETE /admin/graphs/{feed_id}`.
 
-## Two graphs with one name
+## Conflicting feed IDs
 
-If a known `feed_id` registers from another address, the core asks the old address first. If that one still answers for the feed, the new one gets the error `conflict`, so a graph started by mistake with the wrong name cannot take the place of the right one. If the old address is silent, the graph has moved and the core takes the new address.
+If a graph registers a known `feed_id` at a different address, the core probes the previous address. If that address still serves the feed, the core returns `conflict`. This prevents accidental replacement of a live graph. Otherwise the core accepts the new address as a move.
 
-## Graphs from the configuration
+## Static graphs
 
-A graph of the `TM_GRAPHS` list and one that registers end up in the same registry, and the same worker builds with both. They differ at the edges:
+Static graphs configured through `TM_GRAPHS` share the registry and rebuild worker with registered graphs. The core handles them differently in four respects.
 
-- the core is not ready before every graph of the list has answered. Those marked optional are waited for up to `TM_OPTIONAL_GRAPH_WAIT_S`, then left out until they answer;
-- a graph of the list cannot be removed by a call;
-- a graph of the list does not have to register. The core asks each one for its `feed_version` every 10 seconds and does the rest as if the graph had registered, so one that restarts on a new file is built in again. Until then plans use its new trips with its old stops and dates;
-- the graphs of the list come first in the order of the networks. The time zone of the first is the one of the core.
+- At startup the core waits for every required graph. It waits up to `TM_OPTIONAL_GRAPH_WAIT_S` for optional graphs and excludes missing ones until they respond.
+- The registration API cannot remove a static graph.
+- Static graphs need not register. The core checks each `feed_version` every 10 seconds and queues a reload when the version changes. Until the rebuild completes, a plan can combine new trips with the stops and validity dates of the previous version.
+- The core lists static graphs in configuration order, then registered graphs in order of first registration. The first graph supplies the planning time zone.
 
-`GET /admin/graphs` shows all of them with their state: `pending`, `active`, `failed` with the reason, or `unavailable`. A graph that fails to load does not touch the planner that is serving.
+`GET /admin/graphs` lists all graphs with their state: `pending`, `active`, `failed` with a reason, or `unavailable`. A failed reload leaves the serving planner in place.
 
-## Safety
+## Access control
 
-The three calls exist only when the core has a secret in `TM_REGISTER_TOKEN`. Without one they answer like an address that does not exist. The secret goes in the `Authorization` header and is compared in constant time. It travels in plain HTTP, so registration belongs on a private network.
+The core exposes the three admin endpoints only when `TM_REGISTER_TOKEN` is non-empty. Otherwise they behave like unknown paths. The core compares the token in the `Authorization` header in constant time. Registration uses plain HTTP, so keep it on a private network.
 
-## Limits
+## Limitations
 
-- The streets stay as they were loaded. A network outside them is accepted, but none of its stops can be linked, and its entry says `no stop linked to the street network`.
-- While a graph restarts, its network is missing from new plans.
-- A `DELETE` does not say which process it comes from. A graph sends it only to cores that accepted it and have not since rejected a heartbeat with a 4xx. If another process took its place since then, the old one can still remove the new one until its next heartbeat.
-- A core whose last network leaves is `loading` again until one comes.
+- Registration cannot extend street coverage. The core accepts a feed outside the street network but reports `no stop linked to the street network` if it cannot link any stops.
+- A graph cannot supply trips to new searches while it restarts.
+- A `DELETE` identifies the feed, not the process. A graph unregisters only from cores that accepted its registration and have not since rejected a heartbeat with a 4xx response. If another process has taken over the feed ID, the old process can still remove its replacement until the replacement's next heartbeat.
+- When the last graph leaves, the core reports `loading` until another planner is ready.

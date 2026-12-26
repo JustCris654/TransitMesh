@@ -1608,9 +1608,9 @@ on-street locations the `name` is empty, including on adjacent walking legs.
   prohibited area or exceed the vehicle's range.
 - When direct, access or egress travel starts within 30 minutes of the current time, the
   core uses current on-street vehicles, station vehicle counts and free dock counts. For
-  trips outside this interval it considers only station-to-station travel, regardless of
-  current availability. The journey starts as late as the first transit departure allows,
-  so a long wait may defer vehicle pickup.
+  trips outside this interval it considers only pickups at stations, regardless of current
+  availability. The return rule of the vehicle type still applies. The journey starts as
+  late as the first transit departure allows, so a long wait may defer vehicle pickup.
 
 **Itineraries using the traveller's own vehicle.** Only these itineraries include
 `vehicle_use`. They are additional to the standard `max_itineraries` limit and follow the

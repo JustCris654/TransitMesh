@@ -1,33 +1,32 @@
-# TransitMesh Benchmark
+# TransitMesh benchmark
 
-Startup, memory, latency, throughput and itinerary benchmark for a running TransitMesh stack, and a comparison of two builds.
-The latest published results (the ten feeds of `feeds/catalog.json`, Docker) are in [`results/results.md`](results/results.md), with the latency chart in [`results/latency.png`](results/latency.png).
+Use the benchmark to measure startup time, memory, latency, throughput and itinerary quality on a running TransitMesh deployment, or to compare two builds. The report [`results/results.md`](results/results.md) and chart [`results/latency.png`](results/latency.png) cover the ten feeds in `feeds/catalog.json` running in Docker. The startup and memory tests use the three Veneto feeds. The measurements date from 23 December 2026 and predate the search and timetable optimisations in #75 and #77.
 
-Requires Node >= 22.18 (native TypeScript execution, no install step) and Python 3. The client runs on the same machine as the stack.
+Run the client on the same machine as the services. Install Python 3 and Node >= 22.18. Node runs the TypeScript files directly. The client needs no package installation.
 
-## What is measured
+## Workload and metrics
 
-- **34 OD pairs** ([`pairs.ts`](pairs.ts)). The first 10 run on the three Veneto feeds; the others need the north-east stack (`feeds/catalog.json`): urban trips in Venezia, Bologna and Trento, long interregional trips, trains that two feeds publish, rural trips, night departures, origin close to destination, and pairs where nothing runs. A pair that the core refuses (outside the street network of a smaller stack) is reported and left out of the timings.
-- **Itineraries** (one request per pair): earliest arrival, travel time, transfers and walking, and how many options are dominated. An option is dominated when another one departs no earlier than it, arrives no later and has no more transfers. The direct walk takes no part in this.
-- **Latency**, single client, p50 and p95 per pair, with the server's own `timing`: total, wall time waiting for graphs, graph calls, RAPTOR rounds.
-- **Throughput** with 4 and 16 clients that cycle over the pairs.
-- **Startup time and RSS** of the processes.
+- **34 origin-destination pairs.** The first 10 in [`pairs.ts`](pairs.ts) use the three Veneto feeds. The remaining cases require the north-east Italy deployment (`feeds/catalog.json`). They cover urban journeys in Venezia, Bologna and Trento, long interregional journeys, duplicate train listings, rural routes, night departures, short distances and gaps in service. The benchmark reports rejected requests separately and excludes those pairs from timing. This can happen when a smaller deployment lacks street coverage.
+- **Itineraries.** One request per pair measures earliest arrival, duration, transfers, walking distance and the number of dominated itineraries. An itinerary dominates another if it departs no earlier, arrives no later and requires no more transfers. For identical results on all three criteria, only the first counts as undominated. The comparison excludes direct walks.
+- **Latency.** A single client measures p50 and p95 per pair. The core's `timing` field supplies total time, wall time waiting for graphs, graph calls and RAPTOR rounds.
+- **Throughput.** Concurrent clients cycle through the pairs at two load levels, 4 and 16 clients.
+- **Startup and memory.** Separate scripts measure time to readiness and resident set size (RSS).
 
-| Parameter | Value |
+| Parameter | Default |
 | --- | --- |
-| Departure | `2026-12-16T08:00:00+01:00` (Wednesday); some pairs have their own date or time |
-| Max itineraries | `5` |
-| Walk speed | `1.3 m/s` flat |
-| Max access / egress walk | `1000 m` |
-| Max walking transfer | `1000 m` |
-| Time to change vehicles | `60 s` plus the walk |
-| Search window | `3 h` from departure |
+| Departure | `2026-12-16T08:00:00+01:00` (Wednesday), subject to per-pair date and time overrides |
+| Maximum itineraries | `5` |
+| Walking speed, regardless of gradient | `1.3 m/s` |
+| Maximum access or egress walk | `1000 m` |
+| Maximum walking transfer | `1000 m` |
+| Minimum transfer time | `60 s` in addition to the walk |
+| Departure window | `3 h` from the requested time |
 
-The departure must be inside the validity of the downloaded feeds. The ferry feed (`actv-nav`) starts on 2026-12-24, so the two ferry pairs depart on 2027-01-07.
+Choose dates within the validity periods of the relevant feeds. In the published dataset the ferry feed (`actv-nav`) starts on 2026-12-24, so both ferry cases use 2027-01-07.
 
 ## Compare two builds
 
-Start the stack of each build in turn on the same data, measure it, then compare. `START` is any command that starts a native stack and `STOP` one that stops it; the ports are the core's first, then the graphs':
+Run each build in turn with the same data. Set `START` and `STOP` to commands that start and stop your native deployment. List the core port first, followed by the graph ports.
 
 ```bash
 START="./start-stack.sh" STOP="./stop-stack.sh" RUNS=3 \
@@ -39,13 +38,13 @@ node bench/bench.ts --tm http://127.0.0.1:8080 --lifecycle before-lifecycle.json
 node bench/bench.ts compare before.json after.json
 ```
 
-`compare` prints a Markdown table (before, after, change in percent) and the pairs whose itineraries got better, worse or mixed: earliest arrival, options lost or gained (differences under a minute are ignored), dominated options. An option is lost when no option of the other result is as good in departure, arrival and transfers.
+`compare` prints a Markdown table of values for each build and percentage changes. It classifies pairs as better, worse or mixed based on earliest arrival, lost or gained itineraries and the count of dominated itineraries. An undominated transit itinerary counts as lost if the other build has no transit itinerary that departs at most one minute earlier, arrives at most one minute later and requires no more transfers. An earliest arrival difference of at least one minute counts separately.
 
-Latency depends on the load of the machine: measure on a quiet one, and first compare a build with itself to see how large the noise is.
+Run on an otherwise idle machine. Compare a build with itself first to estimate the noise in latency measurements.
 
 ## Publish results
 
-With the images built (`docker compose build`) and the data in `data/` (`scripts/fetch-data.sh`), from the repo root:
+From the repository root, build the images with `docker compose build` and populate `data/` with `scripts/fetch-data.sh`. Then run the benchmark and generate the report.
 
 ```bash
 # 1. Startup time and RSS on an isolated stack of three feeds, with nothing else running
@@ -58,28 +57,28 @@ node bench/bench.ts --runs 30 --warmup 50
 python3 bench/report.py
 ```
 
-## Flags of `bench.ts`
+## `bench.ts` options
 
-- `--tm URL`: core base URL (default `http://127.0.0.1:8080`)
-- `--departure ISO`: departure timestamp (default above)
-- `--runs N`: timed requests per pair (default `30`)
-- `--warmup N`: warm-up requests per pair before timing (default `20`)
-- `--conc LIST`: client counts for concurrent load (default `4,16`)
-- `--conc-seconds S`: seconds per client count (default `20`)
-- `--phases LIST`: subset of `quality,latency,load` to run and merge into `--out`
-- `--lifecycle PATH`: output of `measure-native.sh` to store in the result, for `compare`
-- `--out PATH`: output JSON (default `bench/results/bench.json`)
+- `--tm URL` sets the core base URL (default `http://127.0.0.1:8080`).
+- `--departure ISO` overrides the default departure timestamp above.
+- `--runs N` sets the number of timed requests per pair (default `30`).
+- `--warmup N` sets the number of warm-up requests per pair (default `20`).
+- `--conc LIST` selects concurrent client counts (default `4,16`).
+- `--conc-seconds S` sets the duration of each load level in seconds (default `20`).
+- `--phases LIST` runs a subset of `quality,latency,load` and merges the results into `--out`.
+- `--lifecycle PATH` includes the output of `measure-native.sh` in the result for `compare`.
+- `--out PATH` sets the output JSON path (default `bench/results/bench.json`).
 
 ## Files
 
-- `bench.ts`, `pairs.ts`: query benchmark, comparison, and the OD pairs.
-- `measure-native.sh`: startup and RSS of native processes (`lsof`, `ps`; macOS and Linux). Without `START` it measures the RSS of a running stack.
-- `measure-tm.sh`: startup and RSS of the Docker containers (`VmRSS` / `VmHWM`). `lib.sh`: helpers of both scripts.
-- `report.py`, `notes.md`: generate `results/results.md` and `results/latency.png` from `results/*.json`.
-- `results/`: raw JSON and generated report.
+- `bench.ts` runs queries and compares builds. `pairs.ts` defines the test cases.
+- `measure-native.sh` uses `lsof` and `ps` on macOS and Linux. Without `START` it measures the RSS of a running deployment.
+- `measure-tm.sh` measures Docker startup and memory with `VmRSS` and `VmHWM`. Both measurement scripts use `lib.sh`.
+- `report.py` combines `notes.md` with `results/*.json` to generate `results/results.md` and `results/latency.png`.
+- `results/` contains the raw JSON and generated report.
 
-## Caveats
+## Interpreting the results
 
 - With 30 samples per pair, p95 is the second-highest sample.
-- Native "peak" RSS is sampled about every 50 ms or slower while the stack starts, so a short peak can be missed.
-- macOS compresses memory of idle processes, and `ps` does not count it: compare RSS right after a start, as the script does, and not on a stack that has been idle for minutes.
+- The native script samples RSS at intervals of about 50 ms or longer during startup and can miss brief peaks.
+- On macOS, `ps` excludes compressed memory from RSS. Compare measurements taken shortly after startup, as the script does, because idle processes can lose resident pages to compression.

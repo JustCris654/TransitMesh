@@ -1,22 +1,22 @@
 <link rel="stylesheet" href="{{base}}/motion.css">
 <div class="motion" id="motion" data-base="{{base}}">
-<p class="motion-alt">One core and ten timetables, each in a process of its own. In this recorded plan from Bologna airport to Treviso the core asks which lines leave near the start, rides them, and asks again about every stop it reaches, up to eight timetables at a time. After three rounds it has the journey: the Marconi Express at 09:45, a train at 10:01 and a bus at 11:10, there at 12:32. The real plan took 25 milliseconds.</p>
+<p class="motion-alt">The core plans a journey from Bologna airport to Treviso in a deployment with ten timetable graphs. It requests patterns near the origin, then at newly reached stops. A single round queries up to eight graphs in parallel. After three rounds it finds an itinerary on the Marconi Express at 09:45, a train at 10:01 and a bus at 11:10, arriving at 12:32. The recorded search took 25 milliseconds.</p>
 <div class="motion-top">
 <div class="motion-journeys" role="group" aria-label="Journey"></div>
-<p class="motion-key" aria-hidden="true"><span><i class="ask"></i>question</span><span><i class="data"></i><i class="data"></i><i class="data"></i>timetable, 4 kB a ball</span></p>
+<p class="motion-key" aria-hidden="true"><span><i class="ask"></i>request</span><span><i class="data"></i><i class="data"></i><i class="data"></i>response, 4 kB per dot</span></p>
 </div>
 <div class="motion-stage">
-<canvas role="img" aria-label="The core in the middle, ten timetables around it, and what they send each other"></canvas>
-<div class="motion-graphs" role="group" aria-label="The core and the ten timetables"></div>
+<canvas role="img" aria-label="Requests and responses between the core and ten timetable graphs"></canvas>
+<div class="motion-graphs" role="group" aria-label="Core and timetable graphs"></div>
 </div>
 <div class="motion-say"><p class="say"></p><div class="more"></div></div>
-<ol class="motion-trip" aria-label="The journey"></ol>
+<ol class="motion-trip" aria-label="Selected itinerary"></ol>
 <div class="motion-time">
 <button type="button" class="motion-play" aria-label="Pause"><svg viewBox="0 0 20 20" aria-hidden="true"><path/></svg></button>
-<div class="motion-wave"><canvas aria-hidden="true"></canvas><input type="range" min="0" step="0.25" value="0" aria-label="Time in the plan"></div>
+<div class="motion-wave"><canvas aria-hidden="true"></canvas><input type="range" min="0" step="0.25" value="0" aria-label="Search playback position"></div>
 <p class="motion-real"></p>
 </div>
-<p class="motion-credits">Recorded example with ten timetables. Data: ACTV S.p.A. / Comune di Venezia, MOM Mobilità di Marca S.p.A., Trenitalia S.p.A. / CCISS MMTIS (GTFS by deryclem/trenitalia-gtfs), Trentino trasporti S.p.A., STA via Open Data Hub, TPER S.p.A. Walks © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</p>
+<p class="motion-credits">Recorded search across ten feeds. Data from ACTV S.p.A. / Comune di Venezia, MOM Mobilità di Marca S.p.A., Trenitalia S.p.A. / CCISS MMTIS (GTFS by deryclem/trenitalia-gtfs), Trentino trasporti S.p.A., STA via Open Data Hub, TPER S.p.A. Walks © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</p>
 <noscript><style>.motion .motion-alt{position:static;clip-path:none;width:auto;height:auto}.motion>:not(.motion-alt,.motion-credits){display:none!important}</style></noscript>
 </div>
 <script type="module" src="{{base}}/motion.js"></script>
