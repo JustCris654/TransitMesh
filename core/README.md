@@ -6,9 +6,11 @@ See [Architecture](../docs/internals/index.md), [Search algorithm](../docs/inter
 
 For development, `cargo run -p tm-core --bin tm-mock-graph` starts a mock graph on `127.0.0.1:8081`. Override the address with `TM_MOCK_GRAPH_ADDR`. The mock uses fixture stops unless `TM_MOCK_STOPS` points to a JSON file in the format of a `GET /v1/stops` response.
 
+Unless stated otherwise, the measurements in this README used an Apple M4 Max and were published on 23 December 2026. They predate the changes to gates and access tags in #73 and the search and timetable optimisations in #75 and #77. The build revisions were not recorded.
+
 ## Layout
 
-A **place** groups stops that represent the same station or stop. A **pattern** groups trips with the same stop sequence and no overtaking. A **ride** on public transport is a transit leg. For a shared vehicle, the ride extends from pickup to return.
+A **place** groups stops that represent the same station or stop. A **pattern** groups trips with the same stop sequence and no overtaking. A **trip instance** is a trip on a particular service date. A **ride** on public transport is a transit leg. For a shared vehicle, the ride extends from pickup to return.
 
 | Module | Responsibility |
 | --- | --- |
@@ -26,7 +28,7 @@ A **place** groups stops that represent the same station or stop. A **pattern** 
 | `no_bicycles` | Reads areas from `TM_NO_BICYCLES_FILE`. `StreetGraph::build` prohibits both riding and pushing bicycles on every street that intersects these areas. |
 | `own` | Uses `Own` to route the traveller's bicycle, kick scooter or car, filter itineraries and assemble vehicle legs. |
 | `bicycles` | Builds `BicycleStops` for each generation, including eligible boarding stops and cycling routes between transit legs. |
-| `config` | Parses the `GraphSpec` list (`TM_GRAPH_URL`, `TM_GRAPHS`, `TM_GRAPHS_FILE`), `TM_BOUNDARIES_PATH`, `TM_PARKING_PATH`, `TM_REGISTER_TOKEN`, `TM_SHARING_FILE` and `Params`. |
+| `config` | Reads the [environment variables of the core](../docs/configuration.md#core-tm-core) into `Config`, including the `GraphSpec` list (`TM_GRAPH_URL`, `TM_GRAPHS`, `TM_GRAPHS_FILE`) and `Params`. |
 | `stops` | Assigns a generation-wide `StopIdx` to each `(graph, stop_id)`, links stops and computes transfers (1 km within a graph and 1 km across graphs by default). Access and egress use `max_access_m`, default 1 km. `Changes` supplies walks and, for travellers carrying a bicycle, cycling connections between transit legs. |
 | `stop_search` | Groups stops across feeds by name and proximity. Supports lookup by name and municipality, stop or area. Area results prioritise rail service, then route count. |
 | `locality` | Assigns each place to an Italian municipality by testing its location against administrative boundaries. |
@@ -37,7 +39,7 @@ A **place** groups stops that represent the same station or stop. A **pattern** 
 | `same_train` | Identifies duplicate trains across feeds or versions for departure lists, alternative departures and itineraries. |
 | `mock_graph` | Serves in-memory fixtures for tests and `tm-mock-graph`. Use `set_wire` to simulate a different graph protocol version. |
 | `plan`, `planner` | Parse departure times, manage the service clock, coordinate `/plan`, select and assemble itineraries, fetch graph snapshots and run `Planner::build` on the shared street network. |
-| `serve` | Serves HTTP/1.1 and h2c on one port, limits requests per connection, closes idle connections and handles graceful shutdown. |
+| `serve` | Serves HTTP/1.1 and h2c on one port, limits requests per connection, closes unresponsive connections and handles graceful shutdown. |
 | `limit` | Bounds concurrent `/plan` searches, queue length and total request time. A stalled search releases its slot while it waits. |
 | `metrics` | Counts responses and serves metrics on `TM_METRICS_ADDR`. Each scrape also retrieves graph metrics. |
 | `registry` | Tracks static and registered graphs by `feed_id`, including states, snapshots and `graphs_version`. A single worker builds and publishes planner generations. |
@@ -53,8 +55,6 @@ The core loads Italian municipal boundaries from `TM_BOUNDARIES_PATH` (`docs/con
 The boundaries come from the same OpenStreetMap extract as the streets, avoiding another download and licence. The importer keeps Italian and alternative names where available. Using the nearest settlement node would misclassify stops near borders. ISTAT boundaries would require a separate file, format and projection.
 
 ### Measurements
-
-Unless stated otherwise, the measurements in this README used an Apple M4 Max and were published on 23 December 2026. They predate the search and timetable optimisations in #75 and #77. The exact build revisions were not recorded.
 
 The regional test used the ten feeds of north-east Italy. The national test used 219 777 stops across Italy.
 
@@ -74,9 +74,9 @@ The municipality matched ISTAT's 2026 boundaries for 99.2% of the 158 526 places
 
 ## Shared vehicles
 
-`sharing::start` launches a polling task for each system in `TM_SHARING_FILE`. Each task reads the discovery document and schedules subsequent requests according to each document's `ttl`. The minimum interval is 30 s for vehicle and station status and 5 minutes for other documents. The task also refreshes zones when a zone starts or expires, subject to the same minimum.
+`sharing::start` launches a polling task for each system in `TM_SHARING_FILE`. Each task reads the discovery document and schedules subsequent requests according to each document's `ttl`. The polling interval ranges from 30 s to ten minutes for vehicle and station status and from 5 minutes to one day for other documents. The task also refreshes zones when a zone starts or expires, subject to the same minimum.
 
-Each poll parses and rebuilds the affected `System` on a blocking thread. The task publishes a new `Snapshot` through an `Arc`, independently of planner generations. A failed request retains the previous document and triggers a retry after 30 s. The core drops vehicle and station status after ten minutes without a successful read or three times the `ttl`, whichever is longer.
+Each poll parses and rebuilds the affected `System` on a blocking thread. The task publishes a new `Snapshot` through an `Arc`, independently of planner generations. If a document cannot be fetched or parsed, the task keeps the previous document and retries after 30 s. The core drops vehicle and station status after ten minutes without a successful read or three times the normal polling interval for that document, whichever is longer. The interval uses the bounded `ttl`.
 
 For vehicle and station status, the core takes the earlier of the successful read time and the publisher's `last_updated`. When both documents are available, `System::updated_at` reports the older of those two timestamps. A successful read of old data preserves the data and exposes its age. The core logs health transitions once. It skips malformed entries individually except for zones, which it accepts or rejects as a set.
 
@@ -86,15 +86,15 @@ Each request retains one `Arc` from `AppState::sharing().snapshot()`. Indices in
 
 `Zones::rules_at(point, vehicle type)` determines whether a ride can start, end outside a station or pass through a point. The first matching zone takes precedence. Outside all zones, GBFS 3.0 global rules apply if present. Otherwise the default permits all three actions.
 
-One exception handles operators that publish a zone allowing every ride. The core interprets this as a service area and prohibits returns outside all zones even when the global rules permit them. Cooltra in Turin publishes such a zone with unrestricted global rules. Without the exception a traveller could return a moped in another town. The `Arc<Zones>` remains stable until the zones change, so derived data can be cached by pointer identity.
+One exception handles operators that publish a zone allowing every ride. Such a zone forbids nothing, so the core interprets it as a service area and prohibits returns outside all zones even when the global rules permit them. Cooltra in Turin publishes such a zone with unrestricted global rules. Without the exception a traveller could return a moped in another town. The `Arc<Zones>` remains stable until the zones change, so derived data can be cached by pointer identity.
 
 ## Street network
 
-The core keeps every OpenStreetMap (OSM) way usable on foot, by bicycle, kick scooter, moped or car in a single street graph. Vertices represent way endpoints, reversals, shared or repeated nodes and signal-controlled crossings. Intermediate nodes preserve the shape of each edge as variable-length integer differences (about 4 bytes per node). Z-order numbering places nearby vertices close together in memory.
+The core keeps every OpenStreetMap (OSM) way usable on foot, by bicycle, kick scooter, moped or car in a single street graph. Vertices represent way endpoints, nodes where a way turns back, shared or repeated nodes and signal-controlled crossings. Intermediate nodes preserve the shape of each edge as variable-length integer differences (about 4 bytes per node). Z-order numbering places nearby vertices close together in memory.
 
-Lengths use integer millimetres, so walking distance is symmetric. For two points on one edge, the search compares the direct path along the edge with a path via its endpoints. If the points are closer to each other than either point is to its snapped street, the core connects them directly. This handles stops on a platform that snap to opposite sides of the railway.
+Lengths use integer millimetres, so walking distance is symmetric. For two points on one edge, the search uses the shorter of the direct path along the edge and the path via its endpoints. The core connects two points directly if the distance between them is no greater than the larger of their two distances to the street network. This handles stops on a platform that snap to opposite sides of the railway.
 
-Each thread keeps search labels in a hash table that grows with the number of vertices visited. Offsets use `u32`. The `build` function reports an error if an extract exceeds the addressable range of 2^32 way references or shape bytes.
+Each thread keeps search labels in a hash table that grows with the number of vertices visited, so search memory does not depend on the size of the network. Offsets use `u32`. Loading panics with a message if an extract needs more than 2^32 way references or shape bytes.
 
 The reader resolves way references as it reads the extract, so input must be sorted by type and ID. Geofabrik extracts and standard osmium and osmconvert output already follow this order. Use `osmium sort` for unsorted input.
 
@@ -110,32 +110,32 @@ With `walk_steps` enabled, `steps` converts each path into structured instructio
 
 1. Group consecutive edges by class, distinguishing crossings, stairs, lifts, bridges, underpasses, roundabouts and ordinary paths. Combine crossings divided by a traffic island and group stairs with their bridge or underpass. Treat very short features and crossings from the centre of a street to its side as ordinary paths.
 2. Start a step at each distinct feature. Omit a crossing when the path continues straight along the same street across a side road.
-3. On ordinary paths, identify turns greater than 40 degrees at decision points and forks of at least 15 degrees where another path could mislead the traveller. Allow for choices at the end of a street. Suppress lateral offsets below 10 m unless another path continues more directly.
+3. On ordinary paths, identify turns greater than 40 degrees at decision points and forks of at least 15 degrees where another path could mislead the traveller. Always start a step for the turn at the end of a street, where the path can go to either side. Suppress lateral offsets below 10 m unless another path continues more directly.
 4. Emit a `continue` step when a new street name persists for at least 40 m, even on a straight path. Identify the street after a bridge, stairs or underpass to mark the end of the feature.
 5. Combine turns in the same direction less than 15 m apart and use their combined angle. Keep turns in opposite directions separate.
 
-The heading follows the path geometry over 12 m around the manoeuvre. Turns below 60 degrees qualify as slight. The thresholds at the top of `steps.rs` were tested against maps of Mestre, Venice, Trento, Rovereto, Milan and Rome. There were no field trials.
+The direction compares the 12 m of path before the manoeuvre with the 12 m after it, so it agrees with the line on the map. Turns below 60 degrees qualify as slight. The thresholds at the top of `steps.rs` were tested against maps of Mestre, Venice, Trento, Rovereto, Milan and Rome. There were no field trials.
 
 Across 18 000 random walks averaging 0.9 km, all directions agreed with the route geometry. A simulated pedestrian following the closest match to each instruction and continuing straight between instructions strayed from the route at least once on 0.1 % of walks. A zigzag across a forecourt can still produce a step for every turn.
 
 ### Vehicles
 
-`osm::way_access` translates way tags into an `Access` value. It encodes pedestrian access, bicycle use (prohibited, push, ride slowly or ride), 15 motor road classes plus closure, and permitted directions. The 10 bits share a `u32` with the edge length. A single read retrieves both, and profiles share the same data. The compact representation quantises long edges above roughly 2 km in multiples of 64 mm.
+`osm::way_access` translates way tags into an `Access` value. It encodes pedestrian access, bicycle use (prohibited, push, ride slowly or ride), 15 motor road classes plus closure, and permitted directions. The 10 bits share a `u32` with the edge length. A single read retrieves both, and profiles share the same data. The compact representation rounds the length of edges above roughly 2 km to multiples of 64 mm.
 
 | Profile | Access | Modelled speed |
 | --- | --- | --- |
-| Bicycle | Ordinary roads, cycleways, tracks and paths. Motorways, motorroads, trunk roads, footways, pedestrian streets and hiking trails require explicit `bicycle` permission to ride. `oneway:bicycle=no`, `cycleway=opposite*` or a contraflow lane can permit travel against a one-way restriction. | 15 km/h normally. The slower class uses 10 km/h on pedestrian streets, rough surfaces and fast roads with a limit of 70 km/h or more without a cycle lane. |
-| Kick scooter | Uses the unrestricted cycling class on cycleways and low-speed roads (normally up to 50 km/h). Excludes pedestrian streets, rough surfaces and travel against a one-way restriction. | 15 km/h |
+| Bicycle | Ordinary roads, cycleways, tracks and paths. Motorways, motorroads, trunk roads, footways, pedestrian streets and hiking trails require explicit `bicycle` permission to ride. `oneway:bicycle=no`, `cycleway=opposite*` or a contraflow lane can permit travel against a one-way restriction. | 15 km/h normally. The slower class uses 10 km/h on pedestrian streets, unpaved ways (including most tracks and paths without a `surface` tag) and roads with a limit of 70 km/h or more without a cycle lane. |
+| Kick scooter | Wherever a bicycle can ride at 15 km/h, on roads with a limit of normally at most 50 km/h. Excludes pedestrian streets, unpaved ways and travel against a one-way restriction. | 15 km/h |
 | Moped | Uses roads open to cars except motorways, motorroads and trunk roads tagged `moped=no`. | Car speed capped at 40 km/h |
 | Car | Applies road class and checks `motorcar`, `motor_vehicle`, `vehicle` and `access` in that order. Excludes pedestrian streets, cycleways and tracks. | Typical values are 35 km/h for a limit of 50, 58 for 70, 115 on motorways and 30 on motorway ramps with a limit up to 50. Residential and service roads have lower caps (`access::ROADS`). |
 
-Speeds represent trip averages including signals and crossings. Where walking is permitted but riding is prohibited, travellers can generally push bicycles and kick scooters at walking speed. The model excludes pushing on trunk roads and requires `bicycle=dismount` on steps. An explicit ban on pushing also applies.
+Speeds represent trip averages including signals and crossings. Where walking is permitted but riding is prohibited, travellers can generally push bicycles and kick scooters at walking speed. The model excludes pushing on trunk roads and requires `bicycle=dismount` on steps. `bicycle:pushing=no` prohibits pushing.
 
-A `:forward` or `:backward` restriction can close a direction to cars. A motor-only restriction leaves cycling available. Explicit bicycle permission can also allow travel in that direction. Private access excludes travel unless a more specific tag permits it. The model assigns cars 10 km/h on local-access streets (`destination`, `customers`) when the restriction covers every open direction. Without a posted limit on a primary or secondary road, `lit` or a `sidewalk` indicates an urban road. Otherwise the assumed limit is 70 km/h.
+A `:forward` or `:backward` restriction can close a direction to cars. A motor-only restriction leaves cycling available. Explicit bicycle permission can also allow travel in that direction. Private access excludes travel unless a more specific tag permits it. The model assigns cars a speed of 10 km/h on local-access streets (`destination`, `customers`) when the restriction covers every open direction. Without a posted limit on a primary or secondary road, `lit` or a `sidewalk` indicates an urban road. Otherwise the assumed limit is 70 km/h.
 
-The graph splits a barrier into two coincident vertices with a zero-length link for permitted users. Bollards and blocks exclude motor traffic by default. Only `foot=no` or `foot=private` closes a gate to pedestrians. Bicycle tags govern riding through a gate. Travellers can push bicycles wherever walking is permitted unless the gate prohibits pushing.
+The core splits a barrier into two coincident vertices with a zero-length link for permitted users. Bollards and blocks exclude motor traffic by default. Only `foot=no` or `foot=private` closes a gate to pedestrians. Bicycle tags govern riding through a gate. Travellers can push bicycles wherever walking is permitted unless the gate prohibits pushing.
 
-A gate at a junction may belong to a driveway, so the graph preserves pedestrian and cycling links there. Elsewhere a gate can prevent a shortcut, but the graph retains enough links to avoid cutting off the only exit. Restrictions on the way itself still apply.
+A gate at a junction may belong to a driveway, so the core preserves pedestrian and cycling links there. Elsewhere a gate can prevent a shortcut, but the core retains enough links to avoid cutting off the only exit. Restrictions on the way itself still apply.
 
 The routing model has several limitations.
 
@@ -143,7 +143,7 @@ The routing model has several limitations.
 - It ignores turn restrictions. OSM represents them as relations, and `scripts/fetch-data.sh` filters the extract to ways with `osmium tags-filter w/highway`. Enforcing the restrictions would also require labels per edge instead of per vertex. A route can include a prohibited turn for cars or mopeds. Bicycles are often exempt.
 - It ignores traffic, parking availability, restricted traffic zones without street tags and timed closures such as `motor_vehicle:conditional`.
 
-`StreetGraph::snap_ride` selects streets for vehicle pickup and return. It excludes motorways for motor vehicles and prefers streets in a large strongly connected component within range so the vehicle can enter and leave. Each vertex stores 2 bytes of component information for the bicycle and car networks.
+`StreetGraph::snap_ride` selects the street where a ride can start or end, for shared vehicles and the traveller's own vehicle. It excludes motorways for motor vehicles and prefers streets in a large strongly connected component within range so the vehicle can enter and leave. Each vertex stores 2 bytes of component information for the bicycle and car networks.
 
 ### Shared vehicle routing
 
@@ -153,11 +153,11 @@ A rental itinerary consists of a walk to pickup, a ride and a walk from the retu
 - `access` computes the time from a point to each stop in range.
 - `egress` searches backwards to compute the time from each stop in range to a point.
 
-The initial walk identifies reachable vehicles. Each vehicle seeds the search with the time spent reaching it. For free-floating rentals, the search maintains two states per vertex, riding and walking after return. Travellers can return the vehicle at any eligible junction. The search extends a walk only where walking can improve on riding. For station-based rentals the search connects eligible stations near the origin to those near the destination.
+The initial walk identifies reachable vehicles. Each vehicle seeds the search with the time spent reaching it. For free-floating rentals, the search maintains two states per vertex, riding and walking after return. The ride can end at any eligible junction or at the destination. The search extends a walk only where walking can improve on riding. For station-based rentals the search connects eligible stations near the origin to those near the destination.
 
-`Returns::Anywhere { except }` and `Fleet::no_ride` represent operator zones as vertex sets. The search cannot detect a boundary between junctions. `Limits::max_walk_ms` limits walks to pickups and stations and walks from return stations. For a street return, the search selects the return point that minimises total time.
+`Returns::Anywhere { except }` and `Fleet::no_ride` represent operator zones as vertex sets. The search checks zones at junctions and, for a return at the destination, at that point. It does not detect a zone that a ride crosses between two junctions. `Limits::max_walk_ms` limits walks to pickups and stations and walks from return stations. For a street return, the search selects the return point that minimises total time.
 
-`trip` uses A* with the profile's maximum speed to bound travel time. For the same origin, destination and limits, its duration agrees with `access` and `egress`. The core can therefore defer path reconstruction until after the timetable search. The path distinguishes `Walk`, `Push` and `Ride` segments.
+`trip` uses A* with the profile's maximum speed to bound travel time. For the same origin, destination and limits, its duration equals that of `access` and `egress`. The core can therefore defer path reconstruction until after the timetable search. The path distinguishes `Walk`, `Push` and `Ride` segments.
 
 ```rust
 let stops = Places::new(&graph, linked.snaps.clone()); // once per generation
@@ -172,11 +172,11 @@ let to_stops = bicycles.access(&graph, &origin, &stops, &limits); // (stop, ms)
 let direct = bicycles.trip(&graph, &origin, &destination, &limits);
 ```
 
-The `fleets` module builds fleets from the sharing `Snapshot`. One task relinks only systems that have changed and replaces the `Arc<Fleets>` in `AppState` independently of planner generations. Each request copies the reference once.
+The `fleets` module builds fleets from the sharing `Snapshot`. One task relinks only systems that have changed and replaces the `Arc<Fleets>` in `AppState` independently of planner generations. Each request clones the `Arc` once.
 
 The task groups vehicles by mode, applicable zone rules and return method. A vehicle eligible for both street and station returns belongs to both groups because a zone can prohibit street returns around a station. The task caches restricted vertices until the `Arc<Zones>` or the system's coverage changes. Without an explicit service area, returns must lie within the bounding box of vehicles and stations expanded by 1 km. Separate groups represent current availability and future station rentals by mode, irrespective of current stock.
 
-`Fleets::direct` finds the fastest trip per mode. The initial time bound is the walking time minus 5 minutes. Each improvement tightens the bound. The search skips groups that cannot reach both endpoints. Vehicles need a range of 1.2 times the riding distance. The first pass uses straight-line distance. If the selected vehicle lacks range for the actual route, the core retries with that higher requirement. See `fleets::usage` for per-mode limits.
+`Fleets::direct` finds the fastest trip per mode. The initial time bound is the walking time minus 5 minutes. Each improvement tightens the bound. The search skips groups that cannot serve both the origin and destination. Where range is known, it must cover 1.2 times the riding distance. The first pass uses straight-line distance. If the selected vehicle lacks range for the actual route, the core retries with that higher requirement. See `fleets::usage` for per-mode limits.
 
 `Fleets::feeders` finds stops within 15 minutes of the origin or destination including walking, pickup and return. It retains the fastest vehicle per stop separately for current and future availability. The vehicle must save at least 5 minutes over a known walk. For stops beyond the walking search, the time must not exceed the straight-line walking time. These stops extend the access and egress sets for `/plan`. `Fleets::feeder_trip` reconstructs only the paths used in the results.
 
@@ -184,11 +184,11 @@ The task groups vehicles by mode, applicable zone rules and return method. A veh
 
 For `own_vehicle` (contract section 3.3), `Own::new` prepares the requested uses of the traveller's bicycle, kick scooter or car in parallel.
 
-- **Direct travel.** An A* search in `Ride` mode finds the route to the destination, including sections where a bicycle must be pushed. Ordinary direct trips support bicycles and kick scooters. With `parked_at` the vehicle route starts at the parking location and supplies the final leg after retrieval. For any vehicle, a sufficiently short walk to the parked vehicle can yield an itinerary without transit (`Own::without_transit`). Transit must beat that alternative.
+- **Direct travel.** An A* search in `Ride` mode finds the route to the destination, including sections where a bicycle must be pushed. Ordinary direct trips support bicycles and kick scooters. With `parked_at` the vehicle route starts at the parking location and supplies the final leg after retrieval. For any vehicle, a sufficiently short walk to the parked vehicle can yield an itinerary without transit (`Own::without_transit`). Transit must be faster than that alternative.
 - **Parking near a stop.** A search from the origin finds all `Spots` within `max_ride_s`. Walks from each facility determine the fastest access to each stop. With `parked_at`, egress combines a walk from each eligible stop to the vehicle with the same onward vehicle route.
 - **Bicycle on board.** Forward and backward searches from the origin and destination identify stops served by trips that carry bicycles. Where walking is at least as fast, the traveller pushes the bicycle to or from the stop.
 
-`Parkings::link` retains facilities near eligible stops. Many stations lack mapped bicycle parking, so the core also includes rail, metro and ferry stops without known facilities (`none_known`). Bicycles and kick scooters share parking locations but use their respective street profiles. `MIN_WAY_WITHOUT_CAR` limits car parking near the destination. Otherwise the absence of congestion would favour driving into or beyond a city centre for a single metro stop.
+`Parkings::link` retains facilities near eligible stops. Many stations lack mapped bicycle parking, so the core also includes rail, metro and ferry stops without known facilities (`none_known`). Bicycles and kick scooters share parking locations but use their respective street profiles. `MIN_WAY_WITHOUT_CAR` excludes car parks too close to the destination. Because the model ignores traffic, itineraries would otherwise drive into or beyond a city centre and use the metro for one stop.
 
 `BicycleStops::link` searches for cycling routes of up to 15 minutes from each stop served by a route with `bicycles`. It adds `PLATFORM_S` at both ends for travel between platform and street and retains connections faster than the available walk. Separate forward and reverse tables account for one-way restrictions.
 
@@ -196,7 +196,7 @@ In `StopWalk` and `JourneyLeg`, distance measures walking only. A leg covering 0
 
 ### Size and speed
 
-The street benchmarks used `examples/street_bench.rs` on a busy 14-core Apple M4 Max. The north-east Italy extract contained 15.7 M nodes in a 160 MB PBF, with 26 125 linked stops. The table shows the best of 9 runs.
+The street benchmarks, published on 23 December 2026, used `examples/street_bench.rs` on a busy 14-core Apple M4 Max. The north-east Italy extract contained 15.7 M nodes in a 160 MB PBF, with 26 125 linked stops. The table shows the best of 9 runs.
 
 | Step | Result |
 | --- | ---: |
@@ -230,7 +230,7 @@ The following comparison measures `/plan` without `sharing_modes`, with bicycles
 | 8 plans within and between four cities with sharing, five graphs, 08:00 departure | 8.8 ms | 13.4 ms | 13.3 ms |
 | Same 8 plans with immediate departure, including free-floating vehicles | 8.0 ms | 12.6 ms | 13.7 ms |
 
-Individual requests could take more than twice as long. The largest increase was from 0.4 to 5.2 ms where only a vehicle could reach a station, so the baseline skipped transit search entirely. An immediate departure within Milan took 3.1 to 8.5 ms depending on vehicle use.
+Individual requests could take more than twice as long as without sharing. The largest increase was from 0.4 to 5.2 ms where only a vehicle could reach a station, so the baseline skipped transit search entirely. For an immediate departure within Milan, latency rose from 3.1 ms without sharing to 8.5 ms with it.
 
 #### Vehicle search measurements
 
@@ -275,11 +275,11 @@ The Italy extract (651 MB PBF, 67.6 M nodes) produced 9.58 M vertices and a stre
 [Search algorithm](../docs/internals/search.md) explains the routing decisions. The following functions implement them.
 
 1. `Planner::plan` validates the request. `prepare` snaps the origin and destination to streets and computes walks. For `from_place` and `to_place`, `StopSearch::place_of` identifies stops with a walk of 0 m regardless of `max_access_m`. If the origin and destination specify the same place, the standard access and egress lists are empty.
-2. The core skips the standard transit search if it has no eligible access stops or no eligible egress stops or the shortest access and egress walks together cover at least the direct walking distance. `select` chooses graphs. `service_check` queries calendars and caches results per graph and date.
+2. The standard transit search requires both access and egress stops. The core skips it if the shortest access and egress walks together cover at least the direct walking distance. `select` chooses graphs. `service_check` queries calendars and caches results per graph and date.
 3. `transit_search` calls `options` for the initial and later departures. Each call pairs the primary search with scans in the opposite direction. `fetch` queries graphs in parallel within a round. The `PatternStore` excludes `avoid_modes` when adding responses. With a custom `walk_speed_mps` the core recomputes transfer durations from distance.
 4. The search tracks `ride` and `ready` times separately. An earlier arrival on foot must not suppress a transit arrival because only a transit leg can precede egress in this search.
-5. Subsequent requests to a graph specify the first response's `realtime_version`. If the graph has discarded that version, it uses the current overlay (contract section 2.11).
-6. With `leg_alternatives`, `alternatives.rs` finds other trips in the ride's feed between stops in the same two places, listing each train once.
+5. Subsequent requests to a graph specify the first response's `realtime_version`. A plan therefore uses one real-time state per graph. If the graph has discarded that version, it uses the current overlay (contract section 2.11).
+6. With `leg_alternatives`, `alternatives.rs` searches the `PatternStore`, without further graph calls, for other trips in the ride's feed between stops in the same two places. It lists each train once.
 7. The core batches `POST /v1/trip-segments` requests by graph for selected rides and alternative departures. Walking legs retain their search durations so consecutive legs remain contiguous.
 
 ### Starting on board
@@ -292,13 +292,13 @@ The core removes the trip instance from its scheduled or updated pattern and cre
 
 With `own_vehicle`, `Planner::plan` can run `by_transit` three times concurrently for standard transit, parking and bicycle carriage. Each search has its own `Prepared`, `PatternStore` and `PlanGraphs`. The vehicle-specific searches use `OwnSearch`. This preserves the standard results even if a vehicle search fails.
 
-The searches cannot share a store. Later departures can require different time bounds, and `PatternStore::with_bicycle` filters trips without changing the enclosing `pattern_id`. The bicycle carriage search (`on_board` within the vehicle uses) queries only graphs with at least one route advertising `bicycles`. After `describe`, `keep_with_bicycle` rejects itineraries containing rides without explicit `bicycles` permission, including responses from graphs that ignore the filter.
+The searches cannot share a store. Later departures can require different time bounds, and `PatternStore::with_bicycle` filters trips without changing the enclosing `pattern_id`. The bicycle carriage search (`on_board` in the list of vehicle uses) queries only graphs with at least one route advertising `bicycles`. After `describe`, `keep_with_bicycle` rejects itineraries containing rides without explicit `bicycles` permission, including responses from graphs that ignore the filter.
 
-`Own::is_worth_it` compares vehicle options with direct vehicle travel. Outbound parking must also improve on the direct walk and transit with walking access. Returning without a parked vehicle or leaving a bicycle behind would defeat the purpose of the other searches. The functions `end_legs` and `ridden_legs` replace the corresponding walks with vehicle legs.
+`Own::is_worth_it` compares vehicle options with direct vehicle travel. Outbound parking must also improve on the direct walk and transit with walking access. This second comparison does not apply to the return to a parked vehicle or to bicycle carriage, because a traveller who walks instead arrives without the vehicle. The functions `end_legs` and `ridden_legs` replace the corresponding walks with vehicle legs.
 
 With `sharing_modes`, `Planner::fed_options` estimates separately for access and egress whether travel starts within 30 minutes of the current time. If an itinerary requires a different availability assumption, the core tries that combination. If the search finds no itinerary, it tries the remaining combinations, up to four searches in total. For later pickup at the origin the forward search can start at the end of the 30-minute interval.
 
-Shared vehicle itineraries supplement `max_itineraries` when they meet the time and effort thresholds in `fleets::saves_time` and `Fed::spares_effort`. The core retains the standard options it would return without `sharing_modes`.
+The core returns shared vehicle itineraries in addition to `max_itineraries` when they meet the time and effort thresholds in `fleets::saves_time` and `Fed::spares_effort`. The core retains the standard options it would return without `sharing_modes`.
 
 Each plan produces an info log entry with totals and per-call durations in milliseconds. Set `RUST_LOG=tm_core=debug` for search details.
 
@@ -306,7 +306,7 @@ Each plan produces an info log entry with totals and per-call durations in milli
 
 ## Startup and registration
 
-`tm_core::start(config)` returns an `AppState` in the loading state and starts `registry::run_worker`, the only task that builds planners. See [Graph registration and hot reload](../docs/internals/hot-reload.md) and contract section 3.5. Startup rejects duplicate static `feed_id` values and graphs that report a `feed_id` different from their configured ID.
+`tm_core::start(config)` returns an `AppState` in the loading state and starts `registry::run_worker`, the only task that builds planners. See [Graph registration and hot reload](../docs/internals/hot-reload.md) and contract section 3.5. The core exits at startup if two static graphs have the same `feed_id` or a graph reports a `feed_id` other than its configured ID.
 
 During a reload, a failed snapshot fetch or unknown time zone marks the affected entry `failed`. The core continues to serve its previous snapshot if available. A failed planner build leaves the serving planner intact and marks the entries that supplied new snapshots `failed`.
 
@@ -327,9 +327,9 @@ Duplicates can remain when a train changes number at a border or the published t
 
 The core batches `patterns-by-stops` requests by graph for eligible rides when the client requests `alternatives` or the transfer margin requires checking the cost of a missed connection. The same logic in `alternatives.rs` informs the planner's `tight_change` flag. A negative margin means a lost connection. A non-negative margin below the minimum transfer time always indicates a tight connection. The core omits the transfer assessment if the ride or its predecessor is unusable as defined in contract section 3.6, or for a first ride already in progress. Batched `trip-segments` requests supply real-time status for the returned `alternatives`.
 
-With a destination, the core can use A* to evaluate the final walk from stops in the last place. With `own_vehicle` it accounts for walking to the parked vehicle and travelling onwards, or cycling from the alighting stop. Alternative departures must also accept bicycles when the traveller carries one on board. The client supplies the itinerary with each request. The core neither retains it between requests nor logs it.
+With a destination, the core can use A* to evaluate the final walk from stops in the alighting place of the last ride. With `own_vehicle` it accounts for walking to the parked vehicle and travelling onwards, or cycling from the alighting stop. Alternative departures must also accept bicycles when the traveller carries one on board. The client supplies the itinerary with each request. The core neither retains it between requests nor logs it.
 
-The following gRPC-web measurements used a local client and five graphs with live ACTV and Rome data. Each cell reports p50 / p95 latency for 200 calls, taking the median across three runs on an Apple M4 Max with a load average of 28. Message sizes exclude compression.
+The following gRPC-web measurements, published on 23 December 2026, used a local client and five graphs with live ACTV and Rome data. Latency columns report p50 / p95 for 200 calls, taking the median across three runs on an Apple M4 Max with a load average of 28. Sizes refer to uncompressed messages.
 
 | Journey | Refresh | Size | With `alternatives` | Size | `GetTrip` for all rides |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -342,7 +342,7 @@ Requests ranged from 87 to 314 bytes. On the same graphs, three runs covering 54
 
 ## Processing graph responses
 
-`cargo run --release -p tm-core --example ingest -- FEED` measures three stages for a `patterns-by-stops` response. The core validates rkyv or parses and archives JSON, adds the result to the `PatternStore` and runs the search. These are median times in milliseconds over 200 runs on an Apple M4 Max running other builds. The benchmark used ACTV `feed_version` e51d7f890eb9, a 3 h window and stops distributed across the feed.
+`cargo run --release -p tm-core --example ingest -- FEED` measures three stages for a `patterns-by-stops` response. The core validates rkyv or parses and archives JSON, adds the result to the `PatternStore` and runs the search. The table gives median times in milliseconds over 200 runs on an Apple M4 Max running other builds. The results were published on 23 December 2026. The benchmark used ACTV `feed_version` e51d7f890eb9, a 3 h window and stops distributed across the feed.
 
 | Stops | Patterns | Trips | rkyv: read | add | search | JSON: read | add | search |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -357,7 +357,7 @@ Requests ranged from 87 to 314 bytes. On the same graphs, three runs covering 54
 ### Search and registration
 
 - `tests/plan_multi_graph.rs` exercises three mock graphs from `mock_graph::multi_fixture`. `tests/plan_registration.rs` registers them dynamically with a core started by `tm_core::start`. It covers planner swaps during a request, removal, authentication, synchronous validation and conflicts. The `registry` unit tests cover entry state transitions.
-- `tests/plan_transit.rs` checks `/plan` for a single ride, a walking transfer, a day without service, an after-midnight trip, a custom `search_window_s`, identical endpoints and HTTP 502 on graph failures.
+- `tests/plan_transit.rs` checks `/plan` for a single ride, a walking transfer, a day without service, an after-midnight trip, a custom `search_window_s`, identical origin and destination and HTTP 502 on graph failures.
 - `tests/plan_oracle.rs` compares `/plan` with an exhaustive search on random networks. It checks feasibility, earliest arrivals and corresponding latest departures, dominance and the benefit of each transfer. Cases vary `max_transfers`, `avoid_modes` and `walk_speed_mps` and cover `arrive_by`, bicycle carriage and on-board starts on both punctual and delayed vehicles.
 
 ### Client APIs
