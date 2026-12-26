@@ -1,6 +1,6 @@
 # TransitMesh benchmark
 
-Use the benchmark to measure startup time, memory, latency, throughput and itinerary quality on a running TransitMesh deployment, or to compare two builds. The [report](results/results.md) and [latency chart](results/latency.png) cover the ten feeds in `feeds/catalog.json` running in Docker. The startup and memory tests use the three Veneto feeds. The measurements date from 23 December 2026 and predate the search and timetable optimisations in #75 and #77.
+Use the benchmark to measure startup time, memory, latency, throughput and itinerary quality on a running TransitMesh deployment, or to compare two builds. The report [`results/results.md`](results/results.md) and chart [`results/latency.png`](results/latency.png) cover the ten feeds in `feeds/catalog.json` running in Docker. The startup and memory tests use the three Veneto feeds. The measurements date from 23 December 2026 and predate the search and timetable optimisations in #75 and #77.
 
 Run the client on the same machine as the services. Install Python 3 and Node >= 22.18. Node runs the TypeScript files directly. The client needs no package installation.
 
@@ -16,7 +16,7 @@ Run the client on the same machine as the services. Install Python 3 and Node >=
 | --- | --- |
 | Departure | `2026-12-16T08:00:00+01:00` (Wednesday), subject to per-pair date and time overrides |
 | Maximum itineraries | `5` |
-| Walking speed on level ground | `1.3 m/s` |
+| Walking speed, regardless of gradient | `1.3 m/s` |
 | Maximum access or egress walk | `1000 m` |
 | Maximum walking transfer | `1000 m` |
 | Minimum transfer time | `60 s` in addition to the walk |
