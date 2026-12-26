@@ -26,15 +26,15 @@ The URL determines how the graph interprets each delivery.
 
 In incremental mode, `MoreData` set to true indicates another part. The graph normally waits a second between parts and publishes the update after the last part arrives. It rejects deliveries requiring more than 5 parts. Set the largest page size the server permits (`maxSize` at Entur). Include all parts and all other requests to the same server when checking its rate limit.
 
-Each HTTP request has a 20-second timeout. The graph polls sources in parallel and waits for the batch before processing responses. STA's uncompressed timetable reached 14 MB in the endpoint checks below, requiring about 6 Mbit/s to meet the timeout. A response at the graph's limit of 64 MiB requires 27 Mbit/s.
+Each HTTP request has a 20-second timeout. The graph polls sources in parallel and waits for the batch before processing responses. STA's uncompressed timetable can reach 14 MB, which requires about 6 Mbit/s to meet the timeout. A response at the graph's limit of 64 MiB requires 27 Mbit/s.
 
-The graph rejects truncated or non-SIRI responses and deliveries with `Status` set to `false` or `0`. It also rejects an offset-qualified `ResponseTimestamp` more than 5 minutes old, even in an empty delivery. These failures leave the previous state intact until it expires.
+The graph rejects truncated or non-SIRI responses and deliveries with `Status` set to `false` or `0`. It also rejects an offset-qualified `ResponseTimestamp` more than 5 minutes old, even in an empty delivery. Such a failure leaves the previous state in use for up to 5 minutes after the last valid response.
 
 Limit each source to the feed's operators. Vehicle numbers and public line numbers can coincide across operators, so select a single dataset on national endpoints (`datasetId` at Entur). The graph cannot supply custom headers such as a mandatory client name or API key.
 
 ## State
 
-The graph retains the latest report for each journey, vehicle and situation. It compares `RecordedAtTime` for journeys and vehicles, and `VersionedAtTime` or `CreationTime` for situations. It caps future timestamps at the time of receipt. Within a delivery, a missing timestamp also counts as the time of receipt. Across deliveries, the later delivery takes precedence if either report lacks a timestamp.
+For each source the graph retains the latest report for each journey, vehicle and situation. It compares `RecordedAtTime` for journeys and vehicles, and `VersionedAtTime` or `CreationTime` for situations. It caps future timestamps at the time of receipt. Within a delivery, a missing timestamp also counts as the time of receipt. Across deliveries, the later delivery takes precedence if either report lacks a timestamp.
 
 | Item | Expiry |
 | --- | --- |
@@ -52,7 +52,7 @@ For a cancellation without times or a date, the graph uses the last instance ass
 
 Where several routes share a line number, the graph assigns an added trip to the route serving the most calls. It cannot infer a unique route from that number alone for a vehicle on an unknown journey.
 
-For an unfamiliar journey ID (such as a `DatedServiceJourney` or control centre identifier), the graph compares scheduled calls on candidate routes. It requires a unique best match with more than half the calls matching and a time difference of less than a minute per matching call. Scheduled times distinguish repeated visits to a stop. The graph can reuse the association in later reports unless the scheduled times indicate a different instance.
+For an unfamiliar journey ID (such as a `DatedServiceJourney` or control centre identifier), the graph compares scheduled calls on candidate routes. The best candidate must match more than half the calls and score higher than every other candidate. Each matching call must correspond to a stop on the trip with a scheduled time less than a minute from the reported schedule. Scheduled times distinguish repeated visits to a stop. The graph can reuse the association in later reports unless the scheduled times indicate a different instance.
 
 VM and SX can refer to these journeys without call times. ET must establish the association first. Subsequent vehicle reports can then use it. Alerts can use it immediately because the graph retains the original situations. The graph omits unmatched items.
 
@@ -61,7 +61,7 @@ VM and SX can refer to these journeys without call times. ET must establish the 
 | SIRI | Graph interpretation |
 | --- | --- |
 | `Actual...Time`, otherwise `Expected...Time` | Use the reported time for the call. Scheduled times alone supply no prediction. |
-| Call `Cancellation`, or both `ArrivalStatus` and `DepartureStatus` set to `cancelled` | Skip the stop. |
+| Call `Cancellation`, or `cancelled` in both `ArrivalStatus` and `DepartureStatus` (in the only one if the other is absent) | Skip the stop. |
 | Journey `Cancellation` | Cancel the trip instance. |
 | `ExtraJourney` | Add a trip if the feed recognises at least two of its stops. |
 | `ExtraCall` | Ignore extra calls outside an `ExtraJourney` to preserve the scheduled stop sequence. |
@@ -77,7 +77,7 @@ An alert targeting a dated journey applies to that trip on every day in the vali
 
 ## Public endpoints
 
-The following observations come from unauthenticated requests on 2026-12-23. The hardware and graph build revision were not recorded.
+The following observations come from unauthenticated requests on 2026-12-23.
 
 | Source | URL | Licence | Observations |
 | --- | --- | --- | --- |

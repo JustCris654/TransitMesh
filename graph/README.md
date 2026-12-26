@@ -28,7 +28,7 @@ Both importers populate the same tables. The NeTEx importer preserves source IDs
 | `parent_station` | The `StopPlace` containing the `Quay` |
 | `route_id`, names and colours | The `Line` ID, `PublicCode` (falling back to `ShortName`), `Name` and `Presentation` |
 | `route_type` | The `TransportMode` of the `Line` determines the code. Tram maps to 0, metro and urbanRail to 1, rail and intercityRail to 2, water and ferry to 4, cableway to 6, funicular to 7, trolleyBus to 11, coach to 200, air to 1100, taxi to 1500 and all other modes to 3. |
-| Agency | The `AuthorityRef` of the `Line`, then the authority of its `Network`, then its `OperatorRef`. The organisation with the most lines supplies the publisher name. |
+| Agency | The `AuthorityRef` of the `Line`, then the authority of its `Network`, then the line's `OperatorRef`. The graph uses the name of the organisation with the most lines as the publisher. |
 | Time zone | The first `TimeZone` in a `FrameDefaults` element |
 | Stop sequence | `StopPointInJourneyPattern` elements sorted by `order`. A false value for `ForBoarding` or `ForAlighting` prohibits boarding or alighting respectively. |
 | Times | `TimetabledPassingTime` with day offsets. The importer matches calls to stops by `StopPointInJourneyPatternRef` and treats times as local even with a trailing `Z` or offset. Without day offsets, a backwards jump of more than 12 hours indicates the next day. |
@@ -39,13 +39,14 @@ Both importers populate the same tables. The NeTEx importer preserves source IDs
 | Bicycles on board | The `LuggageCarriageFacilityList` of a `ServiceFacilitySet` in the journey's `facilities`, falling back to its `Line`. A `ServiceFacilitySetRef` can identify a separate set. Only `cyclesAllowed` or a value starting with that prefix grants permission. Both `noCycles` and missing information exclude bicycles. |
 | Geometry | The `LineString` elements of the `ServiceLink` records between stops. Straight lines fill gaps. |
 
-Single dates override periods. Among assignments of equal specificity, `isAvailable` set to false overrides true. Some publishers set `ToDate` to the day after the last service date. A trailing date without a corresponding bit therefore has no service. The importer limits periods longer than 10 years to 5 years either side of the load date.
+Single dates override periods. Among assignments of equal specificity, `isAvailable` set to false overrides true. Some publishers set `ToDate` to the day after the last service date. A trailing date without a corresponding bit therefore has no service. The importer limits a period of more than 10 years without `ValidDayBits` to 5 years either side of the load date.
 
 The importer adds dates from the journey's `DatedServiceJourney` records and removes dates marked with `ServiceAlteration` of `cancellation` or `replaced` regardless of version. For repeated objects the highest `version` takes precedence. A cancellation in the latest version of a journey excludes that journey.
 
 The importer skips the following records and logs counts under "skipped rows or objects of the feed".
 
-- Journeys without a known pattern, line or service date, and conflicting journeys with the same ID and version
+- Journeys without a known pattern, line or service date
+- A second, different journey with the same ID and version as an earlier one (the importer keeps the first)
 - Stops without coordinates, projected geometries, day types without dates and invalid times
 
 Malformed or truncated XML, a failed zip or gzip checksum, nesting deeper than 100 levels and UTF-16 input abort the import. The parser decodes other supported encodings from the XML declaration.
@@ -56,9 +57,7 @@ The importer ignores on-demand `FlexibleLine` services and counts skipped `Templ
 
 ### Import measurements
 
-The following measurements and the query benchmarks below predate the search and timetable optimisations in #75 and #77. Publication dates identify the results. The exact build revisions were not recorded.
-
-The table reports median load times and peak memory over 5 runs on an Apple M4 Max running other builds. The results were published on 23 December 2026. Each Norwegian dataset includes the national stop registry. This single 400 MB file accounts for most of the load time for the first two operators.
+The table reports median load times and peak memory over 5 runs on an Apple M4 Max running other builds. The results were published on 23 December 2026 and predate the import changes in #74 and #77. The build revision was not recorded. Each Norwegian dataset includes the national stop registry. This single 400 MB file accounts for most of the load time for the first two operators.
 
 | Dataset | Trips | XML | NeTEx load, peak | GTFS load, peak |
 | --- | --- | --- | --- | --- |
@@ -85,11 +84,11 @@ Specify each source by type and URL. A `gtfs-rt` message can combine trip update
 
 The graph logs the first failure in a sequence and retains the last valid snapshot for up to 5 minutes after receipt. Failures include requests that exceed 20 seconds and GTFS Realtime messages more than 5 minutes old containing trip updates or vehicle positions. The age check excludes alerts-only messages.
 
-A trip instance is a trip on a specific service date. If a source omits an instance, the graph can retain its predicted times for up to 10 minutes from the last report. If all sources fall silent, the graph reverts to scheduled times. An added or canceled instance persists until its source withdraws it by omission or the trip ends.
+A trip instance is a trip on a specific service date. If a source omits an instance, the graph can retain its predicted times for up to 10 minutes from the last report. If all sources fall silent, the graph reverts to scheduled times. An added or canceled instance remains until its source stops reporting it or the trip ends.
 
-Each source must correspond to the loaded feed. For an unknown trip ID, the graph can match a unique trip by route, date, first departure and direction if supplied (contract section 2.11). This accommodates sources that adopt new IDs before the static feed does. With `RUST_LOG=tm_graph=debug` the graph logs the number of matched updates and vehicles associated with known trips after each change.
+Each source must correspond to the loaded feed. For an unknown trip ID, the graph can match a unique trip by route, date, first departure and direction if supplied (contract section 2.11). This accommodates sources that adopt new IDs before the static feed does. With `RUST_LOG=tm_graph=debug` the graph logs after each change the number of trip instances with real-time data (`runs`), updates that match no trip (`unmatched`) and vehicles associated with known trips (`vehicles_on_a_trip`).
 
-Without sources, queries use only the static feed. In a release build with 1,432 ACTV bus and tram instances off schedule, median `patterns-by-stops` latency for 100 stops over 3 hours was 1.05 ms with updates and 0.93 ms without them. The comparison used 200 interleaved requests, published on 23 December 2026. The hardware was not recorded.
+Without sources, queries use only the static feed. In a release build with 1,432 ACTV bus and tram instances off schedule, median `patterns-by-stops` latency for 100 stops over 3 hours was 1.05 ms with updates and 0.93 ms without them. The results cover 200 interleaved requests and were published on 23 December 2026, before #76 and #77 changed these queries. The hardware was not recorded.
 
 The feed catalogues list open sources under `realtime`. Both `scripts/dev.sh` and the Compose files pass these sources to the graph.
 
@@ -109,21 +108,21 @@ The graph API defaults to JSON. Clients with the same rkyv schema can request bi
 
 ### Import and indexing
 
-- `src/gtfs.rs` streams CSV from a zip archive or directory. It identifies columns by name, tolerates a BOM and surrounding whitespace, and parses times, dates and colours. Routes take `agency_name` from `agency.txt`.
-- `src/netex.rs` discovers XML files and reads them in parallel, once per file. The streaming parser in `netex/xml.rs` avoids building a full XML tree. `netex/records.rs` stores the relevant fields and reference IDs. `netex/tables.rs` resolves references after all files have loaded.
-- `src/feed.rs` loads GTFS shapes on a separate thread. If `trip_headsign` is absent, the graph uses a consistent `stop_headsign` or falls back to the last stop. It sorts calls by `stop_sequence`, interpolates missing intermediate times and clamps backwards jumps of up to 5 minutes. Larger jumps invalidate the trip.
+- `src/gtfs.rs` streams CSV from a zip archive or directory. It identifies columns by name, tolerates a BOM and surrounding whitespace, and parses times, dates and colours.
+- `src/netex.rs` discovers XML files and reads them in parallel, once per file. The streaming parser in `netex/xml.rs` builds no XML tree, so memory depends on the timetable and not on the size of the XML. `netex/records.rs` stores the relevant fields and reference IDs. `netex/tables.rs` resolves references after all files have loaded.
+- `src/feed.rs` builds the tables. It loads GTFS shapes on a separate thread and takes the `agency_name` of a route from `agency.txt`. If `trip_headsign` is absent, the graph uses a consistent `stop_headsign` or falls back to the last stop. It sorts calls by `stop_sequence`, interpolates missing intermediate times and clamps backwards jumps of up to 5 minutes. The importer skips and counts trips with larger jumps.
 - `src/calendar.rs` combines `calendar.txt` with `calendar_dates.txt` to index active services by date. Either file can be absent. MOM Treviso supplies only `calendar_dates.txt`. The first and last dates with an active service that has trips determine `valid_from` and `valid_to`. The graph ignores dates before `feed_start_date` because some feeds assign unused services to 1970.
 
 ### Patterns and queries
 
 The graph groups trips by `(route_id, stop sequence, boarding and alighting restrictions)`. It greedily splits each group into patterns in which no trip overtakes another. It compares arrivals and departures at every stop, including shifts of ±24 h because a response can combine `date - 1`, `date` and `date + 1`.
 
-Each `pattern_id` has the form `{route_id}:{n}`. The graph numbers patterns deterministically per route by direction, first departure and `trip_id`. It indexes patterns by stop and boarding eligibility and stores times in row-major order per pattern. At load time `PatternRec::copies` groups rows with identical times modulo 24 h.
+Each scheduled `pattern_id` has the form `{route_id}:{n}`. The graph numbers them deterministically per route by direction, first departure and `trip_id`. It indexes patterns by stop, for boarding and for alighting, and stores times in row-major order per pattern. At load time `PatternRec::copies` groups rows with identical times modulo 24 h.
 
-- `src/mobility.rs` serves trip lists, trip and stop details, and departures for multiple stops. FIFO ordering permits two binary searches per pattern, stop position and service date for a departure window.
+- `src/mobility.rs` serves trip lists, trip and stop details, and departures for multiple stops. First-in, first-out (FIFO) ordering permits two binary searches per pattern, stop position and service date for a departure window.
 - `src/query.rs` handles planner queries. Two binary searches per pattern and service date bound the candidate rows by first departure `<= to` and running maximum of last arrival `>= from`. The graph then checks service availability.
-- For both pattern queries and departure lists, `is_copy` checks candidate duplicates against the calendar, train numbers and real-time updates (contract section 2.6). In bicycle queries an ineligible trip cannot suppress an eligible trip. In a Rome feed examined on 24 December 2026, duplicates accounted for a quarter of departures between 3 and 6 in the morning. The hardware and build revision were not recorded.
-- `src/geometry.rs` uses `shape_dist_traveled` if both stop times and shape points supply distances, the resulting cuts lie within 500 m of every stop on the requested segment and the segment spans at least half the sum of straight-line distances between consecutive stops. This detects incompatible units. Otherwise the graph projects stops onto the shape in sequence, choosing the earliest pass within 50 m of the closest. If projection fails the 500 m limit or the shape is missing, the graph joins stops with straight lines and reports `from_shape: false`.
+- When two trip instances call at every stop at the same time, `is_copy` omits one of them from pattern queries and departure lists. It takes the calendar, train numbers and real-time updates into account (contract section 2.6). In bicycle queries an ineligible trip cannot suppress an eligible trip. In a Rome feed examined on 24 December 2026, duplicates accounted for a quarter of departures between 03:00 and 06:00.
+- `src/geometry.rs` uses `shape_dist_traveled` if both stop times and shape points supply distances, the resulting cuts lie within 500 m of every stop on the requested segment and the segment spans at least half the sum of straight-line distances between consecutive stops. This check guards against incompatible units. Otherwise the graph projects stops onto the shape in sequence, choosing the earliest pass within 50 m of the closest. If a stop cannot be projected within 500 m or the shape is missing, the graph joins stops with straight lines and reports `from_shape: false`.
 
 ### Real-time processing
 
@@ -152,7 +151,7 @@ The smoke test figures were published on 16 December 2026. The hardware and buil
 
 ## Performance (ACTV, `feed_version` e51d7f890eb9)
 
-`cargo run --release -p tm-graph --example bench -- FEED` measures in-process queries without HTTP, then serialisation and deserialisation of each response in JSON and rkyv. The rkyv read measures validation. The table gives median times in milliseconds over 200 runs on an Apple M4 Max running other builds. The results were published on 23 December 2026. Queries used the stops nearest Mestre station for service on Monday 2026-12-07.
+`cargo run --release -p tm-graph --example bench -- FEED` measures in-process queries without HTTP, then serialisation and deserialisation of each response in JSON and rkyv. The rkyv read measures validation. The table gives median times in milliseconds over 200 runs on an Apple M4 Max running other builds. The results were published on 23 December 2026 and predate #74, #76 and #77, which changed feed loading and queries. Queries used the stops nearest Mestre station for service on Monday 2026-12-07.
 
 | Case | Patterns | Query | JSON write / read | JSON | rkyv write / read | rkyv |
 | --- | --- | --- | --- | --- | --- | --- |
