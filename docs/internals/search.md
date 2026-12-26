@@ -8,7 +8,7 @@ The core snaps the origin and destination to suitable streets within 500 m. If e
 
 A **place** groups stops that represent the same station or stop. With `from_place` or `to_place`, all stops in the specified place qualify for access or egress with a walk of 0 m. The core excludes boarding at the destination place and alighting at the origin place. Within a single place the standard search considers only the direct walk.
 
-An itinerary that requires as much walking as the direct walk cannot qualify. The core therefore excludes stops whose access or egress walk alone reaches that distance. This prevents an ineligible itinerary from suppressing a useful one during the search.
+A standard transit itinerary that requires as much walking as the direct walk cannot qualify. The core therefore excludes stops whose access or egress walk alone reaches that distance. This prevents an ineligible itinerary from suppressing a useful one during the search.
 
 ## Graph selection
 
@@ -20,7 +20,7 @@ The core uses its local stop index and graph adjacency list to limit the number 
 
 The corridor is a heuristic. The core can miss a detour through a network that fails the corridor test and serves neither access nor egress stops. When the traveller takes a bicycle on board, cycling can connect graphs beyond walking range. That search treats all eligible graphs as adjacent and retains the corridor test.
 
-The core excludes selected feeds outside their validity period and reports a warning. It checks service calendars in parallel and caches the results by graph and date. If no feed covers the date, or if no itinerary is available and all feeds near the origin or all feeds near the destination exclude the date, `date_out_of_range` reports the relevant validity dates.
+The core excludes selected feeds outside their validity period and reports a warning. It checks service calendars in parallel and caches the results by graph and date. If no feed covers the date, the core returns `date_out_of_range` with the relevant validity dates. If a search finds no itinerary, the same error applies when all feeds near the origin exclude the date or all feeds near the destination exclude it.
 
 ## RAPTOR rounds
 
@@ -28,7 +28,7 @@ The search adapts [RAPTOR](https://www.microsoft.com/en-us/research/publication/
 
 In a forward search, round *k* improves arrival times using at most *k* transit legs. Access stops provide the initial set of marked stops.
 
-1. **Fetch patterns.** The core groups marked stops it has yet to query by graph. It sends `POST /v1/patterns-by-stops` requests in parallel, specifying the stops, schedule window and any patterns to exclude. A forward search requests patterns that allow boarding at a listed stop. A backward search uses alighting stops instead.
+1. **Fetch patterns.** The core groups unqueried marked stops by graph. It sends `POST /v1/patterns-by-stops` requests in parallel, specifying the stops, schedule window and any patterns to exclude. A forward search requests patterns that allow boarding at a listed stop. A backward search uses alighting stops instead.
 2. **Scan patterns.** The core scans each relevant pattern once from its first marked stop. At each boarding opportunity it checks whether the traveller can catch an earlier trip.
 3. **Apply transfers.** From stops reached by transit, the core follows precomputed walking transfers. A transfer requires 60 seconds in addition to the walk. Improved boarding times mark stops for the next round.
 
@@ -40,9 +40,9 @@ The core normally sends one pattern request per graph per round. It splits longe
 
 ### Schedule window
 
-The initial schedule window spans 3 hours plus the time to cover the direct distance at 30 km/h, subject to the search horizon. A trip outside that window might improve an arrival beyond it. The core also needs to consider slower itineraries with fewer transfers.
+The initial schedule window spans 3 hours plus the time to cover the direct distance at 30 km/h, subject to the search horizon. If the fastest arrival falls after the end of the window, or the search finds none, a trip that is not loaded yet could be faster. An itinerary with fewer transfers may also arrive later and still qualify.
 
-For the initial departure the core allows 30 minutes beyond the fastest arrival per transfer on the fastest itinerary. For later departures the allowance falls to 2 minutes per transfer. If no arrival is available, the core targets twice the current span. When the window falls short, the core extends it to cover the required interval, adding at least two hours unless it reaches the horizon. It fetches the additional interval for all previously queried stops in a single batch per relevant graph, subject to the same stop limit, and repeats the search.
+The window must therefore cover the fastest arrival plus an allowance of 30 minutes per transfer on the fastest itinerary, or 2 minutes per transfer in the searches for later departures. If no arrival is available, the core targets twice the current span. When the window falls short, the core extends it to cover the required interval, adding at least two hours unless it reaches the horizon. It fetches the additional interval for all previously queried stops in a single batch per relevant graph, subject to the same stop limit, and repeats the search. Long journeys thus get their true earliest arrival, and short ones load only the initial window.
 
 The horizon depends on whether the direct walk provides an alternative. With a walk, the search can load an initial span beyond the departure window. Without a walk it can look for the next departure up to 24 hours from the requested time.
 
@@ -52,22 +52,22 @@ An earliest arrival of 12:32 need not require an immediate departure. A later bu
 
 ## Later departures
 
-The next search starts 2 minutes after the departure of the fastest option. The core looks beyond the last available result slot because another departure can displace an itinerary with excessive walking or a duplicate train. The departure window defaults to 3 hours. A separate limit bounds the number of searches, including retries.
+The next pair of searches starts 2 minutes after the departure of the fastest option. The core continues until the next start falls outside the departure window, 3 hours by default, or until it holds one option more than the result has room for. The surplus option shows whether a later departure displaces the last one because of excessive walking or as a duplicate train. The core limits the number of searches for departure times and shorter access or egress walks to eight per requested itinerary.
 
-A long-distance search can reach most stops in a region. Repeating that work for each later departure would be expensive. After a sufficiently large unrestricted search, the core can reuse the interval it has already explored.
+A long-distance search can reach most stops in a region. Repeating that work for each later departure would be expensive. A completed search, however, has already seen every journey that arrives before the time at which it stopped. If it recorded at least 50,000 labels (improved times at stops) without a limit on access or egress, the core uses this interval for the departures that follow.
 
-1. A backward scan from the end of that interval computes the latest time at each stop that still permits arrival within the interval.
-2. Subsequent forward searches prune stops they cannot reach by those times. They can reuse the stored patterns without querying graphs.
-3. If the interval cannot cover the required arrivals, the core resumes an unrestricted search and fetches missing patterns as needed.
+1. A single backward scan from the end of the interval computes the latest time at each stop that still permits arrival within the interval.
+2. The next forward searches prune the stops they cannot reach by those times. They visit some hundreds of stops instead of a hundred thousand and use only stored patterns, without querying graphs.
+3. If the interval does not cover the required arrivals, the core runs a full search again and fetches missing patterns as needed.
 
-These bounds let the core skip stops that cannot contribute to an arrival within the explored interval. With `arrive_by`, the directions reverse. The core queries graphs during a backward search from the arrival deadline and scans forwards to find the earliest arrival for each departure.
+With `arrive_by`, the directions reverse. The core queries graphs during a backward search from the arrival deadline and scans forwards to find the earliest arrival for each departure.
 
 ## Itinerary selection
 
-The first search considers improvements in arrival time as the number of transfers increases. Later searches add at most one candidate each. The core applies the following rules to the standard transit options.
+The first search yields one option for each number of transfers that improves the arrival time. Later searches add at most one option each. The core applies the following rules to the standard transit options.
 
 - Against an option with no more transfers, a candidate must save time. The saving is the sum of any later departure and any earlier arrival. Each extra transfer requires at least 2 minutes of savings.
-- Each minute saved justifies at most two additional minutes of effort compared with an option with no more transfers. The core counts travel time with walking weighted twice and discounts additional time on public transport. A slower train, for example, might be cheaper.
+- Each minute saved justifies at most two additional minutes of effort compared with an option with no more transfers. Effort is travel time with walking counted twice. Additional time on public transport does not count, because a slower train might be cheaper.
 - In the initial search an option with fewer transfers than the fastest may arrive up to 30 minutes later per transfer avoided.
 - The total walk must be shorter than the direct walk. The direct walk itself qualifies if it is at most 2 km or arrives at least as early as the fastest transit option.
 
@@ -79,9 +79,9 @@ If the departure window contains no option and no direct walk is available, the 
 
 With `sharing_modes`, the core includes stops reachable in 15 minutes by shared bicycle, kick scooter, moped or car. A separate search combines them with stops within walking distance. It runs first so the standard search can reuse its patterns. The core also computes the fastest direct ride for each requested mode without consulting timetables.
 
-Availability depends on when access or egress starts. Within 30 minutes of the current time, the core uses current vehicle and dock availability. Outside that interval it considers only station-to-station rentals by mode, irrespective of current stock. Up to four searches cover the combinations at the origin and destination.
+Availability depends on when access or egress starts. Within 30 minutes of the current time, the core uses current vehicle and dock availability. Outside that interval it considers only pickups at stations, according to the modes that each station offers and irrespective of current stock. Up to four searches cover the combinations at the origin and destination.
 
-A transit itinerary using a shared vehicle must save at least 5 minutes over alternatives on foot, plus the allowance for extra transfers. The core also compares effort with direct rides. See [Shared vehicles](streets.md#shared-vehicles).
+A transit itinerary using a shared vehicle must save at least 5 minutes over the direct walk and each transit alternative with walking access and egress, plus the allowance for extra transfers. The core also compares effort with direct rides. See [Shared vehicles](streets.md#shared-vehicles).
 
 ## The traveller's own vehicle
 
@@ -93,7 +93,7 @@ With `own_vehicle` the core considers the requested uses of the traveller's bicy
 
 Without traffic data, driving almost to the destination and taking the metro for a single stop can appear unrealistically fast. The core therefore limits car parking to locations at least a third of the direct journey distance from the destination and no farther from the origin than the destination is.
 
-Outbound parking must save time over the alternatives on foot. If the search finds candidates but rejects them all, it retries with access durations limited to half the ride allowance. A long drive or cycle can otherwise mask a shorter one. A return journey must retrieve the vehicle, so arriving sooner without it does not disqualify that journey. The core can still prefer walking to the vehicle over taking transit to it.
+An outbound itinerary with parking must save time over the direct walk and transit with walking access and egress. If the search finds candidates but rejects them all, it retries with access durations limited to half the ride allowance. A long drive or cycle can otherwise mask a shorter one. A return journey must retrieve the vehicle, so arriving sooner without it does not disqualify that journey. The core can still prefer walking to the vehicle over taking transit to it.
 
 ## Starting on board
 
@@ -101,17 +101,17 @@ With `on_board` the traveller identifies a trip instance (a trip on a specific s
 
 ## Graph failures
 
-A graph call times out after 5 seconds. If a pattern request fails, the search stops querying that graph and records the failure in `warnings`. Patterns already received remain usable. If only a segment request fails, the core keeps the itineraries, joins that graph's stops with straight lines and omits real-time details for the affected legs. If every queried graph fails, including during segment retrieval, the core returns `graph_unavailable`. An on-board request also depends on the initial lookup of the current trip. If that graph call fails, the core cannot start the search. A failure does not exclude the graph from future plans.
+A graph call times out after 5 seconds. If a calendar or pattern request fails, the search stops querying that graph and records the failure in `warnings`. Patterns already received remain usable. If only a segment request fails, the core keeps the itineraries, joins that graph's stops with straight lines and omits real-time details for the affected legs. If every queried graph fails, including during segment retrieval, the core returns `graph_unavailable`. An on-board request also depends on the initial lookup of the current trip. If that graph call fails, the core cannot start the search. A failure does not exclude the graph from future plans.
 
 ## Duplicate trains
 
-Regional and national feeds can list the same train at slightly different times. The core compares departures while assembling results. To avoid suppressing distinct trains, it requires matching train numbers, departures within 2 minutes and 1 km of each other and compatible onward calls. The [contract](../contracts.md#36-grpc-api) defines the rules for departure lists. The [core README](../../core/README.md#one-train-in-several-feeds) describes the implementation.
+Regional and national feeds can list the same train at slightly different times. TransitMesh does not merge feeds in advance. It compares trains when it assembles a response and applies strict criteria, because hiding a train is worse than showing it twice. For departure lists, the core checks train numbers, scheduled departures within 2 minutes of each other, stations within 1 km and compatible onward calls. For itineraries, it compares corresponding legs, including their boarding and alighting stops. The [contract](../contracts.md#36-grpc-api) defines the rules for departure lists. The [core README](../../core/README.md#one-train-in-several-feeds) describes the implementation.
 
 ## Timing and diagnostics
 
 The `timing` field reports total time, graph wait time, calls and rounds. For each graph it gives the role (`endpoint` or `bridge`), call count and time in milliseconds. `graph_ms` sums individual call durations. Concurrent calls overlap, so `graph_wall_ms` can be lower. The core also logs plan totals and per-call durations.
 
-`rounds` counts rounds in the primary search direction across departures and retries, including scans that reuse patterns. It excludes the reverse scans for reconstructing itineraries. A count of 26 rounds need not imply 26 transit legs.
+`rounds` counts rounds in the primary search direction across departures, retries and vehicle searches, including scans that reuse patterns. It excludes scans in the opposite direction. A plan with 26 rounds does not contain an itinerary with 26 transit legs.
 
 ## Tests
 

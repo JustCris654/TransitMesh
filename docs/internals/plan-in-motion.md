@@ -1,6 +1,6 @@
 # Journey search in motion
 
-The core plans journeys using streets and stops. Each graph serves a timetable. Follow the requests and responses as the core finds patterns near the origin, checks transfers and selects itineraries.
+The core holds the streets and the stops, but no timetable. Each graph serves one timetable as patterns, groups of trips that serve the same stops without overtaking. Follow the core as it requests the patterns it needs, round by round, until it has found the itineraries.
 
 <!-- interactive: plan-in-motion -->
 
@@ -10,4 +10,4 @@ The core plans journeys using streets and stops. Each graph serves a timetable. 
 
 <!-- /interactive -->
 
-The three recordings use ten feeds from the [Italian example deployment](../deploy.md#italian-example-deployments). Playback slows down searches that took milliseconds on 24 December 2026, before the optimisations in #75 and #77. The hardware and build revision were not recorded. [Search algorithm](search.md) explains each round.
+The three recordings use ten feeds from the [Italian example deployment](../deploy.md#italian-example-deployments). Playback is slowed down. The searches took between 4 and 60 ms on 24 December 2026, before the optimisations in #75 and #77. [Search algorithm](search.md) explains each round.
