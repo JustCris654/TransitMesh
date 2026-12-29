@@ -9,7 +9,9 @@ Keep the UI strings of the web app and the errors it shows in Italian. API error
 
 ## Project
 
-TransitMesh is a prototype interregional journey planner. The Rust workspace (`contract/`, `proto/`, `core/`, `graph/`) has an MSRV of 1.83. The Vite, React and MapLibre frontend (`web/`) uses Node 22.12 or later. The repository's only workflow (`.github/workflows/site.yml`) builds the documentation site. Run the checks below manually.
+TransitMesh is a prototype interregional journey planner. The Rust workspace (`contract/`, `proto/`, `core/`, `graph/`) has an MSRV of 1.83. The Vite, React and MapLibre frontend (`web/`) uses Node 22.12 or later.
+
+On pull requests and pushes to `main`, [CI](.github/workflows/ci.yml) tests the Rust workspace on the MSRV, runs Clippy on stable, checks the web app and its generated client, and tests the feed scripts and Compose files. The [site workflow](.github/workflows/site.yml) builds the documentation and checks links. Run benchmarks and tests that need real data locally.
 
 `docs/` is the source for the site. Keep each fact in one place and link to it from other documents.
 
