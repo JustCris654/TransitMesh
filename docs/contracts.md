@@ -2768,7 +2768,7 @@ boarding stops. For the selected `alternatives` it then batches
 | Minimum time saved per additional transfer | 2 min |
 | Maximum additional effort compared with an itinerary with the same or fewer transfers | 2 s per second saved |
 | Startup wait for optional graphs | 30 s |
-| Graph selection corridor | `d(o,s) + d(s,d) <= 1.5 d(o,d) + 2 km` |
+| Graph selection corridor | `d(o,s) + d(s,d) <= 1.5 d(o,d) + 30 km` |
 | Search window | 3 h from the requested time in the search direction. Set `search_window_s` per request (30 min to 12 h). |
 | Maximum arrival delay relative to the fastest itinerary | 30 min per transfer avoided |
 | Alternative departures on refresh | Up to 2 h after the latest arrival among the rides concerned or, if later, the time at which the traveller reaches a boarding stop (3.6) |

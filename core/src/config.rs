@@ -304,6 +304,7 @@ pub struct Params {
     pub walk_itinerary_max_m: f64,
     /// Bridge graph selection: a stop is in the origin-destination corridor
     /// when `d(o, s) + d(s, d) <= corridor_detour * d(o, d) + corridor_margin_m`.
+    /// The margin is for short trips: a railway can have its stations far apart.
     pub corridor_detour: f64,
     pub corridor_margin_m: f64,
     /// Searches that run at once ([`crate::limit`]). Default: the processors.
@@ -333,7 +334,7 @@ impl Default for Params {
             large_search: 50_000,
             walk_itinerary_max_m: 2000.0,
             corridor_detour: 1.5,
-            corridor_margin_m: 2000.0,
+            corridor_margin_m: 30_000.0,
             max_searches: available_parallelism().map_or(4, usize::from),
             graph_timeout: Duration::from_secs(5),
             graph_retry: Duration::from_secs(2),
