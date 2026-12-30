@@ -22,6 +22,36 @@ fn date(raw: &str) -> NaiveDate {
     raw.parse().unwrap()
 }
 
+#[tokio::test]
+async fn feed_credits_follow_the_loaded_edition() {
+    let dir = copy_fixture();
+    let meta = FeedMeta {
+        attribution: Some("Publisher".into()),
+        ..FeedMeta::new("tiny")
+    };
+    for (record, date, colours) in [
+        (None, false, false),
+        (Some("0,2026-12-30"), true, false),
+        (Some("1,"), false, true),
+        (Some("1,2026-12-30"), true, true),
+    ] {
+        if let Some(row) = record {
+            std::fs::write(
+                dir.join("transitmesh_credits.txt"),
+                format!("route_colours_changed,source_updated\n{row}\n"),
+            )
+            .unwrap();
+        }
+        let feed = Feed::load(&dir, meta.clone()).unwrap();
+        let (_, info) = get(&app(AppState::ready(feed)), "/v1/feed").await;
+        let credit = info["licence"]["attribution"].as_str().unwrap();
+        assert!(credit.starts_with("Publisher"));
+        assert_eq!(credit.contains("30/12/2026"), date);
+        assert_eq!(credit.contains("colori delle linee"), colours);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 async fn patterns(body: Value) -> PatternsByStopsResponse {
     let (status, body) = post(&fixture_app(), "/v1/patterns-by-stops", body).await;
     assert_eq!(status, 200, "{body}");

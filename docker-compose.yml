@@ -35,7 +35,7 @@ services:
       TM_FEED_NAME: "ACTV automobilistico (bus + tram)"
       TM_FEED_LICENCE_NAME: "IODL 2.0 / CC BY (Comune di Venezia open data regulation, art. 6)"
       TM_FEED_LICENCE_URL: "https://actv.avmspa.it/sites/default/files/Regolamento%20COdiVE_open_data.pdf"
-      TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: ACTV S.p.A. / Comune di Venezia, colori delle linee adattati se necessario"
+      TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: ACTV S.p.A. / Comune di Venezia"
       TM_REALTIME: "gtfs-rt=https://tpl.actv.it/aut/GTFSRT/tripUpdates,gtfs-rt=https://tpl.actv.it/aut/GTFSRT/vehiclePositions"
     ports:
       - "8081:8081"
@@ -55,7 +55,7 @@ services:
       TM_FEED_NAME: "MOM Mobilità di Marca (Treviso buses)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
-      TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: MOM Mobilità di Marca S.p.A. (CC BY 4.0), colori delle linee adattati se necessario"
+      TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: MOM Mobilità di Marca S.p.A. (CC BY 4.0)"
     ports:
       - "8082:8082"
     healthcheck:
@@ -113,7 +113,7 @@ services:
       TM_FEED_NAME: "Trentino trasporti urbano (Trento, Rovereto)"
       TM_FEED_LICENCE_NAME: "CC BY 4.0"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/4.0/"
-      TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: Trentino trasporti S.p.A. (CC BY 4.0), colori delle linee adattati se necessario"
+      TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: Trentino trasporti S.p.A. (CC BY 4.0)"
     ports:
       - "8085:8085"
     healthcheck:
@@ -208,7 +208,7 @@ services:
       TM_FEED_NAME: "Marconi Express (Bologna airport people mover)"
       TM_FEED_LICENCE_NAME: "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)"
       TM_FEED_LICENCE_URL: "https://creativecommons.org/licenses/by/3.0/it/"
-      TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT), colori delle linee adattati se necessario"
+      TM_FEED_ATTRIBUTION: "Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)"
     ports:
       - "8090:8090"
     healthcheck:

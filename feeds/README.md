@@ -32,7 +32,9 @@ The script downloads timetables and street data, clips feeds where configured, a
 | `SMOKE=0` | Skip the final feed import tests. |
 | `REGION_WALK=cells` | Keep streets near stops to reduce memory use. This requires Osmium and GTFS feeds. Towns between clusters of stops may lose street coverage. |
 
-The script keeps the original GTFS download as `x_published.zip` beside `x.zip`, or as the `source_file` for a clipped feed. Keep the publisher's original attribution in the catalogue. The script appends `, con modifiche` for clipped feeds and feeds with bicycle rules. For other GTFS feeds, it tells clients that route colours may have been adjusted.
+The script keeps the original GTFS download as `x_published.zip` beside `x.zip`, or as the `source_file` for a clipped feed. Keep the publisher's original attribution in the catalogue. The script appends `, con modifiche` for clipped feeds and feeds with bicycle rules. When the script changes any route colours or verifies a source update date, it records those facts in `transitmesh_credits.txt` inside the prepared archive. The graph adds the corresponding notices to the attribution at load time. The notices follow the timetable through renewals and rollbacks.
+
+For a data.gouv.fr resource, set `data_gouv_resource` to its resource metadata URL. The importer checks the original ZIP against the portal's checksum before using the resource's `last_modified` date. If the metadata is unavailable or refers to another edition, preparation fails and the current timetable stays in place. Retry when the portal has indexed the download.
 
 ## Add or remove a feed
 
@@ -89,6 +91,10 @@ When preparing the feed, `scripts/feeds.py` writes the rules to `bikes_allowed` 
 Add a rule only if the operator explicitly permits or prohibits unfolded bicycles. A requirement to buy a ticket or make a reservation, or a limit on capacity, still permits carriage. Conditions such as "Only on some vehicles" or "only at some hours" cannot be applied reliably to individual trips in these feeds. This is why the catalogues omit rules for Trenitalia regional trains and Trenord. NeTEx feeds do not accept catalogue rules.
 
 A catalogue rule applies to a whole route, and `bikes_allowed` applies to a whole trip. Neither can express a restriction on boarding or alighting at a particular stop. For example, the planner may suggest boarding or alighting with a bicycle at Caroman on Venice ferry line 11, where the operator prohibits it. If a route name changes and a rule no longer matches, the [nightly update](../docs/deploy.md#timetable-updates) reports `no route` followed by the unmatched name.
+
+## Direct source credits
+
+When a publisher requires a direct credit, start `attribution` with the HTTPS source URL followed by a space and the credit text. Keep the terms of use in `licence_url`. The clients can then link to the source alongside the data and still link to the terms in the licence list. The [Swiss terms](https://opentransportdata.swiss/it/terms-of-use/) also require updates at the source's cadence. Check the annual timetable URL when the service year changes.
 
 ## Nightly updates
 

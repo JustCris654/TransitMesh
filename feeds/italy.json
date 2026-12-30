@@ -924,11 +924,11 @@
    "modes": [
     "bus"
    ],
-   "licence_name": "CC BY 3.0",
-   "licence_url": "https://creativecommons.org/licenses/by/3.0/",
+   "licence_name": "CC BY 3.0 IT (Creative Commons Attribuzione 3.0 Italia)",
+   "licence_url": "https://creativecommons.org/licenses/by/3.0/it/",
    "licence_page": "https://www.ctmcagliari.it/opendata/",
    "usage": "open",
-   "attribution": "Dati: CTM S.p.A. Cagliari (CC BY 3.0)",
+   "attribution": "Dati: CTM S.p.A. Cagliari (CC BY 3.0 IT)",
    "feed_name": "CTM Cagliari",
    "clip": null,
    "optional": true,
@@ -1096,9 +1096,10 @@
     "rail"
    ],
    "licence_name": "Licence Ouverte 2.0",
-   "licence_url": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+   "licence_url": "https://www.data.gouv.fr/pages/legal/licences/etalab-2-0",
    "licence_page": "https://www.data.gouv.fr/datasets/horaires-des-trains-trenitalia-france",
    "usage": "open",
+   "data_gouv_resource": "https://www.data.gouv.fr/api/1/datasets/horaires-des-trains-trenitalia-france/resources/bdecea2c-ebc9-4f22-812d-927e4a2e4bad/",
    "attribution": "Dati: Trenitalia France via data.gouv.fr (Licence Ouverte 2.0)",
    "feed_name": "Trenitalia France (Italian section)",
    "clip": {
@@ -1113,7 +1114,7 @@
    "service": "graph-swiss",
    "port": 8156,
    "file": "data/gtfs/swiss_crossborder.zip",
-   "url": "https://data.opentransportdata.swiss/en/dataset/timetable-2026-gtfs2020/permalink",
+   "url": "https://data.opentransportdata.swiss/en/dataset/timetable-2027-gtfs2020/permalink",
    "operator": "Swiss operators via opentransportdata.swiss (SBB, TILO, RhB, FART, PostAuto, lake ferries)",
    "area": "Swiss lines into Italy, clipped to the Italy polygon (Tirano, Domodossola and the Vigezzina, Como, Varese, Luino, Malpensa, Chiavenna, Campione, Lake Lugano and Lake Maggiore)",
    "modes": [
@@ -1121,17 +1122,17 @@
     "bus",
     "ferry"
    ],
-   "licence_name": "opentransportdata.swiss terms of use (open data, cite the source)",
-   "licence_url": "https://opentransportdata.swiss/en/terms-of-use/",
+   "licence_name": "Condizioni di utilizzo di opentransportdata.swiss",
+   "licence_url": "https://opentransportdata.swiss/it/terms-of-use/",
    "usage": "open",
-   "attribution": "Dati: opentransportdata.swiss (Swiss national timetable)",
+   "attribution": "https://opentransportdata.swiss/ · Orario nazionale svizzero, elaborato da TransitMesh",
    "feed_name": "Swiss cross-border lines",
    "clip": {
     "source_file": "data/gtfs/swiss_crossborder_full.zip",
     "to": "extract"
    },
    "optional": true,
-   "notes": "The Swiss national GTFS (291 MB zip, 3.75 GB stop_times.txt) clipped to the Italy polygon: 437 boarding stops inside (the polygon's border margin includes a few Swiss villages), 17 558 trips, 68 routes, service 2025-12-14..2026-12-12 (checked 2026-12-02). The clip streams the big files (peak 565 MB, about 2 min). The permalink names the timetable year: after the 2026-12-13 change use timetable-2027-gtfs2020. Agency timezone is Europe/Berlin (same offset as Europe/Rome). Some EuroCity trains also appear in the Trenitalia feed. "
+   "notes": "The Swiss national GTFS (291 MB zip, 3.75 GB stop_times.txt) clipped to the Italy polygon: 437 boarding stops inside (the polygon's border margin includes a few Swiss villages), 17 558 trips, 68 routes, service 2025-12-14..2026-12-12 (checked 2026-12-02). The clip streams the big files (peak 565 MB, about 2 min). The permalink identifies the timetable year. Update it at the annual timetable change. Agency timezone is Europe/Berlin (same offset as Europe/Rome). Some EuroCity trains also appear in the Trenitalia feed. "
   }
  ],
  "skipped": [
