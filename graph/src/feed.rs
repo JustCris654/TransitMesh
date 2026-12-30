@@ -307,11 +307,15 @@ pub struct Feed {
 impl Feed {
     pub fn load(path: &Path, meta: FeedMeta) -> Result<Feed, LoadError> {
         let started = Instant::now();
-        let (tables, shapes, feed_version) = match netex::Dataset::open(path)? {
-            Some(dataset) => dataset.read()?,
-            None => read_gtfs(path)?,
+        let ((tables, shapes, feed_version), notices) = match netex::Dataset::open(path)? {
+            Some(dataset) => (dataset.read()?, String::new()),
+            None => {
+                let source = Source::open(path)?;
+                (read_gtfs(&source)?, preparation_notices(&source)?)
+            }
         };
         let mut feed = build_feed(tables, shapes, meta, feed_version)?;
+        feed.info.licence.attribution.push_str(&notices);
         feed.stats.load_ms = started.elapsed().as_millis() as u64;
         Ok(feed)
     }
@@ -433,12 +437,40 @@ struct TripTimes {
 /// Tables, shapes by id and `feed_version` of a feed.
 pub(crate) type FeedData = (Tables, BTreeMap<String, Shape>, String);
 
-fn read_gtfs(path: &Path) -> Result<FeedData, LoadError> {
-    let source = Source::open(path)?;
+/// Read only the facts recorded by the importer. The catalogue supplies the attribution.
+fn preparation_notices(source: &Source) -> Result<String, LoadError> {
+    let mut notices = String::new();
+    read_csv(
+        source,
+        "transitmesh_credits.txt",
+        [("route_colours_changed", true), ("source_updated", true)],
+        |[changed, updated]| {
+            if !notices.is_empty() || !matches!(changed, "0" | "1") {
+                return Err(load_error("invalid preparation metadata"));
+            }
+            if !updated.is_empty() {
+                let date = updated
+                    .parse::<chrono::NaiveDate>()
+                    .map_err(|_| load_error("invalid source_updated"))?;
+                notices.push_str(&format!(". Ultimo aggiornamento della fonte: {}", date.format("%d/%m/%Y")));
+            }
+            if changed == "1" {
+                notices.push_str(concat!(
+                    ". TransitMesh ha aggiunto o modificato alcuni colori delle linee ",
+                    "per migliorare la leggibilità. I colori possono differire da quelli ufficiali."
+                ));
+            }
+            Ok(())
+        },
+    )?;
+    Ok(notices)
+}
+
+fn read_gtfs(source: &Source) -> Result<FeedData, LoadError> {
     let feed_version = source.version()?;
     std::thread::scope(|scope| {
-        let shapes = scope.spawn(|| read_shapes(&source));
-        let tables = read_tables(&source)?;
+        let shapes = scope.spawn(|| read_shapes(source));
+        let tables = read_tables(source)?;
         let shapes = shapes
             .join()
             .unwrap_or_else(|_| Err(load_error("shape loader panicked")))?;

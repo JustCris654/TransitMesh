@@ -32,6 +32,7 @@ import { getVisibleStopFeeds, toggleHiddenFeed } from './lib/network-stops.ts'
 import {
   formatNetworksSubtitle,
   getCoverageEntries,
+  directSources,
   getCredits,
   getRegionBbox,
 } from './lib/networks.ts'
@@ -108,6 +109,7 @@ export function App() {
 
   const coverage = useMemo(() => getCoverageEntries(feeds), [feeds])
   const regionBbox = useMemo(() => getRegionBbox(feeds), [feeds])
+  const sourceUrls = useMemo(() => directSources(feeds), [feeds])
   const credits = useMemo(() => getCredits(feeds, sharingSystems), [feeds, sharingSystems])
   const availableTransitModes = useMemo(() => TRANSIT_MODES.filter((mode) => feeds.some((feed) => feed.modes.includes(mode))), [feeds])
   const availableSharingModes = useMemo(() => getAvailableSharingModes(sharingSystems), [sharingSystems])
@@ -308,6 +310,7 @@ export function App() {
         itinerary={guided ? null : selectedItinerary}
         timeZone={timeZone}
         coverage={coverage}
+        sourceUrls={sourceUrls}
         isCoverageVisible={isCoverageVisible && !guided}
         regionBbox={regionBbox}
         visibleStopFeeds={guided ? NO_GRAPHS : visibleStopFeeds}

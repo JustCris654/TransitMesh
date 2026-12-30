@@ -130,12 +130,9 @@ REALTIME_SOURCE = re.compile(r"(gtfs-rt|siri-et|siri-vm|siri-sx)=https?://[^\s,@
 
 
 def credit(feed):
-    """The attribution as clients get it. The licences ask to say when a file was changed."""
-    if is_netex(feed):
-        return feed["attribution"]
-    if feed.get("clip") or feed.get("bicycles"):
-        return feed["attribution"] + ", con modifiche"
-    return feed["attribution"] + ", colori delle linee adattati se necessario"
+    """The graph adds the notices specific to the edition it loads."""
+    modified = feed.get("clip") or feed.get("bicycles")
+    return feed["attribution"] + (", con modifiche" if modified else "")
 
 
 def is_netex(feed):
@@ -152,6 +149,10 @@ def check_feed(feed):
         raise SystemExit(f"{feed['id']}: format must be 'gtfs' or 'netex'")
     if is_netex(feed) and (feed.get("clip") or feed.get("bicycles")):
         raise SystemExit(f"{feed['id']}: a NeTEx feed is used as published, without clip or bicycles")
+    if "data_gouv_resource" in feed and (
+        is_netex(feed) or not feed["data_gouv_resource"].startswith("https://www.data.gouv.fr/api/1/datasets/")
+    ):
+        raise SystemExit(f"{feed['id']}: data_gouv_resource requires a GTFS feed and a data.gouv.fr resource URL")
     for rule in feed.get("bicycles", []):
         if not (
             rule.keys() == {"routes", "allowed", "source_url"}
@@ -411,6 +412,7 @@ def signature(feed, src_sha, poly):
     made_of = {
         "src": src_sha, "feed_id": feed["id"], "route_colours": ROUTE_COLOURS,
         "thresholds": (NEAR_BLACK, GREY_SPREAD, NEAR_WHITE), "fill_missing_colours": True,
+        "credits": 1, "data_gouv_resource": feed.get("data_gouv_resource"),
     }
     if feed.get("clip"):
         made_of["clip"] = {k: v for k, v in feed["clip"].items() if k != "source_file"}
@@ -535,7 +537,23 @@ def set_bicycles(routes, trips, rules):
     return note + (f", no route {', '.join(missing)}" if missing else "")
 
 
-def update_gtfs(source, target, feed):
+def source_update(feed, raw):
+    """Match the date of the data.gouv.fr resource to the original download before clipping."""
+    if "data_gouv_resource" not in feed:
+        return ""
+    try:
+        resource = json.loads(fetch_text(feed["data_gouv_resource"]))
+        # The portal records a SHA-1 checksum when it detects a new edition.
+        with open(raw, "rb") as f:
+            digest = hashlib.sha1(f.read(), usedforsecurity=False).hexdigest()
+        if resource["extras"]["analysis:checksum"] != digest:
+            raise FeedError("data.gouv.fr metadata does not match the downloaded GTFS")
+        return datetime.date.fromisoformat(resource["last_modified"][:10]).isoformat()
+    except (ValueError, KeyError, TypeError) as e:
+        raise FeedError(f"invalid data.gouv.fr resource metadata: {e}") from e
+
+
+def update_gtfs(source, target, feed, updated=""):
     """Write all changed tables in one pass, even when source is the clipped target."""
     tables, notes = {}, []
     with zipfile.ZipFile(source) as z:
@@ -549,12 +567,18 @@ def update_gtfs(source, target, feed):
             notes.append(set_bicycles(routes, trips, feed["bicycles"]))
             if trips:
                 tables["trips.txt"] = trips
-        if not tables:
+        if updated:
+            notes.append(f"source updated {updated}")
+        if not tables and not updated:
             if source != target:
                 shutil.copyfile(source, target)
             return notes
         with zipfile.ZipFile(target + ".part", "w", zipfile.ZIP_DEFLATED) as out:
+            if changed or updated:
+                out.writestr("transitmesh_credits.txt", f"route_colours_changed,source_updated\n{int(bool(changed))},{updated}\n")
             for name in z.namelist():
+                if name == "transitmesh_credits.txt":
+                    continue
                 if name in tables:
                     text = io.StringIO()
                     fields = list(tables[name][0])
@@ -627,7 +651,7 @@ def prepare_feed(feed, data_dir, outputs, poly, force=False):
         notes.append(res.stdout.strip().replace(data_dir.rstrip("/") + "/", ""))
         source = new
     try:
-        notes.extend(update_gtfs(source, new, feed))
+        notes.extend(update_gtfs(source, new, feed, source_update(feed, raw)))
     except UNREADABLE as e:
         raise FeedError(f"cannot update routes or trips in {source}: {e!r}") from e
     note = "; ".join(notes) or "none (file used as published)"

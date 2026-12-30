@@ -149,13 +149,25 @@ export interface Credit {
   url: string | null
 }
 
+/** A leading HTTPS URL requests a direct source credit alongside the data. */
+export function directSources(feeds: FeedSummary[]): string[] {
+  const sources = new Set<string>()
+  for (const { licence } of feeds) {
+    const source = toWebUrl(licence.attribution.split(' ')[0])
+    if (!source) continue
+    const url = new URL(source)
+    if (url.protocol === 'https:' && !url.username && !url.password) sources.add(url.href)
+  }
+  return [...sources]
+}
+
 /** One credit per feed and sharing system (duplicates dropped), as the core gives it; OpenStreetMap last. */
 export function getCredits(feeds: FeedSummary[], sharingSystems: SharingSystem[] = []): Credit[] {
   const credits = [
     ...[...feeds, ...sharingSystems].map(({ name, licence }) => ({ text: licence?.attribution || name, url: licence?.url })),
     { text: OSM_CREDIT, url: OSM_LICENCE_URL },
   ]
-  const byText = new Map(credits.map(({ text, url }) => [text, { text, url: toWebUrl(url ?? null) }]))
+  const byText = new Map(credits.map(({ text, url }) => [JSON.stringify([text, url]), { text, url: toWebUrl(url ?? null) }]))
   return [...byText.values()].filter(({ text }) => text)
 }
 

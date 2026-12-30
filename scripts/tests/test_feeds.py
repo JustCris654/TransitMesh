@@ -2,6 +2,7 @@
 
 import argparse
 import datetime
+import hashlib
 import http.server
 import importlib.util
 import json
@@ -205,6 +206,31 @@ class NetexTest(unittest.TestCase):
 
 
 class RouteColourTest(unittest.TestCase):
+    def test_credit_date_belongs_to_the_download_and_survives_clipping(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            one = feed("x", clip={"source_file": "data/gtfs/full.zip", "to": "bbox", "bbox": [11, 44, 13, 46]},
+                       data_gouv_resource="https://www.data.gouv.fr/api/1/datasets/x/resources/y/")
+            os.mkdir(os.path.join(tmp, "gtfs"))
+            raw = os.path.join(tmp, "gtfs/full.zip")
+            used = os.path.join(tmp, "gtfs/x.zip")
+            with zipfile.ZipFile(raw, "w") as z:
+                for name, text in BicyclesTest.FILES.items():
+                    z.writestr(name, text)
+            with open(raw, "rb") as f:
+                digest = hashlib.sha1(f.read(), usedforsecurity=False).hexdigest()
+            resource = {"extras": {"analysis:checksum": digest}, "last_modified": "2026-12-30T06:45:26+00:00"}
+            with mock.patch.object(feeds, "fetch_text", return_value=json.dumps(resource)):
+                feeds.prepare_feed(one, tmp, {}, "")
+            with zipfile.ZipFile(used) as z:
+                self.assertEqual(feeds.read_csv(z, "transitmesh_credits.txt"),
+                                 [{"route_colours_changed": "1", "source_updated": "2026-12-30"}])
+            previous = feeds.sha256(used)
+            resource["extras"]["analysis:checksum"] = "other"
+            with mock.patch.object(feeds, "fetch_text", return_value=json.dumps(resource)):
+                with self.assertRaisesRegex(feeds.FeedError, "does not match"):
+                    feeds.prepare_feed(one, tmp, {}, "")
+            self.assertEqual(feeds.sha256(used), previous)
+
     def test_one_colour_per_shade_regardless_of_spelling_or_order(self):
         source = ["000000", "  #6e6f70 ", "6E6F70", "000020", "222222", "FFA020",
                   "00135d", "FFFFFF", "F8F8FF", "invalid"]
@@ -315,7 +341,7 @@ class BicyclesTest(unittest.TestCase):
                     routes = feeds.read_csv(z, "routes.txt")
                     self.assertIn(routes[0]["route_color"], feeds.ROUTE_COLOURS)
                     self.assertNotEqual(routes[0]["route_color"], routes[1]["route_color"])
-                    self.assertEqual(sorted(z.namelist()), sorted(self.FILES))
+                    self.assertEqual(set(z.namelist()), set(self.FILES) | {"transitmesh_credits.txt"})
                 self.assertEqual([t["trip_headsign"] for t in trips], ["A, B", "C", "D", "E"])
                 return [t["bikes_allowed"] for t in trips], report
 

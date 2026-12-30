@@ -3,6 +3,7 @@ import type { FeedSummary } from '../api/contract.ts'
 import { MOCK_INFO } from '../api/mock/mock-network.ts'
 import {
   describeWarning,
+  directSources,
   formatNetworksSubtitle,
   formatOperatorList,
   getCoverageEntries,
@@ -121,6 +122,15 @@ describe('credits', () => {
     expect(credits.map(({ text }) => text)).toContain('Dati trasporto pubblico: TPER S.p.A. (CC BY 3.0 IT)')
     expect(new Set(credits.map(({ text }) => text)).size).toBe(credits.length)
     expect(credits[credits.length - 1].text).toBe('© OpenStreetMap contributors')
+  })
+
+  it('shows direct sources once and keeps distinct licences for the same credit', () => {
+    const source = 'https://timetables.example/'
+    const credit = (attribution: string, url: string) => ({ ...feeds[0], licence: { name: 'Terms', attribution, url } })
+    const a = credit(source + ' · Timetable', source + 'terms')
+    const b = credit(source + ' · Timetable', source + 'licence')
+    expect(getCredits([a, b, a]).slice(0, -1).map(c => c.url)).toEqual([a.licence.url, b.licence.url])
+    expect(directSources([a, b, credit('javascript:alert(1)', ''), credit('https://user@example.com', '')])).toEqual([source])
   })
 
   it('links only to web pages', () => {

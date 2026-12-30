@@ -25,7 +25,7 @@ export function Credits({ credits, hasAddresses }: { credits: Credit[]; hasAddre
         <summary>Dati e licenze ({count} fonti)</summary>
         <ul>
           {credits.map(({ text, url }) => (
-            <li key={text}>{url === null ? text : <CreditLink url={url}>{text}</CreditLink>}</li>
+            <li key={JSON.stringify([text, url])}>{url === null ? text : <CreditLink url={url}>{text}</CreditLink>}</li>
           ))}
         </ul>
         {hasAddresses && (

@@ -41,6 +41,7 @@ export interface MapViewProps {
   timeZone: string
   /** The regional graphs, drawn as light coverage outlines. */
   coverage: CoverageEntry[]
+  sourceUrls: string[]
   isCoverageVisible: boolean
   /** What the map shows at startup, `null` while the networks are not known. */
   regionBbox: Bbox | null
@@ -94,6 +95,7 @@ export function MapView({
   itinerary,
   timeZone,
   coverage,
+  sourceUrls,
   isCoverageVisible,
   regionBbox,
   visibleStopFeeds,
@@ -279,6 +281,26 @@ export function MapView({
       setIsStyleReady(false)
     }
   }, [departuresRef])
+
+  // Keep direct credits visible even when guidance replaces the planning panel.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !isStyleReady || !sourceUrls.length) return
+    const links = document.createElement('div')
+    links.className = 'maplibregl-ctrl maplibregl-ctrl-attrib'
+    for (const url of sourceUrls) {
+      const link = document.createElement('a')
+      link.href = url
+      link.textContent = new URL(url).host
+      link.target = '_blank'
+      link.rel = 'noreferrer'
+      if (links.childElementCount) links.append(' · ')
+      links.append(link)
+    }
+    const control = { onAdd: () => links, onRemove: () => links.remove() }
+    map.addControl(control, 'bottom-right')
+    return () => { if (map.hasControl(control)) map.removeControl(control) }
+  }, [sourceUrls, isStyleReady])
 
   // During the guidance taps on the map do nothing: a popup would stay, and go on asking for its departures.
   useEffect(() => {
