@@ -42,8 +42,8 @@ not folded can be taken ("allowed": true) or not (false), with the page of the
 operator that says so. They go into bikes_allowed of trips.txt, against what the
 publisher says there.
 
-For every GTFS feed, replace grey and nearly black route colours with vivid
-colours. Keep the download as x_published.zip or the configured clip source.
+For every GTFS feed, assign vivid colours to routes with missing, grey or
+nearly black backgrounds. Keep the download as x_published.zip or the configured clip source.
 
 Downloads are skipped when the file exists (--force re-downloads). Feeds
 with a "resolve" block get their current URL from the publisher's page first;
@@ -408,8 +408,10 @@ def summary(path):
 
 def signature(feed, src_sha, poly):
     """Tells whether a prepared file was made of the same things in the same way."""
-    made_of = {"src": src_sha, "feed_id": feed["id"], "route_colours": ROUTE_COLOURS,
-               "thresholds": (NEAR_BLACK, GREY_SPREAD, NEAR_WHITE)}
+    made_of = {
+        "src": src_sha, "feed_id": feed["id"], "route_colours": ROUTE_COLOURS,
+        "thresholds": (NEAR_BLACK, GREY_SPREAD, NEAR_WHITE), "fill_missing_colours": True,
+    }
     if feed.get("clip"):
         made_of["clip"] = {k: v for k, v in feed["clip"].items() if k != "source_file"}
         made_of["poly"] = sha256(poly) if os.path.exists(poly) else ""
@@ -485,11 +487,14 @@ def set_route_colours(routes, feed_id):
         match = re.fullmatch(r"#?([0-9a-fA-F]{6})", raw)
         if match:
             groups[match[1].upper()].append(route)
+        elif not raw:
+            groups[""].append(route)
 
     used = set(groups)
     changed = 0
-    for colour in sorted(groups):
-        if not dull_colour(colour):
+    # Assign the fallback last so it cannot change the replacements for explicit shades.
+    for colour in sorted(groups, key=lambda c: (not c, c)):
+        if colour and not dull_colour(colour):
             continue
         rng = random.Random(f"{feed_id}:{colour}")
         choices = rng.sample(ROUTE_COLOURS, len(ROUTE_COLOURS))

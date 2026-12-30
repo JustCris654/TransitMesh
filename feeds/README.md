@@ -66,7 +66,9 @@ The script also corrects the order of misplaced shape points. In Trenitalia's na
 
 During import and renewal, `scripts/feeds.py` replaces black, grey and muted route colours in `routes.txt`. It selects a vivid background and sets `route_text_color` to white. The feed ID and original colour seed the selection. Routes with the same colour share a replacement regardless of letter case or row order. The script avoids colours already used in the feed.
 
-The script changes a colour if its largest RGB channel is at most 40 or the difference between its largest and smallest channels is at most 32, on a scale of 0 to 255. It leaves missing and invalid values alone. When all three channels are at least 200, the web app already uses the transport mode's colour, so the script preserves the published value.
+Routes with a blank `route_color` share one fallback colour per feed. The same rule applies if the column is missing. The script assigns this colour last to preserve the replacements for explicit shades.
+
+The script changes a colour if its largest RGB channel is at most 40 or the difference between its largest and smallest channels is at most 32, on a scale of 0 to 255. It leaves malformed non-empty values alone. When all three channels are at least 200, the web app already uses the transport mode's colour, so the script preserves the published value.
 
 ## Bicycles on board
 
