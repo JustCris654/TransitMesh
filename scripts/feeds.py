@@ -40,16 +40,18 @@ stops.
 "bicycles" lists rules for routes, by short name or id, on which a bicycle that is
 not folded can be taken ("allowed": true) or not (false), with the page of the
 operator that says so. They go into bikes_allowed of trips.txt, against what the
-publisher says there. The file as published is kept beside, as x_published.zip.
+publisher says there.
+
+For every GTFS feed, assign vivid colours to routes with missing, grey or
+nearly black backgrounds. Keep the download as x_published.zip or the configured clip source.
 
 Downloads are skipped when the file exists (--force re-downloads). Feeds
 with a "resolve" block get their current URL from the publisher's page first;
 when the resolved URL differs from the one recorded for the existing file, a
-new version is out and the file is downloaded again. Prepared files (clipped, or
-with rules for bicycles) are redone when the source, the clip spec, the polygon,
-clip-gtfs.py or the rules changed (signatures in DATA_DIR/.fetch-state.json,
-which also lists the files this script wrote so stale ones can be removed when
-the catalog drops them).
+new version is out and the file is downloaded again. The script rebuilds GTFS
+files when the source, colour scheme, clip settings, polygon, clip-gtfs.py or
+bicycle rules change. DATA_DIR/.fetch-state.json stores the signatures and
+lists the files to remove when the catalogue drops a feed.
 
 "renew" is for a timer, every night. It asks each source for its file only if
 it changed (ETag and Last-Modified in the state file, else the content),
@@ -79,6 +81,7 @@ import io
 import json
 import math
 import os
+import random
 import re
 import shutil
 import socket
@@ -128,8 +131,11 @@ REALTIME_SOURCE = re.compile(r"(gtfs-rt|siri-et|siri-vm|siri-sx)=https?://[^\s,@
 
 def credit(feed):
     """The attribution as clients get it. The licences ask to say when a file was changed."""
-    is_changed = feed.get("clip") or feed.get("bicycles")
-    return feed["attribution"] + (", con modifiche" if is_changed else "")
+    if is_netex(feed):
+        return feed["attribution"]
+    if feed.get("clip") or feed.get("bicycles"):
+        return feed["attribution"] + ", con modifiche"
+    return feed["attribution"] + ", colori delle linee adattati se necessario"
 
 
 def is_netex(feed):
@@ -182,11 +188,11 @@ def raw_file(feed):
     """The file as published: the one in use, unless that has to be prepared."""
     if feed.get("clip"):
         return feed["clip"]["source_file"]
-    return beside(feed["file"]) if feed.get("bicycles") else feed["file"]
+    return feed["file"] if is_netex(feed) else beside(feed["file"])
 
 
 def beside(path):
-    """Where the published file of a feed with rules for bicycles is."""
+    """Path to the original GTFS download for an unclipped feed."""
     return "_published".join(os.path.splitext(path))
 
 
@@ -402,7 +408,10 @@ def summary(path):
 
 def signature(feed, src_sha, poly):
     """Tells whether a prepared file was made of the same things in the same way."""
-    made_of = {"src": src_sha}
+    made_of = {
+        "src": src_sha, "feed_id": feed["id"], "route_colours": ROUTE_COLOURS,
+        "thresholds": (NEAR_BLACK, GREY_SPREAD, NEAR_WHITE), "fill_missing_colours": True,
+    }
     if feed.get("clip"):
         made_of["clip"] = {k: v for k, v in feed["clip"].items() if k != "source_file"}
         made_of["poly"] = sha256(poly) if os.path.exists(poly) else ""
@@ -454,9 +463,56 @@ def check_file(feed, path):
         raise FeedError(f"cannot read {path}: {e}") from e
 
 
-def set_bicycles(source, target, rules):
-    """Copies a GTFS zip and writes into bikes_allowed of trips.txt what the rules say of
-    a route; returns a note."""
+NEAR_BLACK = 40
+GREY_SPREAD = 32
+NEAR_WHITE = 200  # The web app uses the mode colour above this threshold.
+
+# Each background has at least 4.5:1 contrast with white text.
+ROUTE_COLOURS = (
+    "7C3AED", "007C72", "DB2777", "2563EB", "078043", "CF4800",
+    "9333EA", "0369A1", "D02041", "4F46E5", "A21CAF", "007A99",
+)
+
+
+def dull_colour(colour):
+    low, _, high = sorted(bytes.fromhex(colour))
+    return low < NEAR_WHITE and (high <= NEAR_BLACK or high - low <= GREY_SPREAD)
+
+
+def set_route_colours(routes, feed_id):
+    """Choose one background per source colour, independently of CSV row order."""
+    groups = collections.defaultdict(list)
+    for route in routes:
+        raw = (route.get("route_color") or "").strip()
+        match = re.fullmatch(r"#?([0-9a-fA-F]{6})", raw)
+        if match:
+            groups[match[1].upper()].append(route)
+        elif not raw:
+            groups[""].append(route)
+
+    used = set(groups)
+    changed = 0
+    # Assign the fallback last so it cannot change the replacements for explicit shades.
+    for colour in sorted(groups, key=lambda c: (not c, c)):
+        if colour and not dull_colour(colour):
+            continue
+        rng = random.Random(f"{feed_id}:{colour}")
+        choices = rng.sample(ROUTE_COLOURS, len(ROUTE_COLOURS))
+        replacement = next((c for c in choices if c not in used), choices[0])
+        while replacement in used:
+            # If the palette runs out, darker variants retain the text contrast.
+            base = bytes.fromhex(rng.choice(choices))
+            replacement = "".join(f"{max(0, v - rng.randrange(32)):02X}" for v in base)
+        used.add(replacement)
+        for route in groups[colour]:
+            route["route_color"] = replacement
+            route["route_text_color"] = "FFFFFF"
+            changed += 1
+    return changed
+
+
+def set_bicycles(routes, trips, rules):
+    """Apply the catalogue's bicycle rules to trips and report any unmatched routes."""
     def assign(table, key, value):
         if table.setdefault(key, value) != value:
             raise FeedError(f"conflicting bicycle rules for route {key}")
@@ -465,32 +521,54 @@ def set_bicycles(source, target, rules):
     for rule in rules:
         for name in rule["routes"]:
             assign(allowed, name, "1" if rule["allowed"] else "2")
+    by_route, found = {}, set()
+    for route in routes:
+        for name in {route["route_id"], route.get("route_short_name")} & allowed.keys():
+            assign(by_route, route["route_id"], allowed[name])
+            found.add(name)
+    before = sum(t.get("bikes_allowed") == "1" for t in trips)
+    for t in trips:
+        t["bikes_allowed"] = by_route.get(t["route_id"], t.get("bikes_allowed"))
+    after = sum(t["bikes_allowed"] == "1" for t in trips)
+    note = f"bicycles on {after} of {len(trips)} trips (published: {before})"
+    missing = sorted(allowed.keys() - found)
+    return note + (f", no route {', '.join(missing)}" if missing else "")
+
+
+def update_gtfs(source, target, feed):
+    """Write all changed tables in one pass, even when source is the clipped target."""
+    tables, notes = {}, []
     with zipfile.ZipFile(source) as z:
-        by_route, found = {}, set()
-        for route in read_csv(z, "routes.txt"):
-            for name in {route["route_id"], route.get("route_short_name")} & allowed.keys():
-                assign(by_route, route["route_id"], allowed[name])
-                found.add(name)
-        trips = read_csv(z, "trips.txt")
-        before = sum(t.get("bikes_allowed") == "1" for t in trips)
-        for t in trips:
-            t["bikes_allowed"] = by_route.get(t["route_id"], t.get("bikes_allowed"))
+        routes = read_csv(z, "routes.txt")
+        changed = set_route_colours(routes, feed["id"])
+        if changed:
+            tables["routes.txt"] = routes
+            notes.append(f"updated colours on {changed} of {len(routes)} routes")
+        if feed.get("bicycles"):
+            trips = read_csv(z, "trips.txt")
+            notes.append(set_bicycles(routes, trips, feed["bicycles"]))
+            if trips:
+                tables["trips.txt"] = trips
+        if not tables:
+            if source != target:
+                shutil.copyfile(source, target)
+            return notes
         with zipfile.ZipFile(target + ".part", "w", zipfile.ZIP_DEFLATED) as out:
             for name in z.namelist():
-                if name == "trips.txt" and trips:
+                if name in tables:
                     text = io.StringIO()
-                    writer = csv.DictWriter(text, list(trips[0]), lineterminator="\n")
+                    fields = list(tables[name][0])
+                    if name == "routes.txt" and "route_text_color" not in fields:
+                        fields.append("route_text_color")
+                    writer = csv.DictWriter(text, fields, lineterminator="\n")
                     writer.writeheader()
-                    writer.writerows(trips)
+                    writer.writerows(tables[name])
                     out.writestr(name, text.getvalue())
                 else:
                     with z.open(name) as a, out.open(name, "w") as b:
                         shutil.copyfileobj(a, b, 1 << 20)
     os.replace(target + ".part", target)
-    after = sum(t["bikes_allowed"] == "1" for t in trips)
-    note = f"bicycles on {after} of {len(trips)} trips (published: {before})"
-    missing = sorted(allowed.keys() - found)
-    return note + (f", no route {', '.join(missing)}" if missing else "")
+    return notes
 
 
 def published(feed, data_dir, outputs):
@@ -501,7 +579,9 @@ def published(feed, data_dir, outputs):
     record = outputs.get(rel(data_dir, final), {})
     if raw == final:
         return beside(final) if "clip_sig" in record and os.path.exists(beside(final)) else raw
-    is_published = "sha256" in record and "clip_sig" not in record and os.path.exists(final)
+    # Older downloads without clipping or bicycle rules could be the only copy.
+    plain = not feed.get("clip") and not feed.get("bicycles")
+    is_published = ("sha256" in record or plain) and "clip_sig" not in record and os.path.exists(final)
     return final if is_published and not os.path.exists(raw) else raw
 
 
@@ -546,12 +626,11 @@ def prepare_feed(feed, data_dir, outputs, poly, force=False):
             raise FeedError(f"clip failed: {res.stderr.strip() or res.stdout.strip()}")
         notes.append(res.stdout.strip().replace(data_dir.rstrip("/") + "/", ""))
         source = new
-    if feed.get("bicycles"):
-        try:
-            notes.append(set_bicycles(source, new, feed["bicycles"]))
-        except UNREADABLE as e:
-            raise FeedError(f"cannot read the trips of {source}: {e!r}")
-    note = "; ".join(notes)
+    try:
+        notes.extend(update_gtfs(source, new, feed))
+    except UNREADABLE as e:
+        raise FeedError(f"cannot update routes or trips in {source}: {e!r}") from e
+    note = "; ".join(notes) or "none (file used as published)"
     log(f"{feed['id']}: {note}")
     validate(new)
     os.replace(new, final)
