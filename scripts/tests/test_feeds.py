@@ -204,10 +204,65 @@ class NetexTest(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(tmp, "gtfs/nx.zip")))
 
 
+class RouteColourTest(unittest.TestCase):
+    def test_one_colour_per_shade_regardless_of_spelling_or_order(self):
+        source = ["000000", "  #6e6f70 ", "6E6F70", "000020", "222222", "FFA020",
+                  "00135d", "FFFFFF", "F8F8FF", "invalid", ""]
+
+        def prepare(colours):
+            rows = [{"route_color": c, "route_text_color": "123456"} for c in colours]
+            self.assertEqual(feeds.set_route_colours(rows, "a"), 5)
+            self.assertEqual(feeds.set_route_colours(rows, "a"), 0)
+            return rows
+
+        rows = prepare(source)
+        self.assertEqual(prepare(reversed(source)), rows[::-1])
+        self.assertEqual(rows[1], rows[2])
+        self.assertEqual(len({r["route_color"] for r in rows[:5]}), 4)
+        for r in rows[:5]:
+            self.assertIn(r["route_color"], feeds.ROUTE_COLOURS)
+            self.assertEqual(r["route_text_color"], "FFFFFF")
+        for raw, r in zip(source[5:], rows[5:]):
+            self.assertEqual(r, {"route_color": raw, "route_text_color": "123456"})
+
+    def test_distinct_readable_backgrounds_even_if_the_feed_uses_the_whole_palette(self):
+        colours = [*feeds.ROUTE_COLOURS, *(f"{n:02X}" * 3 for n in range(50))]
+        routes = [{"route_color": c} for c in colours]
+        self.assertEqual(feeds.set_route_colours(routes, "a"), 50)
+        self.assertEqual(len({r["route_color"] for r in routes}), len(routes))
+        for route in routes:
+            rgb = bytes.fromhex(route["route_color"])
+            self.assertGreater(max(rgb) - min(rgb), 80)
+            linear = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in (x / 255 for x in rgb)]
+            luminance = sum(v * w for v, w in zip(linear, (0.2126, 0.7152, 0.0722)))
+            self.assertGreaterEqual(1.05 / (luminance + 0.05), 4.5)
+
+    def test_existing_download_without_text_colour_or_bicycle_rules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.mkdir(os.path.join(tmp, "gtfs"))
+            path = os.path.join(tmp, "gtfs/x.zip")
+            with zipfile.ZipFile(path, "w") as z:
+                z.writestr("stops.txt", "stop_id,stop_lat,stop_lon\na,45,12\n")
+                z.writestr("routes.txt", '\ufeffroute_id,route_color\n"1,2",EE2200\n3,000000\n4,000000\n')
+            original = feeds.sha256(path)
+            one = feed("x", url="file:///absent")
+            self.assertIn("updated colours on 2 of 3 routes", fetch(tmp, one))
+            self.assertEqual(feeds.sha256(feeds.beside(path)), original)
+            with zipfile.ZipFile(path) as z:
+                first, second, third = feeds.read_csv(z, "routes.txt")
+            self.assertEqual(first, {"route_id": "1,2", "route_color": "EE2200", "route_text_color": ""})
+            self.assertEqual(second["route_text_color"], "FFFFFF")
+            self.assertEqual(second["route_color"], third["route_color"])
+            self.assertNotEqual(second["route_color"], "000000")
+            prepared = feeds.sha256(path)
+            fetch(tmp, one)
+            self.assertEqual(feeds.sha256(path), prepared)
+
+
 class BicyclesTest(unittest.TestCase):
     FILES = {
         "stops.txt": "stop_id,stop_lat,stop_lon\na,45,12\nb,45.1,12\n",
-        "routes.txt": "route_id,route_short_name\nr1,1\nr2,IC\nr3,X\nr4,Y\n",
+        "routes.txt": "route_id,route_short_name,route_color\nr1,1,808080\nr2,IC,000000\nr3,X,\nr4,Y,\n",
         # A byte order mark, a comma in a name and an answer of the publisher.
         "trips.txt": "\ufeffroute_id,service_id,trip_id,bikes_allowed,trip_headsign\n"
         'r1,s,1,,"A, B"\nr2,s,2,,C\nr3,s,3,1,D\nr4,s,4,1,E\n',
@@ -231,6 +286,9 @@ class BicyclesTest(unittest.TestCase):
                 report = fetch(tmp, feed("x", url=f"file://{source}", **kw, **clip))
                 with zipfile.ZipFile(used) as z:
                     trips = feeds.read_csv(z, "trips.txt")
+                    routes = feeds.read_csv(z, "routes.txt")
+                    self.assertIn(routes[0]["route_color"], feeds.ROUTE_COLOURS)
+                    self.assertNotEqual(routes[0]["route_color"], routes[1]["route_color"])
                     self.assertEqual(sorted(z.namelist()), sorted(self.FILES))
                 self.assertEqual([t["trip_headsign"] for t in trips], ["A, B", "C", "D", "E"])
                 return [t["bikes_allowed"] for t in trips], report
@@ -255,7 +313,7 @@ class BicyclesTest(unittest.TestCase):
                     z.writestr(name, text)
             rules = [rule(["r2"], False), rule(["IC"], True)]
             with self.assertRaisesRegex(feeds.FeedError, "r2"):
-                feeds.set_bicycles(source, used, rules)
+                feeds.update_gtfs(source, used, feed("x", bicycles=rules))
             self.assertFalse(os.path.exists(used))
 
     def test_rules_go_into_the_file_in_use(self):
@@ -308,11 +366,11 @@ class RenewTest(unittest.TestCase):
                 self.assertEqual(result[0], verdict, result)
                 self.assertIn(reason, result[1])
 
-    def write_feed(self, path, first, last, last_trip_day=None):
+    def write_feed(self, path, first, last, last_trip_day=None, colour=None):
         """A GTFS with 40 trips a day and one more on last_trip_day, by default the last."""
         with zipfile.ZipFile(path, "w") as z:
             z.writestr("stops.txt", "stop_id,stop_lat,stop_lon\na,45,12\n")
-            z.writestr("routes.txt", "route_id\nr\n")
+            z.writestr("routes.txt", "route_id\nr\n" if colour is None else f"route_id,route_color\nr,{colour}\n")
             trips = "".join(f"{n},all,r\n" for n in range(40)) + "x,one,r\n"
             z.writestr("trips.txt", "trip_id,service_id,route_id\n" + trips)
             days = ",".join(feeds.WEEKDAYS)
@@ -405,6 +463,32 @@ class RenewTest(unittest.TestCase):
             self.assertEqual(renew("20270116"), ["renewed"])
             self.assertEqual(content(used), later)
 
+    def test_renew_recolours_an_existing_download_once_and_keeps_the_colour_next_edition(self):
+        with tempfile.TemporaryDirectory() as data:
+            os.makedirs(os.path.join(data, "gtfs"))
+            os.mkdir(os.path.join(data, "next"))
+            source, used = os.path.join(data, "source.zip"), os.path.join(data, "gtfs/x.zip")
+            one = feed("x", url=f"file://{source}")
+            args = argparse.Namespace(data_dir=data, binary="none", restart=None)
+            states = {os.path.join(data, name): {"outputs": {}} for name in ("", "next", "waiting")}
+            self.write_feed(used, "20261201", "20270110", colour="000000")
+            original = feeds.sha256(used)
+            states[os.path.join(data, "")]["outputs"]["gtfs/x.zip"] = {"sha256": original}
+
+            def renew():
+                verdicts = [v for v, _ in feeds.renew_feed(one, args, states, "", self.TODAY)]
+                with zipfile.ZipFile(used) as z:
+                    return verdicts, feeds.read_csv(z, "routes.txt")[0]["route_color"]
+
+            with mock.patch.object(feeds, "curl", return_value=None):
+                verdicts, colour = renew()
+                self.assertEqual(verdicts, ["renewed"])
+                self.assertIn(colour, feeds.ROUTE_COLOURS)
+                self.assertEqual(feeds.sha256(feeds.beside(used)), original)
+                self.assertEqual(renew(), ([], colour))
+            self.write_feed(source, "20261201", "20270201", colour="000000")
+            self.assertEqual(renew(), (["renewed"], colour))
+
     def test_other_rules_for_bicycles_prepare_the_edition_in_use_again(self):
         with tempfile.TemporaryDirectory() as data:
             source, used = os.path.join(data, "source.zip"), os.path.join(data, "gtfs/x.zip")
@@ -431,7 +515,7 @@ class RenewTest(unittest.TestCase):
                 pending = ["x"] if "renewed" in verdicts else []
                 self.assertEqual(renew(rule(["r", "gone"], False)), (verdicts, {"2"}, pending))
             self.assertEqual(renew(), (["refused", "renewed"], {None}, ["x"]))
-            self.assertFalse(os.path.exists(os.path.join(data, "gtfs/x_published.zip")))
+            self.assertTrue(os.path.exists(os.path.join(data, "gtfs/x_published.zip")))
             self.assertEqual(renew(rule(["r"], False)), (["refused", "renewed"], {"2"}, ["x"]))
             with open(used, "wb") as f:
                 f.write(old)

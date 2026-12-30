@@ -21,7 +21,7 @@ Run the download script from the repository root.
 scripts/fetch-data.sh
 ```
 
-The script downloads timetables and street data, clips feeds where configured and applies [bicycle carriage rules](#bicycles-on-board). If a release build of `tm-graph` is available, the script tests each selected feed by loading it once. It writes a report to `data/fetch-report.txt` in the default deployment. The script reuses existing downloads where possible and regenerates prepared files when their inputs or settings change.
+The script downloads timetables and street data, clips feeds where configured, adjusts [GTFS route colours](#gtfs-route-colours) and applies [bicycle carriage rules](#bicycles-on-board). If a release build of `tm-graph` is available, the script tests each selected feed by loading it once. It writes a report to `data/fetch-report.txt` in the default deployment. The script reuses existing downloads where possible and regenerates prepared files when their inputs or settings change.
 
 | Setting | Effect |
 | --- | --- |
@@ -31,6 +31,8 @@ The script downloads timetables and street data, clips feeds where configured an
 | `OSM_URL=...` | Download a different street extract. The [openstreetmap.fr mirror](https://download.openstreetmap.fr/extracts/europe/) covers the same regions as Geofabrik. |
 | `SMOKE=0` | Skip the final feed import tests. |
 | `REGION_WALK=cells` | Keep streets near stops to reduce memory use. This requires Osmium and GTFS feeds. Towns between clusters of stops may lose street coverage. |
+
+The script keeps the original GTFS download as `x_published.zip` beside `x.zip`, or as the `source_file` for a clipped feed. Keep the publisher's original attribution in the catalogue. The script appends `, con modifiche` for clipped feeds and feeds with bicycle rules. For other GTFS feeds, it tells clients that route colours may have been adjusted.
 
 ## Add or remove a feed
 
@@ -60,6 +62,12 @@ The script removes unused routes, services and shapes. It trims shape points to 
 
 The script also corrects the order of misplaced shape points. In Trenitalia's national NeTEx source, some station points appear too early in the sequence. The converted GTFS shapes can therefore double back between stations. In the check published on 24 December 2026 with commit `33a8e616`, 22 of 74,710 interstation segments were still excessively long after clipping. The exact feed edition and hardware were not recorded. Most segments have no intermediate shape points and appear as straight lines on the map.
 
+## GTFS route colours
+
+During import and renewal, `scripts/feeds.py` replaces black, grey and muted route colours in `routes.txt`. It selects a vivid background and sets `route_text_color` to white. The feed ID and original colour seed the selection. Routes with the same colour share a replacement regardless of letter case or row order. The script avoids colours already used in the feed.
+
+The script changes a colour if its largest RGB channel is at most 40 or the difference between its largest and smallest channels is at most 32, on a scale of 0 to 255. It leaves missing and invalid values alone. When all three channels are at least 200, the web app already uses the transport mode's colour, so the script preserves the published value.
+
 ## Bicycles on board
 
 The planner allows bicycles on board only when the timetable explicitly permits them. Most GTFS feeds do not specify permission in `bikes_allowed`. To supplement a feed, add rules backed by the operator's published policy. Each rule must link to the policy over HTTPS.
@@ -74,13 +82,11 @@ The planner allows bicycles on board only when the timetable explicitly permits 
 ]
 ```
 
-When preparing the feed, `scripts/feeds.py` writes the rules to `bikes_allowed` in `trips.txt`, overriding any conflicting publisher values. The `routes` list accepts route short names and IDs. If two rules assign different permissions to the same route, even through different identifiers, preparation fails and the current file stays in place. The rules leave the rest of the feed unchanged. The script retains the original download as `x_published.zip` beside `x.zip`, or as the `source_file` for a clipped feed.
+When preparing the feed, `scripts/feeds.py` writes the rules to `bikes_allowed` in `trips.txt`, overriding any conflicting publisher values. The `routes` list accepts route short names and IDs. If two rules assign different permissions to the same route, even through different identifiers, preparation fails and the current file stays in place.
 
 Add a rule only if the operator explicitly permits or prohibits unfolded bicycles. A requirement to buy a ticket or make a reservation, or a limit on capacity, still permits carriage. Conditions such as "Only on some vehicles" or "only at some hours" cannot be applied reliably to individual trips in these feeds. This is why the catalogues omit rules for Trenitalia regional trains and Trenord. NeTEx feeds do not accept catalogue rules.
 
 A catalogue rule applies to a whole route, and `bikes_allowed` applies to a whole trip. Neither can express a restriction on boarding or alighting at a particular stop. For example, the planner may suggest boarding or alighting with a bicycle at Caroman on Venice ferry line 11, where the operator prohibits it. If a route name changes and a rule no longer matches, the [nightly update](../docs/deploy.md#timetable-updates) reports `no route` followed by the unmatched name.
-
-For clipped feeds and feeds with bicycle rules, `scripts/feeds.py` appends `, con modifiche` to the attribution clients receive. This discloses the modification for licences such as CC BY. Keep the publisher's original text in the catalogue.
 
 ## Nightly updates
 
