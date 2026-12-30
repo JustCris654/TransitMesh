@@ -218,8 +218,8 @@ async fn calls_to_different_graphs_run_in_parallel() {
     assert!(t.total_ms < 280, "{t:?}");
 }
 
-/// NW -> NE: only bus-a has stops near the ends. rail-b has two in the corridor of
-/// 2 km and an interchange with bus-a: a bridge, unless the corridor is too narrow
+/// NW -> NE: only bus-a has stops near the ends. rail-b has two in the default
+/// corridor and an interchange with bus-a: a bridge, unless the corridor is too narrow
 /// for its stops, about 330 m off the street. far-c has neither.
 #[tokio::test]
 async fn only_graphs_that_can_help_are_called() {

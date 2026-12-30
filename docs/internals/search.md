@@ -15,7 +15,7 @@ A standard transit itinerary that requires as much walking as the direct walk ca
 The core uses its local stop index and graph adjacency list to limit the number of graphs a request depends on.
 
 1. **Endpoint graphs** serve access or egress stops.
-2. **The corridor** bounds the detour between origin and destination. A stop `s` lies inside if `d(origin, s) + d(s, destination)` is at most 1.5 times the direct distance plus 2 km. These are great-circle distances.
+2. **The corridor** bounds the detour between origin and destination. A stop `s` lies inside if `d(origin, s) + d(s, destination)` is at most 1.5 times the direct distance plus 30 km. These are great-circle distances. The fixed margin matters most on short trips, where a railway may have fewer than two stations close to the direct line.
 3. **Bridge graphs** have at least two street-linked stops in the corridor. A breadth-first search from the endpoint graphs follows links through eligible bridge graphs. Two graphs are adjacent when a walking transfer connects their stops, up to 1 km by default.
 
 The corridor is a heuristic. The core can miss a detour through a network that fails the corridor test and serves neither access nor egress stops. When the traveller takes a bicycle on board, cycling can connect graphs beyond walking range. That search treats all eligible graphs as adjacent and retains the corridor test.
