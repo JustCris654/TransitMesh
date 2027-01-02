@@ -674,3 +674,61 @@ async fn an_unrelated_calendar_cannot_turn_no_return_into_a_date_error() {
     let trip = plan(&mut client, round(ask, 3600)).await;
     assert!(trip.outbound_found && trip.groups.is_empty() && trip.warnings.is_empty());
 }
+
+#[tokio::test]
+async fn a_bus_inside_only_the_walkers_window_cannot_hide_an_earlier_return() {
+    // The last bus arrives at 10:09. The walk ends at 11:00. Only the
+    // walker's three-hour return window includes the bus at 14:30.
+    let mut data = shuttle(10 * 3600 + 600, 2);
+    for (stop, [lon, lat]) in data.stops.iter_mut().zip([town(0, 0), town(0, 8)]) {
+        (stop.lon, stop.lat) = (lon, lat);
+    }
+    data.patterns[0].trips.truncate(14);
+    for (i, trip) in data.patterns[0].trips.iter_mut().enumerate() {
+        let start = 9 * 3600 + 300 * i as i32;
+        trip.arrivals = vec![start, start + 240];
+        trip.departures.clone_from(&trip.arrivals);
+    }
+    let late = &mut data.patterns[1].trips[1];
+    late.arrivals = vec![14 * 3600 + 1800, 14 * 3600 + 2040];
+    late.departures.clone_from(&late.arrivals);
+    let (_graph, mut client) = mock_client(data).await;
+    for cap in [3, 5] {
+        let ask = PlanRequest {
+            from: point(town(0, 0)),
+            to: point(town(0, 8)),
+            max_itineraries: Some(cap),
+            arrive_by: true,
+            ..request("11:00")
+        };
+        let trip = plan(&mut client, round(ask, 3600)).await;
+        let best = &trip.groups[0];
+        assert_eq!(best.outbound.as_ref().unwrap().arrival, "2026-12-16T09:09:00+01:00");
+        assert_eq!(best.returns[0].departure, "2026-12-16T10:10:00+01:00");
+    }
+}
+
+#[tokio::test]
+async fn an_earlier_outbound_deadline_before_the_first_service_day_is_not_a_date_error() {
+    let mut data = shuttle(10 * 3600, 1);
+    data.feed.valid_from = data.feed.valid_to;
+    let (_graph, mut client) = mock_client(data).await;
+    let ask = PlanRequest { arrive_by: true, search_window_s: Some(43200), ..request("08:54") };
+    // A twelve-hour stay would require arrival by 22:00 the previous day.
+    let trip = plan(&mut client, round(ask, 43200)).await;
+    assert!(trip.outbound_found && trip.groups.is_empty() && trip.warnings.is_empty());
+}
+
+#[tokio::test]
+async fn an_earlier_calendar_check_does_not_warn_about_an_unrequested_day() {
+    let mut data = shuttle(5 * 3600, 0);
+    data.patterns.truncate(1);
+    let other = spawn(data.clone().with_feed_id("other")).await;
+    data.feed.valid_from = data.feed.valid_to;
+    let bus = spawn(data).await;
+    let mut client = client(&[("bus-a", bus.url()), ("other", other.url())]).await;
+    let ask = PlanRequest { arrive_by: true, search_window_s: Some(43200), ..request("08:54") };
+    let trip = plan(&mut client, round(ask, 3600)).await;
+    assert!(trip.outbound_found && trip.groups.is_empty());
+    assert!(trip.warnings.is_empty(), "{:?}", trip.warnings);
+}

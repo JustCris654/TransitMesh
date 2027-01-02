@@ -83,12 +83,7 @@ impl Probe {
             let kind = PlanKind::EarlierReturn((to - from).num_seconds() as i32);
             let result =
                 planner.returns(back, now, fleets.clone(), &[from.fixed_offset()], kind).await;
-            // This interval can precede the first service day of the
-            // relevant feeds even when the requested date is covered.
-            if matches!(&result, Err(e) if e.code == ErrorCode::DateOutOfRange) {
-                continue;
-            }
-            let earlier = trip.record(result, failure)?;
+            let earlier = trip.record_probe(result, failure)?;
             let times = earlier.iter().filter(|i| has_ride(i)).map(|i| i.departure);
             if let Some(last) = times.filter(|&t| t < to).max() {
                 return Ok(Some(last));
@@ -217,11 +212,14 @@ impl Planner {
                 let failed = matches!(&result, Err(e) if e.code == ErrorCode::GraphUnavailable);
                 let options = trip.record(result, &mut failure)?;
                 if let Some(index) = probe {
+                    // A direct walk ends at the deadline. Its later return
+                    // window says nothing about the last bus outbound.
                     let catches = |i: &Itinerary| {
                         has_ride(i)
-                            && starts
-                                .iter()
-                                .any(|&ready| i.departure >= ready && i.departure <= ready + window)
+                            && batch.visits.iter().filter(|v| has_ride(v)).any(|visit| {
+                                let ready = visit.arrival + stay;
+                                (ready..=ready + window).contains(&i.departure)
+                            })
                     };
                     probes[index].needed &= !failed && !options.iter().any(catches);
                 }
@@ -256,7 +254,7 @@ impl Planner {
                 });
                 let plan = self.plan_journey(query, now, fleets.clone(), PlanKind::Outbound).await;
                 let earlier =
-                    trip.record(plan.map(|p| (p.itineraries, p.warnings)), &mut failure)?;
+                    trip.record_probe(plan.map(|p| (p.itineraries, p.warnings)), &mut failure)?;
                 // Keep the original arrival window and avoid offering the
                 // same direct walk or ride twice at different times.
                 out.extend(earlier.into_iter().filter(|i| {
@@ -338,6 +336,23 @@ impl Planner {
 }
 
 impl RoundTrip {
+    /// An earlier return or the deadline it imposes can fall outside the
+    /// timetable even when the requested date is covered. Only a failed
+    /// graph call makes this additional search incomplete.
+    fn record_probe(
+        &mut self,
+        mut result: Result<(Vec<Itinerary>, Vec<PlanWarning>), ApiError>,
+        failure: &mut Option<ApiError>,
+    ) -> Result<Vec<Itinerary>, ApiError> {
+        if matches!(&result, Err(e) if e.code == ErrorCode::DateOutOfRange) {
+            return Ok(Vec::new());
+        }
+        if let Ok((_, warnings)) = &mut result {
+            warnings.retain(|w| w.code != WarningCode::GraphOutOfRange);
+        }
+        self.record(result, failure)
+    }
+
     /// Keep a failed batch as a warning when another one can answer.
     fn record(
         &mut self,
