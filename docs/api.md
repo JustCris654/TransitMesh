@@ -29,6 +29,7 @@ A place groups stops that travellers recognise as a single stop or station, even
 | --- | --- |
 | Suggest places as the user types | `SearchStops` |
 | Plan a journey | `Plan` |
+| Plan a round trip with a minimum stay and a choice of returns | `PlanRoundTrip` |
 | Track the selected itinerary | `RefreshItinerary` every 20 to 60 seconds |
 | Display departures at a stop or station | `ListDepartures` |
 | Show places on a map | `ListPlacesInBbox` |
@@ -68,7 +69,7 @@ An application error includes a gRPC status and a more specific [API error code]
 
 For an unknown feed, the core returns `NOT_FOUND` in `GetStop`, `GetTrip` and `ListRouteTrips`. Other methods generally reject an unknown feed filter with `INVALID_ARGUMENT`. Methods that accept a list of stops tolerate unknown feeds and stops. When refreshing an itinerary, the core reports unavailable transit legs (rides) individually. See [feed and stop lookup rules](contracts.md#36-grpc-api).
 
-A successful search can return an empty list of itineraries. If a graph fails, the core can still return results from the remaining graphs. `Plan` and `ListDepartures` report partial failures in `warnings`.
+A successful search can return an empty list of itineraries. If a graph fails, the core can still return results from the remaining graphs. `Plan`, `PlanRoundTrip` and `ListDepartures` report partial failures in `warnings`.
 
 ## Display data credits
 

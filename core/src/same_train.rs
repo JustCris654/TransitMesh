@@ -6,6 +6,8 @@
 //! than showing it twice, so all of it has to agree, and what has no number is
 //! never compared: buses, coaches in place of a train, added trips.
 
+use std::borrow::Borrow;
+
 use tm_contract::plan::{Itinerary, Leg, Place};
 use tm_contract::realtime::RealtimeState;
 use tm_contract::Mode;
@@ -87,22 +89,26 @@ pub fn first_copies<'a, T, K: Ord>(
 /// from other feeds. The one with fewer changes stays: the others change from a
 /// train to itself. Then the one with more rides in real time, with less to walk,
 /// with more headsigns, and the first by the ids of its feeds and trips.
-pub fn drop_copies(itineraries: &mut Vec<Itinerary>) {
-    let rank = |it: &Itinerary| {
+pub fn drop_copies<T: Borrow<Itinerary>>(itineraries: &mut Vec<T>) {
+    let rank = |item: &T| {
+        let it = item.borrow();
         let without = |has: fn(&Leg) -> bool| rides(it).filter(|l| !has(l)).count();
         let ids: Vec<_> = rides(it).map(|l| (l.feed_id.clone(), l.trip_id.clone())).collect();
         let is_live = |l: &Leg| l.realtime_state != RealtimeState::Scheduled;
         let walk = it.walk_distance_m / WALK_STEP_M;
         (ids.len(), without(is_live), walk, without(|l| l.headsign.is_some()), ids)
     };
-    let is_copy = |a: &Itinerary, b: &Itinerary| {
-        let (a, b) = (trains(a), trains(b));
-        a.len() == b.len()
-            && a.iter().zip(&b).any(|(a, b)| run(a) != run(b))
-            && a.iter().zip(&b).all(|(a, b)| run(a) == run(b) || is_same_train(a, b))
-    };
+    let is_copy = |a: &T, b: &T| are_copies(a.borrow(), b.borrow());
     let mut shown = first_copies(itineraries, rank, is_copy).into_iter();
     itineraries.retain(|_| shown.next() == Some(true));
+}
+
+/// Whether two itineraries ride different copies of the same trains.
+pub(crate) fn are_copies(a: &Itinerary, b: &Itinerary) -> bool {
+    let (a, b) = (trains(a), trains(b));
+    a.len() == b.len()
+        && a.iter().zip(&b).any(|(a, b)| run(a) != run(b))
+        && a.iter().zip(&b).all(|(a, b)| run(a) == run(b) || is_same_train(a, b))
 }
 
 /// All but the walks.

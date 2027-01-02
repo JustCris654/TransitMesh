@@ -793,3 +793,21 @@ async fn a_round_trip_brings_the_bicycle_home_on_permitted_rides_or_by_street() 
         }
     }
 }
+
+#[tokio::test]
+async fn walking_to_the_same_train_beats_a_detour_to_park() {
+    let mut stack = stack(|_| {}).await;
+    for mode in [Mode::Car, Mode::Bicycle] {
+        let outbound = request(town(0.0, 1.0), FAR, "12:00", own(mode, &[Park]));
+        let asked = PlanRoundTripRequest { outbound: Some(outbound), minimum_stay_s: 9000 };
+        let trip = stack.client.plan_round_trip(asked).await.unwrap().into_inner();
+        let best = &trip.groups[0];
+        let parked = trip.groups.iter()
+            .find(|g| g.outbound.as_ref().unwrap().vehicle_use() == Park)
+            .expect("a parking alternative");
+        assert_eq!(best.outbound.as_ref().unwrap().vehicle_use(), Use::Unspecified, "{mode:?}");
+        let departure = |g: &RoundTripGroup| g.outbound.as_ref().unwrap().departure.clone();
+        assert!(departure(best) > departure(parked));
+        assert!(best.returns[0].arrival < parked.returns[0].arrival);
+    }
+}

@@ -85,6 +85,13 @@ would otherwise displace. Even one minute can determine whether a return is poss
 The search compares a private vehicle with other options after it knows how the
 traveller can bring it home.
 
+With an arrival deadline, frequent service can fill all candidate slots with
+journeys that miss the last return. If none has a return in its search window,
+the core checks for earlier returns once per vehicle state and planning date.
+It bisects the interval between the earliest possible return start and the first
+start already checked. The latest departure found sets a tighter arrival deadline.
+The core searches for outbounds once more, keeping the original lower bound on arrival.
+
 The core groups return starts by planning date, shared vehicle availability and
 private vehicle location. Each group spans at most 12 hours so the graph's 36-hour
 limit leaves a full day to find the last start's next departure. The core computes
@@ -92,12 +99,15 @@ street routes once per group. It runs the searches for distinct times in order,
 reusing the RAPTOR labels' storage, timetable and time bounds. It fetches segments
 for the combined set of rides. Different parking locations or bicycle permissions
 require separate searches. The core processes the groups in sequence to limit memory use.
+When feeds list the same train at slightly different times, the core chooses a
+copy for each outbound journey after checking which departures allow the full stay.
 
 The score favours an early arrival home. For a departure search the core counts time
 from the requested departure until arrival home and adds half the initial wait. For
 an arrival deadline it counts time away from home and adds half the interval between
 leaving home and the deadline. In both cases the score also includes walking time,
-two minutes per transfer, half the waits between legs and a quarter of the stay beyond
+time on a private vehicle including parking and pickup, two minutes per transfer,
+half the waits between legs and a quarter of the stay beyond
 the minimum. Lower scores rank first. The best return determines each outbound
 journey's rank. The search compares a bounded set of candidates, so it can miss
 combinations outside that set.

@@ -14,6 +14,7 @@ use super::{merge_warnings, PlanGraphs, PlanKind, Planner, LAST_BOARDING_S};
 use crate::fleets::{Fleets, When};
 use crate::graph_client::CallStats;
 use crate::plan::{check_feed_date, resolve_departure, MIN_GAIN_PER_CHANGE_S};
+use crate::same_train::{are_copies, drop_copies};
 use crate::ApiError;
 
 pub(crate) struct RoundTrip {
@@ -25,6 +26,17 @@ pub(crate) struct RoundTrip {
 pub(crate) struct Group {
     pub outbound: Itinerary,
     pub returns: Vec<Itinerary>,
+}
+
+/// The same preferences apply when comparing returns for a given outbound
+/// and when comparing the best combinations across outbounds.
+#[derive(Clone, Copy)]
+struct Criteria {
+    requested: DateTime<Tz>,
+    arrive_by: bool,
+    stay: Duration,
+    window: Duration,
+    cap: usize,
 }
 
 /// The outbound journeys that can share a return timetable and street routes.
@@ -93,75 +105,91 @@ impl Planner {
         let cap = usize::from(request.itinerary_cap().map_err(ApiError::invalid_request)?);
         let window =
             Duration::seconds(request.search_window().map_err(ApiError::invalid_request)?.into());
-        let out =
-            self.plan_journey(request.clone(), now, fleets.clone(), PlanKind::Outbound).await?;
         let requested = resolve_departure(request.departure.as_deref(), self.tz, now)?;
-        let mut trip = RoundTrip {
-            outbound_found: !out.itineraries.is_empty(),
-            warnings: out.warnings,
-            groups: Vec::new(),
-        };
-        let batches = Batch::group(out.itineraries, &request, stay, now, self.tz)?;
-        let score =
-            |out: &Itinerary, back: &Itinerary| rank(out, back, requested, request.arrive_by, stay);
+        let mut trip =
+            RoundTrip { groups: Vec::new(), warnings: Vec::new(), outbound_found: false };
+        let criteria = Criteria { requested, arrive_by: request.arrive_by, stay, window, cap };
+        let mut query = request.clone();
         let mut failure = None;
-        for batch in batches {
-            let mut back = request.clone();
-            back.from = Some(request.to);
-            back.to = request.from.expect("a validated origin without on_board");
-            std::mem::swap(&mut back.from_place, &mut back.to_place);
-            back.arrive_by = false;
-            back.departure = Some(batch.first.to_rfc3339());
-            back.own_vehicle = batch.vehicle;
-            if back.own_vehicle.is_some() {
-                back.sharing_modes.clear();
+        for pass in 0..2 {
+            let plan = self.plan_journey(query, now, fleets.clone(), PlanKind::Outbound).await;
+            let mut out = trip.record(plan.map(|p| (p.itineraries, p.warnings)), &mut failure)?;
+            if pass == 1 {
+                // A tighter deadline must not extend the original window backwards.
+                out.retain(|i| i.arrival >= requested - window && i.arrival <= requested);
             }
-            let mut starts: Vec<_> = batch.visits.iter().map(|i| i.arrival + stay).collect();
-            starts.dedup();
-            let found = self.returns(back, now, fleets.clone(), &starts).await;
-            let (options, warnings) = match found {
-                Ok(found) => found,
-                Err(error) => {
-                    let code = match error.code {
-                        ErrorCode::GraphUnavailable => WarningCode::GraphUnavailable,
-                        ErrorCode::DateOutOfRange => WarningCode::GraphOutOfRange,
-                        _ => return Err(error),
-                    };
-                    let warning =
-                        PlanWarning { code, graph_id: None, message: error.message.clone() };
-                    failure.get_or_insert(error);
-                    (Vec::new(), vec![warning])
+            let Some(earliest) = out.iter().map(|i| i.arrival).min() else { break };
+            trip.outbound_found = true;
+            let may_miss = pass == 0
+                && request.arrive_by
+                && earliest > requested - window
+                && out.len() >= PlanKind::Outbound.candidate_cap(cap);
+            let mut probes: Vec<PlanRequest> = Vec::new();
+            for batch in Batch::group(out, &request, stay, now, self.tz)? {
+                let mut back = request.clone();
+                back.from = Some(request.to);
+                back.to = request.from.expect("a validated origin without on_board");
+                std::mem::swap(&mut back.from_place, &mut back.to_place);
+                back.arrive_by = false;
+                back.own_vehicle = batch.vehicle;
+                if back.own_vehicle.is_some() {
+                    back.sharing_modes.clear();
                 }
-            };
-            merge_warnings(&mut trip.warnings, warnings);
-            for outbound in batch.visits {
-                let ready = outbound.arrival + stay;
-                let mut choices = compatible(&options, ready, window, self.tz);
-                choices.sort_by_cached_key(|back| score(&outbound, back));
-                let Some(best) = choices.first() else { continue };
-                let key = score(&outbound, best);
-                let position =
-                    trip.groups.partition_point(|g| score(&g.outbound, &g.returns[0]) <= key);
-                if position >= cap {
+                if may_miss && !probes.iter().any(|p| p.own_vehicle == back.own_vehicle) {
+                    probes.push(back.clone());
+                }
+                let mut starts: Vec<_> = batch.visits.iter().map(|i| i.arrival + stay).collect();
+                starts.dedup();
+                let result =
+                    self.returns(back, now, fleets.clone(), &starts, PlanKind::Return).await;
+                let options = trip.record(result, &mut failure)?;
+                for outbound in batch.visits {
+                    trip.offer(outbound, &options, criteria);
+                }
+            }
+            let in_window =
+                |g: &Group| g.returns[0].departure <= g.outbound.arrival + stay + window;
+            if probes.is_empty()
+                || trip.groups.iter().any(in_window)
+                || failure.as_ref().is_some_and(|e| e.code == ErrorCode::GraphUnavailable)
+            {
+                break;
+            }
+
+            // Frequent service can fill the outbound budget entirely after
+            // the last connection home. Search back once more from the
+            // deadline imposed by the latest return we can find.
+            let first = requested - window + stay;
+            let until = (earliest + stay).with_timezone(&self.tz);
+            let mut bounds = vec![first, until];
+            if first.date_naive() != until.date_naive() {
+                let midnight = format!("{}T00:00", until.date_naive());
+                bounds.insert(1, resolve_departure(Some(&midnight), self.tz, now)?);
+            }
+            let mut deadline = None;
+            for interval in bounds.windows(2).rev() {
+                let (from, to) = (interval[0], interval[1]);
+                if from >= to || !self.graphs.iter().any(|g| g.valid_on(from.date_naive())) {
                     continue;
                 }
-                // Clone geometry and intermediate stops only for selected returns.
-                let returns = choices
-                    .into_iter()
-                    .take(cap)
-                    .map(|back| {
-                        let mut back = back.into_owned();
-                        if let Some(first) = back.legs.iter_mut().find(|l| l.feed_id.is_some()) {
-                            first.alternatives.retain(|a| {
-                                a.departure - Duration::seconds(a.walk_before_s.into()) >= ready
-                            });
-                        }
-                        back
-                    })
-                    .collect();
-                trip.groups.insert(position, Group { outbound, returns });
-                trip.groups.truncate(cap);
+                let span = (to - from).num_seconds() as i32;
+                for probe in &probes {
+                    let mut probe = probe.clone();
+                    probe.walk_steps = false;
+                    let kind = PlanKind::EarlierReturn(span);
+                    let result = self
+                        .returns(probe, now, fleets.clone(), &[from.fixed_offset()], kind)
+                        .await;
+                    let earlier = trip.record(result, &mut failure)?;
+                    let times = earlier.iter().map(|back| back.departure).filter(|&t| t < to);
+                    deadline = deadline.max(times.max().map(|t| t - stay));
+                }
+                if deadline.is_some() {
+                    break;
+                }
             }
+            let Some(by) = deadline else { break };
+            query = PlanRequest { departure: Some(by.to_rfc3339()), ..request.clone() };
         }
         if trip.groups.is_empty() {
             if let Some(error) = failure {
@@ -176,15 +204,17 @@ impl Planner {
     /// without it disqualify one that brings it home.
     async fn returns(
         self: &Arc<Self>,
-        request: PlanRequest,
+        mut request: PlanRequest,
         now: DateTime<Utc>,
         fleets: Arc<Fleets>,
         starts: &[DateTime<FixedOffset>],
+        kind: PlanKind,
     ) -> Result<(Vec<Itinerary>, Vec<PlanWarning>), ApiError> {
+        request.departure = Some(starts[0].to_rfc3339());
         let mut stats = CallStats::default();
         let mut pg = PlanGraphs::new(self.graphs.len());
         let (mut asked, prepared, mut own) =
-            self.prepare_plan(request, now, fleets, PlanKind::Return, &mut stats).await?;
+            self.prepare_plan(request, now, fleets, kind, &mut stats).await?;
         if asked.request.own_vehicle.is_some() && own.is_none() {
             return Ok(Default::default());
         }
@@ -207,10 +237,12 @@ impl Planner {
         if own.is_none() || vehicle.is_some() {
             let p = vehicle.as_ref().map_or(&prepared, |(_, p)| p);
             transit = self.by_transit(&asked, p, asked.walk, &later, &mut pg, &mut stats).await?;
-            self.describe(&asked, p, &mut transit, &mut pg, &mut stats).await?;
+            // Provisional departures only set a deadline. Fetch segments
+            // and alternative rides for the actual return choices.
+            if kind == PlanKind::Return {
+                self.describe(&asked, p, &mut transit, &mut pg, &mut stats).await?;
+            }
         }
-        // Each start has its own cap. Apply the final limit after pairing.
-        asked.cap *= starts.len();
         let planner = self.clone();
         let options = tokio::task::spawn_blocking(move || match own {
             None => planner.assemble(&asked, &prepared, transit.as_ref()),
@@ -226,6 +258,73 @@ impl Planner {
             check_feed_date(&starts[0].with_timezone(&self.tz), graphs)?;
         }
         Ok((options, pg.warnings))
+    }
+}
+
+impl RoundTrip {
+    /// Keep a failed batch as a warning when another one can answer.
+    fn record(
+        &mut self,
+        result: Result<(Vec<Itinerary>, Vec<PlanWarning>), ApiError>,
+        failure: &mut Option<ApiError>,
+    ) -> Result<Vec<Itinerary>, ApiError> {
+        let (options, warnings) = match result {
+            Ok(found) => found,
+            Err(error) => {
+                let code = match error.code {
+                    ErrorCode::GraphUnavailable => WarningCode::GraphUnavailable,
+                    ErrorCode::DateOutOfRange => WarningCode::GraphOutOfRange,
+                    _ => return Err(error),
+                };
+                let warning = PlanWarning { code, graph_id: None, message: error.message.clone() };
+                failure.get_or_insert(error);
+                (Vec::new(), vec![warning])
+            }
+        };
+        merge_warnings(&mut self.warnings, warnings);
+        Ok(options)
+    }
+
+    fn offer(&mut self, outbound: Itinerary, options: &[Itinerary], criteria: Criteria) {
+        let Criteria { requested, arrive_by, stay, window, cap } = criteria;
+        let groups = &mut self.groups;
+        let score = |out: &Itinerary, back: &Itinerary| rank(out, back, requested, arrive_by, stay);
+        let ready = outbound.arrival + stay;
+        let mut choices = compatible(options, ready, window, requested.timezone());
+        drop_copies(&mut choices);
+        choices.sort_by_cached_key(|back| score(&outbound, back));
+        let Some(best) = choices.first() else { return };
+        let key = score(&outbound, best);
+        let position = groups.partition_point(|g| score(&g.outbound, &g.returns[0]) <= key);
+        if position >= cap {
+            return;
+        }
+        // Keep the better complete outing when two feeds list the same
+        // outbound train. A copy with no usable return never competes.
+        if let Some(copy) = groups.iter().position(|g| {
+            g.outbound.vehicle_use == outbound.vehicle_use && are_copies(&g.outbound, &outbound)
+        }) {
+            if copy < position {
+                return;
+            }
+            groups.remove(copy);
+        }
+        // Clone geometry and intermediate stops only for selected returns.
+        let returns = choices
+            .into_iter()
+            .take(cap)
+            .map(|back| {
+                let mut back = back.into_owned();
+                if let Some(first) = back.legs.iter_mut().find(|l| l.feed_id.is_some()) {
+                    first.alternatives.retain(|a| {
+                        a.departure - Duration::seconds(a.walk_before_s.into()) >= ready
+                    });
+                }
+                back
+            })
+            .collect();
+        groups.insert(position, Group { outbound, returns });
+        groups.truncate(cap);
     }
 }
 
@@ -288,10 +387,10 @@ fn compatible(
     returns
 }
 
-/// Compare complete outings in seconds. Count walking twice and charge the
-/// same transfer penalty as Plan. A prompt departure matters less than an
-/// early return. When the traveller asks to arrive by a deadline, prefer a
-/// later departure and a shorter outing.
+/// Compare complete outings in seconds. Count walking and time on a private
+/// vehicle twice, including parking and pickup. A prompt departure matters
+/// less than an early return. For an arrival deadline, prefer a later
+/// departure and a shorter outing.
 fn rank(
     out: &Itinerary,
     back: &Itinerary,
@@ -304,7 +403,7 @@ fn rank(
         let mut wait = i64::from(it.duration_s);
         for leg in &it.legs {
             wait -= i64::from(leg.duration_s);
-            if leg.mode == Mode::Walk {
+            if leg.mode == Mode::Walk || leg.own_vehicle.is_some() {
                 cost += i64::from(leg.duration_s);
             }
         }

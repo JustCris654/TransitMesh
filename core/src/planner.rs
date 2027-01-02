@@ -305,6 +305,15 @@ enum PlanKind {
     OneWay,
     Outbound,
     Return,
+    /// Find a return before this many seconds from the first possible start.
+    EarlierReturn(ServiceTime),
+}
+
+impl PlanKind {
+    /// Keep a wider choice until we know which journeys have a return.
+    fn candidate_cap(self, limit: usize) -> usize {
+        if self == Self::Outbound { 2 * limit } else { limit }
+    }
 }
 
 /// A plan as it was asked for.
@@ -328,6 +337,17 @@ impl Asked {
     /// vehicle.
     fn ends(&self) -> [Place; 2] {
         [place_at("Origin", self.from), place_at("Destination", self.to)]
+    }
+
+    /// Train copies can reach the destination or depart from it at
+    /// different times. For round trips, compare them only after pairing.
+    fn select_itineraries(&self, itineraries: &mut Vec<Itinerary>) {
+        if self.kind == PlanKind::OneWay {
+            drop_copies(itineraries);
+        }
+        if matches!(self.kind, PlanKind::OneWay | PlanKind::Outbound) {
+            itineraries.truncate(self.cap);
+        }
     }
 
     /// Whether `journey` is inside the search window.
@@ -975,8 +995,7 @@ impl Planner {
         stats: &mut CallStats,
     ) -> Result<(Asked, Prepared, Option<Own>), ApiError> {
         let limit = usize::from(request.itinerary_cap().map_err(ApiError::invalid_request)?);
-        // Keep a wider choice until we know which journeys have a return.
-        let cap = if kind == PlanKind::Outbound { 2 * limit } else { limit };
+        let cap = kind.candidate_cap(limit);
         let window_s = request.search_window().map_err(ApiError::invalid_request)?;
         let access_m: f64 = request.access_limit().map_err(ApiError::invalid_request)?.into();
         let walk_mps = request.walk_speed().map_err(ApiError::invalid_request)?;
@@ -1238,7 +1257,11 @@ impl Planner {
         // Without a direct walk, look for the next departure even if it
         // is hours away. Share the horizon of the last start so an empty
         // timetable needs only one final extension.
-        let last_start = later.last().copied().unwrap_or(start);
+        let mut upper = match asked.kind {
+            PlanKind::EarlierReturn(span) => Some(start + span - 1),
+            _ => None,
+        };
+        let last_start = upper.or_else(|| later.last().copied()).unwrap_or(start);
         let end = match direct {
             Some(_) => window_end + span_s + (last_start - start),
             None => last_start + LAST_BOARDING_S,
@@ -1267,7 +1290,9 @@ impl Planner {
             segments: Segments::new(),
         };
         let mut searching = self.searches(request, p, &p.access, &p.egress);
-        for at in std::iter::once(start).chain(later.iter().copied()) {
+        let mut later = later.iter().copied();
+        let mut at = start;
+        loop {
             let times = Times {
                 start: at,
                 window_end: window_end + (at - start),
@@ -1282,10 +1307,26 @@ impl Planner {
             }
             self.transit_search(asked, times, p, direct, &mut searching, &mut found, pg, stats)
                 .await?;
-            // Without a walk or shared vehicles, an exhaustive search from
-            // this time also rules out all later departures.
-            if direct.is_none() && p.sharing.is_none() && found.selection.journeys.is_empty() {
-                break;
+            if let Some(last) = upper.as_mut() {
+                // A return at t can serve any earlier start. Bisect the remaining
+                // interval to avoid scanning every departure on a busy line.
+                // At most 16 bisections cover a window of 43,200 seconds.
+                let times = found.journeys().map(|j| j.departure).filter(|&t| t <= *last);
+                let Some(best) = times.max() else { break };
+                if best < at {
+                    *last = at - 1;
+                }
+                if best >= *last {
+                    break;
+                }
+                at = best + (*last - best + 1) / 2;
+            } else {
+                // An exhaustive search with no service also rules out later starts.
+                if direct.is_none() && p.sharing.is_none() && found.selection.journeys.is_empty() {
+                    break;
+                }
+                let Some(next) = later.next() else { break };
+                at = next;
             }
         }
         Ok(Some(found))
@@ -1675,7 +1716,11 @@ impl Planner {
         let mut held: Vec<Held> = Vec::new();
         let mut hidden: Vec<Hidden> = Vec::new();
         let (mut departure, mut searches, mut is_beyond) = (start, 0, false);
-        while walks && searches < MAX_SEARCHES * cap {
+        let budget = match asked.kind {
+            PlanKind::EarlierReturn(_) => 1,
+            _ => MAX_SEARCHES * cap,
+        };
+        while walks && searches < budget {
             let is_first = searches == 0;
             let next = hidden.pop();
             let is_later = next.is_none();
@@ -2277,12 +2322,12 @@ impl Planner {
             let mut assembled = self.assembler(asked, prepared, found);
             let walked = found.selection.journeys.iter();
             itineraries.extend(walked.filter_map(|j| assembled(j, Some(WayLegs::new()))));
-            drop_copies(&mut itineraries);
-            // The search went on for those that could be copies.
-            itineraries.truncate(asked.cap);
+            asked.select_itineraries(&mut itineraries);
             let fed = found.fed.iter().map(|f| (&f.journey, self.rental_legs(asked, f)));
             itineraries.extend(fed.filter_map(|(j, legs)| assembled(j, Some(legs))));
-            drop_copies(&mut itineraries);
+            if asked.kind == PlanKind::OneWay {
+                drop_copies(&mut itineraries);
+            }
         }
         if let Some(Sharing { when, .. }) = &prepared.sharing {
             let street = request.walk_steps.then_some(&*self.street);
@@ -2328,8 +2373,7 @@ impl Planner {
                 Some(Itinerary { vehicle_use: Some(*vehicle_use), ..assembled(journey, legs)? })
             });
             let mut with_it: Vec<Itinerary> = with_it.collect();
-            drop_copies(&mut with_it);
-            with_it.truncate(asked.cap);
+            asked.select_itineraries(&mut with_it);
             itineraries.append(&mut with_it);
         }
         itineraries.extend(without_transit);

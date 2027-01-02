@@ -421,3 +421,129 @@ async fn each_outbound_gets_its_own_inclusive_return_window() {
         assert_eq!(minutes.collect::<Vec<_>>(), [0, 10, 20, 30]);
     }
 }
+
+#[tokio::test]
+async fn the_last_return_can_require_arriving_well_before_the_deadline() {
+    // The six latest arrivals, from 08:04 to 08:54, all miss the last bus.
+    let (_graph, mut client) = mock_client(shuttle(8 * 3600 + 54 * 60, 1)).await;
+    let ask = PlanRequest { arrive_by: true, ..request("08:54") };
+    let trip = plan(&mut client, round(ask, 3600)).await;
+    assert!(!trip.groups.is_empty() && trip.warnings.is_empty());
+    assert_eq!(trip.groups[0].outbound.as_ref().unwrap().arrival, "2026-12-16T07:54:00+01:00");
+    assert_eq!(trip.groups[0].returns[0].departure, "2026-12-16T08:54:00+01:00");
+    let short = PlanRequest { arrive_by: true, search_window_s: Some(1800), ..request("08:54") };
+    let trip = plan(&mut client, round(short, 3600)).await;
+    assert!(trip.outbound_found && trip.groups.is_empty());
+}
+
+#[tokio::test]
+async fn choose_a_copy_of_the_same_train_only_after_checking_the_stay() {
+    let stops = [("A", A[1], A[0]), ("B", B[1], B[0])];
+    let local = load_feed(
+        "local-rail",
+        &stops,
+        &["L"],
+        &[
+            ("L,ALL,O1,,1,", &[("A", "09:50:00"), ("B", "10:00:00")]),
+            ("L,ALL,O2,,2,", &[("A", "09:52:00"), ("B", "10:02:00")]),
+            ("L,ALL,L,,101,", &[("B", "11:01:00"), ("A", "11:11:00")]),
+        ],
+    );
+    let national = load_feed(
+        "national-rail",
+        &stops,
+        &["N"],
+        &[("N,ALL,N,,101,", &[("B", "11:02:00"), ("A", "11:12:00")])],
+    );
+    let mut client = client(&[
+        ("local-rail", serve(graph(local)).await),
+        ("national-rail", serve(graph(national)).await),
+    ])
+    .await;
+    let trip = plan(&mut client, round(request("09:50"), 3600)).await;
+    let trains = trip.groups.iter().map(|g| {
+        assert_eq!(g.returns.len(), 1);
+        (ride(g.outbound.as_ref().unwrap()).trip_id(), ride(&g.returns[0]).trip_id())
+    });
+    assert_eq!(trains.collect::<Vec<_>>(), [("O1", "L"), ("O2", "N")]);
+}
+
+#[tokio::test]
+async fn reusing_time_bounds_keeps_the_same_outbounds_and_returns() {
+    let graph = spawn(shuttle(7 * 3600 + 1500, 18)).await;
+    let mut config = config(&[("bus-a", graph.url())], town_path());
+    let ask = round(PlanRequest { max_itineraries: Some(5), ..request("06:00") }, 3600);
+    config.params.large_search = usize::MAX;
+    let mut full = Client::new(connect(tm_core::app(start_core(config.clone()).await)).await);
+    let expected = plan(&mut full, ask.clone()).await;
+    assert_eq!(expected.groups.len(), 5);
+    config.params.large_search = 0;
+    let mut bounded = Client::new(connect(tm_core::app(start_core(config).await)).await);
+    assert_eq!(plan(&mut bounded, ask).await, expected);
+}
+
+#[tokio::test]
+async fn an_earlier_arrival_can_avoid_waiting_for_tomorrows_first_return() {
+    let mut data = shuttle(8 * 3600 + 54 * 60, 1);
+    data.feed.valid_to = "2026-12-17".parse().unwrap();
+    let (_graph, mut client) = mock_client(data).await;
+    let ask = PlanRequest { arrive_by: true, ..request("08:54") };
+    let trip = plan(&mut client, round(ask, 3600)).await;
+    assert_eq!(trip.groups[0].returns[0].departure, "2026-12-16T08:54:00+01:00");
+}
+
+#[tokio::test]
+async fn the_earlier_copy_of_an_outbound_can_be_the_only_one_with_a_return() {
+    let stops = [("A", A[1], A[0]), ("B", B[1], B[0])];
+    let local = load_feed(
+        "local-rail",
+        &stops,
+        &["L"],
+        &[
+            ("L,ALL,late,,101,", &[("A", "09:52:00"), ("B", "10:02:00")]),
+            ("L,ALL,back,,102,", &[("B", "11:00:00"), ("A", "11:10:00")]),
+        ],
+    );
+    let national = load_feed(
+        "national-rail",
+        &stops,
+        &["N"],
+        &[("N,ALL,early,,101,", &[("A", "09:50:00"), ("B", "10:00:00")])],
+    );
+    let mut client = client(&[
+        ("local-rail", serve(graph(local)).await),
+        ("national-rail", serve(graph(national)).await),
+    ])
+    .await;
+    let ask = PlanRequest { departure: "2027-12-31T09:50".into(), ..request("09:50") };
+    let trip = plan(&mut client, round(ask.clone(), 3600)).await;
+    assert_eq!(trip.groups.len(), 1);
+    assert_eq!(ride(trip.groups[0].outbound.as_ref().unwrap()).trip_id(), "early");
+    let both = plan(&mut client, round(ask, 3000)).await;
+    assert_eq!(both.groups.len(), 1);
+}
+
+#[tokio::test]
+async fn earlier_return_probes_skip_departures_before_the_first_outbound_can_arrive() {
+    // Service to B starts at 07:50. Many returns run before anyone from A
+    // can finish a one-hour stay. Only the last one works.
+    let mut data = shuttle(6 * 3600 + 54 * 60, 13);
+    data.patterns[0].trips.drain(..11);
+    let (_graph, mut client) = mock_client(data).await;
+    let ask = PlanRequest { arrive_by: true, ..request("08:54") };
+    let trip = plan(&mut client, round(ask, 3600)).await;
+    assert_eq!(trip.groups.len(), 1);
+    assert_eq!(trip.groups[0].outbound.as_ref().unwrap().arrival, "2026-12-16T07:54:00+01:00");
+    assert_eq!(trip.groups[0].returns[0].departure, "2026-12-16T08:54:00+01:00");
+}
+
+#[tokio::test]
+async fn the_earlier_return_search_can_begin_before_the_first_day_of_service() {
+    let mut data = shuttle(8 * 3600 + 54 * 60, 1);
+    data.feed.valid_from = data.feed.valid_to;
+    let (_graph, mut client) = mock_client(data).await;
+    let ask = PlanRequest { arrive_by: true, search_window_s: Some(43200), ..request("08:54") };
+    let trip = plan(&mut client, round(ask, 3600)).await;
+    assert_eq!(trip.groups[0].outbound.as_ref().unwrap().arrival, "2026-12-16T07:54:00+01:00");
+    assert!(trip.warnings.is_empty());
+}
