@@ -39,8 +39,9 @@ A **place** groups stops that represent the same station or stop. A **pattern** 
 | `same_train` | Identifies duplicate trains across feeds or versions for departure lists, alternative departures and itineraries. |
 | `mock_graph` | Serves in-memory fixtures for tests and `tm-mock-graph`. Use `set_wire` to simulate a different graph protocol version. |
 | `plan`, `planner` | Parse departure times, manage the service clock, coordinate `/plan`, select and assemble itineraries, fetch graph snapshots and run `Planner::build` on the shared street network. |
+| `planner::round_trip` | Groups searches for the journey home and ranks [round trips](../docs/internals/search.md#round-trips). |
 | `serve` | Serves HTTP/1.1 and h2c on one port, limits requests per connection, closes unresponsive connections and handles graceful shutdown. |
-| `limit` | Bounds concurrent `/plan` searches, queue length and total request time. A stalled search releases its slot while it waits. |
+| `limit` | Bounds concurrent journey searches, queue length and total request time. A stalled search releases its slot while it waits. |
 | `metrics` | Counts responses and serves metrics on `TM_METRICS_ADDR`. Each scrape also retrieves graph metrics. |
 | `registry` | Tracks static and registered graphs by `feed_id`, including states, snapshots and `graphs_version`. A single worker builds and publishes planner generations. |
 | `grpc` | Serves gRPC and gRPC-web on the HTTP port. `mod` configures services and reflection. `planner` implements `PlannerService` with `RefreshItinerary` in `refresh`. `mobility`, `sharing` and `realtime` implement `MobilityService`, `SharingService` and `RealtimeService`. The latter caches graph responses for 10 s and invalidates cached data when the timetable changes. `convert` maps contract types to proto messages. |
@@ -365,6 +366,7 @@ Requests ranged from 87 to 314 bytes. On the same graphs, three runs covering 54
 - `tests/grpc_api.rs` exercises native gRPC and gRPC-web over a real socket. `tests/grpc_mobility.rs` paginates mobility lists across three graph services with small feeds and checks departures at night, across daylight saving time transitions and during a graph outage.
 - `tests/stop_search.rs` finds places by name, municipality, area and stop. `tests/grpc_realtime.rs` compares plans before and after a delay.
 - `tests/grpc_live_journey.rs` follows an itinerary through delays, cancellations, skipped stops and a graph outage, and plans from on board.
+- `tests/plan_round_trip.rs` checks minimum stays, return choices, timetable reuse and partial failures. The vehicle tests below also cover round trips.
 - `tests/times_of_places.rs` checks local offsets for a coach serving stops in three time zones with a UTC feed.
 - `tests/same_train.rs` covers a train in two feeds and two versions, with and without real-time data and with the traveller on board. A distinct train shares the same number.
 

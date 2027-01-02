@@ -9,7 +9,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 const protoDir = join(here, '../../proto/transitmesh/v1')
 
 const GROUPS = [
-  { id: 'plan', name: 'Plan a journey', methods: ['Plan'] },
+  { id: 'plan', name: 'Plan a journey', methods: ['Plan', 'PlanRoundTrip'] },
   { id: 'journey', name: 'Refresh an itinerary', methods: ['RefreshItinerary'] },
   { id: 'places', name: 'Stops and places', methods: ['SearchStops', 'ListPlacesInBbox', 'GetPlaces', 'GetStop', 'ListStopsInBbox', 'ListStops'] },
   { id: 'departures', name: 'Departures and trips', methods: ['ListDepartures', 'GetTrip', 'ListRoutes', 'ListRouteTrips', 'ListTrips'] },

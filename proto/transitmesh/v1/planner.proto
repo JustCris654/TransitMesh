@@ -19,6 +19,9 @@ service PlannerService {
   // covers the date. The message lists the validity periods of those feeds. If both
   // qualify, it reports only the one whose last timetable expires first.
   rpc Plan(PlanRequest) returns (PlanResponse);
+  // Finds and ranks complete round trips. Each outbound journey comes with a
+  // choice of returns that allow at least the requested time at the destination.
+  rpc PlanRoundTrip(PlanRoundTripRequest) returns (PlanRoundTripResponse);
   // Updates ride times, checks connections and optionally lists alternative
   // departures for a selected itinerary. The core runs no new journey search.
   //
@@ -101,6 +104,40 @@ message PlanRequest {
   // unchanged. No itinerary combines a shared vehicle with the traveller's own
   // vehicle.
   OwnVehicle own_vehicle = 17;
+}
+
+// A round trip starts and ends at the same origin.
+message PlanRoundTripRequest {
+  // Required. The time and `arrive_by` apply to the outbound journey. The core
+  // swaps coordinates and places for the return, searches forward and applies
+  // the travel preferences to both directions. `max_itineraries` limits both
+  // the number of groups and the number of returns per group.
+  // Start at the origin with any private vehicle. `on_board` and
+  // `OwnVehicle.parked_at` are invalid for a round trip.
+  PlanRequest outbound = 1;
+  // Positive elapsed seconds between arrival at the destination, after the
+  // last walk, and departure from it, before the first walk back.
+  uint32 minimum_stay_s = 2;
+}
+
+// Ranked options for the complete outing.
+message PlanRoundTripResponse {
+  // Best combination first. Empty if the search found no complete round trip.
+  repeated RoundTripGroup groups = 1;
+  // Problems affecting either direction. Results may be incomplete.
+  repeated PlanWarning warnings = 2;
+  // True if the search found an outbound journey, even when it found no
+  // compatible return. Check `warnings` before reporting a lack of service.
+  bool outbound_found = 3;
+}
+
+// One outbound journey and its compatible returns.
+message RoundTripGroup {
+  Itinerary outbound = 1;
+  // At least one, recommended return first. Subtract the outbound arrival
+  // from each return departure to obtain the stay. A private vehicle must
+  // travel home with its owner, from the same parking spot if parked.
+  repeated Itinerary returns = 2;
 }
 
 // The traveller's bicycle, kick scooter or car and the permitted uses for this

@@ -18,7 +18,7 @@ import type { Message, UnknownEnum } from "@bufbuild/protobuf";
  * Describes the file transitmesh/v1/planner.proto.
  */
 export const file_transitmesh_v1_planner: GenFile = /*@__PURE__*/
-  fileDesc("Chx0cmFuc2l0bWVzaC92MS9wbGFubmVyLnByb3RvEg50cmFuc2l0bWVzaC52MSKlBQoLUGxhblJlcXVlc3QSJAoEZnJvbRgBIAEoCzIWLnRyYW5zaXRtZXNoLnYxLkxhdExvbhIiCgJ0bxgCIAEoCzIWLnRyYW5zaXRtZXNoLnYxLkxhdExvbhIRCglkZXBhcnR1cmUYAyABKAkSHAoPbWF4X2l0aW5lcmFyaWVzGAQgASgNSACIAQESHAoPc2VhcmNoX3dpbmRvd19zGAUgASgNSAGIAQESGQoMbWF4X2FjY2Vzc19tGAYgASgNSAKIAQESEQoJYXJyaXZlX2J5GAcgASgIEisKDXNoYXJpbmdfbW9kZXMYCCADKA4yFC50cmFuc2l0bWVzaC52MS5Nb2RlEhoKDW1heF90cmFuc2ZlcnMYCSABKA1IA4gBARIpCgthdm9pZF9tb2RlcxgKIAMoDjIULnRyYW5zaXRtZXNoLnYxLk1vZGUSGwoOd2Fsa19zcGVlZF9tcHMYCyABKAFIBIgBARIYChBsZWdfYWx0ZXJuYXRpdmVzGAwgASgIEhIKCndhbGtfc3RlcHMYDSABKAgSKQoIb25fYm9hcmQYDiABKAsyFy50cmFuc2l0bWVzaC52MS5PbkJvYXJkEisKCmZyb21fcGxhY2UYDyABKAsyFy50cmFuc2l0bWVzaC52MS5TdG9wUmVmEikKCHRvX3BsYWNlGBAgASgLMhcudHJhbnNpdG1lc2gudjEuU3RvcFJlZhIvCgtvd25fdmVoaWNsZRgRIAEoCzIaLnRyYW5zaXRtZXNoLnYxLk93blZlaGljbGVCEgoQX21heF9pdGluZXJhcmllc0ISChBfc2VhcmNoX3dpbmRvd19zQg8KDV9tYXhfYWNjZXNzX21CEAoOX21heF90cmFuc2ZlcnNCEQoPX3dhbGtfc3BlZWRfbXBzIqgCCgpPd25WZWhpY2xlEiIKBG1vZGUYASABKA4yFC50cmFuc2l0bWVzaC52MS5Nb2RlEiwKBHVzZXMYAiADKA4yHi50cmFuc2l0bWVzaC52MS5Pd25WZWhpY2xlLlVzZRIpCglwYXJrZWRfYXQYAyABKAsyFi50cmFuc2l0bWVzaC52MS5MYXRMb24SFwoKcGFya2luZ19pZBgEIAEoCUgAiAEBEhcKCm1heF9yaWRlX3MYBSABKA1IAYgBASJNCgNVc2USEwoPVVNFX1VOU1BFQ0lGSUVEEAASEQoNVVNFX1dIT0xFX1dBWRABEgwKCFVTRV9QQVJLEAISEAoMVVNFX09OX0JPQVJEEANCDQoLX3BhcmtpbmdfaWRCDQoLX21heF9yaWRlX3MiVQoHT25Cb2FyZBIPCgdmZWVkX2lkGAEgASgJEg8KB3RyaXBfaWQYAiABKAkSFAoMc2VydmljZV9kYXRlGAMgASgJEhIKCm5leHRfaW5kZXgYBCABKA0imQEKDFBsYW5SZXNwb25zZRIuCgtpdGluZXJhcmllcxgBIAMoCzIZLnRyYW5zaXRtZXNoLnYxLkl0aW5lcmFyeRIqCgZ0aW1pbmcYAiABKAsyGi50cmFuc2l0bWVzaC52MS5QbGFuVGltaW5nEi0KCHdhcm5pbmdzGAMgAygLMhsudHJhbnNpdG1lc2gudjEuUGxhbldhcm5pbmcixwEKC1BsYW5XYXJuaW5nEi4KBGNvZGUYASABKA4yIC50cmFuc2l0bWVzaC52MS5QbGFuV2FybmluZy5Db2RlEhQKB2ZlZWRfaWQYAiABKAlIAIgBARIPCgdtZXNzYWdlGAMgASgJIlUKBENvZGUSFAoQQ09ERV9VTlNQRUNJRklFRBAAEhoKFkNPREVfR1JBUEhfVU5BVkFJTEFCTEUQARIbChdDT0RFX0dSQVBIX09VVF9PRl9SQU5HRRACQgoKCF9mZWVkX2lkIscBCglJdGluZXJhcnkSEQoJZGVwYXJ0dXJlGAEgASgJEg8KB2Fycml2YWwYAiABKAkSEgoKZHVyYXRpb25fcxgDIAEoDRIRCgl0cmFuc2ZlcnMYBCABKA0SFwoPd2Fsa19kaXN0YW5jZV9tGAUgASgNEiEKBGxlZ3MYBiADKAsyEy50cmFuc2l0bWVzaC52MS5MZWcSMwoLdmVoaWNsZV91c2UYByABKA4yHi50cmFuc2l0bWVzaC52MS5Pd25WZWhpY2xlLlVzZSKoCAoDTGVnEiIKBG1vZGUYASABKA4yFC50cmFuc2l0bWVzaC52MS5Nb2RlEiMKBGZyb20YAiABKAsyFS50cmFuc2l0bWVzaC52MS5QbGFjZRIhCgJ0bxgDIAEoCzIVLnRyYW5zaXRtZXNoLnYxLlBsYWNlEhEKCWRlcGFydHVyZRgEIAEoCRIPCgdhcnJpdmFsGAUgASgJEhIKCmR1cmF0aW9uX3MYBiABKA0SEgoKZGlzdGFuY2VfbRgHIAEoDRIqCghnZW9tZXRyeRgIIAEoCzIYLnRyYW5zaXRtZXNoLnYxLlBvbHlsaW5lEhQKB2ZlZWRfaWQYCSABKAlIAIgBARIUCgd0cmlwX2lkGAogASgJSAGIAQESFQoIaGVhZHNpZ24YCyABKAlIAogBARIkCgVyb3V0ZRgMIAEoCzIVLnRyYW5zaXRtZXNoLnYxLlJvdXRlEjQKEmludGVybWVkaWF0ZV9zdG9wcxgNIAMoCzIYLnRyYW5zaXRtZXNoLnYxLlN0b3BDYWxsEjUKDnJlYWx0aW1lX3N0YXRlGA4gASgOMh0udHJhbnNpdG1lc2gudjEuUmVhbHRpbWVTdGF0ZRIgChNzY2hlZHVsZWRfZGVwYXJ0dXJlGA8gASgJSAOIAQESHgoRc2NoZWR1bGVkX2Fycml2YWwYECABKAlIBIgBARIlCgZhbGVydHMYESADKAsyFS50cmFuc2l0bWVzaC52MS5BbGVydBItCgZyZW50YWwYEiABKAsyHS50cmFuc2l0bWVzaC52MS5SZW50YWxWZWhpY2xlEhkKDHNlcnZpY2VfZGF0ZRgTIAEoCUgFiAEBEjQKDGFsdGVybmF0aXZlcxgUIAMoCzIeLnRyYW5zaXRtZXNoLnYxLkxlZ0FsdGVybmF0aXZlEhQKDHRpZ2h0X2NoYW5nZRgVIAEoCBInCgVzdGVwcxgWIAMoCzIYLnRyYW5zaXRtZXNoLnYxLldhbGtTdGVwEhcKCmZyb21faW5kZXgYFyABKA1IBogBARIVCgh0b19pbmRleBgYIAEoDUgHiAEBEh0KFWdlb21ldHJ5X2ZvbGxvd3NfbGluZRgZIAEoCBIcCg90cmlwX3Nob3J0X25hbWUYGiABKAlICIgBARIsCgtvd25fdmVoaWNsZRgbIAEoCzIXLnRyYW5zaXRtZXNoLnYxLk93blJpZGUSEAoIYmljeWNsZXMYHCABKAhCCgoIX2ZlZWRfaWRCCgoIX3RyaXBfaWRCCwoJX2hlYWRzaWduQhYKFF9zY2hlZHVsZWRfZGVwYXJ0dXJlQhQKEl9zY2hlZHVsZWRfYXJyaXZhbEIPCg1fc2VydmljZV9kYXRlQg0KC19mcm9tX2luZGV4QgsKCV90b19pbmRleEISChBfdHJpcF9zaG9ydF9uYW1lIo4BCgdPd25SaWRlEg4KBnRha2VfcxgBIAEoDRIPCgdsZWF2ZV9zGAIgASgNEi8KBnB1c2hlZBgDIAMoCzIfLnRyYW5zaXRtZXNoLnYxLk93blJpZGUuU3RyZXRjaBoxCgdTdHJldGNoEhMKC3N0YXJ0X2luZGV4GAEgASgNEhEKCWVuZF9pbmRleBgCIAEoDSLpCAoIV2Fsa1N0ZXASMwoIbWFuZXV2ZXIYASABKA4yIS50cmFuc2l0bWVzaC52MS5XYWxrU3RlcC5NYW5ldXZlchI1CglkaXJlY3Rpb24YAiABKA4yIi50cmFuc2l0bWVzaC52MS5XYWxrU3RlcC5EaXJlY3Rpb24SEwoLc3RhcnRfaW5kZXgYAyABKA0SEgoKZGlzdGFuY2VfbRgEIAEoDRItCgN3YXkYBSABKA4yIC50cmFuc2l0bWVzaC52MS5XYWxrU3RlcC5XYXlLaW5kEhEKBG5hbWUYBiABKAlIAIgBARI4CgtuYW1lX3NvdXJjZRgHIAEoDjIjLnRyYW5zaXRtZXNoLnYxLldhbGtTdGVwLk5hbWVTb3VyY2USGwoOY3Jvc3NlZF9zdHJlZXQYCCABKAlIAYgBARIWCg50cmFmZmljX2xpZ2h0cxgJIAEoCCL+AQoITWFuZXV2ZXISGAoUTUFORVVWRVJfVU5TUEVDSUZJRUQQABITCg9NQU5FVVZFUl9ERVBBUlQQARIRCg1NQU5FVVZFUl9UVVJOEAISFQoRTUFORVVWRVJfQ09OVElOVUUQAxISCg5NQU5FVVZFUl9DUk9TUxAEEhcKE01BTkVVVkVSX1JPVU5EQUJPVVQQBRITCg9NQU5FVVZFUl9TVEFJUlMQBhIVChFNQU5FVVZFUl9FTEVWQVRPUhAHEhMKD01BTkVVVkVSX0JSSURHRRAIEhYKEk1BTkVVVkVSX1VOREVSUEFTUxAJEhMKD01BTkVVVkVSX0FSUklWRRAKItMBCglEaXJlY3Rpb24SGQoVRElSRUNUSU9OX1VOU1BFQ0lGSUVEEAASFgoSRElSRUNUSU9OX1NUUkFJR0hUEAESGQoVRElSRUNUSU9OX1NMSUdIVF9MRUZUEAISEgoORElSRUNUSU9OX0xFRlQQAxIYChRESVJFQ1RJT05fU0hBUlBfTEVGVBAEEhoKFkRJUkVDVElPTl9TTElHSFRfUklHSFQQBRITCg9ESVJFQ1RJT05fUklHSFQQBhIZChVESVJFQ1RJT05fU0hBUlBfUklHSFQQByLBAQoHV2F5S2luZBIYChRXQVlfS0lORF9VTlNQRUNJRklFRBAAEhMKD1dBWV9LSU5EX1NUUkVFVBABEh4KGldBWV9LSU5EX1BFREVTVFJJQU5fU1RSRUVUEAISEwoPV0FZX0tJTkRfU1FVQVJFEAMSFAoQV0FZX0tJTkRfRk9PVFdBWRAEEhUKEVdBWV9LSU5EX0NZQ0xFV0FZEAUSEQoNV0FZX0tJTkRfUEFUSBAGEhIKDldBWV9LSU5EX1NURVBTEAciYAoKTmFtZVNvdXJjZRIbChdOQU1FX1NPVVJDRV9VTlNQRUNJRklFRBAAEhMKD05BTUVfU09VUkNFX1dBWRABEiAKHE5BTUVfU09VUkNFX1NUUkVFVF9BTE9OR1NJREUQAkIHCgVfbmFtZUIRCg9fY3Jvc3NlZF9zdHJlZXQi9wQKDkxlZ0FsdGVybmF0aXZlEiMKBGZyb20YASABKAsyFS50cmFuc2l0bWVzaC52MS5QbGFjZRIhCgJ0bxgCIAEoCzIVLnRyYW5zaXRtZXNoLnYxLlBsYWNlEhEKCWRlcGFydHVyZRgDIAEoCRIPCgdhcnJpdmFsGAQgASgJEiQKBXJvdXRlGAUgASgLMhUudHJhbnNpdG1lc2gudjEuUm91dGUSDwoHdHJpcF9pZBgGIAEoCRIZCgxzZXJ2aWNlX2RhdGUYByABKAlIAIgBARIVCghoZWFkc2lnbhgIIAEoCUgBiAEBEhkKEWtlZXBzX2Nvbm5lY3Rpb25zGAkgASgIEhwKD3RyaXBfc2hvcnRfbmFtZRgKIAEoCUgCiAEBEhIKCmZyb21faW5kZXgYCyABKA0SEAoIdG9faW5kZXgYDCABKA0SGQoMd2Fsa19hZnRlcl9zGA0gASgNSAOIAQESNQoOcmVhbHRpbWVfc3RhdGUYDiABKA4yHS50cmFuc2l0bWVzaC52MS5SZWFsdGltZVN0YXRlEiAKE3NjaGVkdWxlZF9kZXBhcnR1cmUYDyABKAlIBIgBARIeChFzY2hlZHVsZWRfYXJyaXZhbBgQIAEoCUgFiAEBEhoKDXdhbGtfYmVmb3JlX3MYESABKA1IBogBAUIPCg1fc2VydmljZV9kYXRlQgsKCV9oZWFkc2lnbkISChBfdHJpcF9zaG9ydF9uYW1lQg8KDV93YWxrX2FmdGVyX3NCFgoUX3NjaGVkdWxlZF9kZXBhcnR1cmVCFAoSX3NjaGVkdWxlZF9hcnJpdmFsQhAKDl93YWxrX2JlZm9yZV9zIsUBCgVQbGFjZRIMCgRuYW1lGAEgASgJEgsKA2xhdBgCIAEoARILCgNsb24YAyABKAESFAoHZmVlZF9pZBgEIAEoCUgAiAEBEhQKB3N0b3BfaWQYBSABKAlIAYgBARIXCgpzdGF0aW9uX2lkGAYgASgJSAKIAQESKAoHcGFya2luZxgHIAEoCzIXLnRyYW5zaXRtZXNoLnYxLlBhcmtpbmdCCgoIX2ZlZWRfaWRCCgoIX3N0b3BfaWRCDQoLX3N0YXRpb25faWQiiwMKB1BhcmtpbmcSFwoKcGFya2luZ19pZBgBIAEoCUgAiAEBEioKBGtpbmQYAiABKA4yHC50cmFuc2l0bWVzaC52MS5QYXJraW5nLktpbmQSFAoHY292ZXJlZBgDIAEoCEgBiAEBEhcKCnN1cGVydmlzZWQYBCABKAhIAogBARIQCgNmZWUYBSABKAhIA4gBARIVCghjYXBhY2l0eRgGIAEoDUgEiAEBEhoKDW9wZW5pbmdfaG91cnMYByABKAlIBYgBASJ2CgRLaW5kEhQKEEtJTkRfVU5TUEVDSUZJRUQQABIYChRLSU5EX0JJQ1lDTEVfUEFSS0lORxABEhYKEktJTkRfUEFSS19BTkRfUklERRACEhEKDUtJTkRfQ0FSX1BBUksQAxITCg9LSU5EX05PTkVfS05PV04QBEINCgtfcGFya2luZ19pZEIKCghfY292ZXJlZEINCgtfc3VwZXJ2aXNlZEIGCgRfZmVlQgsKCV9jYXBhY2l0eUIQCg5fb3BlbmluZ19ob3VycyKeAQoIU3RvcENhbGwSDwoHc3RvcF9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEgsKA2xhdBgDIAEoARILCgNsb24YBCABKAESDwoHYXJyaXZhbBgFIAEoCRIRCglkZXBhcnR1cmUYBiABKAkSNQoOcmVhbHRpbWVfc3RhdGUYByABKA4yHS50cmFuc2l0bWVzaC52MS5SZWFsdGltZVN0YXRlIpkBCgpQbGFuVGltaW5nEhAKCHRvdGFsX21zGAEgASgNEhAKCGdyYXBoX21zGAIgASgNEhUKDWdyYXBoX3dhbGxfbXMYAyABKA0SEwoLZ3JhcGhfY2FsbHMYBCABKA0SDgoGcm91bmRzGAUgASgNEisKBmdyYXBocxgGIAMoCzIbLnRyYW5zaXRtZXNoLnYxLkdyYXBoVGltaW5nItUCCgtHcmFwaFRpbWluZxIPCgdmZWVkX2lkGAEgASgJEi4KBHJvbGUYAiABKA4yIC50cmFuc2l0bWVzaC52MS5HcmFwaFRpbWluZy5Sb2xlEjIKBnN0YXR1cxgDIAEoDjIiLnRyYW5zaXRtZXNoLnYxLkdyYXBoVGltaW5nLlN0YXR1cxINCgVjYWxscxgEIAEoDRIKCgJtcxgFIAEoDSJACgRSb2xlEhQKEFJPTEVfVU5TUEVDSUZJRUQQABIRCg1ST0xFX0VORFBPSU5UEAESDwoLUk9MRV9CUklER0UQAiJ0CgZTdGF0dXMSFgoSU1RBVFVTX1VOU1BFQ0lGSUVEEAASDwoLU1RBVFVTX1VTRUQQARIVChFTVEFUVVNfTk9fU0VSVklDRRACEhcKE1NUQVRVU19PVVRfT0ZfUkFOR0UQAxIRCg1TVEFUVVNfRkFJTEVEEAQiygIKF1JlZnJlc2hJdGluZXJhcnlSZXF1ZXN0EiwKBXJpZGVzGAEgAygLMh0udHJhbnNpdG1lc2gudjEuSXRpbmVyYXJ5UmlkZRIQCghyZWFkeV9hdBgCIAEoCRIUCgxhbHRlcm5hdGl2ZXMYAyABKAgSKQoLYXZvaWRfbW9kZXMYBCADKA4yFC50cmFuc2l0bWVzaC52MS5Nb2RlEhsKDndhbGtfc3BlZWRfbXBzGAUgASgBSACIAQESIgoCdG8YBiABKAsyFi50cmFuc2l0bWVzaC52MS5MYXRMb24SKQoIdG9fcGxhY2UYByABKAsyFy50cmFuc2l0bWVzaC52MS5TdG9wUmVmEi8KC293bl92ZWhpY2xlGAggASgLMhoudHJhbnNpdG1lc2gudjEuT3duVmVoaWNsZUIRCg9fd2Fsa19zcGVlZF9tcHMi1wEKDUl0aW5lcmFyeVJpZGUSDwoHZmVlZF9pZBgBIAEoCRIPCgd0cmlwX2lkGAIgASgJEhQKDHNlcnZpY2VfZGF0ZRgDIAEoCRISCgpmcm9tX2luZGV4GAQgASgNEhAKCHRvX2luZGV4GAUgASgNEhQKDHdhbGtfYWZ0ZXJfcxgGIAEoDRIZCgxmcm9tX3N0b3BfaWQYByABKAlIAIgBARIXCgp0b19zdG9wX2lkGAggASgJSAGIAQFCDwoNX2Zyb21fc3RvcF9pZEINCgtfdG9fc3RvcF9pZCKXAQoYUmVmcmVzaEl0aW5lcmFyeVJlc3BvbnNlEikKBXJpZGVzGAEgAygLMhoudHJhbnNpdG1lc2gudjEuUmlkZVVwZGF0ZRIUCgdhcnJpdmFsGAIgASgJSACIAQESGwoOcmVhbHRpbWVfYWdlX3MYAyABKA1IAYgBAUIKCghfYXJyaXZhbEIRCg9fcmVhbHRpbWVfYWdlX3Mi2wQKClJpZGVVcGRhdGUSLwoFc3RhdGUYASABKA4yIC50cmFuc2l0bWVzaC52MS5SaWRlVXBkYXRlLlN0YXRlEhYKCWRlcGFydHVyZRgCIAEoCUgAiAEBEhQKB2Fycml2YWwYAyABKAlIAYgBARIgChNzY2hlZHVsZWRfZGVwYXJ0dXJlGAQgASgJSAKIAQESHgoRc2NoZWR1bGVkX2Fycml2YWwYBSABKAlIA4gBARIpCgVzdG9wcxgGIAMoCzIaLnRyYW5zaXRtZXNoLnYxLlN0b3BVcGRhdGUSJQoGYWxlcnRzGAcgAygLMhUudHJhbnNpdG1lc2gudjEuQWxlcnQSMAoHdmVoaWNsZRgIIAEoCzIfLnRyYW5zaXRtZXNoLnYxLlZlaGljbGVQb3NpdGlvbhImCgZjaGFuZ2UYCSABKAsyFi50cmFuc2l0bWVzaC52MS5DaGFuZ2USNAoMYWx0ZXJuYXRpdmVzGAogAygLMh4udHJhbnNpdG1lc2gudjEuTGVnQWx0ZXJuYXRpdmUigQEKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASEwoPU1RBVEVfU0NIRURVTEVEEAESDgoKU1RBVEVfTElWRRACEhIKDlNUQVRFX0NBTkNFTEVEEAMSEQoNU1RBVEVfVU5LTk9XThAEEhUKEVNUQVRFX1VOQVZBSUxBQkxFEAVCDAoKX2RlcGFydHVyZUIKCghfYXJyaXZhbEIWChRfc2NoZWR1bGVkX2RlcGFydHVyZUIUChJfc2NoZWR1bGVkX2Fycml2YWwiwwEKClN0b3BVcGRhdGUSDwoHc3RvcF9pZBgBIAEoCRIPCgdhcnJpdmFsGAIgASgJEhYKCWRlcGFydHVyZRgDIAEoCUgAiAEBEjUKDnJlYWx0aW1lX3N0YXRlGAQgASgOMh0udHJhbnNpdG1lc2gudjEuUmVhbHRpbWVTdGF0ZRIRCgRuYW1lGAUgASgJSAGIAQESEQoEY29kZRgGIAEoCUgCiAEBQgwKCl9kZXBhcnR1cmVCBwoFX25hbWVCBwoFX2NvZGUipQEKBkNoYW5nZRIPCgdzcGFyZV9zGAEgASgFEi8KB3ZlcmRpY3QYAiABKA4yHi50cmFuc2l0bWVzaC52MS5DaGFuZ2UuVmVyZGljdCJZCgdWZXJkaWN0EhcKE1ZFUkRJQ1RfVU5TUEVDSUZJRUQQABIQCgxWRVJESUNUX1NBRkUQARIRCg1WRVJESUNUX1RJR0hUEAISEAoMVkVSRElDVF9MT1NUEAMiEAoOR2V0SW5mb1JlcXVlc3Qi2gEKD0dldEluZm9SZXNwb25zZRIpCgRiYm94GAEgASgLMhsudHJhbnNpdG1lc2gudjEuQm91bmRpbmdCb3gSEAoIdGltZXpvbmUYAiABKAkSIwoFZmVlZHMYAyADKAsyFC50cmFuc2l0bWVzaC52MS5GZWVkEhQKDGF0dHJpYnV0aW9ucxgEIAMoCRIZChF1bmF2YWlsYWJsZV9mZWVkcxgFIAMoCRI0Cgxvd25fdmVoaWNsZXMYBiADKAsyHi50cmFuc2l0bWVzaC52MS5Pd25WZWhpY2xlVXNlcyJiCg5Pd25WZWhpY2xlVXNlcxIiCgRtb2RlGAEgASgOMhQudHJhbnNpdG1lc2gudjEuTW9kZRIsCgR1c2VzGAIgAygOMh4udHJhbnNpdG1lc2gudjEuT3duVmVoaWNsZS5Vc2UihAIKBEZlZWQSDwoHZmVlZF9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEhIKCnZhbGlkX2Zyb20YAyABKAkSEAoIdmFsaWRfdG8YBCABKAkSKAoHbGljZW5jZRgFIAEoCzIXLnRyYW5zaXRtZXNoLnYxLkxpY2VuY2USKQoEYmJveBgGIAEoCzIbLnRyYW5zaXRtZXNoLnYxLkJvdW5kaW5nQm94EhIKCnN0b3BfY291bnQYByABKA0SIwoFbW9kZXMYCCADKA4yFC50cmFuc2l0bWVzaC52MS5Nb2RlEhcKD2Nvbm5lY3RlZF9mZWVkcxgJIAMoCRIQCghiaWN5Y2xlcxgKIAEoCDKGAgoOUGxhbm5lclNlcnZpY2USQQoEUGxhbhIbLnRyYW5zaXRtZXNoLnYxLlBsYW5SZXF1ZXN0GhwudHJhbnNpdG1lc2gudjEuUGxhblJlc3BvbnNlEmUKEFJlZnJlc2hJdGluZXJhcnkSJy50cmFuc2l0bWVzaC52MS5SZWZyZXNoSXRpbmVyYXJ5UmVxdWVzdBooLnRyYW5zaXRtZXNoLnYxLlJlZnJlc2hJdGluZXJhcnlSZXNwb25zZRJKCgdHZXRJbmZvEh4udHJhbnNpdG1lc2gudjEuR2V0SW5mb1JlcXVlc3QaHy50cmFuc2l0bWVzaC52MS5HZXRJbmZvUmVzcG9uc2ViBnByb3RvMw", [file_transitmesh_v1_common, file_transitmesh_v1_mobility, file_transitmesh_v1_realtime, file_transitmesh_v1_sharing]);
+  fileDesc("Chx0cmFuc2l0bWVzaC92MS9wbGFubmVyLnByb3RvEg50cmFuc2l0bWVzaC52MSKlBQoLUGxhblJlcXVlc3QSJAoEZnJvbRgBIAEoCzIWLnRyYW5zaXRtZXNoLnYxLkxhdExvbhIiCgJ0bxgCIAEoCzIWLnRyYW5zaXRtZXNoLnYxLkxhdExvbhIRCglkZXBhcnR1cmUYAyABKAkSHAoPbWF4X2l0aW5lcmFyaWVzGAQgASgNSACIAQESHAoPc2VhcmNoX3dpbmRvd19zGAUgASgNSAGIAQESGQoMbWF4X2FjY2Vzc19tGAYgASgNSAKIAQESEQoJYXJyaXZlX2J5GAcgASgIEisKDXNoYXJpbmdfbW9kZXMYCCADKA4yFC50cmFuc2l0bWVzaC52MS5Nb2RlEhoKDW1heF90cmFuc2ZlcnMYCSABKA1IA4gBARIpCgthdm9pZF9tb2RlcxgKIAMoDjIULnRyYW5zaXRtZXNoLnYxLk1vZGUSGwoOd2Fsa19zcGVlZF9tcHMYCyABKAFIBIgBARIYChBsZWdfYWx0ZXJuYXRpdmVzGAwgASgIEhIKCndhbGtfc3RlcHMYDSABKAgSKQoIb25fYm9hcmQYDiABKAsyFy50cmFuc2l0bWVzaC52MS5PbkJvYXJkEisKCmZyb21fcGxhY2UYDyABKAsyFy50cmFuc2l0bWVzaC52MS5TdG9wUmVmEikKCHRvX3BsYWNlGBAgASgLMhcudHJhbnNpdG1lc2gudjEuU3RvcFJlZhIvCgtvd25fdmVoaWNsZRgRIAEoCzIaLnRyYW5zaXRtZXNoLnYxLk93blZlaGljbGVCEgoQX21heF9pdGluZXJhcmllc0ISChBfc2VhcmNoX3dpbmRvd19zQg8KDV9tYXhfYWNjZXNzX21CEAoOX21heF90cmFuc2ZlcnNCEQoPX3dhbGtfc3BlZWRfbXBzIl0KFFBsYW5Sb3VuZFRyaXBSZXF1ZXN0Ei0KCG91dGJvdW5kGAEgASgLMhsudHJhbnNpdG1lc2gudjEuUGxhblJlcXVlc3QSFgoObWluaW11bV9zdGF5X3MYAiABKA0ijgEKFVBsYW5Sb3VuZFRyaXBSZXNwb25zZRIuCgZncm91cHMYASADKAsyHi50cmFuc2l0bWVzaC52MS5Sb3VuZFRyaXBHcm91cBItCgh3YXJuaW5ncxgCIAMoCzIbLnRyYW5zaXRtZXNoLnYxLlBsYW5XYXJuaW5nEhYKDm91dGJvdW5kX2ZvdW5kGAMgASgIImkKDlJvdW5kVHJpcEdyb3VwEisKCG91dGJvdW5kGAEgASgLMhkudHJhbnNpdG1lc2gudjEuSXRpbmVyYXJ5EioKB3JldHVybnMYAiADKAsyGS50cmFuc2l0bWVzaC52MS5JdGluZXJhcnkiqAIKCk93blZlaGljbGUSIgoEbW9kZRgBIAEoDjIULnRyYW5zaXRtZXNoLnYxLk1vZGUSLAoEdXNlcxgCIAMoDjIeLnRyYW5zaXRtZXNoLnYxLk93blZlaGljbGUuVXNlEikKCXBhcmtlZF9hdBgDIAEoCzIWLnRyYW5zaXRtZXNoLnYxLkxhdExvbhIXCgpwYXJraW5nX2lkGAQgASgJSACIAQESFwoKbWF4X3JpZGVfcxgFIAEoDUgBiAEBIk0KA1VzZRITCg9VU0VfVU5TUEVDSUZJRUQQABIRCg1VU0VfV0hPTEVfV0FZEAESDAoIVVNFX1BBUksQAhIQCgxVU0VfT05fQk9BUkQQA0INCgtfcGFya2luZ19pZEINCgtfbWF4X3JpZGVfcyJVCgdPbkJvYXJkEg8KB2ZlZWRfaWQYASABKAkSDwoHdHJpcF9pZBgCIAEoCRIUCgxzZXJ2aWNlX2RhdGUYAyABKAkSEgoKbmV4dF9pbmRleBgEIAEoDSKZAQoMUGxhblJlc3BvbnNlEi4KC2l0aW5lcmFyaWVzGAEgAygLMhkudHJhbnNpdG1lc2gudjEuSXRpbmVyYXJ5EioKBnRpbWluZxgCIAEoCzIaLnRyYW5zaXRtZXNoLnYxLlBsYW5UaW1pbmcSLQoId2FybmluZ3MYAyADKAsyGy50cmFuc2l0bWVzaC52MS5QbGFuV2FybmluZyLHAQoLUGxhbldhcm5pbmcSLgoEY29kZRgBIAEoDjIgLnRyYW5zaXRtZXNoLnYxLlBsYW5XYXJuaW5nLkNvZGUSFAoHZmVlZF9pZBgCIAEoCUgAiAEBEg8KB21lc3NhZ2UYAyABKAkiVQoEQ29kZRIUChBDT0RFX1VOU1BFQ0lGSUVEEAASGgoWQ09ERV9HUkFQSF9VTkFWQUlMQUJMRRABEhsKF0NPREVfR1JBUEhfT1VUX09GX1JBTkdFEAJCCgoIX2ZlZWRfaWQixwEKCUl0aW5lcmFyeRIRCglkZXBhcnR1cmUYASABKAkSDwoHYXJyaXZhbBgCIAEoCRISCgpkdXJhdGlvbl9zGAMgASgNEhEKCXRyYW5zZmVycxgEIAEoDRIXCg93YWxrX2Rpc3RhbmNlX20YBSABKA0SIQoEbGVncxgGIAMoCzITLnRyYW5zaXRtZXNoLnYxLkxlZxIzCgt2ZWhpY2xlX3VzZRgHIAEoDjIeLnRyYW5zaXRtZXNoLnYxLk93blZlaGljbGUuVXNlIqgICgNMZWcSIgoEbW9kZRgBIAEoDjIULnRyYW5zaXRtZXNoLnYxLk1vZGUSIwoEZnJvbRgCIAEoCzIVLnRyYW5zaXRtZXNoLnYxLlBsYWNlEiEKAnRvGAMgASgLMhUudHJhbnNpdG1lc2gudjEuUGxhY2USEQoJZGVwYXJ0dXJlGAQgASgJEg8KB2Fycml2YWwYBSABKAkSEgoKZHVyYXRpb25fcxgGIAEoDRISCgpkaXN0YW5jZV9tGAcgASgNEioKCGdlb21ldHJ5GAggASgLMhgudHJhbnNpdG1lc2gudjEuUG9seWxpbmUSFAoHZmVlZF9pZBgJIAEoCUgAiAEBEhQKB3RyaXBfaWQYCiABKAlIAYgBARIVCghoZWFkc2lnbhgLIAEoCUgCiAEBEiQKBXJvdXRlGAwgASgLMhUudHJhbnNpdG1lc2gudjEuUm91dGUSNAoSaW50ZXJtZWRpYXRlX3N0b3BzGA0gAygLMhgudHJhbnNpdG1lc2gudjEuU3RvcENhbGwSNQoOcmVhbHRpbWVfc3RhdGUYDiABKA4yHS50cmFuc2l0bWVzaC52MS5SZWFsdGltZVN0YXRlEiAKE3NjaGVkdWxlZF9kZXBhcnR1cmUYDyABKAlIA4gBARIeChFzY2hlZHVsZWRfYXJyaXZhbBgQIAEoCUgEiAEBEiUKBmFsZXJ0cxgRIAMoCzIVLnRyYW5zaXRtZXNoLnYxLkFsZXJ0Ei0KBnJlbnRhbBgSIAEoCzIdLnRyYW5zaXRtZXNoLnYxLlJlbnRhbFZlaGljbGUSGQoMc2VydmljZV9kYXRlGBMgASgJSAWIAQESNAoMYWx0ZXJuYXRpdmVzGBQgAygLMh4udHJhbnNpdG1lc2gudjEuTGVnQWx0ZXJuYXRpdmUSFAoMdGlnaHRfY2hhbmdlGBUgASgIEicKBXN0ZXBzGBYgAygLMhgudHJhbnNpdG1lc2gudjEuV2Fsa1N0ZXASFwoKZnJvbV9pbmRleBgXIAEoDUgGiAEBEhUKCHRvX2luZGV4GBggASgNSAeIAQESHQoVZ2VvbWV0cnlfZm9sbG93c19saW5lGBkgASgIEhwKD3RyaXBfc2hvcnRfbmFtZRgaIAEoCUgIiAEBEiwKC293bl92ZWhpY2xlGBsgASgLMhcudHJhbnNpdG1lc2gudjEuT3duUmlkZRIQCghiaWN5Y2xlcxgcIAEoCEIKCghfZmVlZF9pZEIKCghfdHJpcF9pZEILCglfaGVhZHNpZ25CFgoUX3NjaGVkdWxlZF9kZXBhcnR1cmVCFAoSX3NjaGVkdWxlZF9hcnJpdmFsQg8KDV9zZXJ2aWNlX2RhdGVCDQoLX2Zyb21faW5kZXhCCwoJX3RvX2luZGV4QhIKEF90cmlwX3Nob3J0X25hbWUijgEKB093blJpZGUSDgoGdGFrZV9zGAEgASgNEg8KB2xlYXZlX3MYAiABKA0SLwoGcHVzaGVkGAMgAygLMh8udHJhbnNpdG1lc2gudjEuT3duUmlkZS5TdHJldGNoGjEKB1N0cmV0Y2gSEwoLc3RhcnRfaW5kZXgYASABKA0SEQoJZW5kX2luZGV4GAIgASgNIukICghXYWxrU3RlcBIzCghtYW5ldXZlchgBIAEoDjIhLnRyYW5zaXRtZXNoLnYxLldhbGtTdGVwLk1hbmV1dmVyEjUKCWRpcmVjdGlvbhgCIAEoDjIiLnRyYW5zaXRtZXNoLnYxLldhbGtTdGVwLkRpcmVjdGlvbhITCgtzdGFydF9pbmRleBgDIAEoDRISCgpkaXN0YW5jZV9tGAQgASgNEi0KA3dheRgFIAEoDjIgLnRyYW5zaXRtZXNoLnYxLldhbGtTdGVwLldheUtpbmQSEQoEbmFtZRgGIAEoCUgAiAEBEjgKC25hbWVfc291cmNlGAcgASgOMiMudHJhbnNpdG1lc2gudjEuV2Fsa1N0ZXAuTmFtZVNvdXJjZRIbCg5jcm9zc2VkX3N0cmVldBgIIAEoCUgBiAEBEhYKDnRyYWZmaWNfbGlnaHRzGAkgASgIIv4BCghNYW5ldXZlchIYChRNQU5FVVZFUl9VTlNQRUNJRklFRBAAEhMKD01BTkVVVkVSX0RFUEFSVBABEhEKDU1BTkVVVkVSX1RVUk4QAhIVChFNQU5FVVZFUl9DT05USU5VRRADEhIKDk1BTkVVVkVSX0NST1NTEAQSFwoTTUFORVVWRVJfUk9VTkRBQk9VVBAFEhMKD01BTkVVVkVSX1NUQUlSUxAGEhUKEU1BTkVVVkVSX0VMRVZBVE9SEAcSEwoPTUFORVVWRVJfQlJJREdFEAgSFgoSTUFORVVWRVJfVU5ERVJQQVNTEAkSEwoPTUFORVVWRVJfQVJSSVZFEAoi0wEKCURpcmVjdGlvbhIZChVESVJFQ1RJT05fVU5TUEVDSUZJRUQQABIWChJESVJFQ1RJT05fU1RSQUlHSFQQARIZChVESVJFQ1RJT05fU0xJR0hUX0xFRlQQAhISCg5ESVJFQ1RJT05fTEVGVBADEhgKFERJUkVDVElPTl9TSEFSUF9MRUZUEAQSGgoWRElSRUNUSU9OX1NMSUdIVF9SSUdIVBAFEhMKD0RJUkVDVElPTl9SSUdIVBAGEhkKFURJUkVDVElPTl9TSEFSUF9SSUdIVBAHIsEBCgdXYXlLaW5kEhgKFFdBWV9LSU5EX1VOU1BFQ0lGSUVEEAASEwoPV0FZX0tJTkRfU1RSRUVUEAESHgoaV0FZX0tJTkRfUEVERVNUUklBTl9TVFJFRVQQAhITCg9XQVlfS0lORF9TUVVBUkUQAxIUChBXQVlfS0lORF9GT09UV0FZEAQSFQoRV0FZX0tJTkRfQ1lDTEVXQVkQBRIRCg1XQVlfS0lORF9QQVRIEAYSEgoOV0FZX0tJTkRfU1RFUFMQByJgCgpOYW1lU291cmNlEhsKF05BTUVfU09VUkNFX1VOU1BFQ0lGSUVEEAASEwoPTkFNRV9TT1VSQ0VfV0FZEAESIAocTkFNRV9TT1VSQ0VfU1RSRUVUX0FMT05HU0lERRACQgcKBV9uYW1lQhEKD19jcm9zc2VkX3N0cmVldCL3BAoOTGVnQWx0ZXJuYXRpdmUSIwoEZnJvbRgBIAEoCzIVLnRyYW5zaXRtZXNoLnYxLlBsYWNlEiEKAnRvGAIgASgLMhUudHJhbnNpdG1lc2gudjEuUGxhY2USEQoJZGVwYXJ0dXJlGAMgASgJEg8KB2Fycml2YWwYBCABKAkSJAoFcm91dGUYBSABKAsyFS50cmFuc2l0bWVzaC52MS5Sb3V0ZRIPCgd0cmlwX2lkGAYgASgJEhkKDHNlcnZpY2VfZGF0ZRgHIAEoCUgAiAEBEhUKCGhlYWRzaWduGAggASgJSAGIAQESGQoRa2VlcHNfY29ubmVjdGlvbnMYCSABKAgSHAoPdHJpcF9zaG9ydF9uYW1lGAogASgJSAKIAQESEgoKZnJvbV9pbmRleBgLIAEoDRIQCgh0b19pbmRleBgMIAEoDRIZCgx3YWxrX2FmdGVyX3MYDSABKA1IA4gBARI1Cg5yZWFsdGltZV9zdGF0ZRgOIAEoDjIdLnRyYW5zaXRtZXNoLnYxLlJlYWx0aW1lU3RhdGUSIAoTc2NoZWR1bGVkX2RlcGFydHVyZRgPIAEoCUgEiAEBEh4KEXNjaGVkdWxlZF9hcnJpdmFsGBAgASgJSAWIAQESGgoNd2Fsa19iZWZvcmVfcxgRIAEoDUgGiAEBQg8KDV9zZXJ2aWNlX2RhdGVCCwoJX2hlYWRzaWduQhIKEF90cmlwX3Nob3J0X25hbWVCDwoNX3dhbGtfYWZ0ZXJfc0IWChRfc2NoZWR1bGVkX2RlcGFydHVyZUIUChJfc2NoZWR1bGVkX2Fycml2YWxCEAoOX3dhbGtfYmVmb3JlX3MixQEKBVBsYWNlEgwKBG5hbWUYASABKAkSCwoDbGF0GAIgASgBEgsKA2xvbhgDIAEoARIUCgdmZWVkX2lkGAQgASgJSACIAQESFAoHc3RvcF9pZBgFIAEoCUgBiAEBEhcKCnN0YXRpb25faWQYBiABKAlIAogBARIoCgdwYXJraW5nGAcgASgLMhcudHJhbnNpdG1lc2gudjEuUGFya2luZ0IKCghfZmVlZF9pZEIKCghfc3RvcF9pZEINCgtfc3RhdGlvbl9pZCKLAwoHUGFya2luZxIXCgpwYXJraW5nX2lkGAEgASgJSACIAQESKgoEa2luZBgCIAEoDjIcLnRyYW5zaXRtZXNoLnYxLlBhcmtpbmcuS2luZBIUCgdjb3ZlcmVkGAMgASgISAGIAQESFwoKc3VwZXJ2aXNlZBgEIAEoCEgCiAEBEhAKA2ZlZRgFIAEoCEgDiAEBEhUKCGNhcGFjaXR5GAYgASgNSASIAQESGgoNb3BlbmluZ19ob3VycxgHIAEoCUgFiAEBInYKBEtpbmQSFAoQS0lORF9VTlNQRUNJRklFRBAAEhgKFEtJTkRfQklDWUNMRV9QQVJLSU5HEAESFgoSS0lORF9QQVJLX0FORF9SSURFEAISEQoNS0lORF9DQVJfUEFSSxADEhMKD0tJTkRfTk9ORV9LTk9XThAEQg0KC19wYXJraW5nX2lkQgoKCF9jb3ZlcmVkQg0KC19zdXBlcnZpc2VkQgYKBF9mZWVCCwoJX2NhcGFjaXR5QhAKDl9vcGVuaW5nX2hvdXJzIp4BCghTdG9wQ2FsbBIPCgdzdG9wX2lkGAEgASgJEgwKBG5hbWUYAiABKAkSCwoDbGF0GAMgASgBEgsKA2xvbhgEIAEoARIPCgdhcnJpdmFsGAUgASgJEhEKCWRlcGFydHVyZRgGIAEoCRI1Cg5yZWFsdGltZV9zdGF0ZRgHIAEoDjIdLnRyYW5zaXRtZXNoLnYxLlJlYWx0aW1lU3RhdGUimQEKClBsYW5UaW1pbmcSEAoIdG90YWxfbXMYASABKA0SEAoIZ3JhcGhfbXMYAiABKA0SFQoNZ3JhcGhfd2FsbF9tcxgDIAEoDRITCgtncmFwaF9jYWxscxgEIAEoDRIOCgZyb3VuZHMYBSABKA0SKwoGZ3JhcGhzGAYgAygLMhsudHJhbnNpdG1lc2gudjEuR3JhcGhUaW1pbmci1QIKC0dyYXBoVGltaW5nEg8KB2ZlZWRfaWQYASABKAkSLgoEcm9sZRgCIAEoDjIgLnRyYW5zaXRtZXNoLnYxLkdyYXBoVGltaW5nLlJvbGUSMgoGc3RhdHVzGAMgASgOMiIudHJhbnNpdG1lc2gudjEuR3JhcGhUaW1pbmcuU3RhdHVzEg0KBWNhbGxzGAQgASgNEgoKAm1zGAUgASgNIkAKBFJvbGUSFAoQUk9MRV9VTlNQRUNJRklFRBAAEhEKDVJPTEVfRU5EUE9JTlQQARIPCgtST0xFX0JSSURHRRACInQKBlN0YXR1cxIWChJTVEFUVVNfVU5TUEVDSUZJRUQQABIPCgtTVEFUVVNfVVNFRBABEhUKEVNUQVRVU19OT19TRVJWSUNFEAISFwoTU1RBVFVTX09VVF9PRl9SQU5HRRADEhEKDVNUQVRVU19GQUlMRUQQBCLKAgoXUmVmcmVzaEl0aW5lcmFyeVJlcXVlc3QSLAoFcmlkZXMYASADKAsyHS50cmFuc2l0bWVzaC52MS5JdGluZXJhcnlSaWRlEhAKCHJlYWR5X2F0GAIgASgJEhQKDGFsdGVybmF0aXZlcxgDIAEoCBIpCgthdm9pZF9tb2RlcxgEIAMoDjIULnRyYW5zaXRtZXNoLnYxLk1vZGUSGwoOd2Fsa19zcGVlZF9tcHMYBSABKAFIAIgBARIiCgJ0bxgGIAEoCzIWLnRyYW5zaXRtZXNoLnYxLkxhdExvbhIpCgh0b19wbGFjZRgHIAEoCzIXLnRyYW5zaXRtZXNoLnYxLlN0b3BSZWYSLwoLb3duX3ZlaGljbGUYCCABKAsyGi50cmFuc2l0bWVzaC52MS5Pd25WZWhpY2xlQhEKD193YWxrX3NwZWVkX21wcyLXAQoNSXRpbmVyYXJ5UmlkZRIPCgdmZWVkX2lkGAEgASgJEg8KB3RyaXBfaWQYAiABKAkSFAoMc2VydmljZV9kYXRlGAMgASgJEhIKCmZyb21faW5kZXgYBCABKA0SEAoIdG9faW5kZXgYBSABKA0SFAoMd2Fsa19hZnRlcl9zGAYgASgNEhkKDGZyb21fc3RvcF9pZBgHIAEoCUgAiAEBEhcKCnRvX3N0b3BfaWQYCCABKAlIAYgBAUIPCg1fZnJvbV9zdG9wX2lkQg0KC190b19zdG9wX2lkIpcBChhSZWZyZXNoSXRpbmVyYXJ5UmVzcG9uc2USKQoFcmlkZXMYASADKAsyGi50cmFuc2l0bWVzaC52MS5SaWRlVXBkYXRlEhQKB2Fycml2YWwYAiABKAlIAIgBARIbCg5yZWFsdGltZV9hZ2VfcxgDIAEoDUgBiAEBQgoKCF9hcnJpdmFsQhEKD19yZWFsdGltZV9hZ2VfcyLbBAoKUmlkZVVwZGF0ZRIvCgVzdGF0ZRgBIAEoDjIgLnRyYW5zaXRtZXNoLnYxLlJpZGVVcGRhdGUuU3RhdGUSFgoJZGVwYXJ0dXJlGAIgASgJSACIAQESFAoHYXJyaXZhbBgDIAEoCUgBiAEBEiAKE3NjaGVkdWxlZF9kZXBhcnR1cmUYBCABKAlIAogBARIeChFzY2hlZHVsZWRfYXJyaXZhbBgFIAEoCUgDiAEBEikKBXN0b3BzGAYgAygLMhoudHJhbnNpdG1lc2gudjEuU3RvcFVwZGF0ZRIlCgZhbGVydHMYByADKAsyFS50cmFuc2l0bWVzaC52MS5BbGVydBIwCgd2ZWhpY2xlGAggASgLMh8udHJhbnNpdG1lc2gudjEuVmVoaWNsZVBvc2l0aW9uEiYKBmNoYW5nZRgJIAEoCzIWLnRyYW5zaXRtZXNoLnYxLkNoYW5nZRI0CgxhbHRlcm5hdGl2ZXMYCiADKAsyHi50cmFuc2l0bWVzaC52MS5MZWdBbHRlcm5hdGl2ZSKBAQoFU3RhdGUSFQoRU1RBVEVfVU5TUEVDSUZJRUQQABITCg9TVEFURV9TQ0hFRFVMRUQQARIOCgpTVEFURV9MSVZFEAISEgoOU1RBVEVfQ0FOQ0VMRUQQAxIRCg1TVEFURV9VTktOT1dOEAQSFQoRU1RBVEVfVU5BVkFJTEFCTEUQBUIMCgpfZGVwYXJ0dXJlQgoKCF9hcnJpdmFsQhYKFF9zY2hlZHVsZWRfZGVwYXJ0dXJlQhQKEl9zY2hlZHVsZWRfYXJyaXZhbCLDAQoKU3RvcFVwZGF0ZRIPCgdzdG9wX2lkGAEgASgJEg8KB2Fycml2YWwYAiABKAkSFgoJZGVwYXJ0dXJlGAMgASgJSACIAQESNQoOcmVhbHRpbWVfc3RhdGUYBCABKA4yHS50cmFuc2l0bWVzaC52MS5SZWFsdGltZVN0YXRlEhEKBG5hbWUYBSABKAlIAYgBARIRCgRjb2RlGAYgASgJSAKIAQFCDAoKX2RlcGFydHVyZUIHCgVfbmFtZUIHCgVfY29kZSKlAQoGQ2hhbmdlEg8KB3NwYXJlX3MYASABKAUSLwoHdmVyZGljdBgCIAEoDjIeLnRyYW5zaXRtZXNoLnYxLkNoYW5nZS5WZXJkaWN0IlkKB1ZlcmRpY3QSFwoTVkVSRElDVF9VTlNQRUNJRklFRBAAEhAKDFZFUkRJQ1RfU0FGRRABEhEKDVZFUkRJQ1RfVElHSFQQAhIQCgxWRVJESUNUX0xPU1QQAyIQCg5HZXRJbmZvUmVxdWVzdCLaAQoPR2V0SW5mb1Jlc3BvbnNlEikKBGJib3gYASABKAsyGy50cmFuc2l0bWVzaC52MS5Cb3VuZGluZ0JveBIQCgh0aW1lem9uZRgCIAEoCRIjCgVmZWVkcxgDIAMoCzIULnRyYW5zaXRtZXNoLnYxLkZlZWQSFAoMYXR0cmlidXRpb25zGAQgAygJEhkKEXVuYXZhaWxhYmxlX2ZlZWRzGAUgAygJEjQKDG93bl92ZWhpY2xlcxgGIAMoCzIeLnRyYW5zaXRtZXNoLnYxLk93blZlaGljbGVVc2VzImIKDk93blZlaGljbGVVc2VzEiIKBG1vZGUYASABKA4yFC50cmFuc2l0bWVzaC52MS5Nb2RlEiwKBHVzZXMYAiADKA4yHi50cmFuc2l0bWVzaC52MS5Pd25WZWhpY2xlLlVzZSKEAgoERmVlZBIPCgdmZWVkX2lkGAEgASgJEgwKBG5hbWUYAiABKAkSEgoKdmFsaWRfZnJvbRgDIAEoCRIQCgh2YWxpZF90bxgEIAEoCRIoCgdsaWNlbmNlGAUgASgLMhcudHJhbnNpdG1lc2gudjEuTGljZW5jZRIpCgRiYm94GAYgASgLMhsudHJhbnNpdG1lc2gudjEuQm91bmRpbmdCb3gSEgoKc3RvcF9jb3VudBgHIAEoDRIjCgVtb2RlcxgIIAMoDjIULnRyYW5zaXRtZXNoLnYxLk1vZGUSFwoPY29ubmVjdGVkX2ZlZWRzGAkgAygJEhAKCGJpY3ljbGVzGAogASgIMuQCCg5QbGFubmVyU2VydmljZRJBCgRQbGFuEhsudHJhbnNpdG1lc2gudjEuUGxhblJlcXVlc3QaHC50cmFuc2l0bWVzaC52MS5QbGFuUmVzcG9uc2USXAoNUGxhblJvdW5kVHJpcBIkLnRyYW5zaXRtZXNoLnYxLlBsYW5Sb3VuZFRyaXBSZXF1ZXN0GiUudHJhbnNpdG1lc2gudjEuUGxhblJvdW5kVHJpcFJlc3BvbnNlEmUKEFJlZnJlc2hJdGluZXJhcnkSJy50cmFuc2l0bWVzaC52MS5SZWZyZXNoSXRpbmVyYXJ5UmVxdWVzdBooLnRyYW5zaXRtZXNoLnYxLlJlZnJlc2hJdGluZXJhcnlSZXNwb25zZRJKCgdHZXRJbmZvEh4udHJhbnNpdG1lc2gudjEuR2V0SW5mb1JlcXVlc3QaHy50cmFuc2l0bWVzaC52MS5HZXRJbmZvUmVzcG9uc2ViBnByb3RvMw", [file_transitmesh_v1_common, file_transitmesh_v1_mobility, file_transitmesh_v1_realtime, file_transitmesh_v1_sharing]);
 
 /**
  * Journey endpoints, time constraints and travel preferences.
@@ -189,6 +189,104 @@ export const PlanRequestSchema: GenMessage<PlanRequest> = /*@__PURE__*/
   messageDesc(file_transitmesh_v1_planner, 0);
 
 /**
+ * A round trip starts and ends at the same origin.
+ *
+ * @generated from message transitmesh.v1.PlanRoundTripRequest
+ */
+export type PlanRoundTripRequest = Message<"transitmesh.v1.PlanRoundTripRequest"> & {
+  /**
+   * Required. The time and `arrive_by` apply to the outbound journey. The core
+   * swaps coordinates and places for the return, searches forward and applies
+   * the travel preferences to both directions. `max_itineraries` limits both
+   * the number of groups and the number of returns per group.
+   * Start at the origin with any private vehicle. `on_board` and
+   * `OwnVehicle.parked_at` are invalid for a round trip.
+   *
+   * @generated from field: transitmesh.v1.PlanRequest outbound = 1;
+   */
+  outbound?: PlanRequest | undefined;
+
+  /**
+   * Positive elapsed seconds between arrival at the destination, after the
+   * last walk, and departure from it, before the first walk back.
+   *
+   * @generated from field: uint32 minimum_stay_s = 2;
+   */
+  minimumStayS: number;
+};
+
+/**
+ * Describes the message transitmesh.v1.PlanRoundTripRequest.
+ * Use `create(PlanRoundTripRequestSchema)` to create a new message.
+ */
+export const PlanRoundTripRequestSchema: GenMessage<PlanRoundTripRequest> = /*@__PURE__*/
+  messageDesc(file_transitmesh_v1_planner, 1);
+
+/**
+ * Ranked options for the complete outing.
+ *
+ * @generated from message transitmesh.v1.PlanRoundTripResponse
+ */
+export type PlanRoundTripResponse = Message<"transitmesh.v1.PlanRoundTripResponse"> & {
+  /**
+   * Best combination first. Empty if the search found no complete round trip.
+   *
+   * @generated from field: repeated transitmesh.v1.RoundTripGroup groups = 1;
+   */
+  groups: RoundTripGroup[];
+
+  /**
+   * Problems affecting either direction. Results may be incomplete.
+   *
+   * @generated from field: repeated transitmesh.v1.PlanWarning warnings = 2;
+   */
+  warnings: PlanWarning[];
+
+  /**
+   * True if the search found an outbound journey, even when it found no
+   * compatible return. Check `warnings` before reporting a lack of service.
+   *
+   * @generated from field: bool outbound_found = 3;
+   */
+  outboundFound: boolean;
+};
+
+/**
+ * Describes the message transitmesh.v1.PlanRoundTripResponse.
+ * Use `create(PlanRoundTripResponseSchema)` to create a new message.
+ */
+export const PlanRoundTripResponseSchema: GenMessage<PlanRoundTripResponse> = /*@__PURE__*/
+  messageDesc(file_transitmesh_v1_planner, 2);
+
+/**
+ * One outbound journey and its compatible returns.
+ *
+ * @generated from message transitmesh.v1.RoundTripGroup
+ */
+export type RoundTripGroup = Message<"transitmesh.v1.RoundTripGroup"> & {
+  /**
+   * @generated from field: transitmesh.v1.Itinerary outbound = 1;
+   */
+  outbound?: Itinerary | undefined;
+
+  /**
+   * At least one, recommended return first. Subtract the outbound arrival
+   * from each return departure to obtain the stay. A private vehicle must
+   * travel home with its owner, from the same parking spot if parked.
+   *
+   * @generated from field: repeated transitmesh.v1.Itinerary returns = 2;
+   */
+  returns: Itinerary[];
+};
+
+/**
+ * Describes the message transitmesh.v1.RoundTripGroup.
+ * Use `create(RoundTripGroupSchema)` to create a new message.
+ */
+export const RoundTripGroupSchema: GenMessage<RoundTripGroup> = /*@__PURE__*/
+  messageDesc(file_transitmesh_v1_planner, 3);
+
+/**
  * The traveller's bicycle, kick scooter or car and the permitted uses for this
  * journey.
  *
@@ -247,7 +345,7 @@ export type OwnVehicle = Message<"transitmesh.v1.OwnVehicle"> & {
  * Use `create(OwnVehicleSchema)` to create a new message.
  */
 export const OwnVehicleSchema: GenMessage<OwnVehicle> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 1);
+  messageDesc(file_transitmesh_v1_planner, 4);
 
 /**
  * How the traveller uses the vehicle in an itinerary.
@@ -299,7 +397,7 @@ export type OwnVehicle_Use = (typeof OwnVehicle_Use)[keyof typeof OwnVehicle_Use
  * Describes the enum transitmesh.v1.OwnVehicle.Use.
  */
 export const OwnVehicle_UseSchema: GenEnum<OwnVehicle_Use> = /*@__PURE__*/
-  enumDesc(file_transitmesh_v1_planner, 1, 0);
+  enumDesc(file_transitmesh_v1_planner, 4, 0);
 
 /**
  * A trip instance already in progress and the traveller's next opportunity to alight.
@@ -338,7 +436,7 @@ export type OnBoard = Message<"transitmesh.v1.OnBoard"> & {
  * Use `create(OnBoardSchema)` to create a new message.
  */
 export const OnBoardSchema: GenMessage<OnBoard> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 2);
+  messageDesc(file_transitmesh_v1_planner, 5);
 
 /**
  * Itineraries for the requested journey, with timing details and warnings.
@@ -376,7 +474,7 @@ export type PlanResponse = Message<"transitmesh.v1.PlanResponse"> & {
  * Use `create(PlanResponseSchema)` to create a new message.
  */
 export const PlanResponseSchema: GenMessage<PlanResponse> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 3);
+  messageDesc(file_transitmesh_v1_planner, 6);
 
 /**
  * A problem affecting part of a plan.
@@ -405,7 +503,7 @@ export type PlanWarning = Message<"transitmesh.v1.PlanWarning"> & {
  * Use `create(PlanWarningSchema)` to create a new message.
  */
 export const PlanWarningSchema: GenMessage<PlanWarning> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 4);
+  messageDesc(file_transitmesh_v1_planner, 7);
 
 /**
  * Reason a selected graph could not supply all requested data.
@@ -446,7 +544,7 @@ export type PlanWarning_Code = (typeof PlanWarning_Code)[keyof typeof PlanWarnin
  * Describes the enum transitmesh.v1.PlanWarning.Code.
  */
 export const PlanWarning_CodeSchema: GenEnum<PlanWarning_Code> = /*@__PURE__*/
-  enumDesc(file_transitmesh_v1_planner, 4, 0);
+  enumDesc(file_transitmesh_v1_planner, 7, 0);
 
 /**
  * One journey option with its ordered legs and travel totals.
@@ -513,7 +611,7 @@ export type Itinerary = Message<"transitmesh.v1.Itinerary"> & {
  * Use `create(ItinerarySchema)` to create a new message.
  */
 export const ItinerarySchema: GenMessage<Itinerary> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 5);
+  messageDesc(file_transitmesh_v1_planner, 8);
 
 /**
  * One continuous stage of an itinerary. Walking legs and legs by shared vehicle or
@@ -733,7 +831,7 @@ export type Leg = Message<"transitmesh.v1.Leg"> & {
  * Use `create(LegSchema)` to create a new message.
  */
 export const LegSchema: GenMessage<Leg> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 6);
+  messageDesc(file_transitmesh_v1_planner, 9);
 
 /**
  * Details of a leg on the traveller's own vehicle. Travel times exclude traffic,
@@ -773,7 +871,7 @@ export type OwnRide = Message<"transitmesh.v1.OwnRide"> & {
  * Use `create(OwnRideSchema)` to create a new message.
  */
 export const OwnRideSchema: GenMessage<OwnRide> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 7);
+  messageDesc(file_transitmesh_v1_planner, 10);
 
 /**
  * A section of the leg's `geometry` bounded by inclusive point indices starting at
@@ -798,7 +896,7 @@ export type OwnRide_Stretch = Message<"transitmesh.v1.OwnRide.Stretch"> & {
  * Use `create(OwnRide_StretchSchema)` to create a new message.
  */
 export const OwnRide_StretchSchema: GenMessage<OwnRide_Stretch> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 7, 0);
+  messageDesc(file_transitmesh_v1_planner, 10, 0);
 
 /**
  * One structured navigation instruction for the client to express in words. Each step
@@ -881,7 +979,7 @@ export type WalkStep = Message<"transitmesh.v1.WalkStep"> & {
  * Use `create(WalkStepSchema)` to create a new message.
  */
 export const WalkStepSchema: GenMessage<WalkStep> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 8);
+  messageDesc(file_transitmesh_v1_planner, 11);
 
 /**
  * Action or landmark at the start of a navigation step.
@@ -976,7 +1074,7 @@ export type WalkStep_Maneuver = (typeof WalkStep_Maneuver)[keyof typeof WalkStep
  * Describes the enum transitmesh.v1.WalkStep.Maneuver.
  */
 export const WalkStep_ManeuverSchema: GenEnum<WalkStep_Maneuver> = /*@__PURE__*/
-  enumDesc(file_transitmesh_v1_planner, 8, 0);
+  enumDesc(file_transitmesh_v1_planner, 11, 0);
 
 /**
  * Turn direction or side of the destination.
@@ -1038,7 +1136,7 @@ export type WalkStep_Direction = (typeof WalkStep_Direction)[keyof typeof WalkSt
  * Describes the enum transitmesh.v1.WalkStep.Direction.
  */
 export const WalkStep_DirectionSchema: GenEnum<WalkStep_Direction> = /*@__PURE__*/
-  enumDesc(file_transitmesh_v1_planner, 8, 1);
+  enumDesc(file_transitmesh_v1_planner, 11, 1);
 
 /**
  * Type of street or path followed during the step.
@@ -1107,7 +1205,7 @@ export type WalkStep_WayKind = (typeof WalkStep_WayKind)[keyof typeof WalkStep_W
  * Describes the enum transitmesh.v1.WalkStep.WayKind.
  */
 export const WalkStep_WayKindSchema: GenEnum<WalkStep_WayKind> = /*@__PURE__*/
-  enumDesc(file_transitmesh_v1_planner, 8, 2);
+  enumDesc(file_transitmesh_v1_planner, 11, 2);
 
 /**
  * Source of the displayed path name.
@@ -1149,7 +1247,7 @@ export type WalkStep_NameSource = (typeof WalkStep_NameSource)[keyof typeof Walk
  * Describes the enum transitmesh.v1.WalkStep.NameSource.
  */
 export const WalkStep_NameSourceSchema: GenEnum<WalkStep_NameSource> = /*@__PURE__*/
-  enumDesc(file_transitmesh_v1_planner, 8, 3);
+  enumDesc(file_transitmesh_v1_planner, 11, 3);
 
 /**
  * An alternative departure for a transit leg.
@@ -1302,7 +1400,7 @@ export type LegAlternative = Message<"transitmesh.v1.LegAlternative"> & {
  * Use `create(LegAlternativeSchema)` to create a new message.
  */
 export const LegAlternativeSchema: GenMessage<LegAlternative> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 9);
+  messageDesc(file_transitmesh_v1_planner, 12);
 
 /**
  * Location at the start or end of an itinerary leg.
@@ -1370,7 +1468,7 @@ export type Place = Message<"transitmesh.v1.Place"> & {
  * Use `create(PlaceSchema)` to create a new message.
  */
 export const PlaceSchema: GenMessage<Place> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 10);
+  messageDesc(file_transitmesh_v1_planner, 13);
 
 /**
  * Parking information from OpenStreetMap, covered by the credit in
@@ -1434,7 +1532,7 @@ export type Parking = Message<"transitmesh.v1.Parking"> & {
  * Use `create(ParkingSchema)` to create a new message.
  */
 export const ParkingSchema: GenMessage<Parking> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 11);
+  messageDesc(file_transitmesh_v1_planner, 14);
 
 /**
  * Type of parking available at this location.
@@ -1489,7 +1587,7 @@ export type Parking_Kind = (typeof Parking_Kind)[keyof typeof Parking_Kind] | Un
  * Describes the enum transitmesh.v1.Parking.Kind.
  */
 export const Parking_KindSchema: GenEnum<Parking_Kind> = /*@__PURE__*/
-  enumDesc(file_transitmesh_v1_planner, 11, 0);
+  enumDesc(file_transitmesh_v1_planner, 14, 0);
 
 /**
  * An intermediate call on a transit leg.
@@ -1542,7 +1640,7 @@ export type StopCall = Message<"transitmesh.v1.StopCall"> & {
  * Use `create(StopCallSchema)` to create a new message.
  */
 export const StopCallSchema: GenMessage<StopCall> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 12);
+  messageDesc(file_transitmesh_v1_planner, 15);
 
 /**
  * Elapsed planning time, graph calls and RAPTOR rounds for one request.
@@ -1599,7 +1697,7 @@ export type PlanTiming = Message<"transitmesh.v1.PlanTiming"> & {
  * Use `create(PlanTimingSchema)` to create a new message.
  */
 export const PlanTimingSchema: GenMessage<PlanTiming> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 13);
+  messageDesc(file_transitmesh_v1_planner, 16);
 
 /**
  * Role, status and request totals for a selected graph.
@@ -1642,7 +1740,7 @@ export type GraphTiming = Message<"transitmesh.v1.GraphTiming"> & {
  * Use `create(GraphTimingSchema)` to create a new message.
  */
 export const GraphTimingSchema: GenMessage<GraphTiming> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 14);
+  messageDesc(file_transitmesh_v1_planner, 17);
 
 /**
  * Reason the core selected this graph.
@@ -1682,7 +1780,7 @@ export type GraphTiming_Role = (typeof GraphTiming_Role)[keyof typeof GraphTimin
  * Describes the enum transitmesh.v1.GraphTiming.Role.
  */
 export const GraphTiming_RoleSchema: GenEnum<GraphTiming_Role> = /*@__PURE__*/
-  enumDesc(file_transitmesh_v1_planner, 14, 0);
+  enumDesc(file_transitmesh_v1_planner, 17, 0);
 
 /**
  * Outcome of querying or checking this graph for the plan.
@@ -1735,7 +1833,7 @@ export type GraphTiming_Status = (typeof GraphTiming_Status)[keyof typeof GraphT
  * Describes the enum transitmesh.v1.GraphTiming.Status.
  */
 export const GraphTiming_StatusSchema: GenEnum<GraphTiming_Status> = /*@__PURE__*/
-  enumDesc(file_transitmesh_v1_planner, 14, 1);
+  enumDesc(file_transitmesh_v1_planner, 17, 1);
 
 /**
  * Remaining transit rides and travel constraints for an itinerary refresh.
@@ -1823,7 +1921,7 @@ export type RefreshItineraryRequest = Message<"transitmesh.v1.RefreshItineraryRe
  * Use `create(RefreshItineraryRequestSchema)` to create a new message.
  */
 export const RefreshItineraryRequestSchema: GenMessage<RefreshItineraryRequest> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 15);
+  messageDesc(file_transitmesh_v1_planner, 18);
 
 /**
  * One remaining transit leg, identified by the values in its `Leg` message.
@@ -1897,7 +1995,7 @@ export type ItineraryRide = Message<"transitmesh.v1.ItineraryRide"> & {
  * Use `create(ItineraryRideSchema)` to create a new message.
  */
 export const ItineraryRideSchema: GenMessage<ItineraryRide> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 16);
+  messageDesc(file_transitmesh_v1_planner, 19);
 
 /**
  * Current status of all requested rides and the expected destination arrival.
@@ -1936,7 +2034,7 @@ export type RefreshItineraryResponse = Message<"transitmesh.v1.RefreshItineraryR
  * Use `create(RefreshItineraryResponseSchema)` to create a new message.
  */
 export const RefreshItineraryResponseSchema: GenMessage<RefreshItineraryResponse> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 17);
+  messageDesc(file_transitmesh_v1_planner, 20);
 
 /**
  * Updated times, stops and connection status for one requested ride.
@@ -2041,7 +2139,7 @@ export type RideUpdate = Message<"transitmesh.v1.RideUpdate"> & {
  * Use `create(RideUpdateSchema)` to create a new message.
  */
 export const RideUpdateSchema: GenMessage<RideUpdate> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 18);
+  messageDesc(file_transitmesh_v1_planner, 21);
 
 /**
  * Availability and real-time status of the ride.
@@ -2108,7 +2206,7 @@ export type RideUpdate_State = (typeof RideUpdate_State)[keyof typeof RideUpdate
  * Describes the enum transitmesh.v1.RideUpdate.State.
  */
 export const RideUpdate_StateSchema: GenEnum<RideUpdate_State> = /*@__PURE__*/
-  enumDesc(file_transitmesh_v1_planner, 18, 0);
+  enumDesc(file_transitmesh_v1_planner, 21, 0);
 
 /**
  * Updated information for one stop on a requested ride.
@@ -2165,7 +2263,7 @@ export type StopUpdate = Message<"transitmesh.v1.StopUpdate"> & {
  * Use `create(StopUpdateSchema)` to create a new message.
  */
 export const StopUpdateSchema: GenMessage<StopUpdate> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 19);
+  messageDesc(file_transitmesh_v1_planner, 22);
 
 /**
  * Time available before boarding and the resulting connection assessment. For the
@@ -2194,7 +2292,7 @@ export type Change = Message<"transitmesh.v1.Change"> & {
  * Use `create(ChangeSchema)` to create a new message.
  */
 export const ChangeSchema: GenMessage<Change> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 20);
+  messageDesc(file_transitmesh_v1_planner, 23);
 
 /**
  * Assessment of whether the traveller can catch this departure.
@@ -2243,7 +2341,7 @@ export type Change_Verdict = (typeof Change_Verdict)[keyof typeof Change_Verdict
  * Describes the enum transitmesh.v1.Change.Verdict.
  */
 export const Change_VerdictSchema: GenEnum<Change_Verdict> = /*@__PURE__*/
-  enumDesc(file_transitmesh_v1_planner, 20, 0);
+  enumDesc(file_transitmesh_v1_planner, 23, 0);
 
 /**
  * Request for the current coverage and capabilities of the core.
@@ -2258,7 +2356,7 @@ export type GetInfoRequest = Message<"transitmesh.v1.GetInfoRequest"> & {
  * Use `create(GetInfoRequestSchema)` to create a new message.
  */
 export const GetInfoRequestSchema: GenMessage<GetInfoRequest> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 21);
+  messageDesc(file_transitmesh_v1_planner, 24);
 
 /**
  * Street coverage, planning time zone, feed metadata and available vehicle options.
@@ -2316,7 +2414,7 @@ export type GetInfoResponse = Message<"transitmesh.v1.GetInfoResponse"> & {
  * Use `create(GetInfoResponseSchema)` to create a new message.
  */
 export const GetInfoResponseSchema: GenMessage<GetInfoResponse> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 22);
+  messageDesc(file_transitmesh_v1_planner, 25);
 
 /**
  * Permitted uses of one vehicle mode on this core.
@@ -2340,7 +2438,7 @@ export type OwnVehicleUses = Message<"transitmesh.v1.OwnVehicleUses"> & {
  * Use `create(OwnVehicleUsesSchema)` to create a new message.
  */
 export const OwnVehicleUsesSchema: GenMessage<OwnVehicleUses> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 23);
+  messageDesc(file_transitmesh_v1_planner, 26);
 
 /**
  * A timetable dataset served by one graph in the active planner.
@@ -2422,7 +2520,7 @@ export type Feed = Message<"transitmesh.v1.Feed"> & {
  * Use `create(FeedSchema)` to create a new message.
  */
 export const FeedSchema: GenMessage<Feed> = /*@__PURE__*/
-  messageDesc(file_transitmesh_v1_planner, 24);
+  messageDesc(file_transitmesh_v1_planner, 27);
 
 /**
  * Plans journeys across all loaded feeds and updates selected itineraries. The core is
@@ -2447,6 +2545,17 @@ export const PlannerService: GenService<{
     methodKind: "unary";
     input: typeof PlanRequestSchema;
     output: typeof PlanResponseSchema;
+  },
+  /**
+   * Finds and ranks complete round trips. Each outbound journey comes with a
+   * choice of returns that allow at least the requested time at the destination.
+   *
+   * @generated from rpc transitmesh.v1.PlannerService.PlanRoundTrip
+   */
+  planRoundTrip: {
+    methodKind: "unary";
+    input: typeof PlanRoundTripRequestSchema;
+    output: typeof PlanRoundTripResponseSchema;
   },
   /**
    * Updates ride times, checks connections and optionally lists alternative

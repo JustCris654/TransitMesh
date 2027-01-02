@@ -441,3 +441,26 @@ async fn takes_what_is_there_then() {
     }
     assert!(stack.plan(request(home, FAR, &[Scooter])).await.is_empty());
 }
+
+#[tokio::test]
+async fn a_round_trip_checks_shared_vehicles_at_the_time_of_each_journey() {
+    let mut stack = stack().await;
+    let modes = [Mode::Bicycle, Mode::Scooter];
+    let outbound = request(at(0.0, 0.0), at(0.0, 7.0), &modes);
+    let trip = tm_proto::v1::PlanRoundTripRequest { outbound: Some(outbound), minimum_stay_s: 9000 };
+    let answer = stack.client.plan_round_trip(trip).await.unwrap().into_inner();
+    let mut scooter = false;
+    for group in &answer.groups {
+        let there = group.outbound.as_ref().unwrap();
+        scooter |= there.legs.iter().any(|l| l.mode() == Mode::Scooter);
+        // Only station rentals qualify this far from now.
+        assert_eq!(stations(&group.returns), [["full", "west"]]);
+        let ready = DateTime::parse_from_rfc3339(&there.arrival).unwrap() + Duration::seconds(9000);
+        for back in &group.returns {
+            assert_eq!(DateTime::parse_from_rfc3339(&back.departure).unwrap(), ready);
+            assert_eq!(back.legs[0].departure, back.departure);
+            assert_eq!(back.legs.last().unwrap().arrival, back.arrival);
+        }
+    }
+    assert!(scooter);
+}
