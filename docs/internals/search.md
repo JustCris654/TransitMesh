@@ -85,12 +85,15 @@ would otherwise displace. Even one minute can determine whether a return is poss
 The search compares a private vehicle with other options after it knows how the
 traveller can bring it home.
 
-With an arrival deadline, frequent service can fill all candidate slots with
-journeys that miss the last return. If none has a return in its search window,
-the core checks for earlier returns once per vehicle state and planning date.
-It bisects the interval between the earliest possible return start and the first
-start already checked. The latest departure found sets a tighter arrival deadline.
-The core searches for outbounds once more, keeping the original lower bound on arrival.
+With an arrival deadline, closely spaced departures or a full set of candidates
+can hide an earlier journey that makes the last connection home. The core checks
+each vehicle location separately. When no outbound transit journey has a scheduled
+return within its window, the core looks for an earlier return, even if walking or
+cycling home is possible. It bisects the interval between the earliest possible
+return start and the first start already checked, splitting at midnight if needed.
+The latest departure found sets a tighter arrival deadline. The core retries
+each outbound transit search at most once, keeping the original lower bound on
+arrival. The standard, parking and bicycle carriage searches use independent deadlines.
 
 The core groups return starts by planning date, shared vehicle availability and
 private vehicle location. Each group spans at most 12 hours so the graph's 36-hour

@@ -472,14 +472,19 @@ async fn choose_a_copy_of_the_same_train_only_after_checking_the_stay() {
 async fn reusing_time_bounds_keeps_the_same_outbounds_and_returns() {
     let graph = spawn(shuttle(7 * 3600 + 1500, 18)).await;
     let mut config = config(&[("bus-a", graph.url())], town_path());
-    let ask = round(PlanRequest { max_itineraries: Some(5), ..request("06:00") }, 3600);
     config.params.large_search = usize::MAX;
     let mut full = Client::new(connect(tm_core::app(start_core(config.clone()).await)).await);
-    let expected = plan(&mut full, ask.clone()).await;
-    assert_eq!(expected.groups.len(), 5);
     config.params.large_search = 0;
     let mut bounded = Client::new(connect(tm_core::app(start_core(config).await)).await);
-    assert_eq!(plan(&mut bounded, ask).await, expected);
+    for (ask, count) in [
+        (round(PlanRequest { max_itineraries: Some(5), ..request("06:00") }, 3600), 5),
+        // Only arrivals before 06:45 can make the last return at 10:15.
+        (round(PlanRequest { arrive_by: true, ..request("08:54") }, 12600), 3),
+    ] {
+        let expected = plan(&mut full, ask.clone()).await;
+        assert_eq!(expected.groups.len(), count);
+        assert_eq!(plan(&mut bounded, ask).await, expected);
+    }
 }
 
 #[tokio::test]
@@ -546,4 +551,126 @@ async fn the_earlier_return_search_can_begin_before_the_first_day_of_service() {
     let trip = plan(&mut client, round(ask, 3600)).await;
     assert_eq!(trip.groups[0].outbound.as_ref().unwrap().arrival, "2026-12-16T07:54:00+01:00");
     assert!(trip.warnings.is_empty());
+}
+
+#[tokio::test]
+async fn even_a_one_minute_headway_can_determine_the_last_connection() {
+    let mut data = shuttle(7 * 3600 + 240, 1);
+    data.patterns[0].trips.truncate(2);
+    let next = &mut data.patterns[0].trips[1];
+    next.arrivals = vec![6 * 3600 + 60, 6 * 3600 + 300];
+    next.departures.clone_from(&next.arrivals);
+    let (_graph, mut client) = mock_client(data).await;
+    let ask = PlanRequest { arrive_by: true, ..request("06:05") };
+    let trip = plan(&mut client, round(ask, 3600)).await;
+    assert_eq!(trip.groups.len(), 1);
+    assert_eq!(trip.groups[0].outbound.as_ref().unwrap().arrival, "2026-12-16T06:04:00+01:00");
+}
+
+#[tokio::test]
+async fn a_walk_or_a_bicycle_does_not_hide_an_earlier_bus_home() {
+    for (end, usage) in [
+        (town(0, 8), None),
+        (town(2, 10), Some(own_vehicle::Use::WholeWay)),
+        (B, Some(own_vehicle::Use::OnBoard)),
+    ] {
+        let mut data = shuttle(8 * 3600 + 54 * 60, 1);
+        // Only the very first outbound takes a bicycle. Its return cutoff
+        // does not apply to anyone leaving the bicycle at home.
+        data.with_bicycles.insert("BA00".into());
+        for (stop, [lon, lat]) in data.stops.iter_mut().zip([town(0, 0), end]) {
+            (stop.lon, stop.lat) = (lon, lat);
+        }
+        let (_graph, mut client) = mock_client(data).await;
+        let own_vehicle = usage.map(|u| OwnVehicle {
+            mode: Mode::Bicycle.into(),
+            uses: vec![u.into()],
+            ..Default::default()
+        });
+        let ask = PlanRequest {
+            from: point(town(0, 0)),
+            to: point(end),
+            arrive_by: true,
+            own_vehicle,
+            ..request("08:54")
+        };
+        let trip = plan(&mut client, round(ask, 3600)).await;
+        let best = &trip.groups[0];
+        assert_eq!(
+            best.outbound.as_ref().unwrap().arrival,
+            "2026-12-16T07:54:00+01:00",
+            "{usage:?}"
+        );
+        assert_eq!(best.returns[0].arrival, "2026-12-16T08:58:00+01:00", "{usage:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_park_and_ride_with_a_later_return_keeps_the_earlier_bus_option() {
+    // In the second case both ways home require an earlier outbound,
+    // with different cutoffs for the bus home and the bus to the car.
+    let at = |h, m| h * 3600 + m * 60;
+    for (to_home, to_parking) in [(at(8, 54), at(10, 10)), (at(7, 54), at(8, 54))] {
+        let mut data = shuttle(to_home, 1);
+        let home = town(2, 5);
+        (data.stops[0].lon, data.stops[0].lat) = (home[0], home[1]);
+        let station = tm_contract::graph::Stop {
+            stop_id: "P".into(),
+            name: "Station".into(),
+            lat: 45.49,
+            lon: 12.244,
+            ..data.stops[0].clone()
+        };
+        data.stops.push(station);
+        let mut to = data.patterns[0].clone();
+        to.pattern_id = "from-parking".into();
+        to.stop_ids[0] = "P".into();
+        for trip in &mut to.trips {
+            trip.trip_id.insert(0, 'P');
+        }
+        let mut back = data.patterns[1].clone();
+        back.pattern_id = "to-parking".into();
+        back.stop_ids[1] = "P".into();
+        let run = &mut back.trips[0];
+        run.trip_id = "to-parking".into();
+        run.arrivals = vec![to_parking, to_parking + 1500];
+        run.departures.clone_from(&run.arrivals);
+        data.patterns.extend([to, back]);
+        let graph = spawn(data).await;
+        let mut config = config(&[("bus-a", graph.url())], town_path());
+        config.parking_path = Some(parking_path());
+        let mut client = Client::new(connect(tm_core::app(start_core(config).await)).await);
+        let car = OwnVehicle {
+            mode: Mode::Car.into(),
+            uses: vec![own_vehicle::Use::Park.into()],
+            ..Default::default()
+        };
+        let ask = PlanRequest {
+            from: point(home),
+            arrive_by: true,
+            max_transfers: Some(0),
+            own_vehicle: Some(car),
+            ..request("08:54")
+        };
+        let trip = plan(&mut client, round(ask, 3600)).await;
+        assert_eq!(ride(&trip.groups[0].returns[0]).trip_id(), "U0");
+        assert_eq!(
+            trip.groups[0].outbound.as_ref().unwrap().vehicle_use(),
+            own_vehicle::Use::Unspecified
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_unrelated_calendar_cannot_turn_no_return_into_a_date_error() {
+    let mut data = shuttle(5 * 3600, 0);
+    data.patterns.truncate(1);
+    data.feed.valid_from = data.feed.valid_to;
+    let bus = spawn(data).await;
+    let [_, _, far] = mock_graph::multi_fixture();
+    let far = spawn(far).await;
+    let mut client = client(&[("bus-a", bus.url()), ("far-c", far.url())]).await;
+    let ask = PlanRequest { arrive_by: true, search_window_s: Some(43200), ..request("08:54") };
+    let trip = plan(&mut client, round(ask, 3600)).await;
+    assert!(trip.outbound_found && trip.groups.is_empty() && trip.warnings.is_empty());
 }

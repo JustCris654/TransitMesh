@@ -309,13 +309,6 @@ enum PlanKind {
     EarlierReturn(ServiceTime),
 }
 
-impl PlanKind {
-    /// Keep a wider choice until we know which journeys have a return.
-    fn candidate_cap(self, limit: usize) -> usize {
-        if self == Self::Outbound { 2 * limit } else { limit }
-    }
-}
-
 /// A plan as it was asked for.
 struct Asked {
     kind: PlanKind,
@@ -995,7 +988,8 @@ impl Planner {
         stats: &mut CallStats,
     ) -> Result<(Asked, Prepared, Option<Own>), ApiError> {
         let limit = usize::from(request.itinerary_cap().map_err(ApiError::invalid_request)?);
-        let cap = kind.candidate_cap(limit);
+        // Keep a wider choice until we know which journeys have a return.
+        let cap = if kind == PlanKind::Outbound { 2 * limit } else { limit };
         let window_s = request.search_window().map_err(ApiError::invalid_request)?;
         let access_m: f64 = request.access_limit().map_err(ApiError::invalid_request)?.into();
         let walk_mps = request.walk_speed().map_err(ApiError::invalid_request)?;

@@ -39,6 +39,69 @@ struct Criteria {
     cap: usize,
 }
 
+/// The earliest return start already searched for one vehicle location.
+/// Only a scheduled return can rule out looking for an earlier connection.
+struct Probe {
+    request: PlanRequest,
+    before: DateTime<Tz>,
+    needed: bool,
+}
+
+impl Probe {
+    /// Parking and carriage run separate outbound searches. Each needs its
+    /// own deadline, independent of journeys without a private vehicle.
+    fn usage(&self) -> Option<VehicleUse> {
+        let own = self.request.own_vehicle.as_ref()?;
+        Some(if own.parked_at.is_some() { VehicleUse::Park } else { VehicleUse::OnBoard })
+    }
+
+    /// Check the later date first if this interval crosses midnight.
+    async fn last_departure(
+        &self,
+        planner: &Arc<Planner>,
+        first: DateTime<Tz>,
+        now: DateTime<Utc>,
+        fleets: &Arc<Fleets>,
+        trip: &mut RoundTrip,
+        failure: &mut Option<ApiError>,
+    ) -> Result<Option<DateTime<FixedOffset>>, ApiError> {
+        if first >= self.before {
+            return Ok(None);
+        }
+        let mut bounds = vec![first, self.before];
+        if first.date_naive() != self.before.date_naive() {
+            let midnight = format!("{}T00:00", self.before.date_naive());
+            bounds.insert(1, resolve_departure(Some(&midnight), planner.tz, now)?);
+        }
+        for interval in bounds.windows(2).rev() {
+            let (from, to) = (interval[0], interval[1]);
+            if from >= to {
+                continue;
+            }
+            let mut back = self.request.clone();
+            back.walk_steps = false;
+            let kind = PlanKind::EarlierReturn((to - from).num_seconds() as i32);
+            let result =
+                planner.returns(back, now, fleets.clone(), &[from.fixed_offset()], kind).await;
+            // This interval can precede the first service day of the
+            // relevant feeds even when the requested date is covered.
+            if matches!(&result, Err(e) if e.code == ErrorCode::DateOutOfRange) {
+                continue;
+            }
+            let earlier = trip.record(result, failure)?;
+            let times = earlier.iter().filter(|i| has_ride(i)).map(|i| i.departure);
+            if let Some(last) = times.filter(|&t| t < to).max() {
+                return Ok(Some(last));
+            }
+        }
+        Ok(None)
+    }
+}
+
+fn has_ride(it: &Itinerary) -> bool {
+    it.legs.iter().any(|leg| leg.feed_id.is_some())
+}
+
 /// The outbound journeys that can share a return timetable and street routes.
 struct Batch {
     first: DateTime<Tz>,
@@ -106,26 +169,27 @@ impl Planner {
         let window =
             Duration::seconds(request.search_window().map_err(ApiError::invalid_request)?.into());
         let requested = resolve_departure(request.departure.as_deref(), self.tz, now)?;
-        let mut trip =
-            RoundTrip { groups: Vec::new(), warnings: Vec::new(), outbound_found: false };
+        let plan =
+            self.plan_journey(request.clone(), now, fleets.clone(), PlanKind::Outbound).await?;
+        let mut out = plan.itineraries;
+        let mut trip = RoundTrip {
+            groups: Vec::new(),
+            warnings: plan.warnings,
+            outbound_found: !out.is_empty(),
+        };
         let criteria = Criteria { requested, arrive_by: request.arrive_by, stay, window, cap };
-        let mut query = request.clone();
         let mut failure = None;
-        for pass in 0..2 {
-            let plan = self.plan_journey(query, now, fleets.clone(), PlanKind::Outbound).await;
-            let mut out = trip.record(plan.map(|p| (p.itineraries, p.warnings)), &mut failure)?;
-            if pass == 1 {
-                // A tighter deadline must not extend the original window backwards.
-                out.retain(|i| i.arrival >= requested - window && i.arrival <= requested);
-            }
-            let Some(earliest) = out.iter().map(|i| i.arrival).min() else { break };
-            trip.outbound_found = true;
-            let may_miss = pass == 0
-                && request.arrive_by
-                && earliest > requested - window
-                && out.len() >= PlanKind::Outbound.candidate_cap(cap);
-            let mut probes: Vec<PlanRequest> = Vec::new();
-            for batch in Batch::group(out, &request, stay, now, self.tz)? {
+        let mut probes: Vec<Probe> = Vec::new();
+        for retry in [false, true] {
+            for mut batch in Batch::group(out, &request, stay, now, self.tz)? {
+                let state = probes.iter().position(|p| p.request.own_vehicle == batch.vehicle);
+                if let (true, Some(index)) = (retry, state) {
+                    let probe = &probes[index];
+                    batch.visits.retain(|i| probe.needed && i.arrival + stay < probe.before);
+                    if batch.visits.is_empty() {
+                        continue;
+                    }
+                }
                 let mut back = request.clone();
                 back.from = Some(request.to);
                 back.to = request.from.expect("a validated origin without on_board");
@@ -135,61 +199,73 @@ impl Planner {
                 if back.own_vehicle.is_some() {
                     back.sharing_modes.clear();
                 }
-                if may_miss && !probes.iter().any(|p| p.own_vehicle == back.own_vehicle) {
-                    probes.push(back.clone());
-                }
                 let mut starts: Vec<_> = batch.visits.iter().map(|i| i.arrival + stay).collect();
                 starts.dedup();
+                let check = !retry && request.arrive_by && batch.visits.iter().any(has_ride);
+                let probe = check.then(|| {
+                    state.unwrap_or_else(|| {
+                        probes.push(Probe {
+                            request: back.clone(),
+                            before: batch.first,
+                            needed: true,
+                        });
+                        probes.len() - 1
+                    })
+                });
                 let result =
                     self.returns(back, now, fleets.clone(), &starts, PlanKind::Return).await;
+                let failed = matches!(&result, Err(e) if e.code == ErrorCode::GraphUnavailable);
                 let options = trip.record(result, &mut failure)?;
+                if let Some(index) = probe {
+                    let catches = |i: &Itinerary| {
+                        has_ride(i)
+                            && starts
+                                .iter()
+                                .any(|&ready| i.departure >= ready && i.departure <= ready + window)
+                    };
+                    probes[index].needed &= !failed && !options.iter().any(catches);
+                }
                 for outbound in batch.visits {
                     trip.offer(outbound, &options, criteria);
                 }
             }
-            let in_window =
-                |g: &Group| g.returns[0].departure <= g.outbound.arrival + stay + window;
-            if probes.is_empty()
-                || trip.groups.iter().any(in_window)
-                || failure.as_ref().is_some_and(|e| e.code == ErrorCode::GraphUnavailable)
-            {
+            if retry || !probes.iter().any(|p| p.needed) {
                 break;
             }
 
-            // Frequent service can fill the outbound budget entirely after
-            // the last connection home. Search back once more from the
-            // deadline imposed by the latest return we can find.
-            let first = requested - window + stay;
-            let until = (earliest + stay).with_timezone(&self.tz);
-            let mut bounds = vec![first, until];
-            if first.date_naive() != until.date_naive() {
-                let midnight = format!("{}T00:00", until.date_naive());
-                bounds.insert(1, resolve_departure(Some(&midnight), self.tz, now)?);
+            // The one-way search can skip a departure very close to another
+            // or fill all its slots after the last connection home. Retry at
+            // most once per outbound search, using the return as a deadline.
+            out = Vec::new();
+            for usage in [None, Some(VehicleUse::Park), Some(VehicleUse::OnBoard)] {
+                let mut last = None;
+                for probe in probes.iter().filter(|p| p.needed && p.usage() == usage) {
+                    let first = requested - window + stay;
+                    let departure = probe
+                        .last_departure(self, first, now, &fleets, &mut trip, &mut failure)
+                        .await?;
+                    last = last.max(departure);
+                }
+                let Some(last) = last else { continue };
+                let mut query = request.clone();
+                query.departure = Some((last - stay).to_rfc3339());
+                query.own_vehicle = usage.and_then(|u| {
+                    let mut own = request.own_vehicle.clone()?;
+                    own.uses = vec![u];
+                    Some(own)
+                });
+                let plan = self.plan_journey(query, now, fleets.clone(), PlanKind::Outbound).await;
+                let earlier =
+                    trip.record(plan.map(|p| (p.itineraries, p.warnings)), &mut failure)?;
+                // Keep the original arrival window and avoid offering the
+                // same direct walk or ride twice at different times.
+                out.extend(earlier.into_iter().filter(|i| {
+                    i.vehicle_use == usage
+                        && has_ride(i)
+                        && i.arrival >= requested - window
+                        && i.arrival <= requested
+                }));
             }
-            let mut deadline = None;
-            for interval in bounds.windows(2).rev() {
-                let (from, to) = (interval[0], interval[1]);
-                if from >= to || !self.graphs.iter().any(|g| g.valid_on(from.date_naive())) {
-                    continue;
-                }
-                let span = (to - from).num_seconds() as i32;
-                for probe in &probes {
-                    let mut probe = probe.clone();
-                    probe.walk_steps = false;
-                    let kind = PlanKind::EarlierReturn(span);
-                    let result = self
-                        .returns(probe, now, fleets.clone(), &[from.fixed_offset()], kind)
-                        .await;
-                    let earlier = trip.record(result, &mut failure)?;
-                    let times = earlier.iter().map(|back| back.departure).filter(|&t| t < to);
-                    deadline = deadline.max(times.max().map(|t| t - stay));
-                }
-                if deadline.is_some() {
-                    break;
-                }
-            }
-            let Some(by) = deadline else { break };
-            query = PlanRequest { departure: Some(by.to_rfc3339()), ..request.clone() };
         }
         if trip.groups.is_empty() {
             if let Some(error) = failure {
@@ -363,7 +439,7 @@ fn compatible(
     let last = ready + Duration::seconds(LAST_BOARDING_S.into());
     let mut returns = Vec::new();
     for option in options {
-        if option.legs.iter().any(|l| l.feed_id.is_some()) {
+        if has_ride(option) {
             if (ready..=last).contains(&option.departure) {
                 returns.push(Cow::Borrowed(option));
             }
