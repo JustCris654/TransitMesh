@@ -1,6 +1,8 @@
 //! Loaded planner state and the `/plan` flow, over one or more regional
 //! graphs (`docs/internals/search.md`).
 
+mod round_trip;
+
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
@@ -294,14 +296,22 @@ struct Times {
     start: ServiceTime,
     /// Itineraries leave from `start` to here.
     window_end: ServiceTime,
-    /// The timetable to start with goes from `start` to here, and later ones
-    /// that the search may ask for to `end`.
-    known: ServiceTime,
+    /// The search can extend its timetable up to this time.
     end: ServiceTime,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlanKind {
+    OneWay,
+    Outbound,
+    Return,
+    /// Find a return before this many seconds from the first possible start.
+    EarlierReturn(ServiceTime),
 }
 
 /// A plan as it was asked for.
 struct Asked {
+    kind: PlanKind,
     request: PlanRequest,
     clock: ServiceClock,
     /// The requested departure, or arrival, on `clock`.
@@ -320,6 +330,17 @@ impl Asked {
     /// vehicle.
     fn ends(&self) -> [Place; 2] {
         [place_at("Origin", self.from), place_at("Destination", self.to)]
+    }
+
+    /// Train copies can reach the destination or depart from it at
+    /// different times. For round trips, compare them only after pairing.
+    fn select_itineraries(&self, itineraries: &mut Vec<Itinerary>) {
+        if self.kind == PlanKind::OneWay {
+            drop_copies(itineraries);
+        }
+        if matches!(self.kind, PlanKind::OneWay | PlanKind::Outbound) {
+            itineraries.truncate(self.cap);
+        }
     }
 
     /// Whether `journey` is inside the search window.
@@ -385,6 +406,40 @@ impl TransitResult {
     fn journeys(&self) -> impl Iterator<Item = &Journey> {
         self.selection.journeys.iter().chain(self.fed.iter().map(|f| &f.journey))
     }
+
+    /// A trip spanning two timetable intervals can appear in both batches
+    /// under different pattern indices. Compare the actual segments before
+    /// offering a second return for the same set of rides.
+    fn add_options(&mut self, selection: Selection, fed: Vec<Fed>) {
+        if self.selection.journeys.is_empty() && self.fed.is_empty() && !self.selection.include_walk {
+            self.selection = selection;
+            self.fed = fed;
+            return;
+        }
+        let store = &self.store;
+        let same_leg = |(a, b): (&JourneyLeg, &JourneyLeg)| {
+            a == b || match (store.ride(a), store.ride(b)) {
+                (Some(a), Some(b)) => segment_ref(store, &a) == segment_ref(store, &b),
+                _ => false,
+            }
+        };
+        let same = |a: &Journey, b: &Journey| {
+            a.departure == b.departure && a.arrival == b.arrival
+                && a.legs.len() == b.legs.len()
+                && a.legs.iter().zip(&b.legs).all(same_leg)
+        };
+        self.selection.include_walk |= selection.include_walk;
+        for journey in selection.journeys {
+            if !self.selection.journeys.iter().any(|j| same(j, &journey)) {
+                self.selection.journeys.push(journey);
+            }
+        }
+        for option in fed {
+            if !self.fed.iter().any(|f| same(&f.journey, &option.journey)) {
+                self.fed.push(option);
+            }
+        }
+    }
 }
 
 /// The search for the journeys with the own vehicle in one of its uses. It is apart from
@@ -406,7 +461,7 @@ impl OwnSearch {
 
     async fn run(search: &mut Option<OwnSearch>, planner: &Planner, asked: &Asked) {
         let Some(OwnSearch { prepared, found, pg, stats, .. }) = search else { return };
-        *found = planner.by_transit(asked, prepared, None, pg, stats).await.ok().flatten();
+        *found = planner.by_transit(asked, prepared, None, &[], pg, stats).await.ok().flatten();
     }
 
     async fn describe(search: &mut Option<OwnSearch>, planner: &Planner, asked: &Asked) {
@@ -484,12 +539,8 @@ impl PlanGraphs {
         for (status, more) in self.status.iter_mut().zip(other.status) {
             *status = if more == failed { more } else { status.or(more) };
         }
-        for warning in other.warnings {
-            let is_same = |w: &PlanWarning| (w.code, &w.graph_id) == (warning.code, &warning.graph_id);
-            if !self.warnings.iter().any(is_same) {
-                self.warnings.push(warning);
-            }
-        }
+        self.first_error = self.first_error.take().or(other.first_error);
+        merge_warnings(&mut self.warnings, other.warnings);
         if self.without_date.is_empty() {
             self.without_date = other.without_date;
         }
@@ -507,6 +558,16 @@ impl PlanGraphs {
         match &self.first_error {
             Some(e) if !answered => Err(ApiError::from(e.clone())),
             _ => Ok(()),
+        }
+    }
+}
+
+/// Report a problem only once when it affects several searches.
+fn merge_warnings(warnings: &mut Vec<PlanWarning>, others: Vec<PlanWarning>) {
+    for warning in others {
+        let same = |w: &PlanWarning| w.code == warning.code && w.graph_id == warning.graph_id;
+        if !warnings.iter().any(same) {
+            warnings.push(warning);
         }
     }
 }
@@ -913,9 +974,22 @@ impl Planner {
         now: DateTime<Utc>,
         fleets: Arc<Fleets>,
     ) -> Result<PlanResponse, ApiError> {
-        let started = Instant::now();
-        let mut stats = CallStats::default();
-        let cap = request.itinerary_cap().map_err(ApiError::invalid_request)? as usize;
+        self.plan_journey(request, now, fleets, PlanKind::OneWay).await
+    }
+
+    /// Validate the request and find the ways to and from stops before searching
+    /// the timetable.
+    async fn prepare_plan(
+        self: &Arc<Self>,
+        request: PlanRequest,
+        now: DateTime<Utc>,
+        fleets: Arc<Fleets>,
+        kind: PlanKind,
+        stats: &mut CallStats,
+    ) -> Result<(Asked, Prepared, Option<Own>), ApiError> {
+        let limit = usize::from(request.itinerary_cap().map_err(ApiError::invalid_request)?);
+        // Keep a wider choice until we know which journeys have a return.
+        let cap = if kind == PlanKind::Outbound { 2 * limit } else { limit };
         let window_s = request.search_window().map_err(ApiError::invalid_request)?;
         let access_m: f64 = request.access_limit().map_err(ApiError::invalid_request)?.into();
         let walk_mps = request.walk_speed().map_err(ApiError::invalid_request)?;
@@ -945,7 +1019,7 @@ impl Planner {
         let when = When { now, requested: departure.fixed_offset(), arrive_by };
         let sharing = (!modes.is_empty()).then_some(Sharing { fleets, modes, when });
         let on_board = match &request.on_board {
-            Some(asked) => Some(self.on_board(asked, &mut stats).await?),
+            Some(asked) => Some(self.on_board(asked, stats).await?),
             None => None,
         };
         let from = match (&on_board, request.from) {
@@ -968,9 +1042,31 @@ impl Planner {
                 .and_then(|asked| Own::new(&planner, &asked, &prepared, access_m, walk_mps));
             Ok::<_, ApiError>((prepared, own))
         };
-        let (prepared, mut own) = tokio::task::spawn_blocking(prepare)
+        let (prepared, own) = tokio::task::spawn_blocking(prepare)
             .await
             .map_err(|e| ApiError::internal(e.to_string()))??;
+        let direct = prepared.walk.as_ref().map(|w| DirectWalk {
+            distance_m: w.distance_m,
+            duration_s: walk_duration_s(w.distance_m, walk_mps),
+        });
+        let window_s = window_s as ServiceTime;
+        let asked = Asked { kind, request, clock, requested, from, to, window_s, cap, walk: direct };
+
+        Ok((asked, prepared, own))
+    }
+
+    async fn plan_journey(
+        self: &Arc<Self>,
+        request: PlanRequest,
+        now: DateTime<Utc>,
+        fleets: Arc<Fleets>,
+        kind: PlanKind,
+    ) -> Result<PlanResponse, ApiError> {
+        let started = Instant::now();
+        let mut stats = CallStats::default();
+        let (asked, prepared, mut own) =
+            self.prepare_plan(request, now, fleets, kind, &mut stats).await?;
+        let direct = asked.walk;
         let [mut parked, mut carried] = own.as_mut().map_or([None, None], |own| {
             let search = |vehicle_use, stops: Option<_>, max_bicycle_s| {
                 let prepared = prepared.between(stops?, max_bicycle_s);
@@ -989,20 +1085,13 @@ impl Planner {
             walk_m = prepared.walk.as_ref().map(|w| w.distance_m),
             "access/egress stops"
         );
-        let direct = prepared.walk.as_ref().map(|w| DirectWalk {
-            distance_m: w.distance_m,
-            duration_s: walk_duration_s(w.distance_m, walk_mps),
-        });
-        let window_s = window_s as ServiceTime;
-        let asked = Asked { request, clock, requested, from, to, window_s, cap, walk: direct };
-
         let mut pg = PlanGraphs::new(self.graphs.len());
         // The call about the vehicle of the traveller, if there was one.
         pg.wall = stats.elapsed;
         let (transit, ..) = tokio::join!(
-            self.by_transit(&asked, &prepared, direct, &mut pg, &mut stats),
-            OwnSearch::run(&mut parked, &self, &asked),
-            OwnSearch::run(&mut carried, &self, &asked),
+            self.by_transit(&asked, &prepared, direct, &[], &mut pg, &mut stats),
+            OwnSearch::run(&mut parked, self, &asked),
+            OwnSearch::run(&mut carried, self, &asked),
         );
         let mut transit = transit?;
         if let Some(own) = &own {
@@ -1020,7 +1109,8 @@ impl Planner {
                 let had_any = !journeys.is_empty();
                 journeys.retain(|j| {
                     (!is_answered || asked.is_in_window(j))
-                        && own.is_worth_it(*vehicle_use, j, walked, direct)
+                        && (kind == PlanKind::Outbound
+                            || own.is_worth_it(*vehicle_use, j, walked, direct))
                 });
                 had_any && journeys.is_empty()
             };
@@ -1032,14 +1122,14 @@ impl Planner {
                     prepared.access.retain(|way| way.duration_s <= own.max_ride_s / 2);
                     *pg = PlanGraphs::new(self.graphs.len());
                 }
-                OwnSearch::run(&mut parked, &self, &asked).await;
+                OwnSearch::run(&mut parked, self, &asked).await;
                 sift(&mut parked);
             }
         }
         let (described, ..) = tokio::join!(
             self.describe(&asked, &prepared, &mut transit, &mut pg, &mut stats),
-            OwnSearch::describe(&mut parked, &self, &asked),
-            OwnSearch::describe(&mut carried, &self, &asked),
+            OwnSearch::describe(&mut parked, self, &asked),
+            OwnSearch::describe(&mut carried, self, &asked),
         );
         described?;
         let mut own_found: Vec<(VehicleUse, Prepared, TransitResult)> = Vec::new();
@@ -1059,6 +1149,7 @@ impl Planner {
         let multi_graph: usize =
             found().map(|t| t.journeys().filter(|j| is_multi_graph(t, j)).count()).sum();
 
+        let departure = asked.clock.at(asked.requested, self.tz).with_timezone(&self.tz);
         let planner = self.clone();
         let itineraries = tokio::task::spawn_blocking(move || {
             let mut itineraries = planner.assemble(&asked, &prepared, transit.as_ref());
@@ -1074,6 +1165,9 @@ impl Planner {
         })
         .await
         .map_err(|e| ApiError::internal(e.to_string()))?;
+        if kind == PlanKind::Outbound && itineraries.is_empty() {
+            pg.check_any_left()?;
+        }
         if itineraries.is_empty() && !pg.without_date.is_empty() {
             let graphs = pg.without_date.iter().map(|&g| &self.graphs[g as usize]);
             check_feed_date(&departure, graphs.map(|g| &g.feed))?;
@@ -1130,18 +1224,21 @@ impl Planner {
 
     /// The journeys by public transport between the stops of `p`, `None` when there can
     /// be none. `direct` is the whole way on foot, if that is an answer too.
+    /// For a round trip, `later` holds the other times the traveller could be
+    /// ready to leave the destination, on the same service clock.
     async fn by_transit(
         &self,
         asked: &Asked,
         p: &Prepared,
         direct: Option<DirectWalk>,
+        later: &[ServiceTime],
         pg: &mut PlanGraphs,
         stats: &mut CallStats,
     ) -> Result<Option<TransitResult>, ApiError> {
         if !self.transit_worth_searching(p) && !self.feeders_worth_searching(p) {
             return Ok(None);
         }
-        let Asked { ref request, ref clock, requested, from, to, window_s, cap, .. } = *asked;
+        let Asked { ref request, ref clock, requested, from, to, window_s, .. } = *asked;
         let arrive_by = request.arrive_by;
         self.select(p, from, to, clock.date, pg);
         let start = if arrive_by { -requested } else { requested };
@@ -1151,22 +1248,82 @@ impl Planner {
             None => start + window_s,
         };
         let span_s = SPAN_S + (haversine_m(from, to) * SPAN_S_PER_M) as ServiceTime;
-        // The walk is an answer; without it the next departure is one,
-        // even if it is hours away.
-        let end = match direct {
-            Some(_) => window_end + span_s,
-            None => start + LAST_BOARDING_S,
+        // Without a direct walk, look for the next departure even if it
+        // is hours away. Share the horizon of the last start so an empty
+        // timetable needs only one final extension.
+        let mut upper = match asked.kind {
+            PlanKind::EarlierReturn(span) => Some(start + span - 1),
+            _ => None,
         };
-        let times = Times { arrive_by, start, window_end, known: end.min(start + span_s), end };
+        let last_start = upper.or_else(|| later.last().copied()).unwrap_or(start);
+        let end = match direct {
+            Some(_) => window_end + span_s + (last_start - start),
+            None => last_start + LAST_BOARDING_S,
+        };
         let last = if arrive_by { requested } else { end };
         let active = self.service_check(clock.date, last, pg, stats).await;
         pg.check_any_left()?;
         if active.is_empty() {
             return Ok(None);
         }
-        self.transit_search(request, clock, times, p, direct, &active, cap, pg, stats)
-            .await
-            .map(Some)
+        let mut store = self.pattern_store(clock, arrive_by, start, end.min(start + span_s));
+        store.avoid_modes.clone_from(&request.avoid_modes);
+        store.with_bicycle = p.max_bicycle_s.is_some();
+        for g in self.graphs.iter().filter(|g| !active.contains(&g.idx)) {
+            store.deactivate(g.idx);
+        }
+        if let Some(on_board) = &p.on_board {
+            self.board(on_board, start, &mut store, pg, stats).await?;
+        }
+        let mut found = TransitResult {
+            store,
+            selection: Selection::default(),
+            fed: Vec::new(),
+            rounds: 0,
+            others: Vec::new(),
+            segments: Segments::new(),
+        };
+        let mut searching = self.searches(request, p, &p.access, &p.egress);
+        let mut later = later.iter().copied();
+        let mut at = start;
+        loop {
+            let times = Times {
+                start: at,
+                window_end: window_end + (at - start),
+                end,
+                arrive_by,
+            };
+            // A later start can be past the whole interval loaded so far.
+            let known = found.store.to_time();
+            if known <= at {
+                let stops = found.store.extend(&self.stops, end.min(at + span_s));
+                self.fetch(&stops, Some(known), &mut found.store, pg, stats).await?;
+            }
+            self.transit_search(asked, times, p, direct, &mut searching, &mut found, pg, stats)
+                .await?;
+            if let Some(last) = upper.as_mut() {
+                // A return at t can serve any earlier start. Bisect the remaining
+                // interval to avoid scanning every departure on a busy line.
+                // At most 16 bisections cover a window of 43,200 seconds.
+                let times = found.journeys().map(|j| j.departure).filter(|&t| t <= *last);
+                let Some(best) = times.max() else { break };
+                if best < at {
+                    *last = at - 1;
+                }
+                if best >= *last {
+                    break;
+                }
+                at = best + (*last - best + 1) / 2;
+            } else {
+                // An exhaustive search with no service also rules out later starts.
+                if direct.is_none() && p.sharing.is_none() && found.selection.journeys.is_empty() {
+                    break;
+                }
+                let Some(next) = later.next() else { break };
+                at = next;
+            }
+        }
+        Ok(Some(found))
     }
 
     /// Adds what the legs of the journeys of `found`, a search between the stops of `p`,
@@ -1481,7 +1638,7 @@ impl Planner {
             .collect()
     }
 
-    /// The transit options from `times.start` over the `active` graphs.
+    /// Add transit options from `times.start` to the journeys already found.
     ///
     /// The first search gives the earliest arrival per number of rides, and a
     /// search back from each of these the latest departure for it. Then
@@ -1494,33 +1651,19 @@ impl Planner {
     #[allow(clippy::too_many_arguments)]
     async fn transit_search(
         &self,
-        request: &PlanRequest,
-        clock: &ServiceClock,
+        asked: &Asked,
         times: Times,
         p: &Prepared,
         direct: Option<DirectWalk>,
-        active: &[GraphIdx],
-        cap: usize,
+        searching: &mut PlanSearches<'_>,
+        found: &mut TransitResult,
         pg: &mut PlanGraphs,
         stats: &mut CallStats,
-    ) -> Result<TransitResult, ApiError> {
-        let Times {
-            arrive_by,
-            start,
-            window_end,
-            known,
-            ..
-        } = times;
+    ) -> Result<(), ApiError> {
+        let Asked { ref request, ref clock, cap, .. } = *asked;
+        let Times { arrive_by, start, window_end, .. } = times;
         let max_rides = self.max_rides(request);
-        let mut store = self.pattern_store(clock, arrive_by, start, known);
-        store.avoid_modes.clone_from(&request.avoid_modes);
-        store.with_bicycle = p.max_bicycle_s.is_some();
-        for g in self.graphs.iter().filter(|g| !active.contains(&g.idx)) {
-            store.deactivate(g.idx);
-        }
-        if let Some(on_board) = &p.on_board {
-            self.board(on_board, start, &mut store, pg, stats).await?;
-        }
+        let store = &mut found.store;
         // Departure and arrival on the clock of the searches.
         let ends = |j: &Journey| match arrive_by {
             false => (j.departure, j.arrival),
@@ -1530,14 +1673,18 @@ impl Planner {
         // Shared vehicles go first: the store then has every trip from `start`.
         let mut fed: Vec<FedOption> = Vec::new();
         if let (Some(sharing), true) = (&p.sharing, self.feeders_worth_searching(p)) {
+            let mut when = sharing.when;
+            if !arrive_by {
+                when.requested = clock.at(start, self.tz);
+            }
             fed = self
                 .fed_options(
-                    &sharing.when,
+                    &when,
                     request,
                     clock,
                     times,
                     p,
-                    &mut store,
+                    store,
                     &mut rounds,
                     pg,
                     stats,
@@ -1545,7 +1692,6 @@ impl Planner {
                 .await?;
         }
         let walks = self.transit_worth_searching(p);
-        let mut searching = self.searches(request, p, &p.access, &p.egress);
         // The walk is offered when it is short or gets there first.
         let includes_walk = |held: &[Held]| {
             let first = held.iter().map(|h| ends(&h.journey).1).min();
@@ -1564,14 +1710,18 @@ impl Planner {
         let mut held: Vec<Held> = Vec::new();
         let mut hidden: Vec<Hidden> = Vec::new();
         let (mut departure, mut searches, mut is_beyond) = (start, 0, false);
-        while walks && searches < MAX_SEARCHES * cap {
+        let budget = match asked.kind {
+            PlanKind::EarlierReturn(_) => 1,
+            _ => MAX_SEARCHES * cap,
+        };
+        while walks && searches < budget {
             let is_first = searches == 0;
             let next = hidden.pop();
             let is_later = next.is_none();
             // One more than there is room for: next to it the last one may not be worth its
             // effort, or be the worse copy of a train.
             let passed = held.iter().filter(|h| ends(&h.journey).0 < departure).count();
-            if is_later && (departure > window_end || passed > slots(&store, &held)) {
+            if is_later && (departure > window_end || passed > slots(store, &held)) {
                 break;
             }
             let Hidden { from, ends_below_s } =
@@ -1580,7 +1730,7 @@ impl Planner {
             searching.there.ends_below_s = ends_below_s;
             searching.back.ends_below_s = ends_below_s;
             let mut options = self
-                .options(&mut searching, &mut store, times, from, max_rides, &mut rounds, pg, stats)
+                .options(searching, store, times, from, max_rides, &mut rounds, pg, stats)
                 .await?;
             if is_later {
                 let Some(fastest) = options.last() else {
@@ -1599,19 +1749,26 @@ impl Planner {
             }
             for journey in options {
                 let is_worth_it = |j: &Journey, other: &Journey| {
-                    is_worth_its_effort(j, other, |j| j.effort(&store))
+                    is_worth_its_effort(j, other, |j| j.effort(store))
                 };
-                if !is_worth_offering(&journey, held.iter().map(|h| &h.journey), direct) {
+                // Even a minute can decide whether the traveller catches the last
+                // return. A later arrival cannot rule out an earlier outbound.
+                let competes = |a: &Journey, b: &Journey| {
+                    asked.kind != PlanKind::Outbound || b.arrival <= a.arrival
+                };
+                let mut others = held.iter().map(|h| &h.journey).filter(|j| competes(&journey, j));
+                if !is_worth_offering(&journey, others.clone(), direct) {
                     continue;
                 }
                 let ends_below_s = journey.longest_end_s();
-                if !held.iter().all(|h| is_worth_it(&journey, &h.journey)) {
+                if !others.all(|other| is_worth_it(&journey, other)) {
                     hidden.push(Hidden { from, ends_below_s });
                     continue;
                 }
                 // It can be so much easier that one from before is not worth it any more.
                 held.retain(|h| {
-                    let stays = is_same_train(&store, &h.journey, &journey)
+                    let stays = !competes(&h.journey, &journey)
+                        || is_same_train(store, &h.journey, &journey)
                         || is_worth_offering(&h.journey, [&journey], None)
                             && is_worth_it(&h.journey, &journey);
                     if !stays {
@@ -1622,14 +1779,14 @@ impl Planner {
                 });
                 held.push(Held { from, journey });
             }
-            let slots = slots(&store, &held);
+            let slots = slots(store, &held);
             if is_first && held.len() > slots {
                 // The fewest changes and the earliest arrivals.
                 held.drain(1..=held.len() - slots);
             }
         }
         held.sort_by_key(|h| h.from);
-        held.truncate(slots(&store, &held));
+        held.truncate(slots(store, &held));
         let include_walk = includes_walk(&held);
         let journeys: Vec<Journey> = held.into_iter().map(|h| h.journey).collect();
         // The next departure is an answer only when nothing else is one.
@@ -1647,17 +1804,9 @@ impl Planner {
             fed = fed.len(),
             "transit search"
         );
-        Ok(TransitResult {
-            store,
-            selection: Selection {
-                journeys,
-                include_walk,
-            },
-            fed,
-            rounds,
-            others: Vec::new(),
-            segments: Segments::new(),
-        })
+        found.rounds += rounds;
+        found.add_options(Selection { journeys, include_walk }, fed);
+        Ok(())
     }
 
     /// Puts the traveller, at `now`, on their vehicle.
@@ -2167,12 +2316,12 @@ impl Planner {
             let mut assembled = self.assembler(asked, prepared, found);
             let walked = found.selection.journeys.iter();
             itineraries.extend(walked.filter_map(|j| assembled(j, Some(WayLegs::new()))));
-            drop_copies(&mut itineraries);
-            // The search went on for those that could be copies.
-            itineraries.truncate(asked.cap);
+            asked.select_itineraries(&mut itineraries);
             let fed = found.fed.iter().map(|f| (&f.journey, self.rental_legs(asked, f)));
             itineraries.extend(fed.filter_map(|(j, legs)| assembled(j, Some(legs))));
-            drop_copies(&mut itineraries);
+            if asked.kind == PlanKind::OneWay {
+                drop_copies(&mut itineraries);
+            }
         }
         if let Some(Sharing { when, .. }) = &prepared.sharing {
             let street = request.walk_steps.then_some(&*self.street);
@@ -2218,8 +2367,7 @@ impl Planner {
                 Some(Itinerary { vehicle_use: Some(*vehicle_use), ..assembled(journey, legs)? })
             });
             let mut with_it: Vec<Itinerary> = with_it.collect();
-            drop_copies(&mut with_it);
-            with_it.truncate(asked.cap);
+            asked.select_itineraries(&mut with_it);
             itineraries.append(&mut with_it);
         }
         itineraries.extend(without_transit);

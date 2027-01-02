@@ -75,6 +75,46 @@ A short bus trip followed by a three-kilometre walk might beat the next direct b
 
 If the departure window contains no option and no direct walk is available, the core can return the next departure within 24 hours. The core flags a tight connection only if the margin after walking falls below the threshold for that itinerary and a missed connection would delay onward arrival by more than 30 minutes. If no later departure is known, the loaded window must extend more than 30 minutes beyond the planned onward arrival.
 
+## Round trips
+
+[`PlanRoundTrip`](../contracts.md#36-grpc-api) holds one search slot, planner generation
+and fleet snapshot for the entire request. The core searches for up to twice the
+requested number of standard outbound itineraries and the same number per transit
+search with a private vehicle. It keeps earlier arrivals that a later, easier journey
+would otherwise displace. Even one minute can determine whether a return is possible.
+The search compares a private vehicle with other options after it knows how the
+traveller can bring it home.
+
+With an arrival deadline, closely spaced departures or a full set of candidates
+can hide an earlier journey that makes the last connection home. The core checks
+each vehicle location separately. When no outbound transit journey has a scheduled
+return within its window, the core looks for an earlier return, even if walking or
+cycling home is possible. It bisects the interval between the earliest possible
+return start and the first start already checked, splitting at midnight if needed.
+The latest departure found sets a tighter arrival deadline. The core retries
+each outbound transit search at most once, keeping the original lower bound on
+arrival. The standard, parking and bicycle carriage searches use independent deadlines.
+
+The core groups return starts by planning date, shared vehicle availability and
+private vehicle location. Each group spans at most 12 hours so the graph's 36-hour
+limit leaves a full day to find the last start's next departure. The core computes
+street routes once per group. It runs the searches for distinct times in order,
+reusing the RAPTOR labels' storage, timetable and time bounds. It fetches segments
+for the combined set of rides. Different parking locations or bicycle permissions
+require separate searches. The core processes the groups in sequence to limit memory use.
+When feeds list the same train at slightly different times, the core chooses a
+copy for each outbound journey after checking which departures allow the full stay.
+
+The score favours an early arrival home. For a departure search the core counts time
+from the requested departure until arrival home and adds half the initial wait. For
+an arrival deadline it counts time away from home and adds half the interval between
+leaving home and the deadline. In both cases the score also includes walking time,
+time on a private vehicle including parking and pickup, two minutes per transfer,
+half the waits between legs and a quarter of the stay beyond
+the minimum. Lower scores rank first. The best return determines each outbound
+journey's rank. The search compares a bounded set of candidates, so it can miss
+combinations outside that set.
+
 ## Shared vehicles
 
 With `sharing_modes`, the core includes stops reachable in 15 minutes by shared bicycle, kick scooter, moped or car. A separate search combines them with stops within walking distance. It runs first so the standard search can reuse its patterns. The core also computes the fastest direct ride for each requested mode without consulting timetables.

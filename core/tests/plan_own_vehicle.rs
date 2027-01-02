@@ -744,3 +744,70 @@ async fn says_what_the_server_can_do() {
     let known = [Mode::Bicycle, Mode::Scooter].map(|mode| (mode, vec![WholeWay]));
     assert_eq!(uses(stack(bare).await).await, known);
 }
+
+#[tokio::test]
+async fn every_round_trip_collects_the_vehicle_it_took_out() {
+    let mut stack = stack(|_| {}).await;
+    for (mode, id) in [(Mode::Car, "node/4"), (Mode::Bicycle, "node/1"), (Mode::Scooter, "node/1")] {
+        let outbound = request(home(), FAR, "08:00", own(mode, &[Park]));
+        let asked = PlanRoundTripRequest { outbound: Some(outbound), minimum_stay_s: 8 * 3600 };
+        let trip = stack.client.plan_round_trip(asked).await.unwrap().into_inner();
+        let mut saw = [false; 2];
+        for group in &trip.groups {
+            let there = group.outbound.as_ref().unwrap();
+            let parked = there.vehicle_use() == Park;
+            saw[usize::from(parked)] = true;
+            for back in &group.returns {
+                assert_eq!(back.vehicle_use(), there.vehicle_use());
+                if !parked {
+                    assert!(back.legs.iter().all(|l| l.own_vehicle.is_none()));
+                    continue;
+                }
+                // A faster bus would leave the vehicle at the station.
+                let spot = there.legs[0].to.as_ref().unwrap();
+                assert_eq!(spot.parking.as_ref().unwrap().parking_id(), id);
+                let last = back.legs.last().unwrap();
+                assert_eq!(last.mode(), mode);
+                assert!(last.own_vehicle.is_some());
+                assert_eq!(last.from.as_ref().unwrap(), spot);
+            }
+        }
+        assert_eq!(saw, [true, true]);
+    }
+}
+
+#[tokio::test]
+async fn a_round_trip_brings_the_bicycle_home_on_permitted_rides_or_by_street() {
+    let mut stack = stack(|_| {}).await;
+    for (to, usage) in [(FARTHER, OnBoard), (PARKING, WholeWay)] {
+        let outbound = request(home(), to, "08:00", own(Mode::Bicycle, &[usage]));
+        let asked = PlanRoundTripRequest { outbound: Some(outbound), minimum_stay_s: 8 * 3600 };
+        let trip = stack.client.plan_round_trip(asked).await.unwrap().into_inner();
+        let used = |g: &&RoundTripGroup| g.outbound.as_ref().unwrap().vehicle_use() == usage;
+        let group = trip.groups.iter().find(used).expect("a round trip by bicycle");
+        assert!(!group.returns.is_empty());
+        for back in &group.returns {
+            assert_eq!(back.vehicle_use(), usage);
+            assert!(back.legs.iter().any(|l| l.own_vehicle.is_some()));
+            assert!(back.legs.iter().filter(|l| l.trip_id.is_some()).all(|l| l.bicycles));
+        }
+    }
+}
+
+#[tokio::test]
+async fn walking_to_the_same_train_beats_a_detour_to_park() {
+    let mut stack = stack(|_| {}).await;
+    for mode in [Mode::Car, Mode::Bicycle] {
+        let outbound = request(town(0.0, 1.0), FAR, "12:00", own(mode, &[Park]));
+        let asked = PlanRoundTripRequest { outbound: Some(outbound), minimum_stay_s: 9000 };
+        let trip = stack.client.plan_round_trip(asked).await.unwrap().into_inner();
+        let best = &trip.groups[0];
+        let parked = trip.groups.iter()
+            .find(|g| g.outbound.as_ref().unwrap().vehicle_use() == Park)
+            .expect("a parking alternative");
+        assert_eq!(best.outbound.as_ref().unwrap().vehicle_use(), Use::Unspecified, "{mode:?}");
+        let departure = |g: &RoundTripGroup| g.outbound.as_ref().unwrap().departure.clone();
+        assert!(departure(best) > departure(parked));
+        assert!(best.returns[0].arrival < parked.returns[0].arrival);
+    }
+}

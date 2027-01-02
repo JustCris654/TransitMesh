@@ -125,32 +125,32 @@ pub fn avoid_modes(modes: &[i32]) -> Result<Vec<Mode>, ApiError> {
 /// routes, which the JSON API does not return.
 pub fn plan_response(r: plan::PlanResponse, planner: &Planner) -> v1::PlanResponse {
     v1::PlanResponse {
-        itineraries: r
-            .itineraries
-            .into_iter()
-            .map(|i| v1::Itinerary {
-                departure: time(i.departure),
-                arrival: time(i.arrival),
-                duration_s: i.duration_s,
-                transfers: i.transfers,
-                walk_distance_m: i.walk_distance_m,
-                vehicle_use: i.vehicle_use.map_or(0, vehicle_use),
-                legs: i.legs.into_iter().map(|l| leg(l, planner)).collect(),
-            })
-            .collect(),
+        itineraries: r.itineraries.into_iter().map(|i| itinerary(i, planner)).collect(),
         timing: Some(timing(r.timing)),
-        warnings: r
-            .warnings
-            .into_iter()
-            .map(|w| v1::PlanWarning {
-                code: match w.code {
-                    WarningCode::GraphUnavailable => v1::plan_warning::Code::GraphUnavailable,
-                    WarningCode::GraphOutOfRange => v1::plan_warning::Code::GraphOutOfRange,
-                } as i32,
-                feed_id: w.graph_id,
-                message: w.message,
-            })
-            .collect(),
+        warnings: r.warnings.into_iter().map(warning).collect(),
+    }
+}
+
+pub fn itinerary(i: plan::Itinerary, planner: &Planner) -> v1::Itinerary {
+    v1::Itinerary {
+        departure: time(i.departure),
+        arrival: time(i.arrival),
+        duration_s: i.duration_s,
+        transfers: i.transfers,
+        walk_distance_m: i.walk_distance_m,
+        vehicle_use: i.vehicle_use.map_or(0, vehicle_use),
+        legs: i.legs.into_iter().map(|l| leg(l, planner)).collect(),
+    }
+}
+
+pub fn warning(w: plan::PlanWarning) -> v1::PlanWarning {
+    v1::PlanWarning {
+        code: match w.code {
+            WarningCode::GraphUnavailable => v1::plan_warning::Code::GraphUnavailable,
+            WarningCode::GraphOutOfRange => v1::plan_warning::Code::GraphOutOfRange,
+        } as i32,
+        feed_id: w.graph_id,
+        message: w.message,
     }
 }
 

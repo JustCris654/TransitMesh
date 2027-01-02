@@ -2401,7 +2401,7 @@ normative for this API.
 
 - [`planner.proto`](../proto/transitmesh/v1/planner.proto) defines `PlannerService`. The
   validation rules and behaviour of `Plan` and `GetInfo` match `POST /plan` (3.3) and
-  `GET /info` (3.2). This section also specifies `RefreshItinerary`.
+  `GET /info` (3.2). This section also specifies `PlanRoundTrip` and `RefreshItinerary`.
 - [`mobility.proto`](../proto/transitmesh/v1/mobility.proto) defines `MobilityService` for
   timetable queries. The core serves stop and route lists from memory. It queries graphs for
   trips and stop timetables (2.8 to 2.10). For `ListDepartures`, it queries each relevant
@@ -2480,6 +2480,42 @@ The core excludes reserved or disabled vehicles and vehicles in zones that prohi
 It counts docked vehicles only at their station. If a system stops responding, the core
 retains its last snapshot for ten minutes or three times the document's `ttl`, whichever is
 longer. After that, the system remains listed without vehicles or stations.
+
+**Round trips.** The gRPC-only `PlanRoundTrip` method takes a required `outbound`
+(`PlanRequest`) and a positive `minimum_stay_s`. The traveller starts at the origin
+with any private vehicle. The core rejects `on_board` and `own_vehicle.parked_at`
+with `INVALID_ARGUMENT`. The departure time or arrival deadline applies to the outbound
+journey. For the return, the core swaps the coordinates and places and searches forward
+with the same travel preferences, including the transfer limit for each direction.
+
+The earliest return departure is the outbound itinerary's arrival plus the minimum stay
+in elapsed seconds. Both times include the walks at the destination. For example, an
+arrival at 17:30 and a stay of 9,000 seconds allow the traveller to leave at 20:00.
+If the walk to the stop takes six minutes, the first usable bus departs at 20:06.
+Compare timestamps as instants, including across midnight and changes in UTC offset.
+Each return search window starts when the minimum stay ends. The next-departure rule
+in 3.3 applies when the window contains no option.
+
+The core ranks [complete round trips](internals/search.md#round-trips). Each group
+contains one outbound journey and at least one compatible return. The first return
+is the recommendation for that group. `max_itineraries` limits the number of groups
+and, separately, the number of returns in each group, including vehicle options.
+An outbound journey without a private vehicle can only have returns without it.
+If the traveller parks, each return retrieves the vehicle at the same coordinates
+and uses the same `parking_id` when available. A vehicle taken to the destination
+can travel back the whole way or on board, subject to the requested uses.
+
+With empty `groups`, `outbound_found` distinguishes a search that found no compatible
+return from one that found no outbound journey. Check `warnings` before concluding
+that there is no service. They cover both directions and can indicate incomplete
+results. If a return search fails with `graph_unavailable` or `date_out_of_range`,
+the core keeps complete groups from other searches and reports the failure as a
+warning without a `feed_id`. If no complete group remains, the call returns the error.
+
+To replan just the return after an outbound delay, use `Plan` with the reversed
+endpoints and the revised earliest departure. For a parked vehicle, copy the parking
+location from the end of the outbound vehicle leg. Keep only results that bring back
+the vehicle used on the outbound journey. The core retains no round-trip state.
 
 **Refreshing an itinerary.** The gRPC-only `RefreshItinerary` method updates a selected
 itinerary without a new journey search. Send the remaining rides in order, copying each
